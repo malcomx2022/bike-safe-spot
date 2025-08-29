@@ -1,0 +1,153 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { 
+  MapIcon, 
+  UserIcon, 
+  BuildingStorefrontIcon, 
+  CogIcon,
+  Bars3Icon,
+  XMarkIcon,
+  BanknotesIcon,
+  ShieldCheckIcon
+} from "@heroicons/react/24/outline";
+
+interface NavigationProps {
+  userType: 'user' | 'owner' | 'admin';
+  onUserTypeChange: (type: 'user' | 'owner' | 'admin') => void;
+}
+
+const Navigation = ({ userType, onUserTypeChange }: NavigationProps) => {
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  const menuItems = {
+    user: [
+      { icon: MapIcon, label: "Carte des conciergeries", id: "map" },
+      { icon: UserIcon, label: "Mes réservations", id: "bookings" },
+      { icon: BanknotesIcon, label: "Paiements", id: "payments" },
+    ],
+    owner: [
+      { icon: BuildingStorefrontIcon, label: "Mes espaces", id: "spaces" },
+      { icon: BanknotesIcon, label: "Revenus", id: "earnings" },
+      { icon: ShieldCheckIcon, label: "Sécurité", id: "security" },
+    ],
+    admin: [
+      { icon: CogIcon, label: "Dashboard", id: "dashboard" },
+      { icon: UserIcon, label: "Utilisateurs", id: "users" },
+      { icon: BuildingStorefrontIcon, label: "Commerces", id: "businesses" },
+      { icon: BanknotesIcon, label: "Finances", id: "finances" },
+    ]
+  };
+
+  const userTypeLabels = {
+    user: "Cycliste",
+    owner: "Propriétaire", 
+    admin: "Administrateur"
+  };
+
+  return (
+    <nav className="bg-white border-b border-border shadow-sm">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex justify-between h-16">
+          {/* Logo */}
+          <div className="flex items-center">
+            <div className="flex-shrink-0 flex items-center">
+              <div className="w-8 h-8 bg-gradient-to-br from-bike-green to-bike-blue rounded-lg flex items-center justify-center">
+                <span className="text-white font-bold text-sm">BC</span>
+              </div>
+              <span className="ml-2 text-xl font-bold text-foreground">BikeConciergerie</span>
+            </div>
+          </div>
+
+          {/* Desktop Menu */}
+          <div className="hidden md:flex items-center space-x-4">
+            {menuItems[userType].map((item) => (
+              <Button 
+                key={item.id}
+                variant="ghost" 
+                className="flex items-center space-x-2"
+              >
+                <item.icon className="w-4 h-4" />
+                <span>{item.label}</span>
+              </Button>
+            ))}
+          </div>
+
+          {/* User Type Switcher */}
+          <div className="hidden md:flex items-center space-x-2">
+            <span className="text-sm text-muted-foreground">Mode:</span>
+            <div className="flex bg-muted rounded-lg p-1">
+              {(Object.keys(userTypeLabels) as Array<keyof typeof userTypeLabels>).map((type) => (
+                <Button
+                  key={type}
+                  variant={userType === type ? "default" : "ghost"}
+                  size="sm"
+                  onClick={() => onUserTypeChange(type)}
+                  className={cn(
+                    "text-xs",
+                    userType === type && "bg-primary text-primary-foreground shadow-sm"
+                  )}
+                >
+                  {userTypeLabels[type]}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          {/* Mobile menu button */}
+          <div className="md:hidden flex items-center">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            >
+              {isMobileMenuOpen ? (
+                <XMarkIcon className="w-6 h-6" />
+              ) : (
+                <Bars3Icon className="w-6 h-6" />
+              )}
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Menu */}
+      {isMobileMenuOpen && (
+        <div className="md:hidden border-t border-border">
+          <div className="px-2 pt-2 pb-3 space-y-1">
+            {menuItems[userType].map((item) => (
+              <Button 
+                key={item.id}
+                variant="ghost" 
+                className="w-full justify-start flex items-center space-x-2"
+              >
+                <item.icon className="w-4 h-4" />
+                <span>{item.label}</span>
+              </Button>
+            ))}
+            
+            {/* Mobile User Type Switcher */}
+            <div className="pt-4 border-t border-border mt-4">
+              <p className="text-sm text-muted-foreground px-3 pb-2">Changer de mode:</p>
+              {(Object.keys(userTypeLabels) as Array<keyof typeof userTypeLabels>).map((type) => (
+                <Button
+                  key={type}
+                  variant={userType === type ? "default" : "ghost"}
+                  className="w-full justify-start mb-1"
+                  onClick={() => {
+                    onUserTypeChange(type);
+                    setIsMobileMenuOpen(false);
+                  }}
+                >
+                  {userTypeLabels[type]}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </nav>
+  );
+};
+
+export default Navigation;
