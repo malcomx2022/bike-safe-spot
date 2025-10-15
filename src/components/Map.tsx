@@ -1,0 +1,196 @@
+import React, { useEffect, useRef, useState } from 'react';
+import mapboxgl from 'mapbox-gl';
+import 'mapbox-gl/dist/mapbox-gl.css';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+
+interface MapProps {
+  concierges: Array<{
+    id: number;
+    name: string;
+    address: string;
+    lat: number;
+    lng: number;
+    price: number;
+    availableSpots: number;
+  }>;
+  onMarkerClick?: (id: number) => void;
+  selectedId?: number | null;
+}
+
+const Map = ({ concierges, onMarkerClick, selectedId }: MapProps) => {
+  const mapContainer = useRef<HTMLDivElement>(null);
+  const map = useRef<mapboxgl.Map | null>(null);
+  const markers = useRef<mapboxgl.Marker[]>([]);
+  const [mapboxToken, setMapboxToken] = useState<string>('');
+  const [isMapReady, setIsMapReady] = useState(false);
+
+  const initializeMap = (token: string) => {
+    if (!mapContainer.current || map.current) return;
+
+    mapboxgl.accessToken = token;
+    
+    // Centre par défaut : Paris
+    const defaultCenter: [number, number] = [2.3522, 48.8566];
+    
+    map.current = new mapboxgl.Map({
+      container: mapContainer.current,
+      style: 'mapbox://styles/mapbox/streets-v12',
+      center: defaultCenter,
+      zoom: 13,
+    });
+
+    map.current.addControl(
+      new mapboxgl.NavigationControl(),
+      'top-right'
+    );
+
+    map.current.on('load', () => {
+      setIsMapReady(true);
+    });
+  };
+
+  // Initialize map when token is provided
+  useEffect(() => {
+    if (mapboxToken && !map.current) {
+      initializeMap(mapboxToken);
+    }
+  }, [mapboxToken]);
+
+  // Update markers when concierges change
+  useEffect(() => {
+    if (!map.current || !isMapReady) return;
+
+    // Clear existing markers
+    markers.current.forEach(marker => marker.remove());
+    markers.current = [];
+
+    // Add new markers
+    concierges.forEach(concierge => {
+      const el = document.createElement('div');
+      el.className = 'map-marker';
+      el.style.width = '40px';
+      el.style.height = '40px';
+      el.style.cursor = 'pointer';
+      
+      const isSelected = selectedId === concierge.id;
+      
+      el.innerHTML = `
+        <div style="
+          width: 100%;
+          height: 100%;
+          background: ${isSelected ? 'hsl(142, 71%, 45%)' : 'hsl(221, 83%, 53%)'};
+          border: 3px solid white;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+          transition: all 0.3s ease;
+        ">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="white">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+      `;
+
+      el.addEventListener('mouseenter', () => {
+        el.style.transform = 'scale(1.2)';
+      });
+      
+      el.addEventListener('mouseleave', () => {
+        el.style.transform = 'scale(1)';
+      });
+
+      const marker = new mapboxgl.Marker(el)
+        .setLngLat([concierge.lng, concierge.lat])
+        .setPopup(
+          new mapboxgl.Popup({ offset: 25 })
+            .setHTML(`
+              <div style="padding: 8px;">
+                <h3 style="font-weight: bold; margin-bottom: 4px;">${concierge.name}</h3>
+                <p style="font-size: 14px; color: #666; margin-bottom: 4px;">${concierge.address}</p>
+                <p style="font-weight: bold; color: hsl(142, 71%, 45%);">${concierge.price}€/h</p>
+                <p style="font-size: 12px;">${concierge.availableSpots} places disponibles</p>
+              </div>
+            `)
+        )
+        .addTo(map.current);
+
+      el.addEventListener('click', () => {
+        if (onMarkerClick) {
+          onMarkerClick(concierge.id);
+        }
+      });
+
+      markers.current.push(marker);
+    });
+
+    // Fit bounds to show all markers
+    if (concierges.length > 0) {
+      const bounds = new mapboxgl.LngLatBounds();
+      concierges.forEach(c => bounds.extend([c.lng, c.lat]));
+      map.current.fitBounds(bounds, { padding: 50 });
+    }
+  }, [concierges, isMapReady, selectedId, onMarkerClick]);
+
+  // Cleanup
+  useEffect(() => {
+    return () => {
+      markers.current.forEach(marker => marker.remove());
+      map.current?.remove();
+    };
+  }, []);
+
+  if (!mapboxToken) {
+    return (
+      <div className="h-80 bg-gradient-to-br from-bike-green/10 to-bike-blue/10 flex items-center justify-center rounded-lg p-8">
+        <div className="text-center max-w-md">
+          <h3 className="text-xl font-semibold text-foreground mb-4">
+            Configuration Mapbox requise
+          </h3>
+          <p className="text-muted-foreground mb-4">
+            Pour afficher la carte interactive, veuillez entrer votre clé API Mapbox publique.
+          </p>
+          <p className="text-sm text-muted-foreground mb-4">
+            Obtenez votre clé sur{' '}
+            <a 
+              href="https://account.mapbox.com/access-tokens/" 
+              target="_blank" 
+              rel="noopener noreferrer"
+              className="text-bike-blue hover:underline"
+            >
+              mapbox.com
+            </a>
+          </p>
+          <div className="flex gap-2">
+            <Input
+              type="text"
+              placeholder="pk.eyJ1IjoiZXhhbXBsZS..."
+              value={mapboxToken}
+              onChange={(e) => setMapboxToken(e.target.value)}
+              className="flex-1"
+            />
+            <Button 
+              onClick={() => {
+                if (mapboxToken) {
+                  initializeMap(mapboxToken);
+                }
+              }}
+            >
+              Valider
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-80">
+      <div ref={mapContainer} className="absolute inset-0 rounded-lg shadow-lg" />
+    </div>
+  );
+};
+
+export default Map;

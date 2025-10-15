@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import Map from "@/components/Map";
 import { 
   MapPinIcon, 
   ClockIcon, 
@@ -15,7 +16,7 @@ interface MapSectionProps {
   userType: 'user' | 'owner' | 'admin';
 }
 
-// Mock data pour les conciergeries
+// Mock data pour les conciergeries (avec coordonnées GPS de Paris)
 const mockConcierges = [
   {
     id: 1,
@@ -29,7 +30,9 @@ const mockConcierges = [
     totalSpots: 12,
     security: "Caméras + Cadenas",
     openHours: "6h - 22h",
-    type: "café"
+    type: "café",
+    lat: 48.8606,
+    lng: 2.3376
   },
   {
     id: 2,
@@ -43,7 +46,9 @@ const mockConcierges = [
     totalSpots: 8,
     security: "Espace fermé + Surveillance",
     openHours: "8h - 20h",
-    type: "pharmacie"
+    type: "pharmacie",
+    lat: 48.8629,
+    lng: 2.3457
   },
   {
     id: 3,
@@ -57,7 +62,9 @@ const mockConcierges = [
     totalSpots: 15,
     security: "Zone surveillée",
     openHours: "6h30 - 19h30",
-    type: "boulangerie"
+    type: "boulangerie",
+    lat: 48.8584,
+    lng: 2.3488
   }
 ];
 
@@ -165,21 +172,12 @@ const MapSection = ({ userType }: MapSectionProps) => {
 
         {/* Map and Results */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Map Placeholder */}
-          <Card className="h-80 bg-gradient-to-br from-bike-green/10 to-bike-blue/10 flex items-center justify-center">
-            <div className="text-center">
-              <MapPinIcon className="w-16 h-16 text-bike-green mx-auto mb-4" />
-              <h3 className="text-xl font-semibold text-foreground mb-2">
-                Carte interactive
-              </h3>
-              <p className="text-muted-foreground">
-                La carte Mapbox sera intégrée ici pour localiser les conciergeries
-              </p>
-              <Button variant="accent" className="mt-4">
-                Intégrer Mapbox
-              </Button>
-            </div>
-          </Card>
+          {/* Interactive Map */}
+          <Map 
+            concierges={mockConcierges}
+            onMarkerClick={setSelectedConcierge}
+            selectedId={selectedConcierge}
+          />
 
           {/* Results List */}
           <div className="space-y-4">
