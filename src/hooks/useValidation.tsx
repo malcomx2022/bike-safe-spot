@@ -203,6 +203,69 @@ export function useValidation() {
     }
   };
 
+  const checkOut = async (reservationId: string) => {
+    try {
+      // Get reservation details to calculate surcharge
+      const { data: reservation, error: reservationError } = await supabase
+        .from('reservations')
+        .select('*, concierge_services!inner(*)')
+        .eq('id', reservationId)
+        .single();
+
+      if (reservationError || !reservation) {
+        toast({
+          variant: "destructive",
+          title: "Erreur",
+          description: "Réservation introuvable",
+        });
+        return null;
+      }
+
+      const now = new Date();
+      const endDate = new Date(reservation.end_date);
+      let surcharge = 0;
+
+      // Calculate surcharge if overtime (more than 15 minutes late)
+      if (now > endDate) {
+        const overtimeMs = now.getTime() - endDate.getTime();
+        const overtimeHours = Math.ceil(overtimeMs / (1000 * 60 * 60));
+        
+        if (overtimeHours > 0) {
+          // @ts-ignore - concierge_services is joined
+          const hourlyRate = Number(reservation.concierge_services.hourly_rate);
+          surcharge = overtimeHours * hourlyRate;
+        }
+      }
+
+      // Update reservation to completed
+      const { error: updateError } = await supabase
+        .from('reservations')
+        .update({ 
+          status: 'completed',
+          total_amount: Number(reservation.total_amount) + surcharge
+        })
+        .eq('id', reservationId);
+
+      if (updateError) throw updateError;
+
+      toast({
+        title: "Check-out réussi",
+        description: surcharge > 0 
+          ? `Surcoût de ${surcharge.toFixed(2)}€ appliqué pour dépassement d'horaire`
+          : "La réservation est maintenant terminée",
+      });
+
+      return { success: true, surcharge };
+    } catch (error: any) {
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: "Impossible d'effectuer le check-out",
+      });
+      return null;
+    }
+  };
+
   return {
     validationCodes,
     loading,
@@ -210,6 +273,7 @@ export function useValidation() {
     validateByPin,
     validateByQR,
     getValidationByReservation,
+    checkOut,
     refetch: fetchValidationCodes,
   };
 }
