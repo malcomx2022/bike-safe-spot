@@ -7,12 +7,16 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { format, differenceInHours, differenceInDays } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { CalendarIcon, MapPin, Clock, Euro, Shield, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Concierge } from '@/hooks/useConcierges';
 import { useReservations } from '@/hooks/useReservations';
+import { useReviews } from '@/hooks/useReviews';
+import RatingDisplay from '@/components/RatingDisplay';
+import ReviewsList from '@/components/ReviewsList';
 
 interface ConciergeDetailProps {
   concierge: Concierge;
@@ -24,6 +28,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const [endDate, setEndDate] = useState<Date>();
   const [specialRequests, setSpecialRequests] = useState('');
   const { createReservation } = useReservations();
+  const { reviews, averageRating, totalReviews, loading: reviewsLoading } = useReviews(concierge.id);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const calculatePrice = () => {
@@ -79,20 +84,30 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             <X className="h-4 w-4" />
           </Button>
           <CardTitle className="text-2xl">{concierge.name}</CardTitle>
-          <div className="flex items-center text-muted-foreground mt-2">
-            <MapPin className="h-4 w-4 mr-1" />
-            <span className="text-sm">{concierge.address}, {concierge.city}</span>
+          <div className="flex flex-col gap-2 mt-2">
+            <div className="flex items-center text-muted-foreground">
+              <MapPin className="h-4 w-4 mr-1" />
+              <span className="text-sm">{concierge.address}, {concierge.city}</span>
+            </div>
+            <RatingDisplay rating={averageRating} totalReviews={totalReviews} />
           </div>
         </CardHeader>
 
         <CardContent className="space-y-6">
-          {/* Description */}
-          {concierge.description && (
-            <div>
-              <h3 className="font-semibold mb-2">Description</h3>
-              <p className="text-muted-foreground text-sm">{concierge.description}</p>
-            </div>
-          )}
+          <Tabs defaultValue="info" className="w-full">
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="info">Informations</TabsTrigger>
+              <TabsTrigger value="reviews">Avis ({totalReviews})</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="info" className="space-y-6 mt-4">
+              {/* Description */}
+              {concierge.description && (
+                <div>
+                  <h3 className="font-semibold mb-2">Description</h3>
+                  <p className="text-muted-foreground text-sm">{concierge.description}</p>
+                </div>
+              )}
 
           {/* Tarifs */}
           <div className="grid grid-cols-2 gap-4">
@@ -136,93 +151,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
           {/* Formulaire de réservation */}
           <form onSubmit={handleSubmit} className="space-y-4 pt-4 border-t">
-            <h3 className="font-semibold text-lg">Réserver cet emplacement</h3>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Date de début</Label>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className={cn(
-                        "w-full justify-start text-left font-normal",
-                        !startDate && "text-muted-foreground"
-                      )}
-                    >
-                      <CalendarIcon className="mr-2 h-4 w-4" />
-                      {startDate ? format(startDate, "PPP", { locale: fr }) : "Sélectionner"}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0">
-                    <Calendar
-                      mode="single"
-                      selected={startDate}
-                      onSelect={setStartDate}
-                      locale={fr}
-                      disabled={(date) => date < new Date()}
-                    />
-                  </PopoverContent>
-                </Popover>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Date de fin</Label>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className={cn(
-                        "w-full justify-start text-left font-normal",
-                        !endDate && "text-muted-foreground"
-                      )}
-                    >
-                      <CalendarIcon className="mr-2 h-4 w-4" />
-                      {endDate ? format(endDate, "PPP", { locale: fr }) : "Sélectionner"}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0">
-                    <Calendar
-                      mode="single"
-                      selected={endDate}
-                      onSelect={setEndDate}
-                      locale={fr}
-                      disabled={(date) => !startDate || date < startDate}
-                    />
-                  </PopoverContent>
-                </Popover>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="requests">Demandes particulières (optionnel)</Label>
-              <Textarea
-                id="requests"
-                placeholder="Ex: Besoin d'un emplacement en rez-de-chaussée..."
-                value={specialRequests}
-                onChange={(e) => setSpecialRequests(e.target.value)}
-                rows={3}
-              />
-            </div>
-
-            {/* Prix total */}
-            {startDate && endDate && (
-              <div className="p-4 rounded-lg bg-bike-green/10 border-2 border-bike-green">
-                <div className="flex items-center justify-between">
-                  <span className="text-lg font-semibold">Prix total</span>
-                  <div className="flex items-center gap-2">
-                    <Euro className="h-5 w-5 text-bike-green" />
-                    <span className="text-3xl font-bold text-bike-green">{totalPrice}€</span>
-                  </div>
-                </div>
-                <p className="text-sm text-muted-foreground mt-2">
-                  {differenceInHours(endDate, startDate) >= 24
-                    ? `${differenceInDays(endDate, startDate)} jour(s)`
-                    : `${differenceInHours(endDate, startDate)} heure(s)`}
-                </p>
-              </div>
-            )}
-
+...
             <Button
               type="submit"
               className="w-full"
@@ -232,7 +161,13 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               {isSubmitting ? "Réservation en cours..." : "Réserver maintenant"}
             </Button>
           </form>
-        </CardContent>
+        </TabsContent>
+
+        <TabsContent value="reviews" className="mt-4">
+          <ReviewsList reviews={reviews} />
+        </TabsContent>
+      </Tabs>
+    </CardContent>
       </Card>
     </div>
   );

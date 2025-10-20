@@ -231,6 +231,54 @@ export type Database = {
           },
         ]
       }
+      reviews: {
+        Row: {
+          comment: string | null
+          concierge_id: string
+          created_at: string
+          cyclist_id: string
+          id: string
+          rating: number
+          reservation_id: string
+          updated_at: string
+        }
+        Insert: {
+          comment?: string | null
+          concierge_id: string
+          created_at?: string
+          cyclist_id: string
+          id?: string
+          rating: number
+          reservation_id: string
+          updated_at?: string
+        }
+        Update: {
+          comment?: string | null
+          concierge_id?: string
+          created_at?: string
+          cyclist_id?: string
+          id?: string
+          rating?: number
+          reservation_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reviews_concierge_id_fkey"
+            columns: ["concierge_id"]
+            isOneToOne: false
+            referencedRelation: "concierge_services"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reviews_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: true
+            referencedRelation: "reservations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           created_at: string
@@ -304,6 +352,14 @@ export type Database = {
       generate_pin_code: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      get_concierge_average_rating: {
+        Args: { concierge_uuid: string }
+        Returns: number
+      }
+      get_concierge_review_count: {
+        Args: { concierge_uuid: string }
+        Returns: number
       }
       has_role: {
         Args: {

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useReservations } from '@/hooks/useReservations';
@@ -8,18 +8,40 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { Calendar, MapPin, Euro, Clock, AlertCircle, QrCode } from 'lucide-react';
+import { Calendar, MapPin, Euro, Clock, AlertCircle, QrCode, Star } from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
 
 export default function Reservations() {
   const { user, loading: authLoading, userRole } = useAuth();
   const { reservations, loading, cancelReservation } = useReservations();
   const navigate = useNavigate();
+  const [reviewedReservations, setReviewedReservations] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!authLoading && !user) {
       navigate('/auth');
     }
   }, [user, authLoading, navigate]);
+
+  useEffect(() => {
+    if (user && reservations.length > 0) {
+      checkExistingReviews();
+    }
+  }, [reservations, user]);
+
+  const checkExistingReviews = async () => {
+    const completedReservations = reservations.filter(r => r.status === 'completed');
+    if (completedReservations.length === 0) return;
+
+    const { data } = await supabase
+      .from('reviews')
+      .select('reservation_id')
+      .in('reservation_id', completedReservations.map(r => r.id));
+
+    if (data) {
+      setReviewedReservations(new Set(data.map(r => r.reservation_id)));
+    }
+  };
 
   if (authLoading || loading) {
     return (
@@ -168,6 +190,21 @@ export default function Reservations() {
                       <QrCode className="w-4 h-4" />
                       Voir QR Code
                     </Button>
+                  )}
+                  {reservation.status === 'completed' && !reviewedReservations.has(reservation.id) && (
+                    <Button
+                      onClick={() => navigate(`/reservation/${reservation.id}/review`)}
+                      className="flex items-center gap-2"
+                    >
+                      <Star className="w-4 h-4" />
+                      Laisser un avis
+                    </Button>
+                  )}
+                  {reservation.status === 'completed' && reviewedReservations.has(reservation.id) && (
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Star className="w-4 h-4 fill-yellow-400 text-yellow-400" />
+                      <span>Vous avez laissé un avis</span>
+                    </div>
                   )}
                 </CardContent>
               </Card>
