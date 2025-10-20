@@ -8,7 +8,7 @@ interface AuthContextType {
   session: Session | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: any }>;
-  signUp: (email: string, password: string, fullName: string) => Promise<{ error: any }>;
+  signUp: (email: string, password: string, fullName: string, role: 'cyclist' | 'owner' | 'admin') => Promise<{ error: any }>;
   signOut: () => Promise<void>;
   userRole: 'cyclist' | 'owner' | 'admin' | null;
 }
@@ -103,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string) => {
+  const signUp = async (email: string, password: string, fullName: string, role: 'cyclist' | 'owner' | 'admin') => {
     try {
       const redirectUrl = `${window.location.origin}/`;
       
@@ -114,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           emailRedirectTo: redirectUrl,
           data: {
             full_name: fullName,
+            role: role,
           },
         },
       });

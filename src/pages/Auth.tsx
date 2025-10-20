@@ -18,6 +18,9 @@ const signupSchema = z.object({
   email: z.string().email('Email invalide'),
   password: z.string().min(6, 'Le mot de passe doit contenir au moins 6 caractères'),
   confirmPassword: z.string(),
+  role: z.enum(['cyclist', 'owner'], {
+    required_error: 'Veuillez sélectionner un type de compte',
+  }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Les mots de passe ne correspondent pas",
   path: ["confirmPassword"],
@@ -39,6 +42,7 @@ const Auth = () => {
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupConfirmPassword, setSignupConfirmPassword] = useState('');
+  const [signupRole, setSignupRole] = useState<'cyclist' | 'owner'>('cyclist');
 
   // Redirect if already logged in
   useEffect(() => {
@@ -89,12 +93,14 @@ const Auth = () => {
         email: signupEmail,
         password: signupPassword,
         confirmPassword: signupConfirmPassword,
+        role: signupRole,
       });
 
       const { error } = await signUp(
         validated.email,
         validated.password,
-        validated.fullName
+        validated.fullName,
+        validated.role
       );
 
       if (!error) {
@@ -174,6 +180,30 @@ const Auth = () => {
             <TabsContent value="signup">
               <form onSubmit={handleSignup} className="space-y-4">
                 <div className="space-y-2">
+                  <Label htmlFor="signup-role">Type de compte</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant={signupRole === 'cyclist' ? 'default' : 'outline'}
+                      className="w-full"
+                      onClick={() => setSignupRole('cyclist')}
+                    >
+                      Cycliste
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={signupRole === 'owner' ? 'default' : 'outline'}
+                      className="w-full"
+                      onClick={() => setSignupRole('owner')}
+                    >
+                      Propriétaire
+                    </Button>
+                  </div>
+                  {errors.role && (
+                    <p className="text-sm text-destructive">{errors.role}</p>
+                  )}
+                </div>
+                <div className="space-y-2">
                   <Label htmlFor="signup-name">Nom complet</Label>
                   <Input
                     id="signup-name"
@@ -233,6 +263,16 @@ const Auth = () => {
               </form>
             </TabsContent>
           </Tabs>
+
+          <div className="mt-6 text-center">
+            <Button
+              variant="link"
+              className="text-xs text-muted-foreground hover:text-bike-orange"
+              onClick={() => navigate('/auth/admin')}
+            >
+              Accès administrateur
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>
