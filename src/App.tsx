@@ -8,6 +8,8 @@ import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 import AuthAdmin from "./pages/AuthAdmin";
 import Reservations from "./pages/Reservations";
+import AdminCommissions from "./pages/AdminCommissions";
+import OwnerCommissions from "./pages/OwnerCommissions";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -24,6 +26,8 @@ const App = () => (
             <Route path="/auth" element={<Auth />} />
             <Route path="/auth/admin" element={<AuthAdmin />} />
             <Route path="/reservations" element={<Reservations />} />
+            <Route path="/admin/commissions" element={<AdminCommissions />} />
+            <Route path="/owner/commissions" element={<OwnerCommissions />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

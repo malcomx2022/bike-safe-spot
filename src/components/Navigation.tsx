@@ -32,14 +32,14 @@ const Navigation = ({ userType }: NavigationProps) => {
     ],
     owner: [
       { icon: BuildingStorefrontIcon, label: "Mes espaces", id: "spaces", path: "/" },
-      { icon: BanknotesIcon, label: "Revenus", id: "earnings", path: "/earnings" },
+      { icon: BanknotesIcon, label: "Revenus", id: "earnings", path: "/owner/commissions" },
       { icon: ShieldCheckIcon, label: "Sécurité", id: "security", path: "/security" },
     ],
     admin: [
       { icon: CogIcon, label: "Dashboard", id: "dashboard", path: "/" },
       { icon: UserIcon, label: "Utilisateurs", id: "users", path: "/users" },
       { icon: BuildingStorefrontIcon, label: "Commerces", id: "businesses", path: "/businesses" },
-      { icon: BanknotesIcon, label: "Finances", id: "finances", path: "/finances" },
+      { icon: BanknotesIcon, label: "Commissions", id: "commissions", path: "/admin/commissions" },
     ]
   };
 
