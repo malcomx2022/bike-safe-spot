@@ -1,5 +1,3 @@
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import Navigation from "@/components/Navigation";
 import HeroHome from "@/components/home/HeroHome";
@@ -10,13 +8,6 @@ import MapSection from "@/components/MapSection";
 
 const Index = () => {
   const { user, loading, userRole } = useAuth();
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    if (!loading && !user) {
-      navigate('/auth');
-    }
-  }, [user, loading, navigate]);
 
   if (loading) {
     return (
@@ -29,11 +20,10 @@ const Index = () => {
     );
   }
 
-  if (!user) {
-    return null;
-  }
-
-  const userType = userRole === 'admin' ? 'admin' : userRole === 'owner' ? 'owner' : 'user';
+  // Déterminer le type d'utilisateur (par défaut 'user' si non connecté)
+  const userType = user 
+    ? (userRole === 'admin' ? 'admin' : userRole === 'owner' ? 'owner' : 'user')
+    : 'user';
 
   return (
     <div className="min-h-screen bg-background">

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
 import Map from "./Map";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +15,8 @@ interface MapSectionProps {
 
 const MapSection = ({ userType }: MapSectionProps) => {
   const { concierges, loading } = useConcierges();
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const [selectedConcierge, setSelectedConcierge] = useState<string | null>(null);
 
   const selectedConciergeData = concierges.find(c => c.id === selectedConcierge);
@@ -121,10 +125,17 @@ const MapSection = ({ userType }: MapSectionProps) => {
                   </div>
 
                   {userType === 'user' && (
-                    <Button className="w-full mt-4" onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedConcierge(concierge.id);
-                    }}>
+                    <Button 
+                      className="w-full mt-4" 
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!user) {
+                          navigate('/auth');
+                        } else {
+                          setSelectedConcierge(concierge.id);
+                        }
+                      }}
+                    >
                       Réserver
                     </Button>
                   )}

@@ -80,21 +80,40 @@ const Navigation = ({ userType }: NavigationProps) => {
 
           {/* User Info & Logout */}
           <div className="hidden md:flex items-center space-x-4">
-            <div className="flex items-center space-x-2 text-sm">
-              <span className="text-muted-foreground">Mode:</span>
-              <span className="font-medium text-foreground">{userTypeLabels[userType]}</span>
-            </div>
-            <div className="h-6 w-px bg-border"></div>
-            <span className="text-sm text-muted-foreground">{user?.email}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={signOut}
-              className="flex items-center space-x-2"
-            >
-              <ArrowRightOnRectangleIcon className="w-4 h-4" />
-              <span>Déconnexion</span>
-            </Button>
+            {user ? (
+              <>
+                <div className="flex items-center space-x-2 text-sm">
+                  <span className="text-muted-foreground">Mode:</span>
+                  <span className="font-medium text-foreground">{userTypeLabels[userType]}</span>
+                </div>
+                <div className="h-6 w-px bg-border"></div>
+                <span className="text-sm text-muted-foreground">{user?.email}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={signOut}
+                  className="flex items-center space-x-2"
+                >
+                  <ArrowRightOnRectangleIcon className="w-4 h-4" />
+                  <span>Déconnexion</span>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  onClick={() => navigate('/auth')}
+                >
+                  Connexion
+                </Button>
+                <Button
+                  onClick={() => navigate('/auth')}
+                  className="bg-bike-green hover:bg-bike-green/90"
+                >
+                  Inscription
+                </Button>
+              </>
+            )}
           </div>
 
           {/* Mobile menu button */}
@@ -135,22 +154,48 @@ const Navigation = ({ userType }: NavigationProps) => {
             
             {/* Mobile User Info */}
             <div className="pt-4 border-t border-border mt-4">
-              <div className="px-3 pb-2">
-                <p className="text-sm text-muted-foreground">Mode actuel</p>
-                <p className="font-medium">{userTypeLabels[userType]}</p>
-                <p className="text-sm text-muted-foreground mt-2">{user?.email}</p>
-              </div>
-              <Button
-                variant="ghost"
-                className="w-full justify-start text-destructive"
-                onClick={() => {
-                  signOut();
-                  setIsMobileMenuOpen(false);
-                }}
-              >
-                <ArrowRightOnRectangleIcon className="w-4 h-4 mr-2" />
-                Déconnexion
-              </Button>
+              {user ? (
+                <>
+                  <div className="px-3 pb-2">
+                    <p className="text-sm text-muted-foreground">Mode actuel</p>
+                    <p className="font-medium">{userTypeLabels[userType]}</p>
+                    <p className="text-sm text-muted-foreground mt-2">{user?.email}</p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    className="w-full justify-start text-destructive"
+                    onClick={() => {
+                      signOut();
+                      setIsMobileMenuOpen(false);
+                    }}
+                  >
+                    <ArrowRightOnRectangleIcon className="w-4 h-4 mr-2" />
+                    Déconnexion
+                  </Button>
+                </>
+              ) : (
+                <div className="space-y-2 px-2">
+                  <Button
+                    variant="ghost"
+                    className="w-full justify-start"
+                    onClick={() => {
+                      navigate('/auth');
+                      setIsMobileMenuOpen(false);
+                    }}
+                  >
+                    Connexion
+                  </Button>
+                  <Button
+                    className="w-full bg-bike-green hover:bg-bike-green/90"
+                    onClick={() => {
+                      navigate('/auth');
+                      setIsMobileMenuOpen(false);
+                    }}
+                  >
+                    Inscription
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </div>
