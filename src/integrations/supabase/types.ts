@@ -14,16 +14,182 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      concierge_services: {
+        Row: {
+          address: string
+          amenities: string[] | null
+          capacity: number
+          city: string
+          created_at: string
+          daily_rate: number
+          description: string | null
+          hourly_rate: number
+          id: string
+          images: string[] | null
+          is_active: boolean
+          latitude: number | null
+          longitude: number | null
+          name: string
+          owner_id: string
+          postal_code: string
+          updated_at: string
+        }
+        Insert: {
+          address: string
+          amenities?: string[] | null
+          capacity?: number
+          city: string
+          created_at?: string
+          daily_rate: number
+          description?: string | null
+          hourly_rate: number
+          id?: string
+          images?: string[] | null
+          is_active?: boolean
+          latitude?: number | null
+          longitude?: number | null
+          name: string
+          owner_id: string
+          postal_code: string
+          updated_at?: string
+        }
+        Update: {
+          address?: string
+          amenities?: string[] | null
+          capacity?: number
+          city?: string
+          created_at?: string
+          daily_rate?: number
+          description?: string | null
+          hourly_rate?: number
+          id?: string
+          images?: string[] | null
+          is_active?: boolean
+          latitude?: number | null
+          longitude?: number | null
+          name?: string
+          owner_id?: string
+          postal_code?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          email: string
+          full_name: string | null
+          id: string
+          phone: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          email: string
+          full_name?: string | null
+          id: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          full_name?: string | null
+          id?: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      reservations: {
+        Row: {
+          concierge_id: string
+          created_at: string
+          cyclist_id: string
+          end_date: string
+          id: string
+          payment_intent_id: string | null
+          payment_status: string
+          special_requests: string | null
+          start_date: string
+          status: string
+          total_amount: number
+          updated_at: string
+        }
+        Insert: {
+          concierge_id: string
+          created_at?: string
+          cyclist_id: string
+          end_date: string
+          id?: string
+          payment_intent_id?: string | null
+          payment_status?: string
+          special_requests?: string | null
+          start_date: string
+          status?: string
+          total_amount: number
+          updated_at?: string
+        }
+        Update: {
+          concierge_id?: string
+          created_at?: string
+          cyclist_id?: string
+          end_date?: string
+          id?: string
+          payment_intent_id?: string | null
+          payment_status?: string
+          special_requests?: string | null
+          start_date?: string
+          status?: string
+          total_amount?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reservations_concierge_id_fkey"
+            columns: ["concierge_id"]
+            isOneToOne: false
+            referencedRelation: "concierge_services"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "cyclist" | "owner" | "admin"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +316,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["cyclist", "owner", "admin"],
+    },
   },
 } as const
