@@ -33,7 +33,7 @@ const Navigation = ({ userType }: NavigationProps) => {
     owner: [
       { icon: BuildingStorefrontIcon, label: "Mes espaces", id: "spaces", path: "/" },
       { icon: BanknotesIcon, label: "Revenus", id: "earnings", path: "/owner/commissions" },
-      { icon: ShieldCheckIcon, label: "Sécurité", id: "security", path: "/security" },
+      { icon: ShieldCheckIcon, label: "Validation", id: "validation", path: "/owner/validation" },
     ],
     admin: [
       { icon: CogIcon, label: "Dashboard", id: "dashboard", path: "/" },

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { Calendar, MapPin, Euro, Clock, AlertCircle } from 'lucide-react';
+import { Calendar, MapPin, Euro, Clock, AlertCircle, QrCode } from 'lucide-react';
 
 export default function Reservations() {
   const { user, loading: authLoading, userRole } = useAuth();
@@ -144,12 +144,30 @@ export default function Reservations() {
                   {reservation.status === 'pending' && (
                     <div className="flex gap-2 pt-2">
                       <Button
+                        variant="outline"
+                        onClick={() => navigate(`/reservation/${reservation.id}/qr`)}
+                        className="flex items-center gap-2"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        Voir QR Code
+                      </Button>
+                      <Button
                         variant="destructive"
                         onClick={() => cancelReservation(reservation.id)}
                       >
                         Annuler la réservation
                       </Button>
                     </div>
+                  )}
+                  {reservation.status === 'confirmed' && (
+                    <Button
+                      variant="outline"
+                      onClick={() => navigate(`/reservation/${reservation.id}/qr`)}
+                      className="flex items-center gap-2"
+                    >
+                      <QrCode className="w-4 h-4" />
+                      Voir QR Code
+                    </Button>
                   )}
                 </CardContent>
               </Card>

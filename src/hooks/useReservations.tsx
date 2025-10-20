@@ -85,6 +85,22 @@ export function useReservations() {
 
       if (error) throw error;
 
+      // Create validation code for the reservation
+      try {
+        const pinCode = Math.floor(1000 + Math.random() * 9000).toString();
+        const qrCode = `BIKE-${reservation.id}-${pinCode}-${Date.now()}`;
+
+        await supabase
+          .from('validation_codes')
+          .insert({
+            reservation_id: reservation.id,
+            qr_code: qrCode,
+            pin_code: pinCode,
+          });
+      } catch (validationError) {
+        console.error('Error creating validation code:', validationError);
+      }
+
       toast({
         title: "Réservation créée",
         description: "Votre réservation a été enregistrée avec succès",
