@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { 
@@ -9,16 +10,17 @@ import {
   Bars3Icon,
   XMarkIcon,
   BanknotesIcon,
-  ShieldCheckIcon
+  ShieldCheckIcon,
+  ArrowRightOnRectangleIcon
 } from "@heroicons/react/24/outline";
 
 interface NavigationProps {
   userType: 'user' | 'owner' | 'admin';
-  onUserTypeChange: (type: 'user' | 'owner' | 'admin') => void;
 }
 
-const Navigation = ({ userType, onUserTypeChange }: NavigationProps) => {
+const Navigation = ({ userType }: NavigationProps) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const { user, signOut } = useAuth();
 
   const menuItems = {
     user: [
@@ -73,25 +75,23 @@ const Navigation = ({ userType, onUserTypeChange }: NavigationProps) => {
             ))}
           </div>
 
-          {/* User Type Switcher */}
-          <div className="hidden md:flex items-center space-x-2">
-            <span className="text-sm text-muted-foreground">Mode:</span>
-            <div className="flex bg-muted rounded-lg p-1">
-              {(Object.keys(userTypeLabels) as Array<keyof typeof userTypeLabels>).map((type) => (
-                <Button
-                  key={type}
-                  variant={userType === type ? "default" : "ghost"}
-                  size="sm"
-                  onClick={() => onUserTypeChange(type)}
-                  className={cn(
-                    "text-xs",
-                    userType === type && "bg-primary text-primary-foreground shadow-sm"
-                  )}
-                >
-                  {userTypeLabels[type]}
-                </Button>
-              ))}
+          {/* User Info & Logout */}
+          <div className="hidden md:flex items-center space-x-4">
+            <div className="flex items-center space-x-2 text-sm">
+              <span className="text-muted-foreground">Mode:</span>
+              <span className="font-medium text-foreground">{userTypeLabels[userType]}</span>
             </div>
+            <div className="h-6 w-px bg-border"></div>
+            <span className="text-sm text-muted-foreground">{user?.email}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={signOut}
+              className="flex items-center space-x-2"
+            >
+              <ArrowRightOnRectangleIcon className="w-4 h-4" />
+              <span>Déconnexion</span>
+            </Button>
           </div>
 
           {/* Mobile menu button */}
@@ -126,22 +126,24 @@ const Navigation = ({ userType, onUserTypeChange }: NavigationProps) => {
               </Button>
             ))}
             
-            {/* Mobile User Type Switcher */}
+            {/* Mobile User Info */}
             <div className="pt-4 border-t border-border mt-4">
-              <p className="text-sm text-muted-foreground px-3 pb-2">Changer de mode:</p>
-              {(Object.keys(userTypeLabels) as Array<keyof typeof userTypeLabels>).map((type) => (
-                <Button
-                  key={type}
-                  variant={userType === type ? "default" : "ghost"}
-                  className="w-full justify-start mb-1"
-                  onClick={() => {
-                    onUserTypeChange(type);
-                    setIsMobileMenuOpen(false);
-                  }}
-                >
-                  {userTypeLabels[type]}
-                </Button>
-              ))}
+              <div className="px-3 pb-2">
+                <p className="text-sm text-muted-foreground">Mode actuel</p>
+                <p className="font-medium">{userTypeLabels[userType]}</p>
+                <p className="text-sm text-muted-foreground mt-2">{user?.email}</p>
+              </div>
+              <Button
+                variant="ghost"
+                className="w-full justify-start text-destructive"
+                onClick={() => {
+                  signOut();
+                  setIsMobileMenuOpen(false);
+                }}
+              >
+                <ArrowRightOnRectangleIcon className="w-4 h-4 mr-2" />
+                Déconnexion
+              </Button>
             </div>
           </div>
         </div>
