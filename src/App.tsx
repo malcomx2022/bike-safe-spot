@@ -10,6 +10,7 @@ import AuthAdmin from "./pages/AuthAdmin";
 import Reservations from "./pages/Reservations";
 import ReservationQRCode from "./pages/ReservationQRCode";
 import AdminCommissions from "./pages/AdminCommissions";
+import AdminPayouts from "./pages/AdminPayouts";
 import OwnerCommissions from "./pages/OwnerCommissions";
 import OwnerValidation from "./pages/OwnerValidation";
 import NotFound from "./pages/NotFound";
@@ -30,6 +31,7 @@ const App = () => (
             <Route path="/reservations" element={<Reservations />} />
             <Route path="/reservation/:id/qr" element={<ReservationQRCode />} />
             <Route path="/admin/commissions" element={<AdminCommissions />} />
+            <Route path="/admin/payouts" element={<AdminPayouts />} />
             <Route path="/owner/commissions" element={<OwnerCommissions />} />
             <Route path="/owner/validation" element={<OwnerValidation />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
