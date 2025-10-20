@@ -6,11 +6,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Loader2, Edit, MapPin, Users, DollarSign, Calendar, CheckCircle, Clock } from 'lucide-react';
+import { Loader2, Edit, MapPin, Users, DollarSign, Calendar, CheckCircle, Clock, AlertCircle, XCircle } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import CapacityManager from '@/components/CapacityManager';
 
 interface ConciergeDetail {
   id: string;
@@ -20,6 +21,8 @@ interface ConciergeDetail {
   postal_code: string;
   description: string | null;
   capacity: number;
+  available_capacity: number;
+  approval_status: string;
   hourly_rate: number;
   daily_rate: number;
   amenities: string[] | null;
@@ -133,6 +136,19 @@ export default function OwnerConciergeDetail() {
     return <Badge variant={variant}>{label}</Badge>;
   };
 
+  const getApprovalBadge = (status: string) => {
+    switch (status) {
+      case 'pending':
+        return <Badge variant="secondary" className="flex items-center gap-1"><Clock className="w-3 h-3" />En attente</Badge>;
+      case 'approved':
+        return <Badge variant="default" className="flex items-center gap-1"><CheckCircle className="w-3 h-3" />Approuvée</Badge>;
+      case 'rejected':
+        return <Badge variant="destructive" className="flex items-center gap-1"><XCircle className="w-3 h-3" />Rejetée</Badge>;
+      default:
+        return null;
+    }
+  };
+
   const ReservationCard = ({ reservation }: { reservation: Reservation }) => (
     <div className="border rounded-lg p-4">
       <div className="flex justify-between items-start mb-3">
@@ -185,7 +201,8 @@ export default function OwnerConciergeDetail() {
                       {concierge.address}, {concierge.postal_code} {concierge.city}
                     </CardDescription>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 flex-col items-end">
+                    {getApprovalBadge(concierge.approval_status)}
                     <Badge variant={concierge.is_active ? "default" : "secondary"}>
                       {concierge.is_active ? "Active" : "Inactive"}
                     </Badge>
@@ -286,6 +303,15 @@ export default function OwnerConciergeDetail() {
           </div>
 
           <div className="space-y-6">
+            {concierge.approval_status === 'approved' && (
+              <CapacityManager
+                conciergeId={concierge.id}
+                currentCapacity={concierge.capacity}
+                availableCapacity={concierge.available_capacity}
+                onUpdate={fetchConciergeAndReservations}
+              />
+            )}
+
             <Card>
               <CardHeader>
                 <CardTitle>Statistiques</CardTitle>

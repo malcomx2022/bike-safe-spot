@@ -14,6 +14,44 @@ export type Database = {
   }
   public: {
     Tables: {
+      capacity_audit_log: {
+        Row: {
+          changed_by: string
+          concierge_id: string
+          created_at: string
+          id: string
+          new_capacity: number
+          old_capacity: number
+          reason: string | null
+        }
+        Insert: {
+          changed_by: string
+          concierge_id: string
+          created_at?: string
+          id?: string
+          new_capacity: number
+          old_capacity: number
+          reason?: string | null
+        }
+        Update: {
+          changed_by?: string
+          concierge_id?: string
+          created_at?: string
+          id?: string
+          new_capacity?: number
+          old_capacity?: number
+          reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "capacity_audit_log_concierge_id_fkey"
+            columns: ["concierge_id"]
+            isOneToOne: false
+            referencedRelation: "concierge_services"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       commission_settings: {
         Row: {
           commission_rate: number
@@ -95,6 +133,10 @@ export type Database = {
         Row: {
           address: string
           amenities: string[] | null
+          approval_status: string | null
+          approved_at: string | null
+          approved_by: string | null
+          available_capacity: number
           capacity: number
           city: string
           created_at: string
@@ -109,11 +151,16 @@ export type Database = {
           name: string
           owner_id: string
           postal_code: string
+          rejection_reason: string | null
           updated_at: string
         }
         Insert: {
           address: string
           amenities?: string[] | null
+          approval_status?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          available_capacity?: number
           capacity?: number
           city: string
           created_at?: string
@@ -128,11 +175,16 @@ export type Database = {
           name: string
           owner_id: string
           postal_code: string
+          rejection_reason?: string | null
           updated_at?: string
         }
         Update: {
           address?: string
           amenities?: string[] | null
+          approval_status?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          available_capacity?: number
           capacity?: number
           city?: string
           created_at?: string
@@ -147,6 +199,7 @@ export type Database = {
           name?: string
           owner_id?: string
           postal_code?: string
+          rejection_reason?: string | null
           updated_at?: string
         }
         Relationships: []

@@ -12,6 +12,7 @@ import ReservationQRCode from "./pages/ReservationQRCode";
 import ReviewPage from "./pages/ReviewPage";
 import AdminCommissions from "./pages/AdminCommissions";
 import AdminPayouts from "./pages/AdminPayouts";
+import AdminConcierges from "./pages/AdminConcierges";
 import OwnerCommissions from "./pages/OwnerCommissions";
 import OwnerValidation from "./pages/OwnerValidation";
 import OwnerConcierges from "./pages/OwnerConcierges";
@@ -35,8 +36,9 @@ const App = () => (
             <Route path="/reservations" element={<Reservations />} />
             <Route path="/reservation/:id/qr" element={<ReservationQRCode />} />
             <Route path="/reservation/:reservationId/review" element={<ReviewPage />} />
-            <Route path="/admin/commissions" element={<AdminCommissions />} />
-            <Route path="/admin/payouts" element={<AdminPayouts />} />
+          <Route path="/admin/commissions" element={<AdminCommissions />} />
+          <Route path="/admin/payouts" element={<AdminPayouts />} />
+          <Route path="/admin/concierges" element={<AdminConcierges />} />
             <Route path="/owner/commissions" element={<OwnerCommissions />} />
             <Route path="/owner/validation" element={<OwnerValidation />} />
             <Route path="/owner/concierges" element={<OwnerConcierges />} />

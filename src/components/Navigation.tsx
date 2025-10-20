@@ -36,9 +36,8 @@ const Navigation = ({ userType }: NavigationProps) => {
       { icon: ShieldCheckIcon, label: "Validation", id: "validation", path: "/owner/validation" },
     ],
     admin: [
-      { icon: CogIcon, label: "Dashboard", id: "dashboard", path: "/" },
-      { icon: UserIcon, label: "Utilisateurs", id: "users", path: "/users" },
-      { icon: BuildingStorefrontIcon, label: "Commerces", id: "businesses", path: "/businesses" },
+      { icon: BuildingStorefrontIcon, label: "Conciergeries", id: "concierges", path: "/admin/concierges" },
+      { icon: BanknotesIcon, label: "Commissions", id: "commissions", path: "/admin/commissions" },
       { icon: BanknotesIcon, label: "Reversements", id: "payouts", path: "/admin/payouts" },
     ]
   };
