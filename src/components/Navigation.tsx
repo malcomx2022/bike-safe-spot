@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,23 +22,24 @@ interface NavigationProps {
 const Navigation = ({ userType }: NavigationProps) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { user, signOut } = useAuth();
+  const navigate = useNavigate();
 
   const menuItems = {
     user: [
-      { icon: MapIcon, label: "Carte des conciergeries", id: "map" },
-      { icon: UserIcon, label: "Mes réservations", id: "bookings" },
-      { icon: BanknotesIcon, label: "Paiements", id: "payments" },
+      { icon: MapIcon, label: "Carte des conciergeries", id: "map", path: "/" },
+      { icon: UserIcon, label: "Mes réservations", id: "bookings", path: "/reservations" },
+      { icon: BanknotesIcon, label: "Paiements", id: "payments", path: "/payments" },
     ],
     owner: [
-      { icon: BuildingStorefrontIcon, label: "Mes espaces", id: "spaces" },
-      { icon: BanknotesIcon, label: "Revenus", id: "earnings" },
-      { icon: ShieldCheckIcon, label: "Sécurité", id: "security" },
+      { icon: BuildingStorefrontIcon, label: "Mes espaces", id: "spaces", path: "/" },
+      { icon: BanknotesIcon, label: "Revenus", id: "earnings", path: "/earnings" },
+      { icon: ShieldCheckIcon, label: "Sécurité", id: "security", path: "/security" },
     ],
     admin: [
-      { icon: CogIcon, label: "Dashboard", id: "dashboard" },
-      { icon: UserIcon, label: "Utilisateurs", id: "users" },
-      { icon: BuildingStorefrontIcon, label: "Commerces", id: "businesses" },
-      { icon: BanknotesIcon, label: "Finances", id: "finances" },
+      { icon: CogIcon, label: "Dashboard", id: "dashboard", path: "/" },
+      { icon: UserIcon, label: "Utilisateurs", id: "users", path: "/users" },
+      { icon: BuildingStorefrontIcon, label: "Commerces", id: "businesses", path: "/businesses" },
+      { icon: BanknotesIcon, label: "Finances", id: "finances", path: "/finances" },
     ]
   };
 
@@ -68,6 +70,7 @@ const Navigation = ({ userType }: NavigationProps) => {
                 key={item.id}
                 variant="ghost" 
                 className="flex items-center space-x-2"
+                onClick={() => navigate(item.path)}
               >
                 <item.icon className="w-4 h-4" />
                 <span>{item.label}</span>
@@ -120,6 +123,10 @@ const Navigation = ({ userType }: NavigationProps) => {
                 key={item.id}
                 variant="ghost" 
                 className="w-full justify-start flex items-center space-x-2"
+                onClick={() => {
+                  navigate(item.path);
+                  setIsMobileMenuOpen(false);
+                }}
               >
                 <item.icon className="w-4 h-4" />
                 <span>{item.label}</span>
