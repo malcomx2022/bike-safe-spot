@@ -31,7 +31,7 @@ const Navigation = ({ userType }: NavigationProps) => {
       { icon: BanknotesIcon, label: "Paiements", id: "payments", path: "/payments" },
     ],
     owner: [
-      { icon: BuildingStorefrontIcon, label: "Mes espaces", id: "spaces", path: "/" },
+      { icon: BuildingStorefrontIcon, label: "Mes conciergeries", id: "concierges", path: "/owner/concierges" },
       { icon: BanknotesIcon, label: "Revenus", id: "earnings", path: "/owner/commissions" },
       { icon: ShieldCheckIcon, label: "Validation", id: "validation", path: "/owner/validation" },
     ],

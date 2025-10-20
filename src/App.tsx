@@ -13,6 +13,9 @@ import AdminCommissions from "./pages/AdminCommissions";
 import AdminPayouts from "./pages/AdminPayouts";
 import OwnerCommissions from "./pages/OwnerCommissions";
 import OwnerValidation from "./pages/OwnerValidation";
+import OwnerConcierges from "./pages/OwnerConcierges";
+import OwnerConciergeForm from "./pages/OwnerConciergeForm";
+import OwnerConciergeDetail from "./pages/OwnerConciergeDetail";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -34,6 +37,10 @@ const App = () => (
             <Route path="/admin/payouts" element={<AdminPayouts />} />
             <Route path="/owner/commissions" element={<OwnerCommissions />} />
             <Route path="/owner/validation" element={<OwnerValidation />} />
+            <Route path="/owner/concierges" element={<OwnerConcierges />} />
+            <Route path="/owner/concierge/new" element={<OwnerConciergeForm />} />
+            <Route path="/owner/concierge/:id" element={<OwnerConciergeDetail />} />
+            <Route path="/owner/concierge/:id/edit" element={<OwnerConciergeForm />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>
