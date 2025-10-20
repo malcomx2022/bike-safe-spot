@@ -252,11 +252,59 @@ export type Database = {
         }
         Relationships: []
       }
+      validation_codes: {
+        Row: {
+          created_at: string
+          id: string
+          is_validated: boolean
+          pin_code: string
+          qr_code: string
+          reservation_id: string
+          updated_at: string
+          validated_at: string | null
+          validated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_validated?: boolean
+          pin_code: string
+          qr_code: string
+          reservation_id: string
+          updated_at?: string
+          validated_at?: string | null
+          validated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_validated?: boolean
+          pin_code?: string
+          qr_code?: string
+          reservation_id?: string
+          updated_at?: string
+          validated_at?: string | null
+          validated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "validation_codes_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: true
+            referencedRelation: "reservations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      generate_pin_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
