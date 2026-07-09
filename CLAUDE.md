@@ -26,6 +26,7 @@ npm run dev        # http://localhost:8080
 npm run build      # build de prod (tsc implicite via vite)
 npx tsc --noEmit   # typecheck
 npm run lint       # eslint
+npm run test:e2e   # tests e2e Playwright (nécessite API + preview lancés ; e2e/)
 ```
 
 ### Backend (`server/`)
@@ -41,8 +42,9 @@ npx tsc --noEmit          # typecheck backend
 npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)
 ```
 
-CI : `.github/workflows/ci.yml` lance, sur chaque PR, le typecheck+build front et le
-typecheck+tests back (avec un PostgreSQL de service).
+CI : `.github/workflows/ci.yml` lance, sur chaque PR, le typecheck+build front, le
+typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwright**
+(API + preview lancés dans le job).
 
 ## Architecture & conventions
 
