@@ -53,7 +53,7 @@ npm run dev               # http://localhost:8080
 | Workflow | Rôle | Points d'API |
 |----------|------|--------------|
 | Authentification & rôles (inscription, connexion, refresh, session) | tous | `/api/auth/*` |
-| Découverte / carte des conciergeries + avis | cycliste | `/api/concierges`, `/api/reviews` |
+| Découverte : carte, recherche, filtres (prix/capacité/équipements), tri (prix/distance), géolocalisation + avis | cycliste | `/api/concierges`, `/api/reviews` |
 | CRUD conciergerie + gestion de capacité (+ audit log) | owner | `/api/concierges/*` |
 | Workflow d'approbation (pending → approved/rejected) | admin | `/api/concierges/:id/approve\|reject` |
 | Réservation (prix calculé serveur) + QR/PIN | cycliste | `/api/reservations`, `/api/validation` |
@@ -68,15 +68,18 @@ npm run dev               # http://localhost:8080
 | Service | Usage | État |
 |---------|-------|------|
 | **PostgreSQL** | Base de données | ✅ requis (self-hosted) |
-| **Mapbox GL JS** | Carte interactive (token public saisi dans l'UI) | ✅ intégré |
-| **Mapbox Geocoding API** | Autocomplétion d'adresse, tri par distance | ⏳ prévu |
+| **Mapbox GL JS** | Carte interactive (token via `VITE_MAPBOX_TOKEN`, repli saisie manuelle) | ✅ intégré |
+| **Mapbox Geocoding API** | Autocomplétion d'adresse → point de référence pour le tri distance | ✅ intégré (token requis) |
 | **Stripe** | Paiements (Payment Intents + Elements + webhook) | ✅ intégré (mode réel si clés, sinon mock) |
 | **Resend** (email) | Reçus & confirmations automatiques | ✅ intégré (mode réel si clé, sinon log) |
 | **Mobile Money** | Paiement alternatif hors Stripe | ⏳ prévu |
 | Génération **PDF** (pdfkit) | Reçus (bordereaux de reversement à venir) | ✅ reçus |
 
 Aucune clé secrète tierce n'est requise pour lancer l'application en local : la
-carte demande un token Mapbox public côté client, et le paiement est simulé.
+carte utilise `VITE_MAPBOX_TOKEN` (ou une saisie manuelle), et le paiement est simulé.
+Sans token Mapbox, la recherche texte, les filtres, le tri et la géolocalisation
+fonctionnent quand même (seuls la carte interactive et l'autocomplétion d'adresse
+nécessitent le token).
 
 ## Sécurité (corrigée lors de la migration)
 - Pas d'escalade de privilèges : le rôle ne provient jamais du client ; `admin`

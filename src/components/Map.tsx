@@ -16,13 +16,18 @@ interface MapProps {
   }>;
   onMarkerClick?: (id: number) => void;
   selectedId?: number | null;
+  userLocation?: { lat: number; lng: number } | null;
 }
 
-const Map = ({ concierges, onMarkerClick, selectedId }: MapProps) => {
+const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) => {
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
   const markers = useRef<mapboxgl.Marker[]>([]);
-  const [mapboxToken, setMapboxToken] = useState<string>('');
+  const userMarker = useRef<mapboxgl.Marker | null>(null);
+  // Token from the environment (VITE_MAPBOX_TOKEN); falls back to a manual input.
+  const [mapboxToken, setMapboxToken] = useState<string>(
+    (import.meta.env.VITE_MAPBOX_TOKEN as string | undefined) ?? '',
+  );
   const [isMapReady, setIsMapReady] = useState(false);
 
   const initializeMap = (token: string) => {
@@ -134,10 +139,30 @@ const Map = ({ concierges, onMarkerClick, selectedId }: MapProps) => {
     }
   }, [concierges, isMapReady, selectedId, onMarkerClick]);
 
+  // Show / center on the user's location when provided
+  useEffect(() => {
+    if (!map.current || !isMapReady || !userLocation) return;
+
+    userMarker.current?.remove();
+    const el = document.createElement('div');
+    el.style.width = '18px';
+    el.style.height = '18px';
+    el.style.borderRadius = '50%';
+    el.style.background = 'hsl(24, 95%, 53%)';
+    el.style.border = '3px solid white';
+    el.style.boxShadow = '0 0 0 4px hsla(24, 95%, 53%, 0.3)';
+    userMarker.current = new mapboxgl.Marker(el)
+      .setLngLat([userLocation.lng, userLocation.lat])
+      .setPopup(new mapboxgl.Popup({ offset: 20 }).setHTML('<strong>Votre position</strong>'))
+      .addTo(map.current);
+    map.current.flyTo({ center: [userLocation.lng, userLocation.lat], zoom: 13, essential: true });
+  }, [userLocation, isMapReady]);
+
   // Cleanup
   useEffect(() => {
     return () => {
       markers.current.forEach(marker => marker.remove());
+      userMarker.current?.remove();
       map.current?.remove();
     };
   }, []);
