@@ -15,6 +15,10 @@ export interface Concierge {
   images: string[] | null;
   hourly_rate: number;
   daily_rate: number;
+  weekly_rate?: number | null;
+  monthly_rate?: number | null;
+  cancellation_cutoff_hours?: number;
+  cancellation_fee_rate?: number;
   capacity: number;
   is_active: boolean;
   owner_id: string;

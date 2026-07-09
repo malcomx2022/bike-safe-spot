@@ -85,10 +85,18 @@ export function useReservations() {
 
   const cancelReservation = async (reservationId: string) => {
     try {
-      await api.cancelReservation(reservationId);
-      toast({ title: 'Réservation annulée', description: 'Votre réservation a été annulée' });
+      const result = await api.cancelReservation(reservationId);
+      const refund = Number(result?.refund_amount ?? 0);
+      const fee = Number(result?.cancellation_fee ?? 0);
+      const description =
+        refund > 0
+          ? fee > 0
+            ? `Remboursement de ${refund}€ (frais d'annulation retenus : ${fee}€).`
+            : `Remboursement intégral de ${refund}€.`
+          : 'Votre réservation a été annulée.';
+      toast({ title: 'Réservation annulée', description });
       await fetchReservations();
-      return { error: null };
+      return { data: result, error: null };
     } catch (error: any) {
       toast({
         variant: 'destructive',

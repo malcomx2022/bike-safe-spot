@@ -18,7 +18,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | P1 | Paiement Stripe + reçus + emails + remboursements | ✅ Terminé | 🔴 P0 |
 | P2 | Capacité temps réel + anti-surbooking | ✅ Anti-surbooking + SSE + blocage de créneaux | Haute |
 | P3 | Découverte : géoloc, recherche, filtres, tri | ✅ (filtre dispo temps réel restant) | Haute |
-| P4 | Uploads photos, plans tarifaires, annulation | ⏳ | Moyenne |
+| P4 | Plans tarifaires (hebdo/mensuel) + règles d'annulation ✅ ; uploads photos ⏳ | 🟡 En cours | Moyenne |
 | P5 | Reversements avancés, litiges, reporting | 🟡 | Moyenne |
 | PT | Transverse : tests, CI/CD, observabilité | ⏳ | Haute |
 
@@ -94,12 +94,12 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ## P4 — Contenu, tarification & annulation
 
-| Tâche | Détail | API externe |
-|-------|--------|-------------|
-| Upload photos conciergerie | Stockage objet | S3 / MinIO |
-| Plans tarifaires | Horaire (fait), hebdomadaire, mensuel | — |
-| Règles d'annulation | 24h gratuit puis frais, modal CGV, horodatage consentement | — |
-| Auth téléphone / OTP | Optionnel, post-MVP | Fournisseur SMS |
+| Tâche | Détail | État | API externe |
+|-------|--------|------|-------------|
+| Plans tarifaires | Horaire, journalier, **hebdomadaire**, **mensuel** (paliers choisis côté serveur ; repli automatique quand un tarif manque) | ✅ Fait | — |
+| Règles d'annulation | Délai gratuit paramétrable (`cancellation_cutoff_hours`) puis frais en % (`cancellation_fee_rate`) ; remboursement Stripe calculé serveur ; annulation possible d'une réservation confirmée | ✅ Fait | Stripe |
+| Upload photos conciergerie | Stockage objet | ⏳ À faire | S3 / MinIO |
+| Auth téléphone / OTP | Optionnel, post-MVP | ⏳ | Fournisseur SMS |
 
 ---
 

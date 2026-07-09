@@ -8,6 +8,7 @@ import { validateBody } from '../middleware/validate.js';
 import { serializeReservation } from '../serializers.js';
 import { computeOccupancy } from '../availability.js';
 import { emitAvailabilityChanged } from '../events.js';
+import { getStripe } from '../stripe.js';
 
 const router = Router();
 
@@ -18,16 +19,38 @@ const createSchema = z.object({
   special_requests: z.string().max(1000).optional().nullable(),
 });
 
+interface Rates {
+  hourly: number;
+  daily: number;
+  weekly?: number | null;
+  monthly?: number | null;
+}
+
 /**
  * Server-side price computation. The old client sent `total_amount` directly,
- * which let a user book at any price. We now derive it from the concierge's
- * rates and the booked duration.
+ * which let a user book at any price. We derive it from the concierge's rates and
+ * the booked duration, choosing the largest available pricing tier that fits and
+ * falling back to a smaller unit when a weekly/monthly rate is not set.
  */
-function computeTotal(start: Date, end: Date, hourlyRate: number, dailyRate: number): number {
+export function computeTotal(start: Date, end: Date, rates: Rates): number {
   const ms = end.getTime() - start.getTime();
   const hours = Math.max(1, Math.ceil(ms / (1000 * 60 * 60)));
-  const amount = hours >= 24 ? Math.ceil(hours / 24) * dailyRate : hours * hourlyRate;
-  return Math.round(amount * 100) / 100;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+
+  if (hours < 24) return r2(hours * rates.hourly);
+
+  const days = Math.ceil(hours / 24);
+  if (days < 7) return r2(days * rates.daily);
+
+  if (days < 30) {
+    if (rates.weekly && rates.weekly > 0) return r2(Math.ceil(days / 7) * rates.weekly);
+    return r2(days * rates.daily);
+  }
+
+  // 30+ days: prefer monthly, then weekly, then daily.
+  if (rates.monthly && rates.monthly > 0) return r2(Math.ceil(days / 30) * rates.monthly);
+  if (rates.weekly && rates.weekly > 0) return r2(Math.ceil(days / 7) * rates.weekly);
+  return r2(days * rates.daily);
 }
 
 const reservationInclude = {
@@ -103,7 +126,12 @@ router.post(
       throw new ApiError(404, 'Conciergerie indisponible');
     }
 
-    const total = computeTotal(start, end, Number(concierge.hourlyRate), Number(concierge.dailyRate));
+    const total = computeTotal(start, end, {
+      hourly: Number(concierge.hourlyRate),
+      daily: Number(concierge.dailyRate),
+      weekly: concierge.weeklyRate != null ? Number(concierge.weeklyRate) : null,
+      monthly: concierge.monthlyRate != null ? Number(concierge.monthlyRate) : null,
+    });
     const pinCode = String(Math.floor(1000 + Math.random() * 9000));
 
     // Anti-overbooking: count + create run in a serializable transaction so two
@@ -143,28 +171,73 @@ router.post(
   }),
 );
 
-// POST /api/reservations/:id/cancel — cyclist cancels their own pending reservation
+// POST /api/reservations/:id/cancel — cyclist/admin cancels; applies the concierge's
+// cancellation policy (full refund before the cutoff, fee retained after).
 router.post(
   '/:id/cancel',
   authenticate,
   asyncHandler(async (req, res) => {
-    const reservation = await prisma.reservation.findUnique({ where: { id: req.params.id } });
+    const reservation = await prisma.reservation.findUnique({
+      where: { id: req.params.id },
+      include: { concierge: true, commission: true },
+    });
     if (!reservation) throw new ApiError(404, 'Réservation introuvable');
 
     const isCyclist = reservation.cyclistId === req.user!.id;
     const isAdmin = req.user!.role === 'admin';
     if (!isCyclist && !isAdmin) throw new ApiError(403, 'Accès refusé');
-    if (isCyclist && !isAdmin && reservation.status !== 'pending') {
-      throw new ApiError(400, 'Seules les réservations en attente peuvent être annulées');
+    if (['in_progress', 'completed', 'cancelled'].includes(reservation.status)) {
+      throw new ApiError(400, 'Cette réservation ne peut plus être annulée');
     }
 
-    const updated = await prisma.reservation.update({
-      where: { id: reservation.id },
-      data: { status: 'cancelled' },
-      include: reservationInclude,
+    // Unpaid (pending) reservations cancel for free — no payment involved.
+    if (reservation.paymentStatus !== 'paid') {
+      const updated = await prisma.reservation.update({
+        where: { id: reservation.id },
+        data: { status: 'cancelled' },
+        include: reservationInclude,
+      });
+      emitAvailabilityChanged(updated.conciergeId);
+      return res.json({ ...serializeReservation(updated), refund_amount: 0, cancellation_fee: 0 });
+    }
+
+    // Paid reservation: apply the policy. Free (full refund) before the cutoff,
+    // otherwise the owner's cancellation fee rate is retained.
+    const hoursUntilStart = (reservation.startDate.getTime() - Date.now()) / 3_600_000;
+    const cutoff = reservation.concierge.cancellationCutoffHours;
+    const feeRate = hoursUntilStart >= cutoff ? 0 : Math.min(1, Number(reservation.concierge.cancellationFeeRate));
+    const total = Number(reservation.totalAmount);
+    const refundAmount = Math.round(total * (1 - feeRate) * 100) / 100;
+
+    const stripe = getStripe();
+    if (stripe && reservation.paymentIntentId && refundAmount > 0) {
+      try {
+        await stripe.refunds.create({
+          payment_intent: reservation.paymentIntentId,
+          amount: Math.round(refundAmount * 100),
+        });
+      } catch {
+        throw new ApiError(502, 'Le remboursement Stripe a échoué');
+      }
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const r = await tx.reservation.update({
+        where: { id: reservation.id },
+        data: { status: 'cancelled', paymentStatus: refundAmount > 0 ? 'refunded' : 'paid' },
+        include: reservationInclude,
+      });
+      if (refundAmount > 0 && reservation.commission && reservation.commission.status !== 'refunded') {
+        await tx.commission.update({ where: { id: reservation.commission.id }, data: { status: 'refunded' } });
+      }
+      return r;
     });
     emitAvailabilityChanged(updated.conciergeId);
-    res.json(serializeReservation(updated));
+    res.json({
+      ...serializeReservation(updated),
+      refund_amount: refundAmount,
+      cancellation_fee: Math.round((total - refundAmount) * 100) / 100,
+    });
   }),
 );
 

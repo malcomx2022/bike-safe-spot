@@ -21,6 +21,10 @@ const conciergeInput = z.object({
   longitude: z.number().optional().nullable(),
   hourly_rate: z.number().nonnegative(),
   daily_rate: z.number().nonnegative(),
+  weekly_rate: z.number().nonnegative().optional().nullable(),
+  monthly_rate: z.number().nonnegative().optional().nullable(),
+  cancellation_cutoff_hours: z.number().int().min(0).optional(),
+  cancellation_fee_rate: z.number().min(0).max(1).optional(),
   capacity: z.number().int().min(1),
   amenities: z.array(z.string()).optional(),
   images: z.array(z.string()).optional(),
@@ -37,6 +41,14 @@ function toData(body: z.infer<typeof conciergeInput>) {
     longitude: body.longitude ?? null,
     hourlyRate: body.hourly_rate,
     dailyRate: body.daily_rate,
+    weeklyRate: body.weekly_rate ?? null,
+    monthlyRate: body.monthly_rate ?? null,
+    ...(body.cancellation_cutoff_hours !== undefined
+      ? { cancellationCutoffHours: body.cancellation_cutoff_hours }
+      : {}),
+    ...(body.cancellation_fee_rate !== undefined
+      ? { cancellationFeeRate: body.cancellation_fee_rate }
+      : {}),
     capacity: body.capacity,
     amenities: body.amenities ?? [],
     images: body.images ?? [],
@@ -259,6 +271,10 @@ router.patch(
     if (b.longitude !== undefined) data.longitude = b.longitude;
     if (b.hourly_rate !== undefined) data.hourlyRate = b.hourly_rate;
     if (b.daily_rate !== undefined) data.dailyRate = b.daily_rate;
+    if (b.weekly_rate !== undefined) data.weeklyRate = b.weekly_rate;
+    if (b.monthly_rate !== undefined) data.monthlyRate = b.monthly_rate;
+    if (b.cancellation_cutoff_hours !== undefined) data.cancellationCutoffHours = b.cancellation_cutoff_hours;
+    if (b.cancellation_fee_rate !== undefined) data.cancellationFeeRate = b.cancellation_fee_rate;
     if (b.capacity !== undefined) {
       data.capacity = b.capacity;
       // Keep the open-spots pool within the new maximum.

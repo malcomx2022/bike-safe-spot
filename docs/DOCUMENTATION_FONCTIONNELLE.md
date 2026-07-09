@@ -37,7 +37,8 @@ par la plateforme (validé côté serveur).
 
 ### 3.2 Owner
 - Création et édition de sa **conciergerie** (adresse, coordonnées GPS, tarifs
-  horaire/journalier, capacité, équipements).
+  horaire/journalier et, en option, hebdomadaire/mensuel, **politique d'annulation**
+  — délai gratuit et taux de frais —, capacité, équipements).
 - Soumission à **validation** de la plateforme (statut en attente → approuvée/rejetée).
 - Gestion de la **capacité disponible** (avec journal d'audit).
 - **Blocage de créneaux** datés (maintenance, fermeture) rendant des places
@@ -71,6 +72,8 @@ par la plateforme (validé côté serveur).
 3. La réservation est créée au statut **pending** ; un **QR/PIN** est généré.
 4. Le cycliste **paie** → la réservation passe **confirmed**, une **commission** est
    enregistrée.
+5. Le cycliste peut **annuler** à tout moment avant le check-in ; le remboursement
+   (total ou partiel) suit la politique d'annulation de la conciergerie.
 
 ### 4.3 Check-in / Check-out (owner)
 1. À l'arrivée, le propriétaire valide le **PIN** ou le **QR** → réservation **in_progress**.
@@ -93,8 +96,11 @@ par la plateforme (validé côté serveur).
 
 ## 5. Règles métier
 
-- **Tarification** : facturation horaire ; au-delà de 24 h, bascule sur le tarif
-  journalier. Le montant est toujours calculé côté serveur.
+- **Tarification** : paliers dégressifs choisis par le serveur selon la durée —
+  **horaire** (< 24 h), **journalier** (< 7 j), **hebdomadaire** (< 30 j) puis **mensuel**
+  (≥ 30 j). Les tarifs hebdomadaire et mensuel sont optionnels : s'ils ne sont pas
+  renseignés, le calcul retombe sur le palier inférieur. Le montant est toujours calculé
+  côté serveur.
 - **Commission** : `taux × montant + frais fixe` (taux et frais configurables, versionnés),
   prélevée sur le montant payé ; le solde est dû au propriétaire. Chaque commission
   conserve le barème appliqué au moment du paiement.
@@ -105,17 +111,20 @@ par la plateforme (validé côté serveur).
   des **blocages** qui chevauchent le créneau demandé. La disponibilité s'affiche en
   direct (et se met à jour en temps réel) lors de la sélection des dates.
 - **Un avis par réservation**, uniquement pour les réservations terminées.
-- **Annulation** : possible par le cycliste tant que la réservation est en attente
-  (`pending`).
+- **Annulation** : le cycliste peut annuler une réservation en attente (`pending`, sans
+  frais) comme une réservation confirmée (payée). Chaque conciergerie définit un **délai
+  d'annulation gratuite** (heures avant le début) et un **taux de frais** appliqué en cas
+  d'annulation tardive ; le remboursement (total ou partiel) est calculé côté serveur et
+  émis via Stripe le cas échéant.
 - **Visibilité** : seules les conciergeries **approuvées et actives** sont publiques.
 
 ## 6. Cycles de vie (états)
 
 **Réservation** : `pending` → `confirmed` (paiement) → `in_progress` (check-in) →
-`completed` (check-out). `cancelled` possible depuis `pending`.
+`completed` (check-out). `cancelled` possible depuis `pending` ou `confirmed`.
 
-**Paiement** : `pending` → `paid` → `refunded` (remboursement par l'admin, qui annule
-aussi la réservation).
+**Paiement** : `pending` → `paid` → `refunded` (remboursement par l'admin ou lors de
+l'annulation d'une réservation payée, total ou partiel selon la politique).
 
 **Conciergerie (approbation)** : `pending` → `approved` ou `rejected`.
 
