@@ -402,10 +402,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      generate_pin_code: {
-        Args: Record<PropertyKey, never>
-        Returns: string
-      }
+      generate_pin_code: { Args: never; Returns: string }
       get_concierge_average_rating: {
         Args: { concierge_uuid: string }
         Returns: number
