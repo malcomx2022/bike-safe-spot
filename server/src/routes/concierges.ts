@@ -6,6 +6,7 @@ import { authenticate, optionalAuth } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeConcierge } from '../serializers.js';
+import { getAvailability } from '../availability.js';
 
 const router = Router();
 
@@ -113,6 +114,22 @@ router.get(
   }),
 );
 
+// GET /api/concierges/:id/availability?start=&end= — public availability for a window
+router.get(
+  '/:id/availability',
+  asyncHandler(async (req, res) => {
+    const now = new Date();
+    const start = typeof req.query.start === 'string' ? new Date(req.query.start) : now;
+    const end = typeof req.query.end === 'string' ? new Date(req.query.end) : new Date(now.getTime() + 60_000);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+      throw new ApiError(400, 'Créneau invalide');
+    }
+    const availability = await getAvailability(req.params.id, start, end);
+    if (!availability) throw new ApiError(404, 'Conciergerie introuvable');
+    res.json(availability);
+  }),
+);
+
 // POST /api/concierges — owner creates a service (starts pending)
 router.post(
   '/',
@@ -139,7 +156,7 @@ router.patch(
   authenticate,
   validateBody(conciergeInput.partial()),
   asyncHandler(async (req, res) => {
-    await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
     const b = req.body as Partial<z.infer<typeof conciergeInput>>;
     const data: Record<string, unknown> = {};
     if (b.name !== undefined) data.name = b.name;
@@ -151,7 +168,11 @@ router.patch(
     if (b.longitude !== undefined) data.longitude = b.longitude;
     if (b.hourly_rate !== undefined) data.hourlyRate = b.hourly_rate;
     if (b.daily_rate !== undefined) data.dailyRate = b.daily_rate;
-    if (b.capacity !== undefined) data.capacity = b.capacity;
+    if (b.capacity !== undefined) {
+      data.capacity = b.capacity;
+      // Keep the open-spots pool within the new maximum.
+      if (b.capacity < existing.availableCapacity) data.availableCapacity = b.capacity;
+    }
     if (b.amenities !== undefined) data.amenities = b.amenities;
     if (b.images !== undefined) data.images = b.images;
     const concierge = await prisma.conciergeService.update({ where: { id: req.params.id }, data });
@@ -217,6 +238,9 @@ router.patch(
   asyncHandler(async (req, res) => {
     const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
     const newCapacity = req.body.available_capacity as number;
+    if (newCapacity > existing.capacity) {
+      throw new ApiError(400, `La capacité disponible ne peut pas dépasser la capacité maximale (${existing.capacity})`);
+    }
 
     const concierge = await prisma.$transaction(async (tx) => {
       const updated = await tx.conciergeService.update({

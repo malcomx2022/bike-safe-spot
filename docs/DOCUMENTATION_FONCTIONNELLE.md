@@ -91,6 +91,10 @@ par la plateforme (validé côté serveur).
   le solde est dû au propriétaire.
 - **Surcoût de dépassement** : chaque heure entamée au-delà de l'heure de fin est
   facturée au tarif horaire de la conciergerie.
+- **Capacité / anti-surbooking** : une réservation est refusée si toutes les places
+  ouvertes (`available_capacity`) sont déjà occupées par des réservations actives qui
+  chevauchent le créneau demandé. La disponibilité s'affiche en direct lors de la
+  sélection des dates.
 - **Un avis par réservation**, uniquement pour les réservations terminées.
 - **Annulation** : possible par le cycliste tant que la réservation est en attente
   (`pending`).
@@ -130,8 +134,9 @@ par la plateforme (validé côté serveur).
 ## 8. Périmètre & limites actuelles
 
 - **Paiement** : simulé (intégration Stripe à venir — cf. `PLANNING.md`).
-- **Disponibilité temps réel** : la capacité ne se décrémente pas encore
-  automatiquement à la réservation (risque de surbooking à couvrir).
+- **Disponibilité temps réel** : l'anti-surbooking est en place (une réservation est
+  refusée si le créneau est complet) ; la **poussée temps réel** (mise à jour de la
+  dispo sans rechargement, via SSE/WebSocket) reste à brancher.
 - **Recherche géographique** (autocomplétion, tri par distance) : à implémenter.
 - **Uploads de photos, reçus PDF, emails** : à venir.
 - **Litiges** : interface prévue, non finalisée.

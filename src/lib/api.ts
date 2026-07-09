@@ -143,6 +143,13 @@ export const api = {
   getConcierge(id: string) {
     return request<any>(`/concierges/${id}`);
   },
+  /** Availability for a booking window: { capacity, available_capacity, booked, available }. */
+  getAvailability(conciergeId: string, start: string, end: string) {
+    return request<{ capacity: number; available_capacity: number; booked: number; available: number }>(
+      `/concierges/${conciergeId}/availability?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+      { auth: false },
+    );
+  },
   createConcierge(input: Record<string, unknown>) {
     return request<any>('/concierges', { method: 'POST', body: input });
   },

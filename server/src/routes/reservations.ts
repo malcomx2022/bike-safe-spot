@@ -6,6 +6,7 @@ import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeReservation } from '../serializers.js';
+import { countOverlapping } from '../availability.js';
 
 const router = Router();
 
@@ -104,28 +105,37 @@ router.post(
     const total = computeTotal(start, end, Number(concierge.hourlyRate), Number(concierge.dailyRate));
     const pinCode = String(Math.floor(1000 + Math.random() * 9000));
 
-    const reservation = await prisma.$transaction(async (tx) => {
-      const created = await tx.reservation.create({
-        data: {
-          cyclistId: req.user!.id,
-          conciergeId: concierge.id,
-          startDate: start,
-          endDate: end,
-          totalAmount: total,
-          specialRequests: body.special_requests ?? null,
-          status: 'pending',
-          paymentStatus: 'pending',
-        },
-      });
-      await tx.validationCode.create({
-        data: {
-          reservationId: created.id,
-          qrCode: `BIKE-${created.id}-${pinCode}-${Date.now()}`,
-          pinCode,
-        },
-      });
-      return tx.reservation.findUnique({ where: { id: created.id }, include: reservationInclude });
-    });
+    // Anti-overbooking: count + create run in a serializable transaction so two
+    // concurrent bookings for the last spot cannot both succeed.
+    const reservation = await prisma.$transaction(
+      async (tx) => {
+        const booked = await countOverlapping(concierge.id, start, end, tx);
+        if (booked >= concierge.availableCapacity) {
+          throw new ApiError(409, 'Plus de place disponible sur ce créneau');
+        }
+        const created = await tx.reservation.create({
+          data: {
+            cyclistId: req.user!.id,
+            conciergeId: concierge.id,
+            startDate: start,
+            endDate: end,
+            totalAmount: total,
+            specialRequests: body.special_requests ?? null,
+            status: 'pending',
+            paymentStatus: 'pending',
+          },
+        });
+        await tx.validationCode.create({
+          data: {
+            reservationId: created.id,
+            qrCode: `BIKE-${created.id}-${pinCode}-${Date.now()}`,
+            pinCode,
+          },
+        });
+        return tx.reservation.findUnique({ where: { id: created.id }, include: reservationInclude });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
 
     res.status(201).json(serializeReservation(reservation));
   }),

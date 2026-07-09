@@ -160,6 +160,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/concierges/:id/approve` | admin | Approuve |
 | POST | `/concierges/:id/reject` | admin | Rejette (`reason`) |
 | PATCH | `/concierges/:id/capacity` | owner(own)/admin | MAJ capacité + audit |
+| GET | `/concierges/:id/availability` | public | Disponibilité pour un créneau (`?start=&end=`) |
 
 ### Réservations
 | Méthode | Route | Auth | Description |
@@ -226,6 +227,11 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 - **Surcoût check-out** (`validation.ts`) : si `now > end_date`,
   `heures_dépassement = ceil((now−end)/1h)`, `surcoût = heures × hourly_rate`, ajouté
   à `total_amount`, statut → `completed`.
+- **Disponibilité / anti-surbooking** (`availability.ts`) : une réservation occupe une
+  place tant qu'elle est `pending`/`confirmed`/`in_progress`. `disponible =
+  available_capacity − réservations actives chevauchant [start, end)`. La création de
+  réservation refuse (`409`) si `disponible ≤ 0`, dans une transaction **sérialisable**
+  pour éviter deux réservations concurrentes sur la dernière place.
 
 ## 9. Variables d'environnement
 
