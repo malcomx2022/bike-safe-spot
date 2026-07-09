@@ -71,9 +71,9 @@ npm run dev               # http://localhost:8080
 | **Mapbox GL JS** | Carte interactive (token public saisi dans l'UI) | ✅ intégré |
 | **Mapbox Geocoding API** | Autocomplétion d'adresse, tri par distance | ⏳ prévu |
 | **Stripe** | Paiements (Payment Intents + Elements + webhook) | ✅ intégré (mode réel si clés, sinon mock) |
-| **Fournisseur email** (Resend/SMTP) | Reçus & confirmations automatiques | ⏳ prévu |
+| **Resend** (email) | Reçus & confirmations automatiques | ✅ intégré (mode réel si clé, sinon log) |
 | **Mobile Money** | Paiement alternatif hors Stripe | ⏳ prévu |
-| Génération **PDF** | Reçus / bordereaux de reversement | ⏳ prévu |
+| Génération **PDF** (pdfkit) | Reçus (bordereaux de reversement à venir) | ✅ reçus |
 
 Aucune clé secrète tierce n'est requise pour lancer l'application en local : la
 carte demande un token Mapbox public côté client, et le paiement est simulé.

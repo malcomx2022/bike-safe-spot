@@ -22,7 +22,12 @@ export const env = {
   stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? '',
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
   stripeCurrency: process.env.STRIPE_CURRENCY ?? 'eur',
+  resendApiKey: process.env.RESEND_API_KEY ?? '',
+  emailFrom: process.env.EMAIL_FROM ?? 'BikeConciergerie <onboarding@resend.dev>',
 };
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
 export const stripeEnabled = () => Boolean(env.stripeSecretKey);
+
+/** True when an email provider is configured; otherwise emails are logged (mock). */
+export const emailEnabled = () => Boolean(env.resendApiKey);
