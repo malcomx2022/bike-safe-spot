@@ -3,7 +3,12 @@ import { api, signup, auth, createApprovedConcierge, window } from './helpers.js
 
 describe('payments & authorization', () => {
   it('settles a payment (mock) and writes exactly one commission, idempotently', async () => {
-    const { concierge, owner } = await createApprovedConcierge(2);
+    const { concierge, owner, admin } = await createApprovedConcierge(2);
+    // Pin a known active commission version so the amount assertion is deterministic.
+    await api()
+      .post('/api/commission-settings')
+      .set(auth(admin.token))
+      .send({ commission_rate: 0.15, fixed_fee: 0 });
     const cyclist = await signup('cyclist');
     const created = await api()
       .post('/api/reservations')

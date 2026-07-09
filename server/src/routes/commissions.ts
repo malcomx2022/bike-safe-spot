@@ -36,6 +36,11 @@ router.post(
   authenticate,
   requireRole('admin'),
   asyncHandler(async (req, res) => {
+    const existing = await prisma.commission.findUnique({ where: { id: req.params.id } });
+    if (!existing) throw new ApiError(404, 'Commission introuvable');
+    if (existing.status === 'refunded') {
+      throw new ApiError(400, 'Une commission remboursée ne peut pas être payée');
+    }
     const commission = await prisma.commission.update({
       where: { id: req.params.id },
       data: { status: 'paid', paidAt: new Date() },
@@ -52,7 +57,7 @@ router.post(
   validateBody(z.object({ ids: z.array(z.string().uuid()).min(1) })),
   asyncHandler(async (req, res) => {
     const result = await prisma.commission.updateMany({
-      where: { id: { in: req.body.ids }, status: { not: 'paid' } },
+      where: { id: { in: req.body.ids }, status: 'pending' },
       data: { status: 'paid', paidAt: new Date() },
     });
     res.json({ updated: result.count });

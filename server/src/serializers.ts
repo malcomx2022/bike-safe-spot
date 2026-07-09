@@ -101,6 +101,7 @@ export function serializeCommission(c: any): any {
     platform_amount: num(c.platformAmount),
     owner_payout_amount: num(c.ownerPayoutAmount),
     commission_rate: num(c.commissionRate),
+    fixed_fee: num(c.fixedFee),
     status: c.status,
     paid_at: iso(c.paidAt),
     created_at: iso(c.createdAt),
@@ -114,8 +115,10 @@ export function serializeCommissionSettings(s: any) {
   return {
     id: s.id,
     commission_rate: num(s.commissionRate),
+    fixed_fee: num(s.fixedFee),
     description: s.description ?? null,
     is_active: s.isActive,
+    created_at: iso(s.createdAt),
   };
 }
 
