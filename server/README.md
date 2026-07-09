@@ -22,8 +22,8 @@ npm run prisma:generate
 # Start PostgreSQL (either docker compose, or your own instance)
 docker compose up -d          # exposes postgres on localhost:5432
 
-# Create the schema and seed baseline data (commission rate + admin account)
-npx prisma db push            # or: npm run prisma:migrate
+# Apply the versioned migrations and seed baseline data (commission rate + admin)
+npm run prisma:migrate        # dev: prisma migrate dev (creates/apply migrations)
 npm run seed
 
 npm run dev                   # http://localhost:4000
@@ -31,6 +31,14 @@ npm run dev                   # http://localhost:4000
 
 Seed admin credentials come from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`
 (defaults: `admin@bikeconciergerie.com` / `ChangeMe123!`). Change them.
+
+## Migrations
+
+The schema is versioned under `prisma/migrations/`. Use `npm run prisma:migrate`
+(`prisma migrate dev`) in development to create/apply migrations, and
+`npm run prisma:deploy` (`prisma migrate deploy`) in CI/production to apply them.
+For an existing database first provisioned with `db push`, baseline it once with
+`prisma migrate resolve --applied <migration>` before deploying.
 
 ## Tests
 

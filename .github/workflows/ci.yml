@@ -16,6 +16,8 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: Lint
+        run: npm run lint
       - name: Typecheck
         run: npx tsc --noEmit
       - name: Build
@@ -57,8 +59,8 @@ jobs:
       - run: npm ci
       - name: Generate Prisma client
         run: npx prisma generate
-      - name: Apply schema
-        run: npx prisma db push --skip-generate
+      - name: Apply migrations
+        run: npx prisma migrate deploy
       - name: Typecheck
         run: npx tsc --noEmit
       - name: Test
@@ -106,7 +108,7 @@ jobs:
         working-directory: server
         run: |
           npx prisma generate
-          npx prisma db push --skip-generate
+          npx prisma migrate deploy
           npm run seed
       - name: Start API server
         working-directory: server

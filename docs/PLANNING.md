@@ -122,8 +122,8 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Tests backend | Vitest + supertest (auth, RBAC, prix serveur, commission/idempotence, anti-surbooking, reçu) — `server/test/` | ✅ |
 | CI GitHub Actions | Frontend (typecheck + build), backend (Postgres + prisma + typecheck + tests) et **e2e Playwright** sur chaque PR — `.github/workflows/ci.yml` | ✅ |
 | Tests e2e front | Playwright (`e2e/`) : auth, découverte (recherche/tri/géoloc/filtres), anti-surbooking + paiement mock — intégrés à la CI (Postgres + API + preview) | ✅ |
-| Lint en CI | Ajouter `npm run lint` au job frontend | ⏳ |
-| Migrations Prisma versionnées | Passer de `db push` à `prisma migrate` en prod | ⏳ |
+| Lint en CI | `npm run lint` (ESLint) dans le job frontend ; `no-explicit-any` en warning | ✅ |
+| Migrations Prisma versionnées | Migration initiale `prisma/migrations/` ; CI applique `prisma migrate deploy` (au lieu de `db push`) | ✅ |
 | Observabilité | Logs structurés, gestion d'erreurs, rate limiting sur routes sensibles |
 | Durcissement auth | Politique mot de passe, verrouillage, rotation refresh |
 

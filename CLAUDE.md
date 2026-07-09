@@ -35,7 +35,8 @@ cd server
 npm install
 npm run prisma:generate
 docker compose up -d      # PostgreSQL local (port 5432)
-npx prisma db push        # applique le schéma (ou npm run prisma:migrate)
+npm run prisma:migrate    # applique les migrations versionnées (dev) — prisma migrate dev
+# (prod/CI : npm run prisma:deploy = prisma migrate deploy)
 npm run seed              # compte admin + taux de commission
 npm run dev               # http://localhost:4000
 npx tsc --noEmit          # typecheck backend
@@ -110,7 +111,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 
 ## Pièges
 
-- Après modif de `schema.prisma` : relancer `npx prisma generate` (et `db push`).
+- Après modif de `schema.prisma` : créer une migration `npm run prisma:migrate`
+  (`prisma migrate dev`, régénère aussi le client). Ne pas utiliser `db push` (le
+  schéma est versionné via `server/prisma/migrations/`).
 - Le temps réel Supabase (capacité, approbations) n'existe plus : ces vues se
   rafraîchissent au montage. À re-brancher via SSE/WebSocket si nécessaire.
 - Deux lockfiles existaient (`package-lock.json` + `bun.lockb`) : utiliser npm.

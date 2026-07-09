@@ -269,14 +269,14 @@ fournie par l'API (`/intent`), pas besoin de variable côté front.
 ## 10. Installation & exécution
 
 Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL,
-`prisma db push` + `seed`, `npm run dev` dans `server/`, puis `npm run dev` à la racine.
+`prisma migrate deploy` (ou `migrate dev`) + `seed`, `npm run dev` dans `server/`, puis `npm run dev` à la racine.
 
 ## 11. Déploiement (indications)
 
 - Servir le front statique (`npm run build` → `dist/`) derrière un CDN / hébergeur statique.
 - Déployer l'API (Node) avec une base PostgreSQL managée ; `prisma migrate deploy`.
 - Définir `CORS_ORIGIN` sur l'origine du front, des secrets JWT forts, `ADMIN_SIGNUP_CODE`.
-- Passer de `db push` à des migrations Prisma versionnées pour la prod.
+- Migrations versionnées (`server/prisma/migrations/`) : `prisma migrate deploy` en prod/CI.
 
 ## 12. Sécurité
 
