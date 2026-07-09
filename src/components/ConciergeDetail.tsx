@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,7 @@ import { fr } from 'date-fns/locale';
 import { CalendarIcon, MapPin, Clock, Euro, Shield, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Concierge } from '@/hooks/useConcierges';
+import { api } from '@/lib/api';
 import { useReservations } from '@/hooks/useReservations';
 import { useReviews } from '@/hooks/useReviews';
 import RatingDisplay from '@/components/RatingDisplay';
@@ -30,6 +31,43 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const { createReservation } = useReservations();
   const { reviews, averageRating, totalReviews, loading: reviewsLoading } = useReviews(concierge.id);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [availability, setAvailability] = useState<{ available: number } | null>(null);
+  const [checkingAvail, setCheckingAvail] = useState(false);
+  const [availVersion, setAvailVersion] = useState(0);
+
+  // Live push: refresh availability when the server signals a change (SSE).
+  useEffect(() => {
+    const es = new EventSource(api.availabilityStreamUrl(concierge.id));
+    const bump = () => setAvailVersion((v) => v + 1);
+    es.addEventListener('changed', bump);
+    return () => es.close();
+  }, [concierge.id]);
+
+  // Live availability check for the selected window (anti-overbooking).
+  useEffect(() => {
+    if (!startDate || !endDate || endDate <= startDate) {
+      setAvailability(null);
+      return;
+    }
+    let cancelled = false;
+    setCheckingAvail(true);
+    api
+      .getAvailability(concierge.id, startDate.toISOString(), endDate.toISOString())
+      .then((a) => {
+        if (!cancelled) setAvailability(a);
+      })
+      .catch(() => {
+        if (!cancelled) setAvailability(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingAvail(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [startDate, endDate, concierge.id, availVersion]);
+
+  const isFull = availability !== null && availability.available <= 0;
 
   const calculatePrice = () => {
     if (!startDate || !endDate) return 0;
@@ -70,6 +108,14 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   };
 
   const totalPrice = calculatePrice();
+
+  // Date <-> <input type="datetime-local"> value (local time, minute precision).
+  const toInputValue = (d?: Date) => {
+    if (!d) return '';
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 16);
+  };
+  const fromInputValue = (v: string) => (v ? new Date(v) : undefined);
 
   return (
     <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -151,14 +197,69 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
           {/* Formulaire de réservation */}
           <form onSubmit={handleSubmit} className="space-y-4 pt-4 border-t">
-...
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="start-date">Début</Label>
+                <Input
+                  id="start-date"
+                  type="datetime-local"
+                  value={toInputValue(startDate)}
+                  onChange={(e) => setStartDate(fromInputValue(e.target.value))}
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="end-date">Fin</Label>
+                <Input
+                  id="end-date"
+                  type="datetime-local"
+                  value={toInputValue(endDate)}
+                  min={toInputValue(startDate)}
+                  onChange={(e) => setEndDate(fromInputValue(e.target.value))}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="special-requests">Demandes particulières (optionnel)</Label>
+              <Textarea
+                id="special-requests"
+                value={specialRequests}
+                onChange={(e) => setSpecialRequests(e.target.value)}
+                placeholder="Ex. vélo électrique, cadenas fourni…"
+              />
+            </div>
+
+            {startDate && endDate && endDate > startDate && (
+              <div className="flex items-center justify-between rounded-lg bg-secondary/50 p-4">
+                <div className="flex items-center gap-2">
+                  <Euro className="h-4 w-4 text-bike-blue" />
+                  <span className="text-sm font-medium">Total estimé</span>
+                </div>
+                <span className="text-xl font-bold text-bike-blue">{totalPrice} €</span>
+              </div>
+            )}
+
+            {startDate && endDate && endDate > startDate && (
+              <p className={cn('text-sm', isFull ? 'text-destructive' : 'text-bike-green')}>
+                {checkingAvail
+                  ? 'Vérification de la disponibilité…'
+                  : availability === null
+                    ? ''
+                    : isFull
+                      ? 'Complet sur ce créneau — aucune place disponible.'
+                      : `${availability.available} place${availability.available > 1 ? 's' : ''} disponible${availability.available > 1 ? 's' : ''} sur ce créneau.`}
+              </p>
+            )}
+
             <Button
               type="submit"
               className="w-full"
               size="lg"
-              disabled={!startDate || !endDate || isSubmitting}
+              disabled={!startDate || !endDate || endDate <= startDate || isSubmitting || checkingAvail || isFull}
             >
-              {isSubmitting ? "Réservation en cours..." : "Réserver maintenant"}
+              {isSubmitting ? 'Réservation en cours...' : isFull ? 'Complet' : 'Réserver maintenant'}
             </Button>
           </form>
         </TabsContent>

@@ -12,6 +12,7 @@ import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import CapacityManager from '@/components/CapacityManager';
+import CapacityBlocks from '@/components/CapacityBlocks';
 
 interface ConciergeDetail {
   id: string;
@@ -283,12 +284,15 @@ export default function OwnerConciergeDetail() {
 
           <div className="space-y-6">
             {concierge.approval_status === 'approved' && (
-              <CapacityManager
-                conciergeId={concierge.id}
-                currentCapacity={concierge.capacity}
-                availableCapacity={concierge.available_capacity}
-                onUpdate={fetchConciergeAndReservations}
-              />
+              <>
+                <CapacityManager
+                  conciergeId={concierge.id}
+                  currentCapacity={concierge.capacity}
+                  availableCapacity={concierge.available_capacity}
+                  onUpdate={fetchConciergeAndReservations}
+                />
+                <CapacityBlocks conciergeId={concierge.id} capacity={concierge.capacity} />
+              </>
             )}
 
             <Card>

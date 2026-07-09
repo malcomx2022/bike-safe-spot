@@ -119,6 +119,20 @@ export function serializeCommissionSettings(s: any) {
   };
 }
 
+export function serializeBlock(b: any): any {
+  if (!b) return null;
+  return {
+    id: b.id,
+    concierge_id: b.conciergeId,
+    start_date: iso(b.startDate),
+    end_date: iso(b.endDate),
+    spots: b.spots,
+    reason: b.reason ?? null,
+    created_by: b.createdById,
+    created_at: iso(b.createdAt),
+  };
+}
+
 export function serializeReview(r: any): any {
   if (!r) return null;
   return {

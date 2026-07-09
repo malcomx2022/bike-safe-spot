@@ -5,7 +5,9 @@ import { ApiError, asyncHandler } from '../http.js';
 import { authenticate, optionalAuth } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
-import { serializeConcierge } from '../serializers.js';
+import { serializeConcierge, serializeBlock } from '../serializers.js';
+import { getAvailability } from '../availability.js';
+import { emitAvailabilityChanged, onAvailabilityChanged } from '../events.js';
 
 const router = Router();
 
@@ -113,6 +115,112 @@ router.get(
   }),
 );
 
+// GET /api/concierges/:id/availability?start=&end= — public availability for a window
+router.get(
+  '/:id/availability',
+  asyncHandler(async (req, res) => {
+    const now = new Date();
+    const start = typeof req.query.start === 'string' ? new Date(req.query.start) : now;
+    const end = typeof req.query.end === 'string' ? new Date(req.query.end) : new Date(now.getTime() + 60_000);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+      throw new ApiError(400, 'Créneau invalide');
+    }
+    const availability = await getAvailability(req.params.id, start, end);
+    if (!availability) throw new ApiError(404, 'Conciergerie introuvable');
+    res.json(availability);
+  }),
+);
+
+// GET /api/concierges/:id/availability/stream — Server-Sent Events, pushes on change
+router.get(
+  '/:id/availability/stream',
+  asyncHandler(async (req, res) => {
+    const exists = await prisma.conciergeService.findUnique({
+      where: { id: req.params.id },
+      select: { id: true },
+    });
+    if (!exists) throw new ApiError(404, 'Conciergerie introuvable');
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    res.write('event: ready\ndata: {}\n\n');
+
+    const send = () => res.write('event: changed\ndata: {}\n\n');
+    const unsubscribe = onAvailabilityChanged(req.params.id, send);
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), 25000);
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+      res.end();
+    });
+  }),
+);
+
+const blockInput = z.object({
+  start_date: z.string().datetime(),
+  end_date: z.string().datetime(),
+  spots: z.number().int().min(1).default(1),
+  reason: z.string().max(200).optional(),
+});
+
+// GET /api/concierges/:id/blocks — owner(own)/admin
+router.get(
+  '/:id/blocks',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const blocks = await prisma.capacityBlock.findMany({
+      where: { conciergeId: req.params.id },
+      orderBy: { startDate: 'asc' },
+    });
+    res.json(blocks.map(serializeBlock));
+  }),
+);
+
+// POST /api/concierges/:id/blocks — owner(own)/admin declares a maintenance/closure block
+router.post(
+  '/:id/blocks',
+  authenticate,
+  validateBody(blockInput),
+  asyncHandler(async (req, res) => {
+    const concierge = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const start = new Date(req.body.start_date);
+    const end = new Date(req.body.end_date);
+    if (end <= start) throw new ApiError(400, 'La date de fin doit être après la date de début');
+    if (req.body.spots > concierge.capacity) {
+      throw new ApiError(400, `Le nombre de places bloquées ne peut dépasser la capacité (${concierge.capacity})`);
+    }
+    const block = await prisma.capacityBlock.create({
+      data: {
+        conciergeId: concierge.id,
+        startDate: start,
+        endDate: end,
+        spots: req.body.spots,
+        reason: req.body.reason ?? null,
+        createdById: req.user!.id,
+      },
+    });
+    emitAvailabilityChanged(concierge.id);
+    res.status(201).json(serializeBlock(block));
+  }),
+);
+
+// DELETE /api/concierges/:id/blocks/:blockId — owner(own)/admin
+router.delete(
+  '/:id/blocks/:blockId',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    await prisma.capacityBlock.deleteMany({
+      where: { id: req.params.blockId, conciergeId: req.params.id },
+    });
+    emitAvailabilityChanged(req.params.id);
+    res.status(204).end();
+  }),
+);
+
 // POST /api/concierges — owner creates a service (starts pending)
 router.post(
   '/',
@@ -139,7 +247,7 @@ router.patch(
   authenticate,
   validateBody(conciergeInput.partial()),
   asyncHandler(async (req, res) => {
-    await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
     const b = req.body as Partial<z.infer<typeof conciergeInput>>;
     const data: Record<string, unknown> = {};
     if (b.name !== undefined) data.name = b.name;
@@ -151,7 +259,11 @@ router.patch(
     if (b.longitude !== undefined) data.longitude = b.longitude;
     if (b.hourly_rate !== undefined) data.hourlyRate = b.hourly_rate;
     if (b.daily_rate !== undefined) data.dailyRate = b.daily_rate;
-    if (b.capacity !== undefined) data.capacity = b.capacity;
+    if (b.capacity !== undefined) {
+      data.capacity = b.capacity;
+      // Keep the open-spots pool within the new maximum.
+      if (b.capacity < existing.availableCapacity) data.availableCapacity = b.capacity;
+    }
     if (b.amenities !== undefined) data.amenities = b.amenities;
     if (b.images !== undefined) data.images = b.images;
     const concierge = await prisma.conciergeService.update({ where: { id: req.params.id }, data });
@@ -217,6 +329,9 @@ router.patch(
   asyncHandler(async (req, res) => {
     const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
     const newCapacity = req.body.available_capacity as number;
+    if (newCapacity > existing.capacity) {
+      throw new ApiError(400, `La capacité disponible ne peut pas dépasser la capacité maximale (${existing.capacity})`);
+    }
 
     const concierge = await prisma.$transaction(async (tx) => {
       const updated = await tx.conciergeService.update({
@@ -236,6 +351,7 @@ router.patch(
       }
       return updated;
     });
+    emitAvailabilityChanged(existing.id);
     res.json(serializeConcierge(concierge));
   }),
 );

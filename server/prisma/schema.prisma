@@ -35,6 +35,7 @@ model User {
   approvedServices ConciergeService[] @relation("ApprovedBy")
   validatedCodes  ValidationCode[]    @relation("ValidatedBy")
   capacityChanges CapacityAuditLog[]  @relation("ChangedBy")
+  capacityBlocks  CapacityBlock[]     @relation("BlockCreatedBy")
 
   @@map("users")
 }
@@ -93,6 +94,7 @@ model ConciergeService {
   reservations Reservation[]
   reviews      Review[]
   auditLogs    CapacityAuditLog[]
+  blocks       CapacityBlock[]
 
   @@map("concierge_services")
 }
@@ -180,6 +182,25 @@ model CapacityAuditLog {
   changedBy User             @relation("ChangedBy", fields: [changedById], references: [id])
 
   @@map("capacity_audit_log")
+}
+
+/// Owner-declared unavailability: reserves `spots` places over [startDate, endDate)
+/// for maintenance/closures. Reduces availability like phantom reservations.
+model CapacityBlock {
+  id          String   @id @default(uuid()) @db.Uuid
+  conciergeId String   @map("concierge_id") @db.Uuid
+  startDate   DateTime @map("start_date")
+  endDate     DateTime @map("end_date")
+  spots       Int      @default(1)
+  reason      String?
+  createdById String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  concierge ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Cascade)
+  createdBy User             @relation("BlockCreatedBy", fields: [createdById], references: [id])
+
+  @@index([conciergeId])
+  @@map("capacity_blocks")
 }
 
 model Review {

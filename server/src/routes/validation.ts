@@ -6,6 +6,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeValidationCode } from '../serializers.js';
+import { emitAvailabilityChanged } from '../events.js';
 
 const router = Router();
 
@@ -111,6 +112,7 @@ router.post(
         totalAmount: Number(reservation.totalAmount) + surcharge,
       },
     });
+    emitAvailabilityChanged(reservation.conciergeId);
     res.json({ success: true, surcharge });
   }),
 );

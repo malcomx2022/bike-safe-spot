@@ -16,7 +16,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 |-------|-------|------|----------|
 | P0 | Migration PostgreSQL + sécurité | ✅ Fait | — |
 | P1 | Paiement Stripe + reçus + emails | 🟢 Stripe + reçus PDF + emails faits | 🔴 P0 |
-| P2 | Capacité temps réel + anti-surbooking | ⏳ | Haute |
+| P2 | Capacité temps réel + anti-surbooking | ✅ Anti-surbooking + SSE + blocage de créneaux | Haute |
 | P3 | Découverte : géoloc, recherche, filtres | ⏳ | Haute |
 | P4 | Uploads photos, plans tarifaires, annulation | ⏳ | Moyenne |
 | P5 | Reversements avancés, litiges, reporting | 🟡 | Moyenne |
@@ -56,15 +56,25 @@ Implémentation : `server/src/routes/payments.ts`, `server/src/stripe.ts`,
 
 ---
 
-## P2 — Capacité temps réel & anti-surbooking
+## P2 — Capacité temps réel & anti-surbooking ✅
 
-| Tâche | Détail |
-|-------|--------|
-| Décrément capacité | À la confirmation d'une réservation, décrémenter `available_capacity` |
-| Vérification à la réservation | Refuser si capacité indisponible sur le créneau |
-| Calcul dispo par créneau | Disponibilité en fonction des réservations chevauchantes |
-| Temps réel (SSE/WebSocket) | Re-brancher ce que le Realtime Supabase faisait (capacité, approbations) |
-| Blocage de créneaux | Fermetures / maintenance côté owner |
+| Tâche | Détail | État |
+|-------|--------|------|
+| Calcul dispo par créneau | Disponibilité = `available_capacity − réservations chevauchantes − places bloquées` (`server/src/availability.ts`) | ✅ |
+| Vérification à la réservation | Refus (`409`) si le créneau est complet, dans une transaction **sérialisable** (anti-course) | ✅ |
+| Endpoint de disponibilité | `GET /concierges/:id/availability?start=&end=` | ✅ |
+| Garde de capacité | `available_capacity ≤ capacity` (PATCH capacité + PATCH conciergerie) | ✅ |
+| UI de réservation | Formulaire début/fin fonctionnel + affichage dispo live + blocage si complet | ✅ |
+| Temps réel (SSE) | Stream `GET /concierges/:id/availability/stream` ; la modale se met à jour sans rechargement (`server/src/events.ts`) | ✅ |
+| Blocage de créneaux | Blocages datés (maintenance/fermeture) côté owner : table `capacity_blocks`, endpoints CRUD, UI `CapacityBlocks` | ✅ |
+
+> Reste possible : étendre le SSE aux **approbations** admin, et un back multi-instance
+> nécessiterait un pub/sub (Redis) à la place de l'`EventEmitter` en mémoire.
+
+> Note : plutôt qu'un compteur `available_capacity` décrémenté à chaque réservation
+> (fragile, dépendant des transitions de statut), la disponibilité est calculée par
+> **chevauchement temporel** des réservations actives — correct par construction et
+> sans dérive. `available_capacity` reste le nombre de places ouvertes géré par l'owner.
 
 ---
 

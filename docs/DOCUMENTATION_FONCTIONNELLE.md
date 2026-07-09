@@ -37,6 +37,8 @@ par la plateforme (validé côté serveur).
   horaire/journalier, capacité, équipements).
 - Soumission à **validation** de la plateforme (statut en attente → approuvée/rejetée).
 - Gestion de la **capacité disponible** (avec journal d'audit).
+- **Blocage de créneaux** datés (maintenance, fermeture) rendant des places
+  indisponibles sur une période.
 - **Check-in** des cyclistes par saisie du PIN ou scan du QR.
 - **Check-out** des cyclistes, avec application automatique d'un **surcoût** en cas de
   dépassement d'horaire.
@@ -91,6 +93,10 @@ par la plateforme (validé côté serveur).
   le solde est dû au propriétaire.
 - **Surcoût de dépassement** : chaque heure entamée au-delà de l'heure de fin est
   facturée au tarif horaire de la conciergerie.
+- **Capacité / anti-surbooking** : une réservation est refusée si toutes les places
+  ouvertes (`available_capacity`) sont déjà occupées par des réservations actives ou
+  des **blocages** qui chevauchent le créneau demandé. La disponibilité s'affiche en
+  direct (et se met à jour en temps réel) lors de la sélection des dates.
 - **Un avis par réservation**, uniquement pour les réservations terminées.
 - **Annulation** : possible par le cycliste tant que la réservation est en attente
   (`pending`).
@@ -130,8 +136,9 @@ par la plateforme (validé côté serveur).
 ## 8. Périmètre & limites actuelles
 
 - **Paiement** : simulé (intégration Stripe à venir — cf. `PLANNING.md`).
-- **Disponibilité temps réel** : la capacité ne se décrémente pas encore
-  automatiquement à la réservation (risque de surbooking à couvrir).
+- **Disponibilité temps réel** : anti-surbooking en place, blocages de créneaux côté
+  owner, et **poussée temps réel** (SSE) qui met à jour la dispo affichée sans
+  rechargement. (Reste : étendre le temps réel aux approbations admin.)
 - **Recherche géographique** (autocomplétion, tri par distance) : à implémenter.
 - **Uploads de photos, reçus PDF, emails** : à venir.
 - **Litiges** : interface prévue, non finalisée.
