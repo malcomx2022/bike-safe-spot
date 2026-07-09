@@ -1,0 +1,137 @@
+# Documentation fonctionnelle — BikeConciergerie
+
+Version : 1.0 · Dernière mise à jour : 2026-07-09
+
+## 1. Présentation
+
+BikeConciergerie met en relation des **cyclistes** cherchant un stationnement
+sécurisé pour leur vélo et des **propriétaires** (owners) exploitant des points de
+conciergerie. La plateforme prélève une **commission** sur chaque réservation payée
+et reverse le solde aux propriétaires. Des **administrateurs** valident les
+conciergeries, supervisent l'activité et gèrent les reversements.
+
+## 2. Rôles & permissions
+
+| Rôle | Description | Peut |
+|------|-------------|------|
+| **Cyclist** (client) | Utilisateur cherchant à stationner son vélo | Chercher, réserver, payer, faire valider son check-in, noter |
+| **Owner** (propriétaire) | Exploitant d'une conciergerie | Créer/gérer sa conciergerie, valider check-in/out, consulter ses revenus |
+| **Admin** | Opérateur de la plateforme | Approuver les conciergeries, gérer utilisateurs/rôles, commissions et reversements |
+
+L'inscription cyclist/owner est libre. Le rôle **admin** nécessite un code fourni
+par la plateforme (validé côté serveur).
+
+## 3. Fonctionnalités par rôle
+
+### 3.1 Cyclist
+- Création de compte, connexion, gestion de profil.
+- Découverte des conciergeries sur **carte** (Mapbox) et en **liste**, avec avis et notes.
+- **Réservation** d'un créneau (dates début/fin) — le prix est calculé automatiquement.
+- **Paiement** de la réservation (aujourd'hui simulé).
+- Obtention d'un **QR code + code PIN** pour le check-in.
+- **Notation** de la conciergerie après une réservation terminée.
+- Consultation de ses réservations, paiements et **reçus**.
+
+### 3.2 Owner
+- Création et édition de sa **conciergerie** (adresse, coordonnées GPS, tarifs
+  horaire/journalier, capacité, équipements).
+- Soumission à **validation** de la plateforme (statut en attente → approuvée/rejetée).
+- Gestion de la **capacité disponible** (avec journal d'audit).
+- **Check-in** des cyclistes par saisie du PIN ou scan du QR.
+- **Check-out** des cyclistes, avec application automatique d'un **surcoût** en cas de
+  dépassement d'horaire.
+- Consultation de ses **revenus** (commissions déduites) et de l'historique des paiements.
+
+### 3.3 Admin
+- **Approbation / rejet** des nouvelles conciergeries (avec motif).
+- **Tableau de bord** : nombre d'utilisateurs, de conciergeries, réservations, volume
+  payé, commissions.
+- **Gestion des utilisateurs** et de leurs rôles.
+- Configuration du **taux de commission**.
+- **Reversements** aux propriétaires : marquage payé unitaire ou groupé, historique.
+
+## 4. Parcours utilisateur (workflows)
+
+### 4.1 Inscription & connexion
+1. Le visiteur choisit un type de compte (Cycliste / Propriétaire) et s'inscrit.
+2. À l'inscription, un profil est créé et le rôle attribué. Une session (JWT) est ouverte.
+3. L'accès administrateur passe par une page dédiée nécessitant un code.
+
+### 4.2 Réservation (cyclist)
+1. Le cycliste sélectionne une conciergerie approuvée et un créneau (début/fin).
+2. Le **prix est calculé par le serveur** selon les tarifs et la durée.
+3. La réservation est créée au statut **pending** ; un **QR/PIN** est généré.
+4. Le cycliste **paie** → la réservation passe **confirmed**, une **commission** est
+   enregistrée.
+
+### 4.3 Check-in / Check-out (owner)
+1. À l'arrivée, le propriétaire valide le **PIN** ou le **QR** → réservation **in_progress**.
+2. Au départ, le propriétaire effectue le **check-out** → réservation **completed** ;
+   si l'heure de fin est dépassée, un **surcoût** est ajouté au montant.
+
+### 4.4 Notation (cyclist)
+1. Après une réservation **completed**, le cycliste peut laisser **une** note (1–5) et
+   un commentaire.
+2. La note moyenne et le nombre d'avis sont affichés sur la conciergerie.
+
+### 4.5 Validation conciergerie (admin)
+1. Un owner crée une conciergerie → statut **pending**.
+2. L'admin l'**approuve** (elle devient visible publiquement) ou la **rejette** (motif).
+
+### 4.6 Commissions & reversements
+1. Chaque paiement crée une écriture de commission (part plateforme + net owner).
+2. L'admin marque les commissions comme **payées** (reversement), à l'unité ou en lot.
+3. L'owner suit ses montants en attente et payés.
+
+## 5. Règles métier
+
+- **Tarification** : facturation horaire ; au-delà de 24 h, bascule sur le tarif
+  journalier. Le montant est toujours calculé côté serveur.
+- **Commission** : pourcentage configurable (défaut 15 %) prélevé sur le montant payé ;
+  le solde est dû au propriétaire.
+- **Surcoût de dépassement** : chaque heure entamée au-delà de l'heure de fin est
+  facturée au tarif horaire de la conciergerie.
+- **Un avis par réservation**, uniquement pour les réservations terminées.
+- **Annulation** : possible par le cycliste tant que la réservation est en attente
+  (`pending`).
+- **Visibilité** : seules les conciergeries **approuvées et actives** sont publiques.
+
+## 6. Cycles de vie (états)
+
+**Réservation** : `pending` → `confirmed` (paiement) → `in_progress` (check-in) →
+`completed` (check-out). `cancelled` possible depuis `pending`.
+
+**Paiement** : `pending` → `paid`. (`refunded` prévu, non implémenté.)
+
+**Conciergerie (approbation)** : `pending` → `approved` ou `rejected`.
+
+**Commission** : `pending` → `paid` (au reversement).
+
+## 7. Écrans / pages
+
+| Route | Écran | Rôle |
+|-------|-------|------|
+| `/` | Accueil (carte + liste) | public/cyclist |
+| `/auth`, `/auth/admin` | Connexion / inscription | public |
+| `/reservations` | Mes réservations | cyclist |
+| `/reservation/:id/qr` | QR / PIN de check-in | cyclist |
+| `/reservation/:id/review` | Laisser un avis | cyclist |
+| `/payments`, `/receipt/:id` | Paiements et reçus | cyclist |
+| `/profile` | Profil | tous |
+| `/owner` | Tableau de bord propriétaire | owner |
+| `/owner/concierges`, `/owner/concierge/new`, `/owner/concierge/:id` | Gestion conciergeries | owner |
+| `/owner/validation` | Check-in / check-out | owner |
+| `/owner/commissions` | Revenus | owner |
+| `/admin` | Tableau de bord admin | admin |
+| `/admin/concierges` | Validation conciergeries | admin |
+| `/admin/users` | Gestion utilisateurs | admin |
+| `/admin/commissions`, `/admin/payouts` | Commissions & reversements | admin |
+
+## 8. Périmètre & limites actuelles
+
+- **Paiement** : simulé (intégration Stripe à venir — cf. `PLANNING.md`).
+- **Disponibilité temps réel** : la capacité ne se décrémente pas encore
+  automatiquement à la réservation (risque de surbooking à couvrir).
+- **Recherche géographique** (autocomplétion, tri par distance) : à implémenter.
+- **Uploads de photos, reçus PDF, emails** : à venir.
+- **Litiges** : interface prévue, non finalisée.
