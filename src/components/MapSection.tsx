@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, lazy, Suspense } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import Map from "./Map";
+// Lazy-loaded: Mapbox GL is the heaviest dependency, kept out of the initial bundle.
+const Map = lazy(() => import("./Map"));
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -344,17 +345,25 @@ const MapSection = ({ userType }: MapSectionProps) => {
         </div>
 
         <div className="space-y-6">
-          <Map
-            concierges={mapConcierges}
-            userLocation={userLocation}
-            onMarkerClick={(id) => {
-              const concierge = concierges.find(
-                c => parseInt(c.id.substring(0, 8), 16) === id
-              );
-              if (concierge) setSelectedConcierge(concierge.id);
-            }}
-            selectedId={selectedConcierge ? parseInt(selectedConcierge.substring(0, 8), 16) : null}
-          />
+          <Suspense
+            fallback={
+              <div className="h-[400px] rounded-lg bg-muted/40 flex items-center justify-center text-muted-foreground">
+                Chargement de la carte…
+              </div>
+            }
+          >
+            <Map
+              concierges={mapConcierges}
+              userLocation={userLocation}
+              onMarkerClick={(id) => {
+                const concierge = concierges.find(
+                  c => parseInt(c.id.substring(0, 8), 16) === id
+                );
+                if (concierge) setSelectedConcierge(concierge.id);
+              }}
+              selectedId={selectedConcierge ? parseInt(selectedConcierge.substring(0, 8), 16) : null}
+            />
+          </Suspense>
 
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">

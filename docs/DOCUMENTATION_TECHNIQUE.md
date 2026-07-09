@@ -366,6 +366,9 @@ le front les résout en URL absolue via `assetUrl` (origine de l'API). Migration
 PORT, CORS_ORIGIN, ADMIN_SIGNUP_CODE, DEFAULT_COMMISSION_RATE` (+ seed :
 `SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD`).
 
+Rate limiting : `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX` (global), `AUTH_RATE_LIMIT_MAX`
+(auth) — désactivé sous `NODE_ENV=test`.
+
 Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 `STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CURRENCY`.
 `APP_URL` (défaut `CORS_ORIGIN`) sert aux liens de retour de l'onboarding Stripe Connect
@@ -406,5 +409,24 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
 - Montants et commissions calculés serveur.
 - Profils non lisibles publiquement.
 - Bcrypt + JWT courts + refresh ; secrets hors dépôt.
-- **À renforcer** (voir planning) : rate limiting, politique de mot de passe,
-  idempotence paiement, journaux d'audit admin.
+- **À renforcer** (voir planning) : politique de mot de passe, verrouillage/rotation
+  refresh, journaux d'audit admin, observabilité avancée (métriques/traçage).
+
+## 13. Durcissement infrastructure (app)
+
+- **En-têtes de sécurité** : `helmet` (HSTS, `X-Content-Type-Options`, `X-Frame-Options`,
+  etc.) ; `Cross-Origin-Resource-Policy: cross-origin` pour laisser le front charger les
+  images `/uploads`. `trust proxy` activé (IP client via `X-Forwarded-*`).
+- **Rate limiting** (`express-rate-limit`, par IP) : un plafond global sur `/api` et un
+  plafond plus strict sur `/api/auth` (login/signup). Configurable
+  (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX`) ; désactivé sous
+  `NODE_ENV=test`. Le webhook Stripe est exclu du rate limiting.
+- **Traçabilité** : middleware `requestContext` — `x-request-id` (entrant ou généré,
+  renvoyé au client) + un **log JSON** par requête (méthode, chemin, statut, durée).
+- **Santé** : `GET /api/health` (liveness : `status`, `uptime`, `timestamp`) et
+  `GET /api/ready` (readiness : `SELECT 1`, `503` si la base est indisponible).
+- **Arrêt gracieux** : `SIGTERM`/`SIGINT` → arrêt du serveur HTTP, `prisma.$disconnect`,
+  puis sortie (timeout de secours 10 s).
+- **Code-splitting front** : pages de routes en `React.lazy` (chunks par route ; recharts
+  isolé dans les pages admin) et **carte Mapbox chargée en différé** (`React.lazy`), la
+  dépendance la plus lourde ne pesant plus sur le premier rendu.

@@ -1,36 +1,46 @@
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
-import Index from "./pages/Index";
-import Auth from "./pages/Auth";
-import AuthAdmin from "./pages/AuthAdmin";
-import Reservations from "./pages/Reservations";
-import ReservationQRCode from "./pages/ReservationQRCode";
-import ReviewPage from "./pages/ReviewPage";
-import AdminCommissions from "./pages/AdminCommissions";
-import AdminPayouts from "./pages/AdminPayouts";
-import AdminConcierges from "./pages/AdminConcierges";
-import OwnerCommissions from "./pages/OwnerCommissions";
-import OwnerValidation from "./pages/OwnerValidation";
-import OwnerConcierges from "./pages/OwnerConcierges";
-import OwnerConciergeForm from "./pages/OwnerConciergeForm";
-import OwnerConciergeDetail from "./pages/OwnerConciergeDetail";
-import OwnerDashboard from "./pages/OwnerDashboard";
-import AdminDashboard from "./pages/AdminDashboard";
-import AdminUsers from "./pages/AdminUsers";
-import AdminDisputes from "./pages/AdminDisputes";
-import AdminReports from "./pages/AdminReports";
-import AdminLedger from "./pages/AdminLedger";
-import Payments from "./pages/Payments";
-import Receipt from "./pages/Receipt";
-import Profile from "./pages/Profile";
-import Disputes from "./pages/Disputes";
-import NotFound from "./pages/NotFound";
+import Index from "./pages/Index"; // eager: landing page (first paint)
+
+// Route pages are lazy-loaded so heavy dependencies (recharts, stripe, …) are
+// split into per-route chunks instead of the initial bundle.
+const Auth = lazy(() => import("./pages/Auth"));
+const AuthAdmin = lazy(() => import("./pages/AuthAdmin"));
+const Reservations = lazy(() => import("./pages/Reservations"));
+const ReservationQRCode = lazy(() => import("./pages/ReservationQRCode"));
+const ReviewPage = lazy(() => import("./pages/ReviewPage"));
+const AdminCommissions = lazy(() => import("./pages/AdminCommissions"));
+const AdminPayouts = lazy(() => import("./pages/AdminPayouts"));
+const AdminConcierges = lazy(() => import("./pages/AdminConcierges"));
+const OwnerCommissions = lazy(() => import("./pages/OwnerCommissions"));
+const OwnerValidation = lazy(() => import("./pages/OwnerValidation"));
+const OwnerConcierges = lazy(() => import("./pages/OwnerConcierges"));
+const OwnerConciergeForm = lazy(() => import("./pages/OwnerConciergeForm"));
+const OwnerConciergeDetail = lazy(() => import("./pages/OwnerConciergeDetail"));
+const OwnerDashboard = lazy(() => import("./pages/OwnerDashboard"));
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const AdminUsers = lazy(() => import("./pages/AdminUsers"));
+const AdminDisputes = lazy(() => import("./pages/AdminDisputes"));
+const AdminReports = lazy(() => import("./pages/AdminReports"));
+const AdminLedger = lazy(() => import("./pages/AdminLedger"));
+const Payments = lazy(() => import("./pages/Payments"));
+const Receipt = lazy(() => import("./pages/Receipt"));
+const Profile = lazy(() => import("./pages/Profile"));
+const Disputes = lazy(() => import("./pages/Disputes"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
+
+const PageFallback = () => (
+  <div className="min-h-screen flex items-center justify-center">
+    <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+  </div>
+);
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -39,6 +49,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <BrowserRouter>
+          <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/auth" element={<Auth />} />
@@ -69,6 +80,7 @@ const App = () => (
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </TooltipProvider>
     </AuthProvider>

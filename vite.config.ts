@@ -14,4 +14,10 @@ export default defineConfig(() => ({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    // Heavy libraries (mapbox-gl ~1.6 MB, recharts) are code-split via dynamic
+    // imports (lazy Map + lazy route pages), so they never load on first paint.
+    // mapbox-gl is inherently large; keep the warning meaningful for the rest.
+    chunkSizeWarningLimit: 1700,
+  },
 }));
