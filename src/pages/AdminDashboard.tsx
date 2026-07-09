@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
-import { Users, Building2, CalendarCheck, Euro, ShieldCheck, BanknotesIcon } from "lucide-react";
+import { Users, Building2, CalendarCheck, Euro, ShieldCheck } from "lucide-react";
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
@@ -12,12 +12,11 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     (async () => {
-      const [{ count: users }, { count: concierges }, { count: pending }, { data: res }] = await Promise.all([
-        supabase.from("profiles").select("*", { count: "exact", head: true }),
-        supabase.from("concierge_services").select("*", { count: "exact", head: true }),
-        supabase.from("concierge_services").select("*", { count: "exact", head: true }).eq("approval_status" as any, "pending"),
-        supabase.from("reservations").select("total_amount, payment_status"),
-      ]);
+      const usersRes: any = await supabase.from("profiles").select("*", { count: "exact", head: true });
+      const conciergesRes: any = await supabase.from("concierge_services").select("*", { count: "exact", head: true });
+      const pendingRes: any = await (supabase.from("concierge_services") as any).select("*", { count: "exact", head: true }).eq("approval_status", "pending");
+      const resData: any = await supabase.from("reservations").select("total_amount, payment_status");
+      const users = usersRes.count; const concierges = conciergesRes.count; const pending = pendingRes.count; const res = resData.data;
       const paid = (res || []).filter((r: any) => r.payment_status === "paid");
       const revenue = paid.reduce((s: number, r: any) => s + Number(r.total_amount || 0), 0);
       setStats({
