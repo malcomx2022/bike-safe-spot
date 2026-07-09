@@ -22,6 +22,8 @@ import OwnerDashboard from "./pages/OwnerDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
 import AdminUsers from "./pages/AdminUsers";
 import AdminDisputes from "./pages/AdminDisputes";
+import AdminReports from "./pages/AdminReports";
+import AdminLedger from "./pages/AdminLedger";
 import Payments from "./pages/Payments";
 import Receipt from "./pages/Receipt";
 import Profile from "./pages/Profile";
@@ -50,6 +52,8 @@ const App = () => (
           <Route path="/admin/concierges" element={<AdminConcierges />} />
           <Route path="/admin/users" element={<AdminUsers />} />
           <Route path="/admin/disputes" element={<AdminDisputes />} />
+          <Route path="/admin/reports" element={<AdminReports />} />
+          <Route path="/admin/ledger" element={<AdminLedger />} />
             <Route path="/owner" element={<OwnerDashboard />} />
             <Route path="/owner/commissions" element={<OwnerCommissions />} />
             <Route path="/owner/validation" element={<OwnerValidation />} />

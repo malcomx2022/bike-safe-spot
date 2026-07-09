@@ -163,6 +163,23 @@ export function serializeBlock(b: any): any {
   };
 }
 
+export function serializeLedgerEntry(e: any): any {
+  if (!e) return null;
+  return {
+    id: e.id,
+    occurred_at: iso(e.occurredAt),
+    entry_type: e.entryType,
+    account: e.account,
+    amount: num(e.amount),
+    owner_id: e.ownerId ?? null,
+    reservation_id: e.reservationId ?? null,
+    payout_id: e.payoutId ?? null,
+    reference: e.reference,
+    description: e.description,
+    created_at: iso(e.createdAt),
+  };
+}
+
 export function serializeDispute(d: any): any {
   if (!d) return null;
   const out: any = {

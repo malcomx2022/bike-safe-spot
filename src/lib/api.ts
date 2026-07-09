@@ -451,7 +451,52 @@ export const api = {
   adminUsers() {
     return request<any[]>('/admin/users');
   },
+  /** Time-series KPIs + breakdowns for the admin reporting dashboard. */
+  adminReports(months = 6) {
+    return request<{
+      months: number;
+      monthly: { month: string; gmv: number; commission: number; payouts: number; reservations: number }[];
+      reservations_by_status: Record<string, number>;
+      disputes_by_status: Record<string, number>;
+      top_concierges: { concierge_id: string; name: string; revenue: number }[];
+      totals: { gmv: number; commission: number; owner_net: number; paid_out: number; refunded_count: number };
+    }>(`/admin/reports?months=${months}`);
+  },
   setUserRole(userId: string, role: 'cyclist' | 'owner' | 'admin') {
     return request<any>(`/admin/users/${userId}/role`, { method: 'PATCH', body: { role } });
+  },
+  /** General ledger (grand-livre): journal entries + account balances + reconciliation. */
+  adminLedger(params: { type?: string; account?: string; limit?: number; offset?: number } = {}) {
+    const q = new URLSearchParams();
+    if (params.type) q.set('type', params.type);
+    if (params.account) q.set('account', params.account);
+    q.set('limit', String(params.limit ?? 100));
+    q.set('offset', String(params.offset ?? 0));
+    return request<{
+      entries: {
+        id: string;
+        occurred_at: string;
+        entry_type: string;
+        account: string;
+        amount: number;
+        reference: string;
+        description: string;
+        reservation_id: string | null;
+        payout_id: string | null;
+      }[];
+      total: number;
+      limit: number;
+      offset: number;
+      balances: Record<string, number>;
+      reconciled: boolean;
+      net_in: number;
+      accounted: number;
+    }>(`/admin/ledger?${q.toString()}`);
+  },
+  exportLedgerCsv(params: { type?: string; account?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.type) q.set('type', params.type);
+    if (params.account) q.set('account', params.account);
+    return downloadBlob(`/admin/ledger/export.csv?${q.toString()}`, 'Export CSV impossible');
   },
 };

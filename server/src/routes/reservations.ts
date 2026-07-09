@@ -9,6 +9,7 @@ import { serializeReservation } from '../serializers.js';
 import { computeOccupancy } from '../availability.js';
 import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
+import { recordLedger, ownerReversalAccount } from '../ledger.js';
 
 const router = Router();
 
@@ -221,14 +222,41 @@ router.post(
       }
     }
 
+    const cancellationFee = Math.round((total - refundAmount) * 100) / 100;
     const updated = await prisma.$transaction(async (tx) => {
       const r = await tx.reservation.update({
         where: { id: reservation.id },
         data: { status: 'cancelled', paymentStatus: refundAmount > 0 ? 'refunded' : 'paid' },
         include: reservationInclude,
       });
-      if (refundAmount > 0 && reservation.commission && reservation.commission.status !== 'refunded') {
-        await tx.commission.update({ where: { id: reservation.commission.id }, data: { status: 'refunded' } });
+      const commission = reservation.commission;
+      if (refundAmount > 0 && commission && commission.status !== 'refunded') {
+        await tx.commission.update({ where: { id: commission.id }, data: { status: 'refunded' } });
+      }
+      // Ledger: refund to the cyclist, reversal of the commission split, and the
+      // retained cancellation fee (kept as platform revenue).
+      if (refundAmount > 0) {
+        await recordLedger(
+          tx,
+          {
+            entryType: 'cancellation',
+            occurredAt: new Date(),
+            reference: `RES-${reservation.id.slice(0, 8)}`,
+            description: 'Annulation avec remboursement',
+            ownerId: commission?.ownerId ?? null,
+            reservationId: reservation.id,
+          },
+          [
+            { account: 'refund', amount: refundAmount },
+            ...(commission
+              ? [
+                  { account: 'platform_commission' as const, amount: -Number(commission.platformAmount) },
+                  { account: ownerReversalAccount(commission.status), amount: -Number(commission.ownerPayoutAmount) },
+                ]
+              : []),
+            { account: 'cancellation_fee' as const, amount: cancellationFee },
+          ],
+        );
       }
       return r;
     });
@@ -236,7 +264,7 @@ router.post(
     res.json({
       ...serializeReservation(updated),
       refund_amount: refundAmount,
-      cancellation_fee: Math.round((total - refundAmount) * 100) / 100,
+      cancellation_fee: cancellationFee,
     });
   }),
 );
