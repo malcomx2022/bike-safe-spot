@@ -26,6 +26,9 @@ par la plateforme (validé côté serveur).
 ### 3.1 Cyclist
 - Création de compte, connexion, gestion de profil.
 - Découverte des conciergeries sur **carte** (Mapbox) et en **liste**, avec avis et notes.
+- **Recherche & filtres** : recherche texte (ville/adresse/nom), prix horaire max,
+  capacité min, équipements ; **tri** par prix ou par **distance** ; bouton
+  « Autour de moi » (géolocalisation) et autocomplétion d'adresse (si Mapbox configuré).
 - **Réservation** d'un créneau (dates début/fin) — le prix est calculé automatiquement.
 - **Paiement** de la réservation (aujourd'hui simulé).
 - Obtention d'un **QR code + code PIN** pour le check-in.

@@ -17,7 +17,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | P0 | Migration PostgreSQL + sécurité | ✅ Fait | — |
 | P1 | Paiement Stripe + reçus + emails + remboursements | ✅ Terminé | 🔴 P0 |
 | P2 | Capacité temps réel + anti-surbooking | ✅ Anti-surbooking + SSE + blocage de créneaux | Haute |
-| P3 | Découverte : géoloc, recherche, filtres | ⏳ | Haute |
+| P3 | Découverte : géoloc, recherche, filtres, tri | ✅ (filtre dispo temps réel restant) | Haute |
 | P4 | Uploads photos, plans tarifaires, annulation | ⏳ | Moyenne |
 | P5 | Reversements avancés, litiges, reporting | 🟡 | Moyenne |
 | PT | Transverse : tests, CI/CD, observabilité | ⏳ | Haute |
@@ -79,15 +79,16 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## P3 — Découverte, recherche & filtres
+## P3 — Découverte, recherche & filtres 🟢
 
-| Tâche | Détail | API externe |
-|-------|--------|-------------|
-| Géolocalisation navigateur | Centrage carte sur position, fallback ville | — |
-| Recherche d'adresse | Autocomplétion | Mapbox Geocoding |
-| Tri par distance / prix | Classement des résultats | Mapbox Geocoding |
-| Filtres avancés | Dispo, horaires, équipements, couvert/extérieur | — |
-| Token Mapbox via env | Sortir le token de l'UI vers `VITE_MAPBOX_TOKEN` | Mapbox |
+| Tâche | Détail | État |
+|-------|--------|------|
+| Token Mapbox via env | Lu depuis `VITE_MAPBOX_TOKEN` (repli sur l'ancienne saisie manuelle) | ✅ |
+| Géolocalisation navigateur | Bouton « Autour de moi » → position → marqueur + centrage carte + tri distance | ✅ |
+| Tri | Prix croissant/décroissant (client) et **distance** (Haversine, `src/lib/geo.ts`) | ✅ |
+| Filtres | Recherche texte (ville/adresse/nom), prix horaire max, capacité min, **équipements** | ✅ |
+| Recherche d'adresse (autocomplétion) | Géocodage Mapbox (`useGeocode`) → point de référence pour le tri distance ; activé si `VITE_MAPBOX_TOKEN` | ✅ (token requis) |
+| Filtre disponibilité temps réel | Nécessite un créneau (date) — dépend d'un sélecteur de dates dans la recherche | ⏳ |
 
 ---
 

@@ -1,13 +1,24 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import Map from "./Map";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useConcierges } from "@/hooks/useConcierges";
+import { useGeocode, geocodingEnabled } from "@/hooks/useGeocode";
+import { haversineKm, formatDistance, type LatLng } from "@/lib/geo";
 import ConciergeDetail from "./ConciergeDetail";
-import { MapPin, Shield } from "lucide-react";
+import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search } from "lucide-react";
 
 interface MapSectionProps {
   userType: 'user' | 'owner' | 'admin';
@@ -19,9 +30,81 @@ const MapSection = ({ userType }: MapSectionProps) => {
   const navigate = useNavigate();
   const [selectedConcierge, setSelectedConcierge] = useState<string | null>(null);
 
-  const selectedConciergeData = concierges.find(c => c.id === selectedConcierge);
+  // Discovery controls
+  const [search, setSearch] = useState("");
+  const [maxPrice, setMaxPrice] = useState<string>("");
+  const [minCapacity, setMinCapacity] = useState<string>("");
+  const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
+  const [sort, setSort] = useState<'relevance' | 'price_asc' | 'price_desc' | 'distance'>('relevance');
+  const [userLocation, setUserLocation] = useState<LatLng | null>(null);
+  const [geoError, setGeoError] = useState<string>("");
+  const [showFilters, setShowFilters] = useState(false);
 
-  const mapConcierges = concierges.map(c => ({
+  const addressSuggestions = useGeocode(search);
+
+  const amenityOptions = useMemo(
+    () => Array.from(new Set(concierges.flatMap((c) => c.amenities || []))).sort(),
+    [concierges],
+  );
+
+  const toggleAmenity = (a: string) =>
+    setSelectedAmenities((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
+
+  const locateMe = () => {
+    setGeoError("");
+    if (!navigator.geolocation) {
+      setGeoError("La géolocalisation n'est pas disponible.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setSort("distance");
+      },
+      () => setGeoError("Autorisation de géolocalisation refusée."),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  // Filter + sort, computing distance when a reference point is known.
+  const results = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const price = maxPrice ? Number(maxPrice) : undefined;
+    const cap = minCapacity ? Number(minCapacity) : undefined;
+
+    const list = concierges
+      .filter((c) => {
+        if (q && !`${c.name} ${c.city} ${c.address}`.toLowerCase().includes(q)) return false;
+        if (price !== undefined && Number(c.hourly_rate) > price) return false;
+        if (cap !== undefined && Number(c.capacity) < cap) return false;
+        if (selectedAmenities.length && !selectedAmenities.every((a) => (c.amenities || []).includes(a)))
+          return false;
+        return true;
+      })
+      .map((c) => ({
+        c,
+        distance:
+          userLocation && c.latitude != null && c.longitude != null
+            ? haversineKm(userLocation, { lat: Number(c.latitude), lng: Number(c.longitude) })
+            : undefined,
+      }));
+
+    list.sort((x, y) => {
+      if (sort === "price_asc") return Number(x.c.hourly_rate) - Number(y.c.hourly_rate);
+      if (sort === "price_desc") return Number(y.c.hourly_rate) - Number(x.c.hourly_rate);
+      if (sort === "distance") {
+        if (x.distance == null) return 1;
+        if (y.distance == null) return -1;
+        return x.distance - y.distance;
+      }
+      return 0;
+    });
+    return list;
+  }, [concierges, search, maxPrice, minCapacity, selectedAmenities, sort, userLocation]);
+
+  const selectedConciergeData = concierges.find((c) => c.id === selectedConcierge);
+
+  const mapConcierges = results.map(({ c }) => ({
     id: parseInt(c.id.substring(0, 8), 16),
     name: c.name,
     address: c.address,
@@ -30,6 +113,14 @@ const MapSection = ({ userType }: MapSectionProps) => {
     price: c.hourly_rate,
     availableSpots: c.capacity,
   }));
+
+  const resetFilters = () => {
+    setSearch("");
+    setMaxPrice("");
+    setMinCapacity("");
+    setSelectedAmenities([]);
+    setSort("relevance");
+  };
 
   if (loading) {
     return (
@@ -48,8 +139,8 @@ const MapSection = ({ userType }: MapSectionProps) => {
       <div className="container mx-auto px-4">
         <div className="mb-8">
           <h2 className="text-3xl font-bold mb-2">
-            {userType === 'user' ? 'Conciergeries disponibles' : 
-             userType === 'owner' ? 'Gérer mes conciergeries' : 
+            {userType === 'user' ? 'Conciergeries disponibles' :
+             userType === 'owner' ? 'Gérer mes conciergeries' :
              'Vue d\'ensemble'}
           </h2>
           <p className="text-muted-foreground">
@@ -59,9 +150,119 @@ const MapSection = ({ userType }: MapSectionProps) => {
           </p>
         </div>
 
+        {/* Discovery controls */}
+        <div className="mb-6 space-y-4">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                aria-label="Rechercher"
+                placeholder="Rechercher une ville, une adresse, un nom…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-9"
+              />
+              {geocodingEnabled() && addressSuggestions.length > 0 && (
+                <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md">
+                  {addressSuggestions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
+                      onClick={() => {
+                        setUserLocation({ lat: s.lat, lng: s.lng });
+                        setSort("distance");
+                      }}
+                    >
+                      <MapPin className="w-4 h-4 text-bike-blue" />
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <Select value={sort} onValueChange={(v) => setSort(v as typeof sort)}>
+              <SelectTrigger className="sm:w-56" aria-label="Trier">
+                <SelectValue placeholder="Trier" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="relevance">Pertinence</SelectItem>
+                <SelectItem value="price_asc">Prix croissant</SelectItem>
+                <SelectItem value="price_desc">Prix décroissant</SelectItem>
+                <SelectItem value="distance" disabled={!userLocation}>
+                  Distance
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Button variant="outline" onClick={locateMe} className="whitespace-nowrap">
+              <NavIcon className="w-4 h-4 mr-2" /> Autour de moi
+            </Button>
+            <Button variant="ghost" onClick={() => setShowFilters((v) => !v)} className="whitespace-nowrap">
+              <SlidersHorizontal className="w-4 h-4 mr-2" /> Filtres
+            </Button>
+          </div>
+
+          {geoError && <p className="text-sm text-destructive">{geoError}</p>}
+
+          {showFilters && (
+            <Card>
+              <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <Label htmlFor="max-price">Prix horaire max (€)</Label>
+                  <Input
+                    id="max-price"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={maxPrice}
+                    onChange={(e) => setMaxPrice(e.target.value)}
+                    placeholder="Ex: 3"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="min-capacity">Capacité min (vélos)</Label>
+                  <Input
+                    id="min-capacity"
+                    type="number"
+                    min="1"
+                    value={minCapacity}
+                    onChange={(e) => setMinCapacity(e.target.value)}
+                    placeholder="Ex: 2"
+                  />
+                </div>
+                <div className="space-y-1 flex items-end">
+                  <Button variant="outline" onClick={resetFilters} className="w-full">
+                    Réinitialiser
+                  </Button>
+                </div>
+                {amenityOptions.length > 0 && (
+                  <div className="space-y-2 sm:col-span-2 lg:col-span-3">
+                    <Label>Équipements</Label>
+                    <div className="flex flex-wrap gap-2">
+                      {amenityOptions.map((a) => (
+                        <Badge
+                          key={a}
+                          variant={selectedAmenities.includes(a) ? "default" : "outline"}
+                          className="cursor-pointer"
+                          onClick={() => toggleAmenity(a)}
+                        >
+                          {a}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
         <div className="space-y-6">
-          <Map 
+          <Map
             concierges={mapConcierges}
+            userLocation={userLocation}
             onMarkerClick={(id) => {
               const concierge = concierges.find(
                 c => parseInt(c.id.substring(0, 8), 16) === id
@@ -73,11 +274,14 @@ const MapSection = ({ userType }: MapSectionProps) => {
 
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">
-              {concierges.length} conciergerie{concierges.length > 1 ? 's' : ''} disponible{concierges.length > 1 ? 's' : ''}
+              {results.length} conciergerie{results.length > 1 ? 's' : ''} trouvée{results.length > 1 ? 's' : ''}
             </h3>
-            {concierges.map((concierge) => (
-              <Card 
-                key={concierge.id} 
+            {results.length === 0 && (
+              <p className="text-muted-foreground">Aucune conciergerie ne correspond à votre recherche.</p>
+            )}
+            {results.map(({ c: concierge, distance }) => (
+              <Card
+                key={concierge.id}
                 className={`cursor-pointer transition-all hover:shadow-lg ${
                   selectedConcierge === concierge.id ? 'ring-2 ring-primary' : ''
                 }`}
@@ -87,9 +291,17 @@ const MapSection = ({ userType }: MapSectionProps) => {
                   <div className="flex justify-between items-start mb-4">
                     <div>
                       <h4 className="text-xl font-bold mb-2">{concierge.name}</h4>
-                      <Badge variant="outline" className="bg-bike-blue/10 text-bike-blue border-bike-blue/20">
-                        {concierge.city}
-                      </Badge>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="bg-bike-blue/10 text-bike-blue border-bike-blue/20">
+                          {concierge.city}
+                        </Badge>
+                        {distance != null && (
+                          <Badge variant="outline" className="bg-bike-orange/10 text-bike-orange border-bike-orange/20">
+                            <NavIcon className="w-3 h-3 mr-1" />
+                            {formatDistance(distance)}
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                     <div className="text-right">
                       <p className="text-2xl font-bold text-bike-green">{concierge.hourly_rate}€/h</p>
@@ -102,7 +314,7 @@ const MapSection = ({ userType }: MapSectionProps) => {
                       <MapPin className="h-4 w-4 mr-2 text-bike-blue" />
                       {concierge.address}
                     </div>
-                    
+
                     <div className="flex items-center text-muted-foreground">
                       <Shield className="h-4 w-4 mr-2 text-bike-orange" />
                       <span>Capacité: {concierge.capacity} vélos</span>
@@ -125,8 +337,8 @@ const MapSection = ({ userType }: MapSectionProps) => {
                   </div>
 
                   {userType === 'user' && (
-                    <Button 
-                      className="w-full mt-4" 
+                    <Button
+                      className="w-full mt-4"
                       onClick={(e) => {
                         e.stopPropagation();
                         if (!user) {
