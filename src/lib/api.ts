@@ -4,6 +4,17 @@
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:4000/api';
 
+// Origin of the API (API_URL without its trailing `/api`), used to resolve the
+// relative `/uploads/...` paths returned by the image upload endpoint.
+const API_ORIGIN = API_URL.replace(/\/api\/?$/, '');
+
+/** Resolve a stored asset path (e.g. `/uploads/x.jpg`) to a loadable URL. */
+export function assetUrl(pathOrUrl: string): string {
+  if (!pathOrUrl) return pathOrUrl;
+  if (/^(https?:)?\/\//.test(pathOrUrl) || pathOrUrl.startsWith('data:')) return pathOrUrl;
+  return `${API_ORIGIN}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`;
+}
+
 const ACCESS_KEY = 'bsc_access_token';
 const REFRESH_KEY = 'bsc_refresh_token';
 
@@ -189,6 +200,24 @@ export const api = {
   },
   updateCapacity(id: string, available_capacity: number, reason?: string) {
     return request<any>(`/concierges/${id}/capacity`, { method: 'PATCH', body: { available_capacity, reason } });
+  },
+
+  // ---- Uploads ----
+  /** Upload one or more images (owner/admin). Returns their stored `/uploads/...` paths. */
+  async uploadImages(files: File[]): Promise<string[]> {
+    const form = new FormData();
+    for (const file of files) form.append('files', file);
+    const res = await fetch(`${API_URL}/uploads/images`, {
+      method: 'POST',
+      headers: tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {},
+      body: form,
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!res.ok) {
+      throw new ApiError(res.status, data?.error ?? 'Envoi de l’image impossible');
+    }
+    return (data?.urls ?? []) as string[];
   },
 
   // ---- Reservations ----

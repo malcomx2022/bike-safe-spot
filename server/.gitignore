@@ -2,3 +2,7 @@ node_modules
 dist
 .env
 *.log
+
+# Uploaded user content (served from disk)
+uploads/*
+!uploads/.gitkeep

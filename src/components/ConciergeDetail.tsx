@@ -13,7 +13,7 @@ import { fr } from 'date-fns/locale';
 import { CalendarIcon, MapPin, Clock, Euro, Shield, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Concierge } from '@/hooks/useConcierges';
-import { api } from '@/lib/api';
+import { api, assetUrl } from '@/lib/api';
 import { useReservations } from '@/hooks/useReservations';
 import { useReviews } from '@/hooks/useReviews';
 import RatingDisplay from '@/components/RatingDisplay';
@@ -150,6 +150,29 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             </TabsList>
 
             <TabsContent value="info" className="space-y-6 mt-4">
+              {/* Galerie photos */}
+              {concierge.images && concierge.images.length > 0 && (
+                <div>
+                  <img
+                    src={assetUrl(concierge.images[0])}
+                    alt={concierge.name}
+                    className="w-full h-56 object-cover rounded-lg"
+                  />
+                  {concierge.images.length > 1 && (
+                    <div className="flex gap-2 mt-2 overflow-x-auto pb-1">
+                      {concierge.images.slice(1).map((url, i) => (
+                        <img
+                          key={i}
+                          src={assetUrl(url)}
+                          alt={`${concierge.name} ${i + 2}`}
+                          className="h-16 w-16 object-cover rounded-md flex-shrink-0"
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Description */}
               {concierge.description && (
                 <div>

@@ -226,6 +226,19 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle |
 
+### Uploads
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| POST | `/uploads/images` | owner/admin | Envoi multipart (`files`, jusqu'à 8) ; renvoie `{ urls: ['/uploads/<file>'] }` |
+| GET | `/uploads/:file` | public | Sert le fichier statique depuis le disque (`UPLOAD_DIR`) |
+
+Les images sont stockées sur le **disque local** (`multer`, noms UUID) sous `UPLOAD_DIR`
+(déf. `server/uploads`, ignoré par git) et servies en statique via `express.static`.
+Filtre MIME (`image/jpeg|png|webp|gif`), taille par fichier plafonnée à `UPLOAD_MAX_BYTES`
+(déf. 5 Mo). Les chemins retournés sont enregistrés dans `concierge_services.images` ;
+le front les résout en URL absolue via `assetUrl` (origine de l'API). Migration objet
+(S3/MinIO) possible ultérieurement sans changer le contrat (`images[]` de chaînes).
+
 ## 8. Règles de calcul
 
 - **Prix réservation** (`reservations.ts`, `computeTotal`) : paliers dégressifs choisis
@@ -276,6 +289,10 @@ Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 Email (optionnel — sans `RESEND_API_KEY`, les emails sont journalisés au lieu d'être
 envoyés) : `RESEND_API_KEY, EMAIL_FROM`. À la validation d'un paiement, un email de
 confirmation avec le reçu PDF joint est envoyé au cycliste (best-effort).
+
+Uploads (disque local) : `UPLOAD_DIR` (dossier de stockage/serve des images, déf.
+`server/uploads` ; monter un volume persistant en prod) et `UPLOAD_MAX_BYTES` (taille max
+par image, déf. 5 Mo).
 
 ### Frontend (`.env`)
 `VITE_API_URL` (défaut `http://localhost:4000/api`). La clé publique Stripe est

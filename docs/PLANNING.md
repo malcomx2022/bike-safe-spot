@@ -18,7 +18,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | P1 | Paiement Stripe + reçus + emails + remboursements | ✅ Terminé | 🔴 P0 |
 | P2 | Capacité temps réel + anti-surbooking | ✅ Anti-surbooking + SSE + blocage de créneaux | Haute |
 | P3 | Découverte : géoloc, recherche, filtres, tri | ✅ (filtre dispo temps réel restant) | Haute |
-| P4 | Plans tarifaires (hebdo/mensuel) + règles d'annulation ✅ ; uploads photos ⏳ | 🟡 En cours | Moyenne |
+| P4 | Plans tarifaires (hebdo/mensuel) + règles d'annulation + uploads photos | ✅ Terminé | Moyenne |
 | P5 | Reversements avancés, litiges, reporting | 🟡 | Moyenne |
 | PT | Transverse : tests, CI/CD, observabilité | ⏳ | Haute |
 
@@ -98,7 +98,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 |-------|--------|------|-------------|
 | Plans tarifaires | Horaire, journalier, **hebdomadaire**, **mensuel** (paliers choisis côté serveur ; repli automatique quand un tarif manque) | ✅ Fait | — |
 | Règles d'annulation | Délai gratuit paramétrable (`cancellation_cutoff_hours`) puis frais en % (`cancellation_fee_rate`) ; remboursement Stripe calculé serveur ; annulation possible d'une réservation confirmée | ✅ Fait | Stripe |
-| Upload photos conciergerie | Stockage objet | ⏳ À faire | S3 / MinIO |
+| Upload photos conciergerie | Envoi multi-fichiers (owner/admin) sur **disque local** (`/uploads`, servi en statique) ; jusqu'à 8 images, 5 Mo max, JPEG/PNG/WebP/GIF ; galerie côté fiche + vignettes listes. Migration objet (S3/MinIO) possible plus tard | ✅ Fait | — (disque local) |
 | Auth téléphone / OTP | Optionnel, post-MVP | ⏳ | Fournisseur SMS |
 
 ---
