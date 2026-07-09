@@ -38,7 +38,11 @@ npx prisma db push        # applique le schéma (ou npm run prisma:migrate)
 npm run seed              # compte admin + taux de commission
 npm run dev               # http://localhost:4000
 npx tsc --noEmit          # typecheck backend
+npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)
 ```
+
+CI : `.github/workflows/ci.yml` lance, sur chaque PR, le typecheck+build front et le
+typecheck+tests back (avec un PostgreSQL de service).
 
 ## Architecture & conventions
 
