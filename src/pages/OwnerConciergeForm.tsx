@@ -21,6 +21,10 @@ const conciergeSchema = z.object({
   capacity: z.number().min(1, "Capacité minimum: 1").max(100, "Capacité maximum: 100"),
   hourly_rate: z.number().min(0.5, "Tarif minimum: 0.50€").max(50, "Tarif maximum: 50€"),
   daily_rate: z.number().min(1, "Tarif minimum: 1€").max(200, "Tarif maximum: 200€"),
+  weekly_rate: z.number().min(0).max(2000).optional(),
+  monthly_rate: z.number().min(0).max(10000).optional(),
+  cancellation_cutoff_hours: z.number().int().min(0).max(720),
+  cancellation_fee_rate_pct: z.number().min(0).max(100),
 });
 
 const AMENITIES_OPTIONS = [
@@ -54,6 +58,10 @@ export default function OwnerConciergeForm() {
     capacity: 5,
     hourly_rate: 2,
     daily_rate: 10,
+    weekly_rate: 0,
+    monthly_rate: 0,
+    cancellation_cutoff_hours: 24,
+    cancellation_fee_rate_pct: 0,
     latitude: 48.8566,
     longitude: 2.3522,
   });
@@ -81,6 +89,10 @@ export default function OwnerConciergeForm() {
           capacity: data.capacity,
           hourly_rate: Number(data.hourly_rate),
           daily_rate: Number(data.daily_rate),
+          weekly_rate: data.weekly_rate ? Number(data.weekly_rate) : 0,
+          monthly_rate: data.monthly_rate ? Number(data.monthly_rate) : 0,
+          cancellation_cutoff_hours: data.cancellation_cutoff_hours ?? 24,
+          cancellation_fee_rate_pct: Math.round(Number(data.cancellation_fee_rate ?? 0) * 100),
           latitude: Number(data.latitude),
           longitude: Number(data.longitude),
         });
@@ -111,46 +123,30 @@ export default function OwnerConciergeForm() {
 
       setLoading(true);
 
+      const payload = {
+        name: validatedData.name,
+        address: validatedData.address,
+        city: validatedData.city,
+        postal_code: validatedData.postal_code,
+        description: validatedData.description || null,
+        capacity: validatedData.capacity,
+        hourly_rate: validatedData.hourly_rate,
+        daily_rate: validatedData.daily_rate,
+        weekly_rate: validatedData.weekly_rate ? validatedData.weekly_rate : null,
+        monthly_rate: validatedData.monthly_rate ? validatedData.monthly_rate : null,
+        cancellation_cutoff_hours: validatedData.cancellation_cutoff_hours,
+        cancellation_fee_rate: validatedData.cancellation_fee_rate_pct / 100,
+        amenities: selectedAmenities,
+        latitude: formData.latitude,
+        longitude: formData.longitude,
+      };
+
       if (id) {
-        // Update existing
-        await api.updateConcierge(id, {
-          name: validatedData.name,
-          address: validatedData.address,
-          city: validatedData.city,
-          postal_code: validatedData.postal_code,
-          description: validatedData.description || null,
-          capacity: validatedData.capacity,
-          hourly_rate: validatedData.hourly_rate,
-          daily_rate: validatedData.daily_rate,
-          amenities: selectedAmenities,
-          latitude: formData.latitude,
-          longitude: formData.longitude,
-        });
-
-        toast({
-          title: "Succès",
-          description: "Conciergerie mise à jour avec succès",
-        });
+        await api.updateConcierge(id, payload);
+        toast({ title: "Succès", description: "Conciergerie mise à jour avec succès" });
       } else {
-        // Create new
-        await api.createConcierge({
-          name: validatedData.name,
-          address: validatedData.address,
-          city: validatedData.city,
-          postal_code: validatedData.postal_code,
-          description: validatedData.description || null,
-          capacity: validatedData.capacity,
-          hourly_rate: validatedData.hourly_rate,
-          daily_rate: validatedData.daily_rate,
-          amenities: selectedAmenities,
-          latitude: formData.latitude,
-          longitude: formData.longitude,
-        });
-
-        toast({
-          title: "Succès",
-          description: "Conciergerie créée avec succès",
-        });
+        await api.createConcierge(payload);
+        toast({ title: "Succès", description: "Conciergerie créée avec succès" });
       }
 
       navigate('/owner/concierges');
@@ -331,6 +327,78 @@ export default function OwnerConciergeForm() {
                   {errors.daily_rate && <p className="text-sm text-destructive">{errors.daily_rate}</p>}
                 </div>
               </div>
+
+              <div className="grid md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="weekly_rate">Tarif hebdomadaire (€) — optionnel</Label>
+                  <Input
+                    id="weekly_rate"
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={formData.weekly_rate}
+                    onChange={(e) => setFormData({ ...formData, weekly_rate: parseFloat(e.target.value) || 0 })}
+                    placeholder="0 = non proposé"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="monthly_rate">Tarif mensuel (€) — optionnel</Label>
+                  <Input
+                    id="monthly_rate"
+                    type="number"
+                    step="1"
+                    min="0"
+                    value={formData.monthly_rate}
+                    onChange={(e) => setFormData({ ...formData, monthly_rate: parseFloat(e.target.value) || 0 })}
+                    placeholder="0 = non proposé"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Le prix est calculé automatiquement selon la durée : horaire, puis journalier, hebdomadaire
+                et mensuel dès que le tarif correspondant est renseigné.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="mt-6">
+            <CardHeader>
+              <CardTitle>Politique d'annulation</CardTitle>
+              <CardDescription>Conditions d'annulation pour les cyclistes</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="grid md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="cancellation_cutoff_hours">Annulation gratuite jusqu'à (heures avant le début)</Label>
+                  <Input
+                    id="cancellation_cutoff_hours"
+                    type="number"
+                    min="0"
+                    max="720"
+                    value={formData.cancellation_cutoff_hours}
+                    onChange={(e) =>
+                      setFormData({ ...formData, cancellation_cutoff_hours: parseInt(e.target.value) || 0 })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="cancellation_fee_rate_pct">Frais d'annulation tardive (% du montant)</Label>
+                  <Input
+                    id="cancellation_fee_rate_pct"
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={formData.cancellation_fee_rate_pct}
+                    onChange={(e) =>
+                      setFormData({ ...formData, cancellation_fee_rate_pct: parseFloat(e.target.value) || 0 })
+                    }
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Une annulation plus de {formData.cancellation_cutoff_hours} h avant le début est intégralement
+                remboursée ; au-delà, {formData.cancellation_fee_rate_pct}% du montant est retenu.
+              </p>
             </CardContent>
           </Card>
 

@@ -187,14 +187,30 @@ export default function Reservations() {
                     </div>
                   )}
                   {reservation.status === 'confirmed' && (
-                    <Button
-                      variant="outline"
-                      onClick={() => navigate(`/reservation/${reservation.id}/qr`)}
-                      className="flex items-center gap-2"
-                    >
-                      <QrCode className="w-4 h-4" />
-                      Voir QR Code
-                    </Button>
+                    <div className="flex gap-2 pt-2">
+                      <Button
+                        variant="outline"
+                        onClick={() => navigate(`/reservation/${reservation.id}/qr`)}
+                        className="flex items-center gap-2"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        Voir QR Code
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              "Annuler cette réservation ? Le remboursement dépend de la politique d'annulation de la conciergerie (des frais peuvent être retenus si l'échéance est proche)."
+                            )
+                          ) {
+                            cancelReservation(reservation.id);
+                          }
+                        }}
+                      >
+                        Annuler la réservation
+                      </Button>
+                    </div>
                   )}
                   {reservation.status === 'completed' && !reviewedReservations.has(reservation.id) && (
                     <Button

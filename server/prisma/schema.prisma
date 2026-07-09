@@ -77,6 +77,10 @@ model ConciergeService {
   longitude         Decimal? @db.Decimal(11, 8)
   hourlyRate        Decimal  @map("hourly_rate") @db.Decimal(10, 2)
   dailyRate         Decimal  @map("daily_rate") @db.Decimal(10, 2)
+  weeklyRate        Decimal? @map("weekly_rate") @db.Decimal(10, 2)
+  monthlyRate       Decimal? @map("monthly_rate") @db.Decimal(10, 2)
+  cancellationCutoffHours Int     @default(24) @map("cancellation_cutoff_hours")
+  cancellationFeeRate     Decimal @default(0) @map("cancellation_fee_rate") @db.Decimal
   capacity          Int      @default(1)
   availableCapacity Int      @default(0) @map("available_capacity")
   amenities         String[]

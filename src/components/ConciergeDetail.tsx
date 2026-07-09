@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { format, differenceInHours, differenceInDays } from 'date-fns';
+import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { CalendarIcon, MapPin, Clock, Euro, Shield, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -69,18 +69,21 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
   const isFull = availability !== null && availability.available <= 0;
 
+  // Estimation client (le serveur fait foi). Mêmes paliers que le backend.
   const calculatePrice = () => {
-    if (!startDate || !endDate) return 0;
-    
-    const hours = differenceInHours(endDate, startDate);
-    const days = differenceInDays(endDate, startDate);
-    
-    // Si plus de 24h, utiliser le tarif journalier
-    if (hours >= 24) {
-      return days * concierge.daily_rate;
-    }
-    
-    return hours * concierge.hourly_rate;
+    if (!startDate || !endDate || endDate <= startDate) return 0;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const hours = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / 3_600_000));
+    const weekly = concierge.weekly_rate ? Number(concierge.weekly_rate) : 0;
+    const monthly = concierge.monthly_rate ? Number(concierge.monthly_rate) : 0;
+
+    if (hours < 24) return r2(hours * concierge.hourly_rate);
+    const days = Math.ceil(hours / 24);
+    if (days < 7) return r2(days * concierge.daily_rate);
+    if (days < 30) return r2(weekly > 0 ? Math.ceil(days / 7) * weekly : days * concierge.daily_rate);
+    if (monthly > 0) return r2(Math.ceil(days / 30) * monthly);
+    if (weekly > 0) return r2(Math.ceil(days / 7) * weekly);
+    return r2(days * concierge.daily_rate);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -171,7 +174,33 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               </div>
               <p className="text-2xl font-bold text-bike-green">{concierge.daily_rate}€/jour</p>
             </div>
+            {concierge.weekly_rate ? (
+              <div className="p-4 rounded-lg bg-secondary/50">
+                <div className="flex items-center gap-2 mb-1">
+                  <Calendar className="h-4 w-4 text-bike-blue" />
+                  <span className="text-sm font-medium">Tarif hebdomadaire</span>
+                </div>
+                <p className="text-2xl font-bold text-bike-blue">{concierge.weekly_rate}€/sem.</p>
+              </div>
+            ) : null}
+            {concierge.monthly_rate ? (
+              <div className="p-4 rounded-lg bg-secondary/50">
+                <div className="flex items-center gap-2 mb-1">
+                  <Calendar className="h-4 w-4 text-bike-green" />
+                  <span className="text-sm font-medium">Tarif mensuel</span>
+                </div>
+                <p className="text-2xl font-bold text-bike-green">{concierge.monthly_rate}€/mois</p>
+              </div>
+            ) : null}
           </div>
+
+          {/* Politique d'annulation */}
+          <p className="text-xs text-muted-foreground">
+            Annulation gratuite jusqu'à {concierge.cancellation_cutoff_hours ?? 24} h avant le début
+            {concierge.cancellation_fee_rate
+              ? ` ; ensuite ${Math.round(concierge.cancellation_fee_rate * 100)}% du montant est retenu.`
+              : '.'}
+          </p>
 
           {/* Équipements */}
           {concierge.amenities && concierge.amenities.length > 0 && (

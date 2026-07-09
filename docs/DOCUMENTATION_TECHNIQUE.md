@@ -66,7 +66,8 @@ Défini dans `server/prisma/schema.prisma`. Toutes les clés primaires sont des 
 
 **concierge_services** — conciergeries
 `id, owner_id, name, description, address, city, postal_code, latitude, longitude,
-hourly_rate, daily_rate, capacity, available_capacity, amenities[], images[],
+hourly_rate, daily_rate, weekly_rate?, monthly_rate?, cancellation_cutoff_hours (déf. 24),
+cancellation_fee_rate (déf. 0), capacity, available_capacity, amenities[], images[],
 is_active, approval_status (pending|approved|rejected), approved_at, approved_by,
 rejection_reason, created_at, updated_at`
 
@@ -173,7 +174,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/reservations?scope=mine\|owner\|admin` | token | Liste selon le rôle |
 | GET | `/reservations/:id` | cycliste/owner/admin | Détail (imbrique concierge + profil) |
 | POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) |
-| POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation (si `pending`) |
+| POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`) |
 
 ### Paiements (Stripe)
 | Méthode | Route | Auth | Description |
@@ -227,8 +228,22 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 
 ## 8. Règles de calcul
 
-- **Prix réservation** (`reservations.ts`) : `heures = ceil((fin−début)/1h)` ; si
-  `heures ≥ 24` → `ceil(heures/24) × daily_rate`, sinon `heures × hourly_rate`.
+- **Prix réservation** (`reservations.ts`, `computeTotal`) : paliers dégressifs choisis
+  côté serveur à partir de la durée. `heures = ceil((fin−début)/1h)`, `jours =
+  ceil(heures/24)` ; `< 24h` → `heures × hourly_rate` ; `< 7 j` → `jours × daily_rate` ;
+  `< 30 j` → `ceil(jours/7) × weekly_rate` ; `≥ 30 j` → `ceil(jours/30) × monthly_rate`.
+  Quand un tarif (`weekly_rate`/`monthly_rate`) est absent, le calcul retombe sur le
+  palier inférieur disponible (mensuel→hebdo→journalier). Le client n'envoie jamais le
+  montant.
+- **Annulation cycliste** (`reservations.ts`, `/reservations/:id/cancel`) : refusée si
+  `in_progress`/`completed`/`cancelled`. Une réservation `pending` non payée est annulée
+  sans frais. Pour une réservation payée : `heures_avant_début = (début − now)/1h` ;
+  `taux_frais = heures_avant_début ≥ cancellation_cutoff_hours ? 0 :
+  min(1, cancellation_fee_rate)` ; `remboursement = round(total × (1 − taux_frais))`.
+  Si Stripe est configuré et le remboursement > 0, un refund partiel/total est émis ;
+  la réservation passe `cancelled` (`payment_status = refunded` si remboursement > 0,
+  sinon conservée `paid`), la commission passe `refunded` le cas échéant, et le créneau
+  est libéré. La réponse renvoie `refund_amount` et `cancellation_fee`.
 - **Commission** (`payments.ts`) : au paiement, `commission = min(total, round(total ×
   taux + frais_fixe))`, `owner_payout = total − commission` ; taux et frais issus de la
   version `commission_settings` active, et stockés sur la ligne `commissions`.
