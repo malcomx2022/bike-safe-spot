@@ -115,6 +115,15 @@ par la plateforme (validé côté serveur).
    lot (détail des commissions et total à reverser). Le propriétaire peut télécharger le
    bordereau de ses propres lots.
 
+### 4.8 Litiges
+1. Un cycliste **déclare un litige** sur une réservation qu'il a payée (motif + suivi de
+   l'historique). Un seul litige ouvert à la fois par réservation.
+2. L'admin **arbitre** : **rembourser** (montant total ou partiel, émis via Stripe) ou
+   **rejeter**. Un remboursement réduit d'abord la part du propriétaire, puis, si besoin,
+   la commission de la plateforme ; un remboursement total annule et libère la réservation.
+3. Le cycliste voit le litige passer à **Résolu** (avec le montant remboursé) ou **Rejeté**
+   (avec la décision).
+
 ## 5. Règles métier
 
 - **Tarification** : paliers dégressifs choisis par le serveur selon la durée —
@@ -154,6 +163,8 @@ est remboursée — la commission est alors exclue des reversements).
 
 **Lot de reversement (Payout)** : `pending` → `processing` → `paid`, ou `failed` (retry
 possible), ou `cancelled` (les commissions rattachées sont libérées).
+
+**Litige (Dispute)** : `open` → `resolved` (remboursement total/partiel) ou `rejected`.
 
 ## 7. Écrans / pages
 

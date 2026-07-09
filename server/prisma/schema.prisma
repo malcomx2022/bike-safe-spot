@@ -33,6 +33,8 @@ model User {
   commissions     Commission[]        @relation("OwnerCommissions")
   payouts         Payout[]            @relation("OwnerPayouts")
   reviews         Review[]            @relation("CyclistReviews")
+  disputes        Dispute[]           @relation("CyclistDisputes")
+  resolvedDisputes Dispute[]          @relation("ResolvedDisputes")
   approvedServices ConciergeService[] @relation("ApprovedBy")
   validatedCodes  ValidationCode[]    @relation("ValidatedBy")
   capacityChanges CapacityAuditLog[]  @relation("ChangedBy")
@@ -123,8 +125,33 @@ model Reservation {
   validationCode ValidationCode?
   commission     Commission?
   review         Review?
+  disputes       Dispute[]
 
   @@map("reservations")
+}
+
+/// A dispute raised by a cyclist over a paid reservation, arbitrated by an admin
+/// (refund total/partial, or rejection).
+model Dispute {
+  id            String    @id @default(uuid()) @db.Uuid
+  reservationId String    @map("reservation_id") @db.Uuid
+  cyclistId     String    @map("cyclist_id") @db.Uuid
+  reason        String
+  status        String    @default("open") // open | resolved | rejected
+  resolution    String?
+  refundAmount  Decimal?  @map("refund_amount") @db.Decimal(10, 2)
+  resolvedById  String?   @map("resolved_by") @db.Uuid
+  resolvedAt    DateTime? @map("resolved_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  cyclist     User        @relation("CyclistDisputes", fields: [cyclistId], references: [id])
+  resolvedBy  User?       @relation("ResolvedDisputes", fields: [resolvedById], references: [id])
+
+  @@index([status])
+  @@index([reservationId])
+  @@map("disputes")
 }
 
 model ValidationCode {

@@ -163,6 +163,26 @@ export function serializeBlock(b: any): any {
   };
 }
 
+export function serializeDispute(d: any): any {
+  if (!d) return null;
+  const out: any = {
+    id: d.id,
+    reservation_id: d.reservationId,
+    cyclist_id: d.cyclistId,
+    reason: d.reason,
+    status: d.status,
+    resolution: d.resolution ?? null,
+    refund_amount: num(d.refundAmount),
+    resolved_by: d.resolvedById ?? null,
+    resolved_at: iso(d.resolvedAt),
+    created_at: iso(d.createdAt),
+    updated_at: iso(d.updatedAt),
+  };
+  if (d.reservation) out.reservations = serializeReservation(d.reservation);
+  if (d.cyclist?.profile) out.cyclist_profile = serializeProfile(d.cyclist.profile);
+  return out;
+}
+
 export function serializeReview(r: any): any {
   if (!r) return null;
   return {

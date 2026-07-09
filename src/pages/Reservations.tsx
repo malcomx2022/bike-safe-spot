@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { Calendar, MapPin, Euro, Clock, AlertCircle, QrCode, Star } from 'lucide-react';
+import { Calendar, MapPin, Euro, Clock, AlertCircle, QrCode, Star, AlertTriangle } from 'lucide-react';
 import { api } from '@/lib/api';
 
 export default function Reservations() {
@@ -219,6 +219,17 @@ export default function Reservations() {
                     >
                       <Star className="w-4 h-4" />
                       Laisser un avis
+                    </Button>
+                  )}
+                  {reservation.payment_status === 'paid' && reservation.status !== 'cancelled' && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => navigate(`/disputes?reservation=${reservation.id}`)}
+                      className="flex items-center gap-2 text-muted-foreground"
+                    >
+                      <AlertTriangle className="w-4 h-4" />
+                      Signaler un litige
                     </Button>
                   )}
                   {reservation.status === 'completed' && reviewedReservations.has(reservation.id) && (
