@@ -171,6 +171,10 @@ export const api = {
   availabilityStreamUrl(conciergeId: string) {
     return `${API_URL}/concierges/${conciergeId}/availability/stream`;
   },
+  /** URL of the single SSE stream that pushes changes for ANY concierge (id in the event). */
+  availabilityStreamAllUrl() {
+    return `${API_URL}/concierges/availability/stream`;
+  },
   listBlocks(conciergeId: string) {
     return request<any[]>(`/concierges/${conciergeId}/blocks`);
   },

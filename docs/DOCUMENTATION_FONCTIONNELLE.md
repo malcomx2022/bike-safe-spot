@@ -29,6 +29,10 @@ par la plateforme (validé côté serveur).
 - **Recherche & filtres** : recherche texte (ville/adresse/nom), prix horaire max,
   capacité min, équipements ; **tri** par prix ou par **distance** ; bouton
   « Autour de moi » (géolocalisation) et autocomplétion d'adresse (si Mapbox configuré).
+- **Filtre disponibilité en temps réel** : en renseignant un créneau (début/fin), chaque
+  conciergerie affiche le nombre de places libres sur ce créneau, mis à jour **en direct**
+  (une réservation ou annulation ailleurs se reflète sans rechargement). Une option
+  « Uniquement disponibles » masque les conciergeries complètes.
 - **Réservation** d'un créneau (dates début/fin) — le prix est calculé automatiquement.
 - **Paiement** de la réservation (aujourd'hui simulé).
 - Obtention d'un **QR code + code PIN** pour le check-in.

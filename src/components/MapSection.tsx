@@ -14,12 +14,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useConcierges } from "@/hooks/useConcierges";
+import { useAvailabilities, type AvailabilityWindow } from "@/hooks/useAvailabilities";
 import { assetUrl } from "@/lib/api";
 import { useGeocode, geocodingEnabled } from "@/hooks/useGeocode";
 import { haversineKm, formatDistance, type LatLng } from "@/lib/geo";
 import ConciergeDetail from "./ConciergeDetail";
-import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search } from "lucide-react";
+import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search, CalendarClock } from "lucide-react";
 
 interface MapSectionProps {
   userType: 'user' | 'owner' | 'admin';
@@ -40,6 +42,19 @@ const MapSection = ({ userType }: MapSectionProps) => {
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
   const [geoError, setGeoError] = useState<string>("");
   const [showFilters, setShowFilters] = useState(false);
+
+  // Real-time availability filter: a booking window + a toggle to hide full spots.
+  const [availStart, setAvailStart] = useState<string>("");
+  const [availEnd, setAvailEnd] = useState<string>("");
+  const [availableOnly, setAvailableOnly] = useState(false);
+
+  const availWindow = useMemo<AvailabilityWindow | null>(() => {
+    if (!availStart || !availEnd) return null;
+    const start = new Date(availStart);
+    const end = new Date(availEnd);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return null;
+    return { start: start.toISOString(), end: end.toISOString() };
+  }, [availStart, availEnd]);
 
   const addressSuggestions = useGeocode(search);
 
@@ -68,7 +83,7 @@ const MapSection = ({ userType }: MapSectionProps) => {
   };
 
   // Filter + sort, computing distance when a reference point is known.
-  const results = useMemo(() => {
+  const baseResults = useMemo(() => {
     const q = search.trim().toLowerCase();
     const price = maxPrice ? Number(maxPrice) : undefined;
     const cap = minCapacity ? Number(minCapacity) : undefined;
@@ -103,6 +118,19 @@ const MapSection = ({ userType }: MapSectionProps) => {
     return list;
   }, [concierges, search, maxPrice, minCapacity, selectedAmenities, sort, userLocation]);
 
+  // Live availability for the current candidates over the chosen window (SSE-backed).
+  const baseIds = useMemo(() => baseResults.map((r) => r.c.id), [baseResults]);
+  const { counts: availability, loading: availLoading } = useAvailabilities(
+    availWindow ? baseIds : [],
+    availWindow,
+  );
+
+  // Apply the "available only" toggle once counts are known.
+  const results = useMemo(() => {
+    if (!availWindow || !availableOnly || !availability) return baseResults;
+    return baseResults.filter((r) => (availability[r.c.id] ?? 0) > 0);
+  }, [baseResults, availWindow, availableOnly, availability]);
+
   const selectedConciergeData = concierges.find((c) => c.id === selectedConcierge);
 
   const mapConcierges = results.map(({ c }) => ({
@@ -121,6 +149,9 @@ const MapSection = ({ userType }: MapSectionProps) => {
     setMinCapacity("");
     setSelectedAmenities([]);
     setSort("relevance");
+    setAvailStart("");
+    setAvailEnd("");
+    setAvailableOnly(false);
   };
 
   if (loading) {
@@ -255,6 +286,58 @@ const MapSection = ({ userType }: MapSectionProps) => {
                     </div>
                   </div>
                 )}
+
+                {/* Disponibilité temps réel */}
+                <div className="space-y-3 sm:col-span-2 lg:col-span-3 border-t pt-4">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="h-4 w-4 text-bike-blue" />
+                    <Label className="font-medium">Disponibilité sur un créneau</Label>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="space-y-1">
+                      <Label htmlFor="avail-start">Début</Label>
+                      <Input
+                        id="avail-start"
+                        type="datetime-local"
+                        value={availStart}
+                        onChange={(e) => setAvailStart(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="avail-end">Fin</Label>
+                      <Input
+                        id="avail-end"
+                        type="datetime-local"
+                        value={availEnd}
+                        min={availStart || undefined}
+                        onChange={(e) => setAvailEnd(e.target.value)}
+                      />
+                    </div>
+                    <div className="flex items-end">
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          id="available-only"
+                          checked={availableOnly}
+                          onCheckedChange={setAvailableOnly}
+                          disabled={!availWindow}
+                        />
+                        <Label htmlFor="available-only" className="cursor-pointer">
+                          Uniquement disponibles
+                        </Label>
+                      </div>
+                    </div>
+                  </div>
+                  {availStart && availEnd && !availWindow && (
+                    <p className="text-xs text-destructive">La fin doit être postérieure au début.</p>
+                  )}
+                  {availWindow && (
+                    <p className="text-xs text-muted-foreground">
+                      {availLoading
+                        ? 'Vérification des disponibilités en temps réel…'
+                        : 'Disponibilités mises à jour en direct sur ce créneau.'}
+                    </p>
+                  )}
+                </div>
               </CardContent>
             </Card>
           )}
@@ -327,6 +410,20 @@ const MapSection = ({ userType }: MapSectionProps) => {
                       <Shield className="h-4 w-4 mr-2 text-bike-orange" />
                       <span>Capacité: {concierge.capacity} vélos</span>
                     </div>
+
+                    {availWindow && availability && availability[concierge.id] !== undefined && (
+                      <div className="flex items-center">
+                        <CalendarClock className="h-4 w-4 mr-2 text-bike-blue" />
+                        {availability[concierge.id] > 0 ? (
+                          <span className="text-bike-green font-medium">
+                            {availability[concierge.id]} place{availability[concierge.id] > 1 ? 's' : ''} disponible
+                            {availability[concierge.id] > 1 ? 's' : ''} sur ce créneau
+                          </span>
+                        ) : (
+                          <span className="text-destructive font-medium">Complet sur ce créneau</span>
+                        )}
+                      </div>
+                    )}
 
                     {concierge.amenities && concierge.amenities.length > 0 && (
                       <div className="flex flex-wrap gap-1 pt-2">
