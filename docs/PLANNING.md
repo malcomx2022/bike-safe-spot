@@ -20,7 +20,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | P3 | Découverte : géoloc, recherche, filtres, tri, **filtre disponibilité temps réel** | ✅ Terminé | Haute |
 | P4 | Plans tarifaires (hebdo/mensuel) + règles d'annulation + uploads photos | ✅ Terminé | Moyenne |
 | P5 | Reversements automatiques + exports (CSV/PDF) + litiges + reporting ✅ | ✅ Terminé | Moyenne |
-| PT | Transverse : tests, CI/CD, observabilité | ⏳ | Haute |
+| PT | Transverse : tests, CI/CD, durcissement (helmet, rate limiting, logs, /health-/ready, arrêt gracieux, code-splitting) | ✅ | Haute |
 
 ---
 
@@ -41,7 +41,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | Tâche | Détail | État |
 |-------|--------|------|
 | Intégration Stripe | Payment Intents (`/intent`), confirmation carte (Stripe Elements), `payment_intent_id` | ✅ |
-| Webhooks Stripe | `payment_intent.succeeded` → règle la réservation & la commission | ✅ |
+| Webhooks Stripe | `payment_intent.succeeded` → règle la réservation & la commission ; `account.updated` → cache `payouts_enabled` du propriétaire (Connect) | ✅ |
 | Idempotence paiement | `settleReservation` idempotent (confirm + webhook), une seule commission | ✅ |
 | Mode mock de repli | Sans clé Stripe : paiement simulé, app pleinement utilisable en local | ✅ |
 | Reçus PDF | Génération serveur (pdfkit), route `GET /payments/:id/receipt`, bouton de téléchargement | ✅ |
@@ -124,8 +124,9 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Tests e2e front | Playwright (`e2e/`) : auth, découverte (recherche/tri/géoloc/filtres), anti-surbooking + paiement mock — intégrés à la CI (Postgres + API + preview) | ✅ |
 | Lint en CI | `npm run lint` (ESLint) dans le job frontend ; `no-explicit-any` en warning | ✅ |
 | Migrations Prisma versionnées | Migration initiale `prisma/migrations/` ; CI applique `prisma migrate deploy` (au lieu de `db push`) | ✅ |
-| Observabilité | Logs structurés, gestion d'erreurs, rate limiting sur routes sensibles |
-| Durcissement auth | Politique mot de passe, verrouillage, rotation refresh |
+| Durcissement infra (app) | **helmet** (en-têtes de sécurité), **rate limiting** par IP (global + auth), **request-id + logs JSON**, **arrêt gracieux** (SIGTERM/SIGINT), endpoints **`/health`** (liveness) et **`/ready`** (DB), **code-splitting** front (routes en `React.lazy` + Map/mapbox lazy) | ✅ |
+| Observabilité avancée | Traçage distribué, métriques, agrégation de logs | ⏳ |
+| Durcissement auth | Politique mot de passe, verrouillage, rotation refresh | ⏳ |
 
 ---
 

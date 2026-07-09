@@ -1,8 +1,13 @@
 import './types.js';
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import { env } from './env.js';
+import { prisma } from './prisma.js';
+import { asyncHandler } from './http.js';
 import { errorHandler } from './middleware/error.js';
+import { requestContext } from './middleware/requestContext.js';
+import { globalLimiter, authLimiter } from './middleware/rateLimit.js';
 import authRoutes from './routes/auth.js';
 import profileRoutes from './routes/profiles.js';
 import conciergeRoutes from './routes/concierges.js';
@@ -21,20 +26,40 @@ import uploadRoutes from './routes/uploads.js';
 export function createApp() {
   const app = express();
 
+  app.set('trust proxy', 1); // behind a reverse proxy: use X-Forwarded-* for client IP
+  // Security headers. Allow uploaded images to be embedded by the frontend (other origin).
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.use(requestContext);
   app.use(cors({ origin: env.corsOrigin, credentials: true }));
 
   // Stripe webhook needs the raw request body for signature verification, so it is
   // registered BEFORE the JSON body parser (which would otherwise consume the body).
+  // It sits before the rate limiter too — Stripe retries must not be throttled.
   app.post('/api/payments/webhook', ...stripeWebhookHandler);
 
   app.use(express.json());
+  app.use('/api', globalLimiter);
 
   // Serve uploaded images from local disk (self-hosted object storage).
   app.use('/uploads', express.static(env.uploadDir, { immutable: true, maxAge: '1y' }));
 
-  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+  // Liveness (always cheap) and readiness (checks the database).
+  app.get('/api/health', (_req, res) =>
+    res.json({ status: 'ok', uptime: process.uptime(), timestamp: new Date().toISOString() }),
+  );
+  app.get(
+    '/api/ready',
+    asyncHandler(async (_req, res) => {
+      try {
+        await prisma.$queryRaw`SELECT 1`;
+        res.json({ status: 'ready', db: 'up' });
+      } catch {
+        res.status(503).json({ status: 'unavailable', db: 'down' });
+      }
+    }),
+  );
 
-  app.use('/api/auth', authRoutes);
+  app.use('/api/auth', authLimiter, authRoutes);
   app.use('/api/profiles', profileRoutes);
   app.use('/api/concierges', conciergeRoutes);
   app.use('/api/reservations', reservationRoutes);

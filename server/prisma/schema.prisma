@@ -50,6 +50,8 @@ model Profile {
   phone           String?
   // Stripe Connect account for receiving payouts (owners). Null until onboarded.
   stripeAccountId String?  @map("stripe_account_id")
+  // Cached Connect `payouts_enabled`, kept fresh by the account.updated webhook.
+  payoutsEnabled  Boolean  @default(false) @map("payouts_enabled")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 

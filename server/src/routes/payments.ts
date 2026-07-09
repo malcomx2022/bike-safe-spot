@@ -9,6 +9,7 @@ import { getStripe } from '../stripe.js';
 import { serializeReservation } from '../serializers.js';
 import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
 import { recordLedger, ownerReversalAccount } from '../ledger.js';
+import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
 import { emitAvailabilityChanged } from '../events.js';
 
@@ -373,6 +374,15 @@ export const stripeWebhookHandler = [
           // eslint-disable-next-line no-console
           console.error('Failed to settle reservation from webhook', reservationId, err);
         }
+      }
+    } else if (event.type === 'account.updated') {
+      // Keep the owner's cached payout readiness in sync with their Connect account.
+      const account = event.data.object as { id: string; payouts_enabled?: boolean };
+      try {
+        await syncConnectAccount(account.id, Boolean(account.payouts_enabled));
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error('Failed to sync Connect account from webhook', account.id, err);
       }
     }
 

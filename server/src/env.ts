@@ -17,6 +17,11 @@ export const env = {
   jwtRefreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
   port: Number(process.env.PORT ?? 4000),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:8080',
+  nodeEnv: process.env.NODE_ENV ?? 'development',
+  // Rate limiting (per IP). Disabled automatically under NODE_ENV=test.
+  rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
+  rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 600),
+  authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 30),
   adminSignupCode: process.env.ADMIN_SIGNUP_CODE ?? '',
   defaultCommissionRate: Number(process.env.DEFAULT_COMMISSION_RATE ?? 0.15),
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',
