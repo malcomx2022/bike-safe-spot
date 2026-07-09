@@ -51,19 +51,16 @@ router.get(
   asyncHandler(async (req, res) => {
     const profile = await prisma.profile.findUnique({
       where: { id: req.user!.id },
-      select: { stripeAccountId: true },
+      select: { stripeAccountId: true, payoutsEnabled: true },
     });
-    const stripe = getStripe();
-    if (!stripe) {
-      // Mock mode: "configured" once the owner has run onboarding (sets a mock id).
-      const configured = Boolean(profile?.stripeAccountId);
-      return res.json({ mock: true, configured, payouts_enabled: configured });
-    }
-    if (!profile?.stripeAccountId) {
-      return res.json({ mock: false, configured: false, payouts_enabled: false });
-    }
-    const account = await stripe.accounts.retrieve(profile.stripeAccountId);
-    res.json({ mock: false, configured: true, payouts_enabled: Boolean(account.payouts_enabled) });
+    const configured = Boolean(profile?.stripeAccountId);
+    // The `payouts_enabled` flag is cached and kept fresh by the account.updated
+    // webhook, so no live Stripe read is needed here.
+    res.json({
+      mock: !getStripe(),
+      configured,
+      payouts_enabled: configured && Boolean(profile?.payoutsEnabled),
+    });
   }),
 );
 
@@ -79,11 +76,11 @@ router.post(
       select: { stripeAccountId: true },
     });
     if (!stripe) {
-      // Mock mode: mark the account configured immediately so the flow is demoable.
+      // Mock mode: mark the account configured + payouts-enabled immediately.
       if (!profile?.stripeAccountId) {
         await prisma.profile.update({
           where: { id: req.user!.id },
-          data: { stripeAccountId: `acct_mock_${randomUUID().slice(0, 8)}` },
+          data: { stripeAccountId: `acct_mock_${randomUUID().slice(0, 8)}`, payoutsEnabled: true },
         });
       }
       return res.json({ mock: true, configured: true });

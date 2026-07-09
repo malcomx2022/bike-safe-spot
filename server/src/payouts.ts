@@ -83,10 +83,13 @@ async function disburse(payout: { id: string; amount: number; ownerId: string; r
 
   const profile = await prisma.profile.findUnique({
     where: { id: payout.ownerId },
-    select: { stripeAccountId: true },
+    select: { stripeAccountId: true, payoutsEnabled: true },
   });
   if (!profile?.stripeAccountId) {
     return { ok: false, reason: "Le propriétaire n'a pas configuré son compte de versement Stripe" };
+  }
+  if (!profile.payoutsEnabled) {
+    return { ok: false, reason: "Le compte de versement du propriétaire n'est pas encore activé" };
   }
   try {
     await stripe.transfers.create({

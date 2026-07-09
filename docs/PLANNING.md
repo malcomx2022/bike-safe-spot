@@ -41,7 +41,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | Tâche | Détail | État |
 |-------|--------|------|
 | Intégration Stripe | Payment Intents (`/intent`), confirmation carte (Stripe Elements), `payment_intent_id` | ✅ |
-| Webhooks Stripe | `payment_intent.succeeded` → règle la réservation & la commission | ✅ |
+| Webhooks Stripe | `payment_intent.succeeded` → règle la réservation & la commission ; `account.updated` → cache `payouts_enabled` du propriétaire (Connect) | ✅ |
 | Idempotence paiement | `settleReservation` idempotent (confirm + webhook), une seule commission | ✅ |
 | Mode mock de repli | Sans clé Stripe : paiement simulé, app pleinement utilisable en local | ✅ |
 | Reçus PDF | Génération serveur (pdfkit), route `GET /payments/:id/receipt`, bouton de téléchargement | ✅ |

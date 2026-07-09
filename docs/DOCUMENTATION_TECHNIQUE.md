@@ -59,7 +59,8 @@ Défini dans `server/prisma/schema.prisma`. Toutes les clés primaires sont des 
 `id, email (unique), password_hash, created_at, updated_at`
 
 **profiles** — profil public/perso, clé = `users.id`
-`id, email, full_name, phone, stripe_account_id (compte Connect owner), created_at, updated_at`
+`id, email, full_name, phone, stripe_account_id (compte Connect owner),
+payouts_enabled (cache Connect, MAJ par webhook), created_at, updated_at`
 
 **user_roles** — rôles (relation N-1 vers users), `unique(user_id, role)`
 `id, user_id, role (enum: cyclist|owner|admin), created_at`
@@ -201,7 +202,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/payments/:reservationId/pay` | cycliste(own)/admin | Règlement direct (mode mock uniquement) |
 | POST | `/payments/:reservationId/refund` | admin | Remboursement (refund Stripe si configuré) |
 | GET | `/payments/:reservationId/receipt` | cycliste(own)/admin | Reçu PDF (réservation payée) |
-| POST | `/payments/webhook` | signature Stripe | Webhook `payment_intent.succeeded` → règle la réservation (idempotent) |
+| POST | `/payments/webhook` | signature Stripe | Webhooks Stripe : `payment_intent.succeeded` → règle la réservation (idempotent) ; `account.updated` → met à jour le cache `payouts_enabled` du propriétaire |
 
 Le paiement fonctionne en **mode réel** (clés Stripe configurées) ou en **mode mock**
 (aucune clé : `intent` renvoie `{ mock:true }`, le front appelle directement `confirm`).
@@ -318,8 +319,11 @@ le front les résout en URL absolue via `assetUrl` (origine de l'API). Migration
   **Versement** (`disburse`, `payouts.ts`) : sans clé Stripe, mode mock (succès) ; avec
   Stripe, un **transfer Stripe Connect** est émis vers le **compte connecté** du
   propriétaire (`profile.stripe_account_id`, onboardé via `/payouts/connect`) — échec du
-  lot avec motif si le compte n'est pas configuré ou si le transfert échoue. Le transfert
-  a lieu **entre deux transactions courtes** (jamais pendant une transaction ouverte).
+  lot avec motif si le compte n'est pas configuré, **pas encore activé**
+  (`payouts_enabled` faux) ou si le transfert échoue. Le transfert a lieu **entre deux
+  transactions courtes** (jamais pendant une transaction ouverte). Le flag `payouts_enabled`
+  est mis en cache sur le profil et rafraîchi par le webhook `account.updated`, si bien que
+  `/payouts/connect/status` répond sans appel Stripe à la volée.
 - **Litiges** (`disputes.ts`) : un cycliste ouvre un litige sur sa réservation payée
   (un seul litige `open` à la fois). L'admin **résout avec remboursement** `R` (partiel
   ou total, refund Stripe) ou **rejette**. Impact commission : `R` est prélevé d'abord
