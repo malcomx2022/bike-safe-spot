@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
+import { recordLedger } from './ledger.js';
 
 /** Human-readable batch reference, e.g. PO-3F2A9C1B. */
 function generateReference(): string {
@@ -118,6 +119,22 @@ export async function processPayout(id: string): Promise<any> {
       where: { payoutId: id },
       data: { status: 'paid', paidAt: now },
     });
+    // Ledger: move the amount from owner payable to owner paid.
+    await recordLedger(
+      tx,
+      {
+        entryType: 'payout',
+        occurredAt: now,
+        reference: payout.reference,
+        description: 'Versement propriétaire',
+        ownerId: payout.ownerId,
+        payoutId: payout.id,
+      },
+      [
+        { account: 'owner_payable', amount: -Number(payout.amount) },
+        { account: 'owner_paid', amount: Number(payout.amount) },
+      ],
+    );
     return tx.payout.update({
       where: { id },
       data: { status: 'paid', attempts, failureReason: null, processedAt: now },

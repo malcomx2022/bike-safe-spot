@@ -94,6 +94,11 @@ attempts, failure_reason, processed_at, created_at, updated_at`
 `id, reservation_id, cyclist_id, reason, status (open|resolved|rejected),
 resolution, refund_amount, resolved_by, resolved_at, created_at, updated_at`
 
+**ledger_entries** — grand-livre append-only (une ligne par compte impacté et par événement)
+`id, occurred_at, entry_type (payment|payout|refund|cancellation),
+account (gmv|platform_commission|owner_payable|owner_paid|refund|cancellation_fee),
+amount (signé), owner_id?, reservation_id?, payout_id?, reference, description, created_at`
+
 **commission_settings** — versions du barème de commission (une seule `is_active`)
 `id, commission_rate (0..1), fixed_fee, description, is_active, created_at, updated_at`
 
@@ -254,6 +259,8 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 |---------|-------|------|-------------|
 | GET | `/admin/stats` | admin | Agrégats dashboard |
 | GET | `/admin/reports?months=` | admin | KPIs + séries mensuelles (GMV, commission, reversements) + réservations par statut + top conciergeries |
+| GET | `/admin/ledger?type=&account=&from=&to=&limit=&offset=` | admin | Journal du grand-livre + soldes par compte + réconciliation |
+| GET | `/admin/ledger/export.csv` | admin | Export CSV du grand-livre |
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle |
 
@@ -315,6 +322,15 @@ le front les résout en URL absolue via `assetUrl` (origine de l'API). Migration
   et libère le créneau ; un remboursement **partiel** met la réservation en
   `partially_refunded` et ajuste les montants de la commission. Refus si la commission a
   déjà été **reversée** (`paid`) — traitement manuel requis.
+- **Grand-livre** (`ledger.ts`) : chaque événement financier écrit, dans sa transaction,
+  une écriture signée par compte via `recordLedger`. Paiement : `gmv +total`,
+  `platform_commission +commission`, `owner_payable +owner_payout`. Versement :
+  `owner_payable −montant`, `owner_paid +montant`. Remboursement/annulation : `refund
+  +remboursé`, reprise de la commission (`platform_commission −`, part owner reprise de
+  `owner_payable` si due, sinon `owner_paid` — clawback), et pour l'annulation
+  `cancellation_fee +frais retenus`. **Réconciliation** : `gmv − refund ==
+  platform_commission + owner_payable + owner_paid + cancellation_fee` (vérifié par
+  `summarizeLedger`). Journal immuable (jamais modifié/supprimé).
 - **Surcoût check-out** (`validation.ts`) : si `now > end_date`,
   `heures_dépassement = ceil((now−end)/1h)`, `surcoût = heures × hourly_rate`, ajouté
   à `total_amount`, statut → `completed`.

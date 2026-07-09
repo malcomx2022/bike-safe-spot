@@ -8,6 +8,7 @@ import { env, stripeEnabled } from '../env.js';
 import { getStripe } from '../stripe.js';
 import { serializeReservation } from '../serializers.js';
 import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
+import { recordLedger, ownerReversalAccount } from '../ledger.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
 import { emitAvailabilityChanged } from '../events.js';
 
@@ -104,6 +105,23 @@ async function settleReservation(reservationId: string) {
           status: 'pending',
         },
       });
+      // Ledger: money in split into platform commission + owner payable.
+      await recordLedger(
+        tx,
+        {
+          entryType: 'payment',
+          occurredAt: new Date(),
+          reference: `RES-${reservation.id.slice(0, 8)}`,
+          description: 'Paiement réservation',
+          ownerId: reservation.concierge.ownerId,
+          reservationId: reservation.id,
+        },
+        [
+          { account: 'gmv', amount: total },
+          { account: 'platform_commission', amount: commissionAmount },
+          { account: 'owner_payable', amount: ownerPayout },
+        ],
+      );
     }
     return r;
   });
@@ -256,6 +274,29 @@ router.post(
         // Reverse the commission so it is excluded from owner payouts.
         await tx.commission.update({ where: { id: reservation.commission.id }, data: { status: 'refunded' } });
       }
+      // Ledger: money back out + reversal of the commission split.
+      const total = Number(reservation.totalAmount);
+      const c = reservation.commission;
+      await recordLedger(
+        tx,
+        {
+          entryType: 'refund',
+          occurredAt: new Date(),
+          reference: `RES-${reservation.id.slice(0, 8)}`,
+          description: 'Remboursement total (admin)',
+          ownerId: c?.ownerId ?? null,
+          reservationId: reservation.id,
+        },
+        [
+          { account: 'refund', amount: total },
+          ...(c
+            ? [
+                { account: 'platform_commission' as const, amount: -Number(c.platformAmount) },
+                { account: ownerReversalAccount(c.status), amount: -Number(c.ownerPayoutAmount) },
+              ]
+            : []),
+        ],
+      );
       return r;
     });
 

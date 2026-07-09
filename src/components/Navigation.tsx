@@ -13,6 +13,7 @@ import {
   BanknotesIcon,
   ShieldCheckIcon,
   ChartBarIcon,
+  BookOpenIcon,
   ArrowRightOnRectangleIcon
 } from "@heroicons/react/24/outline";
 
@@ -54,6 +55,7 @@ const Navigation = ({ userType }: NavigationProps) => {
       { icon: BanknotesIcon, label: "Reversements", id: "payouts", path: "/admin/payouts" },
       { icon: ShieldCheckIcon, label: "Litiges", id: "disputes", path: "/admin/disputes" },
       { icon: ChartBarIcon, label: "Reporting", id: "reports", path: "/admin/reports" },
+      { icon: BookOpenIcon, label: "Grand-livre", id: "ledger", path: "/admin/ledger" },
     ]
   };
 

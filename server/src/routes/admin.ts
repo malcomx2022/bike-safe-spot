@@ -7,7 +7,9 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { primaryRole } from '../auth/roles.js';
-import { serializeProfile } from '../serializers.js';
+import { serializeProfile, serializeLedgerEntry } from '../serializers.js';
+import { summarizeLedger } from '../ledger.js';
+import { toCsv } from '../csv.js';
 
 const router = Router();
 
@@ -123,6 +125,68 @@ router.get(
         refunded_count: commissions.length - active.length,
       },
     });
+  }),
+);
+
+// Parse the shared ledger filters (date range + entry type) from the query.
+function ledgerWhere(req: { query: Record<string, unknown> }) {
+  const where: Record<string, unknown> = {};
+  const from = typeof req.query.from === 'string' ? new Date(req.query.from) : undefined;
+  const to = typeof req.query.to === 'string' ? new Date(req.query.to) : undefined;
+  const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+  const account = typeof req.query.account === 'string' ? req.query.account : undefined;
+  if (from || to) where.occurredAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
+  if (type) where.entryType = type;
+  if (account) where.account = account;
+  return { where, from, to };
+}
+
+// GET /api/admin/ledger — paginated grand-livre entries + account balances + reconciliation
+router.get(
+  '/ledger',
+  asyncHandler(async (req, res) => {
+    const { where, from, to } = ledgerWhere(req);
+    const take = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
+    const skip = Math.max(0, Number(req.query.offset) || 0);
+
+    const [entries, total, summary] = await Promise.all([
+      prisma.ledgerEntry.findMany({ where, orderBy: { occurredAt: 'desc' }, take, skip }),
+      prisma.ledgerEntry.count({ where }),
+      summarizeLedger({ from, to }),
+    ]);
+
+    res.json({
+      entries: entries.map(serializeLedgerEntry),
+      total,
+      limit: take,
+      offset: skip,
+      balances: summary.balances,
+      reconciled: summary.reconciled,
+      net_in: summary.net_in,
+      accounted: summary.accounted,
+    });
+  }),
+);
+
+// GET /api/admin/ledger/export.csv — full journal export (CSV)
+router.get(
+  '/ledger/export.csv',
+  asyncHandler(async (req, res) => {
+    const { where } = ledgerWhere(req);
+    const entries = await prisma.ledgerEntry.findMany({ where, orderBy: { occurredAt: 'desc' } });
+    const csv = toCsv(entries, [
+      { key: 'occurred_at', header: 'Date', value: (e) => e.occurredAt.toISOString() },
+      { key: 'entry_type', header: 'Événement', value: (e) => e.entryType },
+      { key: 'account', header: 'Compte', value: (e) => e.account },
+      { key: 'amount', header: 'Montant', value: (e) => Number(e.amount).toFixed(2) },
+      { key: 'reference', header: 'Référence', value: (e) => e.reference },
+      { key: 'description', header: 'Libellé', value: (e) => e.description },
+      { key: 'owner_id', header: 'Propriétaire', value: (e) => e.ownerId ?? '' },
+      { key: 'reservation_id', header: 'Réservation', value: (e) => e.reservationId ?? '' },
+    ]);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="grand-livre.csv"');
+    res.send(csv);
   }),
 );
 

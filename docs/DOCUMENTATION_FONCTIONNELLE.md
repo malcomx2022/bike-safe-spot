@@ -132,6 +132,14 @@ par la plateforme (validé côté serveur).
    revenu.
 2. La période d'analyse est ajustable (3, 6 ou 12 derniers mois).
 
+### 4.10 Grand-livre comptable (admin)
+1. L'admin consulte le **grand-livre** (`/admin/ledger`) : un **journal** de toutes les
+   écritures financières (paiement, versement, remboursement, annulation), filtrable par
+   type et exportable en CSV.
+2. Des **soldes par compte** (volume, commission, dû/versé aux propriétaires, remboursé,
+   frais d'annulation) et un **indicateur de réconciliation** confirment que les comptes
+   sont équilibrés.
+
 ## 5. Règles métier
 
 - **Tarification** : paliers dégressifs choisis par le serveur selon la durée —
