@@ -5,7 +5,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist"] },
+  { ignores: ["dist", "playwright-report", "test-results", "server"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
@@ -24,6 +24,23 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
       "@typescript-eslint/no-unused-vars": "off",
+      // The API contract is intentionally dynamic (snake_case JSON), so `any`
+      // is pervasive; keep it visible as a warning rather than a hard error.
+      "@typescript-eslint/no-explicit-any": "warn",
+      // Config files (tailwind, etc.) legitimately use require().
+      "@typescript-eslint/no-require-imports": "off",
+      // shadcn/ui generated components use empty extending interfaces.
+      "@typescript-eslint/no-empty-object-type": "off",
     },
-  }
+  },
+  {
+    // Node-run files: tests and build config (not browser code).
+    files: ["e2e/**/*.ts", "**/*.config.ts", "playwright.config.ts"],
+    languageOptions: {
+      globals: { ...globals.node },
+    },
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
+    },
+  },
 );
