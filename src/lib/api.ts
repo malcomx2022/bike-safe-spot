@@ -119,6 +119,36 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   return data as T;
 }
 
+/** GET an authenticated endpoint and return the response body as a Blob (files/exports). */
+async function downloadBlob(path: string, fallbackError: string): Promise<Blob> {
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {},
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let message = fallbackError;
+    try {
+      message = JSON.parse(text)?.error ?? message;
+    } catch {
+      /* keep default */
+    }
+    throw new ApiError(res.status, message);
+  }
+  return res.blob();
+}
+
+/** Trigger a browser download of a Blob with the given filename. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const api = {
   // ---- Auth ----
   signup(input: { email: string; password: string; fullName: string; role?: string; adminCode?: string }) {
@@ -330,6 +360,47 @@ export const api = {
   payCommissions(ids: string[]) {
     return request<{ updated: number }>('/commissions/pay', { method: 'POST', body: { ids } });
   },
+  // ---- Payouts (batch reversements) ----
+  listPayouts(scope: 'owner' | 'admin' = 'owner', status?: string) {
+    const q = new URLSearchParams({ scope });
+    if (status) q.set('status', status);
+    return request<any[]>(`/payouts?${q.toString()}`);
+  },
+  getPayout(id: string) {
+    return request<any>(`/payouts/${id}`);
+  },
+  /** Admin: batch the due commissions into payout runs (optionally disburse now). */
+  runPayouts(input: { period_start?: string; period_end?: string; auto_process?: boolean } = {}) {
+    return request<{ created: number; payouts: any[] }>('/payouts/run', { method: 'POST', body: input });
+  },
+  processPayout(id: string) {
+    return request<any>(`/payouts/${id}/process`, { method: 'POST' });
+  },
+  /** Download the payouts accounting export as a CSV Blob. */
+  exportPayoutsCsv(scope: 'owner' | 'admin' = 'admin', params?: { status?: string; from?: string; to?: string }) {
+    const q = new URLSearchParams({ scope });
+    if (params?.status) q.set('status', params.status);
+    if (params?.from) q.set('from', params.from);
+    if (params?.to) q.set('to', params.to);
+    return downloadBlob(`/payouts/export.csv?${q.toString()}`, 'Export CSV impossible');
+  },
+  /** Download the commission ledger export as a CSV Blob. */
+  exportCommissionsCsv(scope: 'owner' | 'admin' = 'admin', status?: string) {
+    const q = new URLSearchParams({ scope });
+    if (status) q.set('status', status);
+    return downloadBlob(`/commissions/export.csv?${q.toString()}`, 'Export CSV impossible');
+  },
+  /** Download a payout remittance slip (bordereau) as a PDF Blob. */
+  downloadPayoutBordereau(id: string) {
+    return downloadBlob(`/payouts/${id}/bordereau`, 'Téléchargement du bordereau impossible');
+  },
+  retryPayout(id: string) {
+    return request<any>(`/payouts/${id}/retry`, { method: 'POST' });
+  },
+  cancelPayout(id: string) {
+    return request<any>(`/payouts/${id}/cancel`, { method: 'POST' });
+  },
+
   getCommissionSettings() {
     return request<any>('/commission-settings', { auth: false });
   },

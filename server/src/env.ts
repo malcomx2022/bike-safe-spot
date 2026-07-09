@@ -31,6 +31,11 @@ export const env = {
     : path.resolve(process.cwd(), 'uploads'),
   // Max upload size per image, in bytes (default 5 MB).
   uploadMaxBytes: Number(process.env.UPLOAD_MAX_BYTES ?? 5 * 1024 * 1024),
+  // Periodic automatic payout runs. 0/unset disables the in-process scheduler
+  // (run payouts manually via POST /api/payouts/run, or from an external cron).
+  payoutIntervalMs: Number(process.env.PAYOUT_INTERVAL_MS ?? 0),
+  // When the scheduler runs, also attempt disbursement of the created batches.
+  payoutAutoProcess: (process.env.PAYOUT_AUTO_PROCESS ?? 'true') !== 'false',
 };
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */

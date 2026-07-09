@@ -31,6 +31,7 @@ model User {
   concierges      ConciergeService[]  @relation("OwnerConcierges")
   reservations    Reservation[]       @relation("CyclistReservations")
   commissions     Commission[]        @relation("OwnerCommissions")
+  payouts         Payout[]            @relation("OwnerPayouts")
   reviews         Review[]            @relation("CyclistReviews")
   approvedServices ConciergeService[] @relation("ApprovedBy")
   validatedCodes  ValidationCode[]    @relation("ValidatedBy")
@@ -166,13 +167,40 @@ model Commission {
   fixedFee          Decimal   @default(0) @map("fixed_fee") @db.Decimal
   status            String    @default("pending")
   paidAt            DateTime? @map("paid_at")
+  payoutId          String?   @map("payout_id") @db.Uuid
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
   owner       User        @relation("OwnerCommissions", fields: [ownerId], references: [id])
+  payout      Payout?     @relation(fields: [payoutId], references: [id], onDelete: SetNull)
 
   @@map("commissions")
+}
+
+/// A batch payout: groups an owner's due commissions into a single disbursement
+/// with a lifecycle (pending -> processing -> paid | failed) and retry support.
+model Payout {
+  id              String    @id @default(uuid()) @db.Uuid
+  reference       String    @unique
+  ownerId         String    @map("owner_id") @db.Uuid
+  amount          Decimal   @db.Decimal
+  commissionCount Int       @map("commission_count")
+  status          String    @default("pending") // pending | processing | paid | failed | cancelled
+  periodStart     DateTime? @map("period_start")
+  periodEnd       DateTime? @map("period_end")
+  attempts        Int       @default(0)
+  failureReason   String?   @map("failure_reason")
+  processedAt     DateTime? @map("processed_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  owner       User         @relation("OwnerPayouts", fields: [ownerId], references: [id])
+  commissions Commission[]
+
+  @@index([ownerId])
+  @@index([status])
+  @@map("payouts")
 }
 
 model CapacityAuditLog {

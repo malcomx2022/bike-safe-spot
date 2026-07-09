@@ -83,7 +83,12 @@ validated_by, created_at, updated_at`
 **commissions** — grand-livre des commissions (1-1 avec reservation)
 `id, reservation_id (unique), owner_id, commission_amount, platform_amount,
 owner_payout_amount, commission_rate, fixed_fee, status (pending|paid|refunded),
-paid_at, created_at, updated_at`
+paid_at, payout_id (FK -> payouts, nullable), created_at, updated_at`
+
+**payouts** — lots de reversement regroupant les commissions dues d'un owner
+`id, reference (unique), owner_id, amount, commission_count,
+status (pending|processing|paid|failed|cancelled), period_start, period_end,
+attempts, failure_reason, processed_at, created_at, updated_at`
 
 **commission_settings** — versions du barème de commission (une seule `is_active`)
 `id, commission_rate (0..1), fixed_fee, description, is_active, created_at, updated_at`
@@ -103,6 +108,7 @@ created_at, updated_at`
 - `users(owner) 1—N concierge_services`
 - `users(cyclist) 1—N reservations`, `concierge_services 1—N reservations`
 - `reservations 1—1 validation_codes | commissions | reviews`
+- `users(owner) 1—N payouts`, `payouts 1—N commissions` (une commission appartient à ≤ 1 lot)
 
 ## 5. Authentification (JWT)
 
@@ -216,6 +222,15 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/commissions?scope=owner\|admin` | owner/admin | Liste |
 | POST | `/commissions/:id/pay` | admin | Marque payée |
 | POST | `/commissions/pay` | admin | Paiement groupé (`ids[]`) |
+| GET | `/commissions/export.csv?scope=&status=` | owner/admin | Export CSV du grand-livre des commissions |
+| GET | `/payouts?scope=owner\|admin&status=` | owner/admin | Liste des lots de reversement |
+| GET | `/payouts/export.csv?scope=&status=&from=&to=` | owner/admin | Export CSV des lots de reversement |
+| GET | `/payouts/:id/bordereau` | owner(own)/admin | Bordereau de reversement (PDF) |
+| GET | `/payouts/:id` | owner(own)/admin | Détail d'un lot + commissions incluses |
+| POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) |
+| POST | `/payouts/:id/process` | admin | Verse le lot (`pending` → `paid`/`failed`) |
+| POST | `/payouts/:id/retry` | admin | Relance un lot en échec (`failed` → …) |
+| POST | `/payouts/:id/cancel` | admin | Annule un lot (`pending`/`failed`) et libère ses commissions |
 | GET | `/commission-settings` | public | Version active (taux + frais fixe) |
 | GET | `/commission-settings/history` | admin | Historique des versions |
 | POST | `/commission-settings` | admin | Crée une nouvelle version active (versioning) |
@@ -265,6 +280,17 @@ le front les résout en URL absolue via `assetUrl` (origine de l'API). Migration
   configuré, un refund est émis avant toute mutation ; la réservation passe
   `payment_status = refunded` / `status = cancelled`, la commission passe `refunded`
   (exclue des reversements) et le créneau est libéré.
+- **Reversements automatiques** (`payouts.ts`) : `runPayouts()` regroupe les commissions
+  `pending` **non encore rattachées** (`payout_id = null`) par owner en un `Payout`
+  (`pending`, `amount = Σ owner_payout_amount`), idempotent (une commission n'est jamais
+  batchée deux fois). `processPayout()` (depuis `pending` ou `failed`) revérifie que
+  toutes les commissions du lot sont encore `pending` — si l'une a été remboursée depuis,
+  le lot passe `failed` avec un motif ; sinon le versement (seam mock, à brancher sur
+  Stripe Connect) réussit, le lot passe `paid` et ses commissions `paid`. `cancelPayout()`
+  détache les commissions (`payout_id = null`) pour re-batchage. Un compteur `attempts`
+  suit les tentatives. Génération manuelle (`/payouts/run`) ou périodique via le scheduler
+  in-process opt-in (`scheduler.ts`, `PAYOUT_INTERVAL_MS`) — mono-instance ; en
+  multi-instances, piloter `/payouts/run` depuis un cron externe avec verrou distribué.
 - **Surcoût check-out** (`validation.ts`) : si `now > end_date`,
   `heures_dépassement = ceil((now−end)/1h)`, `surcoût = heures × hourly_rate`, ajouté
   à `total_amount`, statut → `completed`.
@@ -299,6 +325,11 @@ confirmation avec le reçu PDF joint est envoyé au cycliste (best-effort).
 Uploads (disque local) : `UPLOAD_DIR` (dossier de stockage/serve des images, déf.
 `server/uploads` ; monter un volume persistant en prod) et `UPLOAD_MAX_BYTES` (taille max
 par image, déf. 5 Mo).
+
+Reversements automatiques : `PAYOUT_INTERVAL_MS` (> 0 active le scheduler in-process qui
+regroupe périodiquement les commissions dues ; 0/absent = désactivé, génération manuelle
+via `/payouts/run` ou cron externe) et `PAYOUT_AUTO_PROCESS` (déf. `true` : verse aussi les
+lots créés par le scheduler).
 
 ### Frontend (`.env`)
 `VITE_API_URL` (défaut `http://localhost:4000/api`). La clé publique Stripe est
