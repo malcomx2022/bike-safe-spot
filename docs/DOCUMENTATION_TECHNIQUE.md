@@ -165,7 +165,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/concierges/:id/reject` | admin | Rejette (`reason`) |
 | PATCH | `/concierges/:id/capacity` | owner(own)/admin | MAJ capacité + audit |
 | GET | `/concierges/:id/availability` | public | Disponibilité pour un créneau (`?start=&end=`) |
-| GET | `/concierges/:id/availability/stream` | public | Flux **SSE** poussant les changements de dispo |
+| GET | `/concierges/:id/availability/stream` | public | Flux **SSE** poussant les changements de dispo d'**une** conciergerie |
+| GET | `/concierges/availability/stream` | public | Flux **SSE global** : chaque event `changed` porte `{ concierge_id }` (une seule connexion pour surveiller toute une liste) |
 | GET/POST/DELETE | `/concierges/:id/blocks[/:blockId]` | owner(own)/admin | Blocages de créneaux (maintenance/fermeture) |
 
 ### Réservations
@@ -273,8 +274,13 @@ le front les résout en URL absolue via `assetUrl` (origine de l'API). Migration
   création de réservation refuse (`409`) si `disponible ≤ 0`, dans une transaction
   **sérialisable** pour éviter deux réservations concurrentes sur la dernière place.
 - **Temps réel** (`events.ts`) : un `EventEmitter` en mémoire notifie les abonnés SSE
-  (`/availability/stream`) à chaque changement (réservation, annulation, check-out,
-  capacité, blocage). Le front (`ConciergeDetail`) rafraîchit alors la dispo affichée.
+  à chaque changement (réservation, annulation, check-out, capacité, blocage). Deux
+  canaux : par conciergerie (`/concierges/:id/availability/stream`, utilisé par
+  `ConciergeDetail`) et **global** (`/concierges/availability/stream`, chaque event
+  portant le `concierge_id` concerné). Le filtre de recherche (`useAvailabilities`)
+  s'abonne au canal global via **une seule** connexion pour rafraîchir la dispo de toute
+  la liste — ouvrir un flux par conciergerie saturerait la limite de connexions par hôte
+  du navigateur. Mono-instance ; à adosser à Redis pub/sub pour un déploiement multi-instances.
 
 ## 9. Variables d'environnement
 

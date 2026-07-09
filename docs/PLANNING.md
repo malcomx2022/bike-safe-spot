@@ -17,7 +17,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | P0 | Migration PostgreSQL + sécurité | ✅ Fait | — |
 | P1 | Paiement Stripe + reçus + emails + remboursements | ✅ Terminé | 🔴 P0 |
 | P2 | Capacité temps réel + anti-surbooking | ✅ Anti-surbooking + SSE + blocage de créneaux | Haute |
-| P3 | Découverte : géoloc, recherche, filtres, tri | ✅ (filtre dispo temps réel restant) | Haute |
+| P3 | Découverte : géoloc, recherche, filtres, tri, **filtre disponibilité temps réel** | ✅ Terminé | Haute |
 | P4 | Plans tarifaires (hebdo/mensuel) + règles d'annulation + uploads photos | ✅ Terminé | Moyenne |
 | P5 | Reversements avancés, litiges, reporting | 🟡 | Moyenne |
 | PT | Transverse : tests, CI/CD, observabilité | ⏳ | Haute |
@@ -88,7 +88,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Tri | Prix croissant/décroissant (client) et **distance** (Haversine, `src/lib/geo.ts`) | ✅ |
 | Filtres | Recherche texte (ville/adresse/nom), prix horaire max, capacité min, **équipements** | ✅ |
 | Recherche d'adresse (autocomplétion) | Géocodage Mapbox (`useGeocode`) → point de référence pour le tri distance ; activé si `VITE_MAPBOX_TOKEN` | ✅ (token requis) |
-| Filtre disponibilité temps réel | Nécessite un créneau (date) — dépend d'un sélecteur de dates dans la recherche | ⏳ |
+| Filtre disponibilité temps réel | Sélecteur de créneau (début/fin) dans les filtres + option « Uniquement disponibles » ; le nombre de places libres est affiché par carte et **rafraîchi en direct** via une **unique** connexion SSE globale (`useAvailabilities`, `GET /concierges/availability/stream`) — une réservation/annulation ailleurs met la liste à jour sans rechargement | ✅ |
 
 ---
 

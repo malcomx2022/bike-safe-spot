@@ -7,7 +7,7 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeConcierge, serializeBlock } from '../serializers.js';
 import { getAvailability } from '../availability.js';
-import { emitAvailabilityChanged, onAvailabilityChanged } from '../events.js';
+import { emitAvailabilityChanged, onAvailabilityChanged, onAnyAvailabilityChanged } from '../events.js';
 
 const router = Router();
 
@@ -107,6 +107,30 @@ router.get(
       orderBy: { createdAt: 'desc' },
     });
     res.json(concierges.map(serializeConcierge));
+  }),
+);
+
+// GET /api/concierges/availability/stream — one SSE for the whole list; each
+// 'changed' event carries the affected concierge id so a client can watch many
+// concierges over a single connection (avoids the per-host connection limit).
+router.get(
+  '/availability/stream',
+  asyncHandler(async (_req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    res.write('event: ready\ndata: {}\n\n');
+
+    const send = (conciergeId: string) =>
+      res.write(`event: changed\ndata: ${JSON.stringify({ concierge_id: conciergeId })}\n\n`);
+    const unsubscribe = onAnyAvailabilityChanged(send);
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), 25000);
+    res.req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+      res.end();
+    });
   }),
 );
 
