@@ -19,7 +19,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | P2 | Capacité temps réel + anti-surbooking | ✅ Anti-surbooking + SSE + blocage de créneaux | Haute |
 | P3 | Découverte : géoloc, recherche, filtres, tri, **filtre disponibilité temps réel** | ✅ Terminé | Haute |
 | P4 | Plans tarifaires (hebdo/mensuel) + règles d'annulation + uploads photos | ✅ Terminé | Moyenne |
-| P5 | Reversements automatiques ✅ ; exports, litiges, reporting ⏳ | 🟡 En cours | Moyenne |
+| P5 | Reversements automatiques + exports (CSV/PDF) ✅ ; litiges, reporting ⏳ | 🟡 En cours | Moyenne |
 | PT | Transverse : tests, CI/CD, observabilité | ⏳ | Haute |
 
 ---
@@ -108,7 +108,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Tâche | Détail | État |
 |-------|--------|------|
 | Reversements automatiques | **Lots de reversement** (`Payout`) regroupant les commissions dues par owner ; cycle de vie `pending → processing → paid \| failed \| cancelled` avec **retry** ; génération manuelle (`POST /payouts/run`) ou **périodique** (scheduler in-process opt-in `PAYOUT_INTERVAL_MS`, ou cron externe). UI admin : générer, verser, relancer, annuler. Le versement est un *seam* mock (à brancher sur Stripe Connect transfers) | ✅ Fait |
-| Exports | CSV/Excel des reversements, bordereaux PDF | ⏳ À faire |
+| Exports | **CSV** comptable des reversements (`/payouts/export.csv`) et du grand-livre des commissions (`/commissions/export.csv`, BOM UTF-8 pour Excel) ; **bordereau PDF** par lot (`/payouts/:id/bordereau`, pdfkit). Boutons « Exporter CSV » et « Bordereau » dans l'UI admin | ✅ Fait |
 | Litiges | Interface de gestion, arbitrage, remboursements | ⏳ À faire |
 | Reporting admin | KPIs, graphiques, export de données | ⏳ |
 | Grand-livre | Écritures comptables détaillées, réconciliation | ⏳ |

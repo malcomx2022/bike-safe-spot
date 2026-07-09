@@ -7,6 +7,9 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializePayout } from '../serializers.js';
 import { runPayouts, processPayout, cancelPayout } from '../payouts.js';
+import { toCsv } from '../csv.js';
+import { generatePayoutBordereauPdf, type BordereauData } from '../pdf.js';
+import { env } from '../env.js';
 
 const router = Router();
 
@@ -38,6 +41,51 @@ router.get(
   }),
 );
 
+// GET /api/payouts/export.csv?scope=owner|admin&status=&from=&to= — accounting export
+router.get(
+  '/export.csv',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const scope = typeof req.query.scope === 'string' ? req.query.scope : 'owner';
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const from = typeof req.query.from === 'string' ? new Date(req.query.from) : undefined;
+    const to = typeof req.query.to === 'string' ? new Date(req.query.to) : undefined;
+
+    const where: Record<string, unknown> = {};
+    if (scope === 'admin') {
+      if (req.user!.role !== 'admin') throw new ApiError(403, 'Accès refusé');
+    } else {
+      where.ownerId = req.user!.id;
+    }
+    if (status) where.status = status;
+    if (from || to) {
+      where.createdAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
+    }
+
+    const payouts = await prisma.payout.findMany({
+      where,
+      include: { owner: { include: { profile: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const csv = toCsv(payouts, [
+      { key: 'reference', header: 'Référence', value: (p) => p.reference },
+      { key: 'owner_email', header: 'Propriétaire (email)', value: (p) => p.owner?.profile?.email ?? '' },
+      { key: 'owner_name', header: 'Propriétaire (nom)', value: (p) => p.owner?.profile?.fullName ?? '' },
+      { key: 'amount', header: 'Montant', value: (p) => Number(p.amount).toFixed(2) },
+      { key: 'commission_count', header: 'Nb commissions', value: (p) => p.commissionCount },
+      { key: 'status', header: 'Statut', value: (p) => p.status },
+      { key: 'attempts', header: 'Tentatives', value: (p) => p.attempts },
+      { key: 'created_at', header: 'Créé le', value: (p) => p.createdAt.toISOString() },
+      { key: 'processed_at', header: 'Versé le', value: (p) => (p.processedAt ? p.processedAt.toISOString() : '') },
+    ]);
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="reversements.csv"');
+    res.send(csv);
+  }),
+);
+
 // GET /api/payouts/:id — owner(own)/admin, with the included commissions
 router.get(
   '/:id',
@@ -49,6 +97,44 @@ router.get(
       throw new ApiError(403, 'Accès refusé');
     }
     res.json(serializePayout(payout));
+  }),
+);
+
+// GET /api/payouts/:id/bordereau — owner(own)/admin, PDF remittance slip
+router.get(
+  '/:id/bordereau',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const payout = await prisma.payout.findUnique({ where: { id: req.params.id }, include: payoutInclude });
+    if (!payout) throw new ApiError(404, 'Reversement introuvable');
+    if (payout.ownerId !== req.user!.id && req.user!.role !== 'admin') {
+      throw new ApiError(403, 'Accès refusé');
+    }
+
+    const data: BordereauData = {
+      reference: payout.reference,
+      issuedAt: new Date(),
+      status: payout.status,
+      ownerName: payout.owner?.profile?.fullName ?? '',
+      ownerEmail: payout.owner?.profile?.email ?? '',
+      periodStart: payout.periodStart,
+      periodEnd: payout.periodEnd,
+      currency: env.stripeCurrency,
+      total: Number(payout.amount),
+      lines: payout.commissions.map((c: any) => ({
+        reservationId: c.reservationId,
+        conciergeName: c.reservation?.concierge?.name ?? '',
+        date: c.reservation?.startDate ?? c.createdAt,
+        grossAmount: Number(c.reservation?.totalAmount ?? 0),
+        commissionAmount: Number(c.commissionAmount),
+        payoutAmount: Number(c.ownerPayoutAmount),
+      })),
+    };
+
+    const pdf = await generatePayoutBordereauPdf(data);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="bordereau-${payout.reference}.pdf"`);
+    res.send(pdf);
   }),
 );
 

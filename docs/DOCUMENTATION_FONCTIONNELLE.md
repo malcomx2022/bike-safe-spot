@@ -110,6 +110,10 @@ par la plateforme (validé côté serveur).
 3. Un lot en échec peut être **relancé** ; un lot en attente ou en échec peut être
    **annulé**, ce qui libère ses commissions pour un futur regroupement.
 4. Le propriétaire consulte ses propres lots et leur statut.
+5. **Exports comptables** : l'admin exporte les reversements et le grand-livre des
+   commissions en **CSV** (ouvrable dans Excel), et télécharge un **bordereau PDF** par
+   lot (détail des commissions et total à reverser). Le propriétaire peut télécharger le
+   bordereau de ses propres lots.
 
 ## 5. Règles métier
 

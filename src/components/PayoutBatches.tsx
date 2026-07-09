@@ -2,10 +2,10 @@ import { useEffect, useState, useCallback } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, PlayCircle, RefreshCw, XCircle, Banknote, CheckCircle, Clock, AlertTriangle } from 'lucide-react';
+import { Loader2, PlayCircle, RefreshCw, XCircle, Banknote, CheckCircle, Clock, AlertTriangle, Download, FileText } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, saveBlob } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 
 interface Payout {
@@ -70,6 +70,38 @@ export default function PayoutBatches() {
     }
   };
 
+  const exportCsv = async () => {
+    setBusy('csv');
+    try {
+      const blob = await api.exportPayoutsCsv('admin');
+      saveBlob(blob, 'reversements.csv');
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Erreur',
+        description: error instanceof ApiError ? error.message : 'Export CSV impossible',
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const downloadBordereau = async (id: string, reference: string) => {
+    setBusy(`pdf-${id}`);
+    try {
+      const blob = await api.downloadPayoutBordereau(id);
+      saveBlob(blob, `bordereau-${reference}.pdf`);
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Erreur',
+        description: error instanceof ApiError ? error.message : 'Téléchargement impossible',
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const generate = () =>
     act(
       'run',
@@ -108,10 +140,16 @@ export default function PayoutBatches() {
               Regroupez les commissions dues par propriétaire, puis versez-les (avec relance en cas d'échec).
             </CardDescription>
           </div>
-          <Button onClick={generate} disabled={busy === 'run'} className="flex items-center gap-2">
-            {busy === 'run' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Banknote className="w-4 h-4" />}
-            Générer les reversements
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={exportCsv} disabled={busy === 'csv'} className="flex items-center gap-2">
+              {busy === 'csv' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              Exporter CSV
+            </Button>
+            <Button onClick={generate} disabled={busy === 'run'} className="flex items-center gap-2">
+              {busy === 'run' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Banknote className="w-4 h-4" />}
+              Générer les reversements
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent>
@@ -168,9 +206,20 @@ export default function PayoutBatches() {
                       </p>
                     )}
 
-                    {(p.status === 'pending' || p.status === 'failed') && (
-                      <div className="flex gap-2 mt-3">
-                        {p.status === 'pending' && (
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy === `pdf-${p.id}`}
+                        onClick={() => downloadBordereau(p.id, p.reference)}
+                        className="flex items-center gap-2"
+                      >
+                        {busy === `pdf-${p.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+                        Bordereau
+                      </Button>
+                      {(p.status === 'pending' || p.status === 'failed') && (
+                        <>
+                          {p.status === 'pending' && (
                           <Button
                             size="sm"
                             disabled={isBusy}
@@ -202,8 +251,9 @@ export default function PayoutBatches() {
                           <XCircle className="w-4 h-4" />
                           Annuler
                         </Button>
-                      </div>
-                    )}
+                        </>
+                      )}
+                    </div>
                   </div>
                 );
               })}

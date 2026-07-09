@@ -222,7 +222,10 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/commissions?scope=owner\|admin` | owner/admin | Liste |
 | POST | `/commissions/:id/pay` | admin | Marque payée |
 | POST | `/commissions/pay` | admin | Paiement groupé (`ids[]`) |
+| GET | `/commissions/export.csv?scope=&status=` | owner/admin | Export CSV du grand-livre des commissions |
 | GET | `/payouts?scope=owner\|admin&status=` | owner/admin | Liste des lots de reversement |
+| GET | `/payouts/export.csv?scope=&status=&from=&to=` | owner/admin | Export CSV des lots de reversement |
+| GET | `/payouts/:id/bordereau` | owner(own)/admin | Bordereau de reversement (PDF) |
 | GET | `/payouts/:id` | owner(own)/admin | Détail d'un lot + commissions incluses |
 | POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) |
 | POST | `/payouts/:id/process` | admin | Verse le lot (`pending` → `paid`/`failed`) |
