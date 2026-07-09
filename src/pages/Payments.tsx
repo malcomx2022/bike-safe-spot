@@ -10,6 +10,14 @@ import { useNavigate } from "react-router-dom";
 import { CreditCard, CheckCircle2, Clock, Receipt } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
+import { StripePaymentDialog } from "@/components/StripePaymentDialog";
+
+interface StripeSession {
+  reservationId: string;
+  clientSecret: string;
+  publishableKey: string;
+  amountLabel: string;
+}
 
 export default function Payments() {
   const { user, userRole } = useAuth();
@@ -18,6 +26,7 @@ export default function Payments() {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [stripeSession, setStripeSession] = useState<StripeSession | null>(null);
 
   const load = async () => {
     if (!user) return;
@@ -35,16 +44,41 @@ export default function Payments() {
     load();
   }, [user]);
 
-  const handlePay = async (id: string) => {
-    setPayingId(id);
+  const handlePay = async (r: any) => {
+    setPayingId(r.id);
     try {
-      await api.payReservation(id);
-      toast({ title: "Paiement réussi ✅", description: "Votre réservation est confirmée." });
-      load();
+      const intent = await api.createPaymentIntent(r.id);
+      if (intent.mock) {
+        // Stripe disabled server-side: settle immediately (dev/local).
+        await api.confirmPayment(r.id);
+        toast({ title: "Paiement réussi ✅", description: "Votre réservation est confirmée." });
+        load();
+      } else {
+        // Open the Stripe card form; settlement happens after confirmation.
+        setStripeSession({
+          reservationId: r.id,
+          clientSecret: intent.client_secret!,
+          publishableKey: intent.publishable_key!,
+          amountLabel: `${r.total_amount} €`,
+        });
+      }
     } catch (error: any) {
       toast({ variant: "destructive", title: "Paiement échoué", description: error.message });
     } finally {
       setPayingId(null);
+    }
+  };
+
+  const handleStripePaid = async () => {
+    if (!stripeSession) return;
+    try {
+      await api.confirmPayment(stripeSession.reservationId);
+      toast({ title: "Paiement réussi ✅", description: "Votre réservation est confirmée." });
+    } catch (error: any) {
+      toast({ variant: "destructive", title: "Erreur", description: error.message });
+    } finally {
+      setStripeSession(null);
+      load();
     }
   };
 
@@ -81,7 +115,7 @@ export default function Payments() {
                       </p>
                       <p className="text-lg font-bold text-bike-blue mt-1">{r.total_amount} €</p>
                     </div>
-                    <Button onClick={() => handlePay(r.id)} disabled={payingId === r.id}>
+                    <Button onClick={() => handlePay(r)} disabled={payingId === r.id}>
                       <CreditCard className="w-4 h-4 mr-2" />
                       {payingId === r.id ? "Traitement…" : "Payer"}
                     </Button>
@@ -116,6 +150,17 @@ export default function Payments() {
           </div>
         </section>
       </div>
+
+      {stripeSession && (
+        <StripePaymentDialog
+          open={!!stripeSession}
+          onOpenChange={(open) => !open && setStripeSession(null)}
+          clientSecret={stripeSession.clientSecret}
+          publishableKey={stripeSession.publishableKey}
+          amountLabel={stripeSession.amountLabel}
+          onPaid={handleStripePaid}
+        />
+      )}
     </div>
   );
 }

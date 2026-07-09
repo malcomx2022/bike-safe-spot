@@ -39,6 +39,20 @@ See `.env.example`. Notably:
 - `ADMIN_SIGNUP_CODE` — server-side secret required to self-register an admin
   (replaces the old hard-coded, client-side `ADMIN2025BIKE` check)
 - `DEFAULT_COMMISSION_RATE` — platform commission rate (default `0.15`)
+- `STRIPE_SECRET_KEY` / `STRIPE_PUBLISHABLE_KEY` / `STRIPE_WEBHOOK_SECRET` /
+  `STRIPE_CURRENCY` — Stripe. **Leave `STRIPE_SECRET_KEY` empty to run payments in
+  mock mode** (no real charge; the app stays fully usable locally).
+
+### Payments (Stripe)
+
+Flow: `POST /payments/:id/intent` (creates/reuses a PaymentIntent) → the frontend
+confirms the card via Stripe Elements → `POST /payments/:id/confirm` verifies the
+PaymentIntent succeeded and settles the reservation + commission. The
+`POST /payments/webhook` endpoint does the same server-side on
+`payment_intent.succeeded` for reliability. Settlement is idempotent (single
+commission, no double-charge). In mock mode, `/intent` returns `{ mock: true }` and
+the client calls `/confirm` directly. For local webhook testing use
+`stripe listen --forward-to localhost:4000/api/payments/webhook`.
 
 ## API overview
 
@@ -48,7 +62,7 @@ See `.env.example`. Notably:
 | Profiles | `GET /api/profiles/:id`, `PATCH /api/profiles/me` |
 | Concierges | `GET /api/concierges` (public), `/mine`, `/admin`, `GET/:id`, `POST /`, `PATCH/:id`, `DELETE/:id`, `POST /:id/approve`, `/:id/reject`, `PATCH /:id/capacity` |
 | Reservations | `GET /api/reservations?scope=`, `GET/:id`, `POST /`, `POST /:id/cancel` |
-| Payments | `POST /api/payments/:reservationId/pay` (mock Stripe) |
+| Payments | `POST /api/payments/:reservationId/intent`, `/confirm`, `/pay` (mock), `POST /api/payments/webhook` |
 | Validation | `GET /api/validation/reservation/:id`, `POST /check-in/pin`, `/check-in/qr`, `/check-out` |
 | Reviews | `GET /api/reviews`, `/stats`, `/can-review/:id`, `POST /`, `PATCH/:id`, `DELETE/:id` |
 | Commissions | `GET /api/commissions?scope=`, `POST /:id/pay`, `POST /pay`, `GET/PATCH /api/commission-settings` |

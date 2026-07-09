@@ -186,8 +186,20 @@ export const api = {
   },
 
   // ---- Payments ----
+  /** Mock-mode settle (only when Stripe is disabled server-side). */
   payReservation(reservationId: string) {
     return request<any>(`/payments/${reservationId}/pay`, { method: 'POST' });
+  },
+  /** Create/reuse a Stripe PaymentIntent. `mock: true` when Stripe is disabled. */
+  createPaymentIntent(reservationId: string) {
+    return request<{ mock: boolean; client_secret?: string; publishable_key?: string }>(
+      `/payments/${reservationId}/intent`,
+      { method: 'POST' },
+    );
+  },
+  /** Verify the payment (via Stripe or immediately in mock mode) and settle it. */
+  confirmPayment(reservationId: string) {
+    return request<any>(`/payments/${reservationId}/confirm`, { method: 'POST' });
   },
 
   // ---- Validation (check-in / check-out) ----

@@ -70,7 +70,7 @@ npm run dev               # http://localhost:8080
 | **PostgreSQL** | Base de données | ✅ requis (self-hosted) |
 | **Mapbox GL JS** | Carte interactive (token public saisi dans l'UI) | ✅ intégré |
 | **Mapbox Geocoding API** | Autocomplétion d'adresse, tri par distance | ⏳ prévu |
-| **Stripe** | Paiements réels (Payment Intents + webhooks) | ⏳ mocké (`/api/payments`) |
+| **Stripe** | Paiements (Payment Intents + Elements + webhook) | ✅ intégré (mode réel si clés, sinon mock) |
 | **Fournisseur email** (Resend/SMTP) | Reçus & confirmations automatiques | ⏳ prévu |
 | **Mobile Money** | Paiement alternatif hors Stripe | ⏳ prévu |
 | Génération **PDF** | Reçus / bordereaux de reversement | ⏳ prévu |
