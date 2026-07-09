@@ -52,19 +52,13 @@ const AuthAdmin = () => {
         adminCode,
       });
 
-      // Note: In production, validate adminCode server-side via edge function
-      // This is a simplified version for demonstration
-      if (validated.adminCode !== 'ADMIN2025BIKE') {
-        setErrors({ adminCode: 'Code admin invalide' });
-        setLoading(false);
-        return;
-      }
-
+      // The admin code is now validated server-side (see server /api/auth/signup).
       const { error } = await signUp(
         validated.email,
         validated.password,
         validated.fullName,
-        'admin'
+        'admin',
+        validated.adminCode
       );
 
       if (!error) {

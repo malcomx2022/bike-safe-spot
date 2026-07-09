@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Navigation from "@/components/Navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { useNavigate } from "react-router-dom";
 import { Users, Building2, CalendarCheck, Euro, ShieldCheck } from "lucide-react";
 
@@ -12,20 +12,14 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     (async () => {
-      const usersRes: any = await supabase.from("profiles").select("*", { count: "exact", head: true });
-      const conciergesRes: any = await supabase.from("concierge_services").select("*", { count: "exact", head: true });
-      const pendingRes: any = await (supabase.from("concierge_services") as any).select("*", { count: "exact", head: true }).eq("approval_status", "pending");
-      const resData: any = await supabase.from("reservations").select("total_amount, payment_status");
-      const users = usersRes.count; const concierges = conciergesRes.count; const pending = pendingRes.count; const res = resData.data;
-      const paid = (res || []).filter((r: any) => r.payment_status === "paid");
-      const revenue = paid.reduce((s: number, r: any) => s + Number(r.total_amount || 0), 0);
+      const s = await api.adminStats();
       setStats({
-        users: users || 0,
-        concierges: concierges || 0,
-        pending: pending || 0,
-        reservations: (res || []).length,
-        revenue,
-        commission: +(revenue * 0.15).toFixed(2),
+        users: s.users || 0,
+        concierges: s.concierges || 0,
+        pending: s.pending || 0,
+        reservations: s.reservations || 0,
+        revenue: s.revenue || 0,
+        commission: s.commission || 0,
       });
     })();
   }, []);

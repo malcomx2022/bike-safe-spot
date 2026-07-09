@@ -1,0 +1,125 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../prisma.js';
+import { ApiError, asyncHandler } from '../http.js';
+import { authenticate } from '../middleware/authenticate.js';
+import { validateBody } from '../middleware/validate.js';
+import { serializeReview } from '../serializers.js';
+
+const router = Router();
+
+const reviewSchema = z.object({
+  rating: z.number().int().min(1, 'Note minimum: 1').max(5, 'Note maximum: 5'),
+  comment: z.string().max(1000, 'Commentaire trop long (max 1000 caractères)').optional().nullable(),
+});
+
+// GET /api/reviews?concierge_id=... — public, enriched with cyclist name/email
+router.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
+    if (!conciergeId) throw new ApiError(400, 'concierge_id requis');
+    const reviews = await prisma.review.findMany({
+      where: { conciergeId },
+      include: { cyclist: { include: { profile: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(reviews.map(serializeReview));
+  }),
+);
+
+// GET /api/reviews/stats?concierge_id=... — { average, count }
+router.get(
+  '/stats',
+  asyncHandler(async (req, res) => {
+    const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
+    if (!conciergeId) throw new ApiError(400, 'concierge_id requis');
+    const agg = await prisma.review.aggregate({
+      where: { conciergeId },
+      _avg: { rating: true },
+      _count: true,
+    });
+    res.json({
+      average: agg._avg.rating ? Math.round(agg._avg.rating * 10) / 10 : 0,
+      count: agg._count,
+    });
+  }),
+);
+
+// GET /api/reviews/can-review/:reservationId — auth, boolean
+router.get(
+  '/can-review/:reservationId',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const reservation = await prisma.reservation.findFirst({
+      where: { id: req.params.reservationId, cyclistId: req.user!.id },
+      include: { review: true },
+    });
+    const canReview = !!reservation && reservation.status === 'completed' && !reservation.review;
+    res.json({ canReview });
+  }),
+);
+
+// POST /api/reviews — cyclist creates a review for a completed reservation
+router.post(
+  '/',
+  authenticate,
+  validateBody(reviewSchema.extend({ reservation_id: z.string().uuid() })),
+  asyncHandler(async (req, res) => {
+    const { reservation_id, rating, comment } = req.body as z.infer<typeof reviewSchema> & { reservation_id: string };
+    const reservation = await prisma.reservation.findFirst({
+      where: { id: reservation_id, cyclistId: req.user!.id },
+      include: { review: true },
+    });
+    if (!reservation) throw new ApiError(404, 'Réservation introuvable');
+    if (reservation.status !== 'completed') {
+      throw new ApiError(400, 'Vous pouvez uniquement noter les réservations terminées');
+    }
+    if (reservation.review) throw new ApiError(409, 'Vous avez déjà noté cette réservation');
+
+    const review = await prisma.review.create({
+      data: {
+        reservationId: reservation.id,
+        conciergeId: reservation.conciergeId,
+        cyclistId: req.user!.id,
+        rating,
+        comment: comment ?? null,
+      },
+    });
+    res.status(201).json(serializeReview(review));
+  }),
+);
+
+// PATCH /api/reviews/:id — cyclist own
+router.patch(
+  '/:id',
+  authenticate,
+  validateBody(reviewSchema),
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.review.findUnique({ where: { id: req.params.id } });
+    if (!existing) throw new ApiError(404, 'Avis introuvable');
+    if (existing.cyclistId !== req.user!.id) throw new ApiError(403, 'Accès refusé');
+    const review = await prisma.review.update({
+      where: { id: req.params.id },
+      data: { rating: req.body.rating, comment: req.body.comment ?? null },
+    });
+    res.json(serializeReview(review));
+  }),
+);
+
+// DELETE /api/reviews/:id — cyclist own or admin
+router.delete(
+  '/:id',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const existing = await prisma.review.findUnique({ where: { id: req.params.id } });
+    if (!existing) throw new ApiError(404, 'Avis introuvable');
+    if (existing.cyclistId !== req.user!.id && req.user!.role !== 'admin') {
+      throw new ApiError(403, 'Accès refusé');
+    }
+    await prisma.review.delete({ where: { id: req.params.id } });
+    res.status(204).end();
+  }),
+);
+
+export default router;

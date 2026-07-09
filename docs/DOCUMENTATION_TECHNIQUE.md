@@ -1,0 +1,250 @@
+# Documentation technique — BikeConciergerie
+
+Version : 1.0 · Dernière mise à jour : 2026-07-09
+
+## 1. Vue d'ensemble
+
+BikeConciergerie est une application web (SPA + API REST) de conciergerie /
+stationnement sécurisé de vélos. Elle a été migrée d'une architecture Supabase
+(BaaS) vers une stack **PostgreSQL auto-hébergée** avec un backend applicatif dédié.
+
+```
+┌───────────────────────┐     HTTP/JSON + JWT      ┌────────────────────────────┐
+│  Frontend (SPA)       │ ───────────────────────► │  API REST (Express)        │
+│  React + Vite + TS    │ ◄─────────────────────── │  server/                   │
+│  shadcn/ui + Tailwind │                          └──────────────┬─────────────┘
+│  src/lib/api.ts       │                                         │ Prisma
+└───────────────────────┘                              ┌──────────▼───────────┐
+                                                        │   PostgreSQL 16      │
+                                                        └──────────────────────┘
+```
+
+## 2. Stack technique
+
+| Couche | Technologies |
+|--------|--------------|
+| Frontend | React 18, Vite 5, TypeScript, React Router, @tanstack/react-query, shadcn/ui (Radix), Tailwind CSS, react-hook-form, zod, Mapbox GL |
+| Backend | Node.js, Express 4, Prisma 5, zod |
+| Auth | JWT (jsonwebtoken), bcryptjs |
+| Base de données | PostgreSQL 16 |
+| Outillage | tsx, ESLint, Docker Compose |
+
+## 3. Organisation du dépôt
+
+```
+/                       Frontend (racine)
+  src/lib/api.ts        Client API typé (unique passerelle réseau)
+  src/hooks/            useAuth + hooks de données
+  src/pages/            Pages (routes dans src/App.tsx)
+  src/components/        Composants (ui/ = shadcn)
+server/                 Backend
+  prisma/schema.prisma  Source de vérité du schéma
+  prisma/seed.ts        Données initiales
+  src/index.ts          App Express
+  src/routes/           Routes par domaine
+  src/middleware/        authenticate, authorize, validate, error
+  src/auth/             password (bcrypt), tokens (JWT), roles
+  src/serializers.ts    camelCase Prisma -> snake_case API
+docs/                   Cette documentation
+supabase/migrations/    Historique (superseded par Prisma)
+```
+
+## 4. Modèle de données
+
+Défini dans `server/prisma/schema.prisma`. Toutes les clés primaires sont des UUID.
+
+### Tables
+
+**users** — identité d'authentification (remplace `auth.users` de Supabase)
+`id, email (unique), password_hash, created_at, updated_at`
+
+**profiles** — profil public/perso, clé = `users.id`
+`id, email, full_name, phone, created_at, updated_at`
+
+**user_roles** — rôles (relation N-1 vers users), `unique(user_id, role)`
+`id, user_id, role (enum: cyclist|owner|admin), created_at`
+
+**concierge_services** — conciergeries
+`id, owner_id, name, description, address, city, postal_code, latitude, longitude,
+hourly_rate, daily_rate, capacity, available_capacity, amenities[], images[],
+is_active, approval_status (pending|approved|rejected), approved_at, approved_by,
+rejection_reason, created_at, updated_at`
+
+**reservations** — réservations
+`id, cyclist_id, concierge_id, start_date, end_date, total_amount, status
+(pending|confirmed|in_progress|completed|cancelled), payment_status
+(pending|paid|refunded), payment_intent_id, special_requests, created_at, updated_at`
+
+**validation_codes** — codes check-in (1-1 avec reservation)
+`id, reservation_id (unique), qr_code (unique), pin_code, is_validated, validated_at,
+validated_by, created_at, updated_at`
+
+**commissions** — grand-livre des commissions (1-1 avec reservation)
+`id, reservation_id (unique), owner_id, commission_amount, platform_amount,
+owner_payout_amount, commission_rate, status (pending|paid), paid_at, created_at,
+updated_at`
+
+**commission_settings** — configuration du taux
+`id, commission_rate (0..1), description, is_active, created_at, updated_at`
+
+**capacity_audit_log** — audit des changements de capacité
+`id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
+
+**reviews** — avis (1-1 avec reservation)
+`id, reservation_id (unique), concierge_id, cyclist_id, rating (1..5), comment,
+created_at, updated_at`
+
+### Relations principales
+- `users 1—1 profiles`, `users 1—N user_roles`
+- `users(owner) 1—N concierge_services`
+- `users(cyclist) 1—N reservations`, `concierge_services 1—N reservations`
+- `reservations 1—1 validation_codes | commissions | reviews`
+
+## 5. Authentification (JWT)
+
+Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) :
+
+1. `POST /api/auth/signup` ou `/login` → renvoie `{ accessToken, refreshToken, user, profile }`.
+2. Le front stocke les tokens dans `localStorage` (`bsc_access_token`, `bsc_refresh_token`).
+3. Chaque requête authentifiée envoie `Authorization: Bearer <accessToken>`.
+4. Sur `401`, le client tente **une fois** `POST /api/auth/refresh` avec le refresh
+   token, puis rejoue la requête. Échec → purge des tokens.
+5. `GET /api/auth/me` restaure la session au chargement de l'app.
+
+- Access token court (`JWT_ACCESS_TTL`, défaut 15 min), refresh long (`JWT_REFRESH_TTL`, 30 j).
+- Mots de passe : bcrypt (10 rounds).
+- Le token porte `{ sub, email, role }`.
+
+## 6. Autorisation (remplace la RLS)
+
+Les anciennes policies RLS sont traduites en middlewares Express :
+
+- `authenticate` (`src/middleware/authenticate.ts`) — vérifie le JWT, remplit `req.user`.
+- `requireRole(...roles)` (`src/middleware/authorize.ts`) — restreint par rôle.
+- Contrôles fins de propriété (ex. « owner de la conciergerie » ou « cycliste
+  propriétaire de la réservation ») effectués dans les handlers.
+
+Rôle principal : un compte peut avoir plusieurs rôles ; on dérive un rôle principal
+par précédence `admin > owner > cyclist` (`src/auth/roles.ts`).
+
+## 7. Référence API
+
+Base : `/api`. Réponses en JSON `snake_case`. Erreurs : `{ "error": "message" }`
+avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
+`404` introuvable, `409` conflit).
+
+### Auth
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| POST | `/auth/signup` | public | Inscription (`role` cyclist/owner ; admin exige `adminCode`) |
+| POST | `/auth/login` | public | Connexion |
+| POST | `/auth/refresh` | public | Rafraîchit les tokens |
+| GET | `/auth/me` | token | Session courante |
+
+### Profils
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/profiles/:id` | self/admin | Profil |
+| PATCH | `/profiles/me` | token | Mise à jour de son profil |
+
+### Conciergeries
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/concierges` | public | Liste (approuvées + actives) |
+| GET | `/concierges/mine` | owner/admin | Ses conciergeries |
+| GET | `/concierges/admin` | admin | Toutes (`?status=pending`) |
+| GET | `/concierges/:id` | public* | Détail (*owner/admin si non approuvée) |
+| POST | `/concierges` | owner/admin | Création (statut `pending`) |
+| PATCH | `/concierges/:id` | owner(own)/admin | Modification |
+| DELETE | `/concierges/:id` | owner(own)/admin | Suppression |
+| POST | `/concierges/:id/approve` | admin | Approuve |
+| POST | `/concierges/:id/reject` | admin | Rejette (`reason`) |
+| PATCH | `/concierges/:id/capacity` | owner(own)/admin | MAJ capacité + audit |
+
+### Réservations
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/reservations?scope=mine\|owner\|admin` | token | Liste selon le rôle |
+| GET | `/reservations/:id` | cycliste/owner/admin | Détail (imbrique concierge + profil) |
+| POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) |
+| POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation (si `pending`) |
+
+### Paiements
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| POST | `/payments/:reservationId/pay` | cycliste(own)/admin | Paiement (mock) + commission |
+
+### Validation (check-in / out)
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/validation/reservation/:id` | concernés | Code de validation |
+| POST | `/validation/check-in/pin` | owner/admin | Valide par PIN |
+| POST | `/validation/check-in/qr` | owner/admin | Valide par QR |
+| POST | `/validation/check-out` | owner/admin | Check-out + surcoût |
+
+### Avis
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/reviews?concierge_id=` | public | Liste enrichie |
+| GET | `/reviews/stats?concierge_id=` | public | `{ average, count }` |
+| GET | `/reviews/can-review/:reservationId` | token | Éligibilité |
+| POST | `/reviews` | cycliste | Création (réservation `completed`) |
+| PATCH | `/reviews/:id` | auteur | Modification |
+| DELETE | `/reviews/:id` | auteur/admin | Suppression |
+
+### Commissions & reversements
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/commissions?scope=owner\|admin` | owner/admin | Liste |
+| POST | `/commissions/:id/pay` | admin | Marque payée |
+| POST | `/commissions/pay` | admin | Paiement groupé (`ids[]`) |
+| GET | `/commission-settings` | public | Taux actif |
+| PATCH | `/commission-settings/:id` | admin | MAJ taux |
+
+### Admin
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/admin/stats` | admin | Agrégats dashboard |
+| GET | `/admin/users` | admin | Utilisateurs + rôle |
+| PATCH | `/admin/users/:id/role` | admin | Change le rôle |
+
+## 8. Règles de calcul
+
+- **Prix réservation** (`reservations.ts`) : `heures = ceil((fin−début)/1h)` ; si
+  `heures ≥ 24` → `ceil(heures/24) × daily_rate`, sinon `heures × hourly_rate`.
+- **Commission** (`payments.ts`) : au paiement, `commission = round(total × taux)`,
+  `owner_payout = total − commission`, taux issu de `commission_settings` actif.
+- **Surcoût check-out** (`validation.ts`) : si `now > end_date`,
+  `heures_dépassement = ceil((now−end)/1h)`, `surcoût = heures × hourly_rate`, ajouté
+  à `total_amount`, statut → `completed`.
+
+## 9. Variables d'environnement
+
+### Backend (`server/.env`, voir `.env.example`)
+`DATABASE_URL, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, JWT_ACCESS_TTL, JWT_REFRESH_TTL,
+PORT, CORS_ORIGIN, ADMIN_SIGNUP_CODE, DEFAULT_COMMISSION_RATE` (+ seed :
+`SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD`).
+
+### Frontend (`.env`)
+`VITE_API_URL` (défaut `http://localhost:4000/api`).
+
+## 10. Installation & exécution
+
+Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL,
+`prisma db push` + `seed`, `npm run dev` dans `server/`, puis `npm run dev` à la racine.
+
+## 11. Déploiement (indications)
+
+- Servir le front statique (`npm run build` → `dist/`) derrière un CDN / hébergeur statique.
+- Déployer l'API (Node) avec une base PostgreSQL managée ; `prisma migrate deploy`.
+- Définir `CORS_ORIGIN` sur l'origine du front, des secrets JWT forts, `ADMIN_SIGNUP_CODE`.
+- Passer de `db push` à des migrations Prisma versionnées pour la prod.
+
+## 12. Sécurité
+
+- Rôle jamais issu du client ; `admin` protégé par code serveur.
+- Montants et commissions calculés serveur.
+- Profils non lisibles publiquement.
+- Bcrypt + JWT courts + refresh ; secrets hors dépôt.
+- **À renforcer** (voir planning) : rate limiting, politique de mot de passe,
+  idempotence paiement, journaux d'audit admin.

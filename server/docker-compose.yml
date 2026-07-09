@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: bikeconciergerie-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: bikeconciergerie
+    ports:
+      - "5432:5432"
+    volumes:
+      - bike_pg_data:/var/lib/postgresql/data
+
+volumes:
+  bike_pg_data:

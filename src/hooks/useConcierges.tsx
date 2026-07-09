@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 
 export interface Concierge {
@@ -31,19 +31,13 @@ export function useConcierges() {
 
   const fetchConcierges = async () => {
     try {
-      const { data, error } = await supabase
-        .from('concierge_services')
-        .select('*')
-        .eq('is_active', true)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setConcierges(data || []);
+      const data = await api.listConcierges();
+      setConcierges(data as Concierge[]);
     } catch (error: any) {
       toast({
-        variant: "destructive",
-        title: "Erreur",
-        description: "Impossible de charger les conciergeries",
+        variant: 'destructive',
+        title: 'Erreur',
+        description: 'Impossible de charger les conciergeries',
       });
     } finally {
       setLoading(false);

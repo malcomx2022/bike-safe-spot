@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { Users, Loader2, TrendingDown, TrendingUp } from 'lucide-react';
 
@@ -32,28 +32,22 @@ export default function CapacityManager({
   }, [availableCapacity]);
 
   useEffect(() => {
-    // Subscribe to realtime capacity updates
-    const channel = supabase
-      .channel(`capacity-${conciergeId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'concierge_services',
-          filter: `id=eq.${conciergeId}`
-        },
-        (payload: any) => {
-          if (payload.new.available_capacity !== undefined) {
-            setRealtimeCapacity(payload.new.available_capacity);
-            setNewCapacity(payload.new.available_capacity);
-          }
+    // Fetch the latest concierge capacity (realtime subscription no longer available)
+    let active = true;
+    (async () => {
+      try {
+        const concierge = await api.getConcierge(conciergeId);
+        if (active && concierge?.available_capacity !== undefined) {
+          setRealtimeCapacity(concierge.available_capacity);
+          setNewCapacity(concierge.available_capacity);
         }
-      )
-      .subscribe();
+      } catch {
+        // ignore fetch errors; fall back to props
+      }
+    })();
 
     return () => {
-      supabase.removeChannel(channel);
+      active = false;
     };
   }, [conciergeId]);
 
@@ -69,12 +63,7 @@ export default function CapacityManager({
 
     setUpdating(true);
     try {
-      const { error } = await supabase
-        .from('concierge_services')
-        .update({ available_capacity: newCapacity })
-        .eq('id', conciergeId);
-
-      if (error) throw error;
+      await api.updateCapacity(conciergeId, newCapacity);
 
       toast({
         title: "Capacité mise à jour",

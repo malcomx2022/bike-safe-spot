@@ -1,0 +1,116 @@
+# CLAUDE.md
+
+Guide pour travailler efficacement sur ce dépôt. À lire avant toute modification.
+
+## Vue d'ensemble
+
+**BikeConciergerie** — marketplace de conciergerie / stationnement sécurisé de vélos.
+Trois rôles : **cyclist** (client), **owner** (propriétaire de conciergerie), **admin**.
+
+Le projet a été migré **de Supabase vers une stack PostgreSQL auto-hébergée**.
+Il y a donc deux applications dans ce dépôt :
+
+- **Racine** (`/`) : frontend React + Vite + TypeScript + shadcn/ui + Tailwind.
+- **`server/`** : API backend Express + Prisma + PostgreSQL, auth JWT maison.
+
+> ⚠️ Il n'y a plus de Supabase. N'ajoute pas `@supabase/supabase-js` ni d'appel
+> `supabase.*`. Tout l'accès données passe par l'API (`src/lib/api.ts` côté front,
+> routes Express côté back).
+
+## Commandes
+
+### Frontend (racine)
+```bash
+npm install
+npm run dev        # http://localhost:8080
+npm run build      # build de prod (tsc implicite via vite)
+npx tsc --noEmit   # typecheck
+npm run lint       # eslint
+```
+
+### Backend (`server/`)
+```bash
+cd server
+npm install
+npm run prisma:generate
+docker compose up -d      # PostgreSQL local (port 5432)
+npx prisma db push        # applique le schéma (ou npm run prisma:migrate)
+npm run seed              # compte admin + taux de commission
+npm run dev               # http://localhost:4000
+npx tsc --noEmit          # typecheck backend
+```
+
+## Architecture & conventions
+
+- **Contrat d'API en `snake_case`.** Le backend sérialise le camelCase de Prisma
+  vers du `snake_case` (voir `server/src/serializers.ts`) pour conserver le contrat
+  que le front consommait sous Supabase (`total_amount`, `concierge_id`,
+  `hourly_rate`, objets imbriqués `concierge_services` / `profiles`…). Ne casse pas
+  ce contrat sans mettre à jour les deux côtés.
+- **Client API front** : `src/lib/api.ts`. Un seul point d'entrée typé, gère le
+  stockage des tokens (localStorage), l'entête `Authorization`, et le refresh
+  automatique sur 401. Ajoute toute nouvelle route ici.
+- **Auth front** : hook `src/hooks/useAuth.tsx` → `{ user, profile, userRole, loading,
+  signIn, signUp, signOut }`. `user = { id, email, role }`.
+- **Autorisation back** : middlewares `authenticate` + `requireRole(...)`
+  (`server/src/middleware/`) — ils remplacent les anciennes policies RLS.
+- **Validation** : `zod` des deux côtés (schémas dans les routes back et les hooks).
+- **Erreurs API** : le back renvoie `{ error: string }` avec un statut HTTP ; le
+  client lève `ApiError` (dans `src/lib/api.ts`). Utilise `err.message` pour l'UI.
+
+## Structure
+
+```
+src/
+  lib/api.ts            # client API typé (unique passerelle réseau)
+  hooks/                # useAuth, useReservations, useReviews, useConcierges,
+                        # useCommissions, useValidation
+  pages/                # une page par route (voir src/App.tsx)
+  components/           # composants (ui/ = shadcn générés)
+server/
+  prisma/schema.prisma  # SOURCE DE VÉRITÉ du schéma de données
+  prisma/seed.ts
+  src/
+    index.ts            # app Express + montage des routes
+    routes/             # auth, profiles, concierges, reservations, payments,
+                        # validation, reviews, commissions, settings, admin
+    middleware/         # authenticate, authorize, validate, error
+    auth/               # password (bcrypt), tokens (JWT), roles
+    serializers.ts      # camelCase Prisma -> snake_case API
+docs/                   # documentation technique & fonctionnelle, planning
+supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
+```
+
+## Règles métier à connaître (ne pas réimplémenter côté client)
+
+- **Prix de réservation** calculé **côté serveur** à partir des tarifs de la
+  conciergerie et de la durée (voir `server/src/routes/reservations.ts`). Le client
+  n'envoie jamais le montant.
+- **Commission** écrite côté serveur au **paiement**, avec le taux actif
+  (`commission_settings`). Split : `commission_amount` (plateforme),
+  `owner_payout_amount` (net owner).
+- **Rôle admin** : jamais auto-attribué depuis le client. `admin` exige
+  `ADMIN_SIGNUP_CODE` (variable serveur).
+- **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
+  → (check-out) `completed` ; `cancelled` possible depuis `pending`.
+
+## Sécurité — invariants à préserver
+
+- Le rôle ne provient jamais de données contrôlées par le client.
+- Les profils ne sont pas lisibles publiquement (soi-même ou admin).
+- Montants et commissions calculés serveur, jamais confiance au client.
+- Mots de passe bcrypt ; JWT courts + refresh. Aucun secret committé (`.env` ignoré,
+  `.env.example` fourni).
+
+## Pièges
+
+- Après modif de `schema.prisma` : relancer `npx prisma generate` (et `db push`).
+- Le temps réel Supabase (capacité, approbations) n'existe plus : ces vues se
+  rafraîchissent au montage. À re-brancher via SSE/WebSocket si nécessaire.
+- Deux lockfiles existaient (`package-lock.json` + `bun.lockb`) : utiliser npm.
+
+## Docs
+
+- `docs/PLANNING.md` — feuille de route et priorités.
+- `docs/DOCUMENTATION_TECHNIQUE.md` — architecture, schéma, référence API.
+- `docs/DOCUMENTATION_FONCTIONNELLE.md` — rôles, parcours, règles métier.

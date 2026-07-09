@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Loader2, MapPin, Users, DollarSign, CheckCircle, XCircle, Clock } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -44,43 +44,12 @@ export default function AdminConcierges() {
   useEffect(() => {
     if (user && userRole === 'admin') {
       fetchPendingConcierges();
-      
-      // Subscribe to realtime updates
-      const channel = supabase
-        .channel('concierge-approvals')
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'concierge_services'
-          },
-          () => {
-            fetchPendingConcierges();
-          }
-        )
-        .subscribe();
-
-      return () => {
-        supabase.removeChannel(channel);
-      };
     }
   }, [user, userRole]);
 
   const fetchPendingConcierges = async () => {
     try {
-      const { data, error } = await supabase
-        .from('concierge_services')
-        .select(`
-          *,
-          profiles!concierge_services_owner_id_fkey (
-            full_name,
-            email
-          )
-        `)
-        .order('created_at', { ascending: true });
-
-      if (error) throw error;
+      const data = await api.listConciergesAdmin();
       setConcierges(data as unknown as PendingConcierge[] || []);
     } catch (error: any) {
       toast({
@@ -96,17 +65,7 @@ export default function AdminConcierges() {
   const handleApprove = async (conciergeId: string) => {
     setProcessing(true);
     try {
-      const { error } = await supabase
-        .from('concierge_services')
-        .update({
-          approval_status: 'approved',
-          approved_at: new Date().toISOString(),
-          approved_by: user?.id,
-          available_capacity: concierges.find(c => c.id === conciergeId)?.capacity || 0,
-        })
-        .eq('id', conciergeId);
-
-      if (error) throw error;
+      await api.approveConcierge(conciergeId);
 
       toast({
         title: "Conciergerie approuvée",
@@ -137,16 +96,7 @@ export default function AdminConcierges() {
 
     setProcessing(true);
     try {
-      const { error } = await supabase
-        .from('concierge_services')
-        .update({
-          approval_status: 'rejected',
-          rejection_reason: rejectionReason,
-          approved_by: user?.id,
-        })
-        .eq('id', selectedConcierge.id);
-
-      if (error) throw error;
+      await api.rejectConcierge(selectedConcierge.id, rejectionReason);
 
       toast({
         title: "Conciergerie rejetée",

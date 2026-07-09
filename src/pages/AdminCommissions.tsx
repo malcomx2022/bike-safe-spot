@@ -14,7 +14,7 @@ import { fr } from 'date-fns/locale';
 
 export default function AdminCommissions() {
   const { user, userRole, loading: authLoading } = useAuth();
-  const { commissions, settings, loading, updateSettings, markAsPaid } = useCommissions();
+  const { commissions, settings, loading, updateSettings, markAsPaid } = useCommissions('admin');
   const [newRate, setNewRate] = useState('');
 
   if (authLoading || loading) {

@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Loader2, Save, X } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { z } from 'zod';
 
@@ -69,15 +69,8 @@ export default function OwnerConciergeForm() {
 
   const fetchConcierge = async () => {
     try {
-      const { data, error } = await supabase
-        .from('concierge_services')
-        .select('*')
-        .eq('id', id)
-        .eq('owner_id', user?.id)
-        .single();
+      const data = await api.getConcierge(id!);
 
-      if (error) throw error;
-      
       if (data) {
         setFormData({
           name: data.name,
@@ -120,25 +113,19 @@ export default function OwnerConciergeForm() {
 
       if (id) {
         // Update existing
-        const { error } = await supabase
-          .from('concierge_services')
-          .update({
-            name: validatedData.name,
-            address: validatedData.address,
-            city: validatedData.city,
-            postal_code: validatedData.postal_code,
-            description: validatedData.description || null,
-            capacity: validatedData.capacity,
-            hourly_rate: validatedData.hourly_rate,
-            daily_rate: validatedData.daily_rate,
-            amenities: selectedAmenities,
-            latitude: formData.latitude,
-            longitude: formData.longitude,
-          })
-          .eq('id', id)
-          .eq('owner_id', user?.id);
-
-        if (error) throw error;
+        await api.updateConcierge(id, {
+          name: validatedData.name,
+          address: validatedData.address,
+          city: validatedData.city,
+          postal_code: validatedData.postal_code,
+          description: validatedData.description || null,
+          capacity: validatedData.capacity,
+          hourly_rate: validatedData.hourly_rate,
+          daily_rate: validatedData.daily_rate,
+          amenities: selectedAmenities,
+          latitude: formData.latitude,
+          longitude: formData.longitude,
+        });
 
         toast({
           title: "Succès",
@@ -146,25 +133,19 @@ export default function OwnerConciergeForm() {
         });
       } else {
         // Create new
-        const { error } = await supabase
-          .from('concierge_services')
-          .insert({
-            name: validatedData.name,
-            address: validatedData.address,
-            city: validatedData.city,
-            postal_code: validatedData.postal_code,
-            description: validatedData.description || null,
-            capacity: validatedData.capacity,
-            hourly_rate: validatedData.hourly_rate,
-            daily_rate: validatedData.daily_rate,
-            owner_id: user?.id,
-            amenities: selectedAmenities,
-            latitude: formData.latitude,
-            longitude: formData.longitude,
-            is_active: true,
-          });
-
-        if (error) throw error;
+        await api.createConcierge({
+          name: validatedData.name,
+          address: validatedData.address,
+          city: validatedData.city,
+          postal_code: validatedData.postal_code,
+          description: validatedData.description || null,
+          capacity: validatedData.capacity,
+          hourly_rate: validatedData.hourly_rate,
+          daily_rate: validatedData.daily_rate,
+          amenities: selectedAmenities,
+          latitude: formData.latitude,
+          longitude: formData.longitude,
+        });
 
         toast({
           title: "Succès",

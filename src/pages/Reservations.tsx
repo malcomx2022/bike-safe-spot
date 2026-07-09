@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { Calendar, MapPin, Euro, Clock, AlertCircle, QrCode, Star } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 
 export default function Reservations() {
   const { user, loading: authLoading, userRole } = useAuth();
@@ -33,14 +33,19 @@ export default function Reservations() {
     const completedReservations = reservations.filter(r => r.status === 'completed');
     if (completedReservations.length === 0) return;
 
-    const { data } = await supabase
-      .from('reviews')
-      .select('reservation_id')
-      .in('reservation_id', completedReservations.map(r => r.id));
+    const results = await Promise.all(
+      completedReservations.map(async (r) => {
+        try {
+          const { canReview } = await api.canReview(r.id);
+          // A completed reservation that can no longer be reviewed already has a review.
+          return canReview ? null : r.id;
+        } catch {
+          return null;
+        }
+      })
+    );
 
-    if (data) {
-      setReviewedReservations(new Set(data.map(r => r.reservation_id)));
-    }
+    setReviewedReservations(new Set(results.filter((id): id is string => id !== null)));
   };
 
   if (authLoading || loading) {

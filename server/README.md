@@ -1,0 +1,65 @@
+# BikeConciergerie — API backend (Express + Prisma + PostgreSQL)
+
+This service replaces the former Supabase backend (Auth + auto-generated PostgREST
+API + Row Level Security). Authentication is now handled with our own JWT flow
+(bcrypt password hashing), and the authorization rules that used to live in RLS
+policies are enforced in Express middleware.
+
+## Stack
+- **Node.js + Express** — REST API
+- **Prisma** — ORM / migrations against PostgreSQL
+- **bcryptjs + jsonwebtoken** — auth (access + refresh tokens)
+- **zod** — request validation
+
+## Getting started
+
+```bash
+cd server
+cp .env.example .env          # then edit secrets
+npm install
+npm run prisma:generate
+
+# Start PostgreSQL (either docker compose, or your own instance)
+docker compose up -d          # exposes postgres on localhost:5432
+
+# Create the schema and seed baseline data (commission rate + admin account)
+npx prisma db push            # or: npm run prisma:migrate
+npm run seed
+
+npm run dev                   # http://localhost:4000
+```
+
+Seed admin credentials come from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`
+(defaults: `admin@bikeconciergerie.com` / `ChangeMe123!`). Change them.
+
+## Environment variables
+See `.env.example`. Notably:
+- `DATABASE_URL` — PostgreSQL connection string
+- `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` — token signing secrets
+- `ADMIN_SIGNUP_CODE` — server-side secret required to self-register an admin
+  (replaces the old hard-coded, client-side `ADMIN2025BIKE` check)
+- `DEFAULT_COMMISSION_RATE` — platform commission rate (default `0.15`)
+
+## API overview
+
+| Area | Routes |
+|------|--------|
+| Auth | `POST /api/auth/signup`, `/login`, `/refresh`, `GET /api/auth/me` |
+| Profiles | `GET /api/profiles/:id`, `PATCH /api/profiles/me` |
+| Concierges | `GET /api/concierges` (public), `/mine`, `/admin`, `GET/:id`, `POST /`, `PATCH/:id`, `DELETE/:id`, `POST /:id/approve`, `/:id/reject`, `PATCH /:id/capacity` |
+| Reservations | `GET /api/reservations?scope=`, `GET/:id`, `POST /`, `POST /:id/cancel` |
+| Payments | `POST /api/payments/:reservationId/pay` (mock Stripe) |
+| Validation | `GET /api/validation/reservation/:id`, `POST /check-in/pin`, `/check-in/qr`, `/check-out` |
+| Reviews | `GET /api/reviews`, `/stats`, `/can-review/:id`, `POST /`, `PATCH/:id`, `DELETE/:id` |
+| Commissions | `GET /api/commissions?scope=`, `POST /:id/pay`, `POST /pay`, `GET/PATCH /api/commission-settings` |
+| Admin | `GET /api/admin/stats`, `/users`, `PATCH /users/:id/role` |
+
+## Security notes (fixes carried over from the review)
+- **No privilege escalation:** the role is never taken from client-controlled
+  metadata. Public signup only grants `cyclist`/`owner`; `admin` requires
+  `ADMIN_SIGNUP_CODE` checked server-side.
+- **Server-side pricing:** reservation `total_amount` is computed from the
+  concierge's rates and booked duration, not sent by the client.
+- **Commission ledger** is written server-side on payment using the active rate.
+- **Profiles are not world-readable** — only self or admin.
+- Passwords are bcrypt-hashed; JWTs are short-lived with refresh rotation.

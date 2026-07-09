@@ -3,7 +3,7 @@ import Navigation from "@/components/Navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { useNavigate } from "react-router-dom";
@@ -22,12 +22,12 @@ export default function Payments() {
   const load = async () => {
     if (!user) return;
     setLoading(true);
-    const { data } = await supabase
-      .from("reservations")
-      .select("*, concierge_services(name, city)")
-      .eq("cyclist_id", user.id)
-      .order("created_at", { ascending: false });
-    setItems(data || []);
+    try {
+      const data = await api.listReservations({ scope: "mine" });
+      setItems(data || []);
+    } catch {
+      setItems([]);
+    }
     setLoading(false);
   };
 
@@ -37,19 +37,15 @@ export default function Payments() {
 
   const handlePay = async (id: string) => {
     setPayingId(id);
-    // Mock Stripe : simulate 1.5s network
-    await new Promise((r) => setTimeout(r, 1500));
-    const { error } = await supabase
-      .from("reservations")
-      .update({ payment_status: "paid", status: "confirmed" })
-      .eq("id", id);
-    setPayingId(null);
-    if (error) {
+    try {
+      await api.payReservation(id);
+      toast({ title: "Paiement réussi ✅", description: "Votre réservation est confirmée." });
+      load();
+    } catch (error: any) {
       toast({ variant: "destructive", title: "Paiement échoué", description: error.message });
-      return;
+    } finally {
+      setPayingId(null);
     }
-    toast({ title: "Paiement réussi ✅", description: "Votre réservation est confirmée." });
-    load();
   };
 
   const pending = items.filter((r) => r.payment_status === "pending" && r.status !== "cancelled");

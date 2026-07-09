@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Loader2, Edit, MapPin, Users, DollarSign, Calendar, CheckCircle, Clock, AlertCircle, XCircle } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -60,41 +60,20 @@ export default function OwnerConciergeDetail() {
   const fetchConciergeAndReservations = async () => {
     try {
       // Fetch concierge
-      const { data: conciergeData, error: conciergeError } = await supabase
-        .from('concierge_services')
-        .select('*')
-        .eq('id', id)
-        .eq('owner_id', user?.id)
-        .single();
-
-      if (conciergeError) throw conciergeError;
+      const conciergeData = await api.getConcierge(id!);
       setConcierge(conciergeData);
 
-      // Fetch reservations
-      const { data: reservationsData, error: reservationsError } = await supabase
-        .from('reservations')
-        .select('*')
-        .eq('concierge_id', id)
-        .order('created_at', { ascending: false });
+      // Fetch reservations for this concierge
+      const reservationsData = await api.listReservations({ scope: 'owner' });
 
-      if (reservationsError) throw reservationsError;
-
-      // Enrich with cyclist info
-      const enrichedReservations = await Promise.all(
-        (reservationsData || []).map(async (reservation) => {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('email, full_name')
-            .eq('id', reservation.cyclist_id)
-            .single();
-
-          return {
-            ...reservation,
-            cyclist_email: profile?.email || '',
-            cyclist_name: profile?.full_name || 'Cycliste',
-          };
-        })
-      );
+      // Enrich with cyclist info from nested profiles
+      const enrichedReservations = (reservationsData || [])
+        .filter((reservation: any) => reservation.concierge_id === id)
+        .map((reservation: any) => ({
+          ...reservation,
+          cyclist_email: reservation.profiles?.email || '',
+          cyclist_name: reservation.profiles?.full_name || 'Cycliste',
+        }));
 
       setReservations(enrichedReservations);
     } catch (error: any) {

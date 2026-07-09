@@ -5,12 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { supabase } from "@/integrations/supabase/client";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 
 export default function Profile() {
-  const { user, userRole, signOut } = useAuth();
+  const { user, profile, userRole, signOut } = useAuth();
   const { toast } = useToast();
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -19,24 +19,35 @@ export default function Profile() {
   useEffect(() => {
     (async () => {
       if (!user) return;
-      const { data } = await supabase.from("profiles").select("*").eq("id", user.id).single();
-      if (data) {
-        setFullName((data as any).full_name || "");
-        setPhone((data as any).phone || "");
+      if (profile) {
+        setFullName(profile.full_name || "");
+        setPhone(profile.phone || "");
+        return;
+      }
+      try {
+        const data = await api.getProfile(user.id);
+        if (data) {
+          setFullName(data.full_name || "");
+          setPhone(data.phone || "");
+        }
+      } catch {
+        // ignore load failure
       }
     })();
-  }, [user]);
+  }, [user, profile]);
 
   const save = async () => {
     if (!user) return;
     setSaving(true);
-    const { error } = await supabase
-      .from("profiles")
-      .update({ full_name: fullName, phone } as any)
-      .eq("id", user.id);
-    setSaving(false);
-    if (error) toast({ variant: "destructive", title: "Erreur", description: error.message });
-    else toast({ title: "Profil mis à jour" });
+    try {
+      await api.updateMyProfile({ full_name: fullName, phone });
+      toast({ title: "Profil mis à jour" });
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Une erreur est survenue";
+      toast({ variant: "destructive", title: "Erreur", description: message });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
