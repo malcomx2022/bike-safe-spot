@@ -19,7 +19,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | P2 | Capacité temps réel + anti-surbooking | ✅ Anti-surbooking + SSE + blocage de créneaux | Haute |
 | P3 | Découverte : géoloc, recherche, filtres, tri, **filtre disponibilité temps réel** | ✅ Terminé | Haute |
 | P4 | Plans tarifaires (hebdo/mensuel) + règles d'annulation + uploads photos | ✅ Terminé | Moyenne |
-| P5 | Reversements automatiques + exports (CSV/PDF) + litiges ✅ ; reporting ⏳ | 🟡 En cours | Moyenne |
+| P5 | Reversements automatiques + exports (CSV/PDF) + litiges + reporting ✅ | ✅ Terminé | Moyenne |
 | PT | Transverse : tests, CI/CD, observabilité | ⏳ | Haute |
 
 ---
@@ -110,8 +110,8 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Reversements automatiques | **Lots de reversement** (`Payout`) regroupant les commissions dues par owner ; cycle de vie `pending → processing → paid \| failed \| cancelled` avec **retry** ; génération manuelle (`POST /payouts/run`) ou **périodique** (scheduler in-process opt-in `PAYOUT_INTERVAL_MS`, ou cron externe). UI admin : générer, verser, relancer, annuler. Le versement est un *seam* mock (à brancher sur Stripe Connect transfers) | ✅ Fait |
 | Exports | **CSV** comptable des reversements (`/payouts/export.csv`) et du grand-livre des commissions (`/commissions/export.csv`, BOM UTF-8 pour Excel) ; **bordereau PDF** par lot (`/payouts/:id/bordereau`, pdfkit). Boutons « Exporter CSV » et « Bordereau » dans l'UI admin | ✅ Fait |
 | Litiges | Modèle `Dispute` (réservation contestée par le cycliste) ; arbitrage admin : **remboursement total/partiel** (Stripe) ou **rejet** ; impact sur la commission (le remboursement est prélevé sur la part owner puis la commission plateforme) ; UI cycliste (déclarer/suivre) + UI admin (`/admin/disputes`) | ✅ Fait |
-| Reporting admin | KPIs, graphiques, export de données | ⏳ |
-| Grand-livre | Écritures comptables détaillées, réconciliation | ⏳ |
+| Reporting admin | Tableau de bord `/admin/reports` : KPIs (GMV, commission, net owner, reversé, remboursements) + séries mensuelles (GMV/commission, reversements), réservations par statut, top conciergeries — via `GET /admin/reports?months=` (graphiques recharts) | ✅ Fait |
+| Grand-livre | Écritures comptables détaillées, réconciliation | ⏳ (grand-livre commissions déjà exportable en CSV) |
 
 ---
 

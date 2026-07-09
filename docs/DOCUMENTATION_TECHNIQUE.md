@@ -253,6 +253,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
 | GET | `/admin/stats` | admin | Agrégats dashboard |
+| GET | `/admin/reports?months=` | admin | KPIs + séries mensuelles (GMV, commission, reversements) + réservations par statut + top conciergeries |
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle |
 

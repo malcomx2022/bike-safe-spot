@@ -451,6 +451,17 @@ export const api = {
   adminUsers() {
     return request<any[]>('/admin/users');
   },
+  /** Time-series KPIs + breakdowns for the admin reporting dashboard. */
+  adminReports(months = 6) {
+    return request<{
+      months: number;
+      monthly: { month: string; gmv: number; commission: number; payouts: number; reservations: number }[];
+      reservations_by_status: Record<string, number>;
+      disputes_by_status: Record<string, number>;
+      top_concierges: { concierge_id: string; name: string; revenue: number }[];
+      totals: { gmv: number; commission: number; owner_net: number; paid_out: number; refunded_count: number };
+    }>(`/admin/reports?months=${months}`);
+  },
   setUserRole(userId: string, role: 'cyclist' | 'owner' | 'admin') {
     return request<any>(`/admin/users/${userId}/role`, { method: 'PATCH', body: { role } });
   },

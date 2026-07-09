@@ -124,6 +124,14 @@ par la plateforme (validé côté serveur).
 3. Le cycliste voit le litige passer à **Résolu** (avec le montant remboursé) ou **Rejeté**
    (avec la décision).
 
+### 4.9 Reporting (admin)
+1. L'admin dispose d'un tableau de bord **Reporting** (`/admin/reports`) : indicateurs
+   clés (volume transigé, commission plateforme, net propriétaires, montants reversés,
+   nombre de remboursements), **graphiques** d'évolution mensuelle (volume/commission,
+   reversements), répartition des réservations par statut et **top conciergeries** par
+   revenu.
+2. La période d'analyse est ajustable (3, 6 ou 12 derniers mois).
+
 ## 5. Règles métier
 
 - **Tarification** : paliers dégressifs choisis par le serveur selon la durée —

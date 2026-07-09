@@ -37,6 +37,95 @@ router.get(
   }),
 );
 
+// GET /api/admin/reports?months=6 — time-series KPIs + breakdowns for the dashboard
+router.get(
+  '/reports',
+  asyncHandler(async (req, res) => {
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const months = Math.min(24, Math.max(1, Number(req.query.months) || 6));
+
+    // Build the last `months` UTC month buckets (oldest first).
+    const now = new Date();
+    const buckets = Array.from({ length: months }, (_, idx) => {
+      const i = months - 1 - idx;
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    });
+    const monthKey = (date: Date) =>
+      `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+
+    const [commissions, payouts, reservations, concierges, disputes] = await Promise.all([
+      prisma.commission.findMany({
+        select: { platformAmount: true, ownerPayoutAmount: true, status: true, createdAt: true },
+      }),
+      prisma.payout.findMany({ where: { status: 'paid' }, select: { amount: true, processedAt: true } }),
+      prisma.reservation.findMany({
+        select: { status: true, paymentStatus: true, createdAt: true, conciergeId: true, totalAmount: true },
+      }),
+      prisma.conciergeService.findMany({ select: { id: true, name: true } }),
+      prisma.dispute.findMany({ select: { status: true } }),
+    ]);
+
+    // Monthly series (revenue/commission from commissions, payouts from disbursements).
+    const series = new Map(
+      buckets.map((m) => [m, { month: m, gmv: 0, commission: 0, payouts: 0, reservations: 0 }]),
+    );
+    for (const c of commissions) {
+      const b = series.get(monthKey(c.createdAt));
+      if (!b) continue;
+      const platform = Number(c.platformAmount);
+      b.gmv += platform + Number(c.ownerPayoutAmount);
+      if (c.status !== 'refunded') b.commission += platform;
+    }
+    for (const p of payouts) {
+      if (!p.processedAt) continue;
+      const b = series.get(monthKey(p.processedAt));
+      if (b) b.payouts += Number(p.amount);
+    }
+    for (const r of reservations) {
+      const b = series.get(monthKey(r.createdAt));
+      if (b) b.reservations += 1;
+    }
+    const monthly = buckets.map((m) => {
+      const b = series.get(m)!;
+      return { month: m, gmv: round2(b.gmv), commission: round2(b.commission), payouts: round2(b.payouts), reservations: b.reservations };
+    });
+
+    // Breakdowns.
+    const reservationsByStatus: Record<string, number> = {};
+    for (const r of reservations) reservationsByStatus[r.status] = (reservationsByStatus[r.status] ?? 0) + 1;
+    const disputesByStatus: Record<string, number> = {};
+    for (const d of disputes) disputesByStatus[d.status] = (disputesByStatus[d.status] ?? 0) + 1;
+
+    const nameById = new Map(concierges.map((c) => [c.id, c.name]));
+    const revByConcierge = new Map<string, number>();
+    for (const r of reservations) {
+      if (r.paymentStatus !== 'paid') continue;
+      revByConcierge.set(r.conciergeId, (revByConcierge.get(r.conciergeId) ?? 0) + Number(r.totalAmount));
+    }
+    const topConcierges = [...revByConcierge.entries()]
+      .map(([id, revenue]) => ({ concierge_id: id, name: nameById.get(id) ?? '', revenue: round2(revenue) }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5);
+
+    const active = commissions.filter((c) => c.status !== 'refunded');
+    res.json({
+      months,
+      monthly,
+      reservations_by_status: reservationsByStatus,
+      disputes_by_status: disputesByStatus,
+      top_concierges: topConcierges,
+      totals: {
+        gmv: round2(commissions.reduce((s, c) => s + Number(c.platformAmount) + Number(c.ownerPayoutAmount), 0)),
+        commission: round2(active.reduce((s, c) => s + Number(c.platformAmount), 0)),
+        owner_net: round2(active.reduce((s, c) => s + Number(c.ownerPayoutAmount), 0)),
+        paid_out: round2(payouts.reduce((s, p) => s + Number(p.amount), 0)),
+        refunded_count: commissions.length - active.length,
+      },
+    });
+  }),
+);
+
 // GET /api/admin/users — list users with role
 router.get(
   '/users',
