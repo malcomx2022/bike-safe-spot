@@ -51,6 +51,7 @@ const Navigation = ({ userType }: NavigationProps) => {
       { icon: UserIcon, label: "Utilisateurs", id: "users", path: "/admin/users" },
       { icon: BanknotesIcon, label: "Commissions", id: "commissions", path: "/admin/commissions" },
       { icon: BanknotesIcon, label: "Reversements", id: "payouts", path: "/admin/payouts" },
+      { icon: ShieldCheckIcon, label: "Litiges", id: "disputes", path: "/admin/disputes" },
     ]
   };
 

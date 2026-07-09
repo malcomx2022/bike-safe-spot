@@ -401,6 +401,27 @@ export const api = {
     return request<any>(`/payouts/${id}/cancel`, { method: 'POST' });
   },
 
+  // ---- Disputes (litiges) ----
+  listDisputes(scope: 'mine' | 'admin' = 'mine', status?: string) {
+    const q = new URLSearchParams({ scope });
+    if (status) q.set('status', status);
+    return request<any[]>(`/disputes?${q.toString()}`);
+  },
+  getDispute(id: string) {
+    return request<any>(`/disputes/${id}`);
+  },
+  createDispute(input: { reservation_id: string; reason: string }) {
+    return request<any>('/disputes', { method: 'POST', body: input });
+  },
+  /** Admin: resolve a dispute with a (partial or full) refund. */
+  resolveDispute(id: string, input: { refund_amount: number; resolution?: string }) {
+    return request<any>(`/disputes/${id}/resolve`, { method: 'POST', body: input });
+  },
+  /** Admin: reject a dispute (no refund). */
+  rejectDispute(id: string, resolution?: string) {
+    return request<any>(`/disputes/${id}/reject`, { method: 'POST', body: { resolution } });
+  },
+
   getCommissionSettings() {
     return request<any>('/commission-settings', { auth: false });
   },

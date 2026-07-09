@@ -90,6 +90,10 @@ paid_at, payout_id (FK -> payouts, nullable), created_at, updated_at`
 status (pending|processing|paid|failed|cancelled), period_start, period_end,
 attempts, failure_reason, processed_at, created_at, updated_at`
 
+**disputes** — litiges (réservation contestée par le cycliste)
+`id, reservation_id, cyclist_id, reason, status (open|resolved|rejected),
+resolution, refund_amount, resolved_by, resolved_at, created_at, updated_at`
+
 **commission_settings** — versions du barème de commission (une seule `is_active`)
 `id, commission_rate (0..1), fixed_fee, description, is_active, created_at, updated_at`
 
@@ -109,6 +113,7 @@ created_at, updated_at`
 - `users(cyclist) 1—N reservations`, `concierge_services 1—N reservations`
 - `reservations 1—1 validation_codes | commissions | reviews`
 - `users(owner) 1—N payouts`, `payouts 1—N commissions` (une commission appartient à ≤ 1 lot)
+- `reservations 1—N disputes`, `users(cyclist) 1—N disputes`
 
 ## 5. Authentification (JWT)
 
@@ -235,6 +240,15 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/commission-settings/history` | admin | Historique des versions |
 | POST | `/commission-settings` | admin | Crée une nouvelle version active (versioning) |
 
+### Litiges
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| POST | `/disputes` | cycliste | Ouvre un litige sur sa réservation payée (`reservation_id`, `reason`) |
+| GET | `/disputes?scope=mine\|admin&status=` | cycliste/admin | Liste des litiges |
+| GET | `/disputes/:id` | cycliste(own)/admin | Détail d'un litige |
+| POST | `/disputes/:id/resolve` | admin | Résout avec remboursement (`refund_amount` total/partiel, `resolution?`) |
+| POST | `/disputes/:id/reject` | admin | Rejette le litige (`resolution?`, aucun remboursement) |
+
 ### Admin
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
@@ -291,6 +305,15 @@ le front les résout en URL absolue via `assetUrl` (origine de l'API). Migration
   suit les tentatives. Génération manuelle (`/payouts/run`) ou périodique via le scheduler
   in-process opt-in (`scheduler.ts`, `PAYOUT_INTERVAL_MS`) — mono-instance ; en
   multi-instances, piloter `/payouts/run` depuis un cron externe avec verrou distribué.
+- **Litiges** (`disputes.ts`) : un cycliste ouvre un litige sur sa réservation payée
+  (un seul litige `open` à la fois). L'admin **résout avec remboursement** `R` (partiel
+  ou total, refund Stripe) ou **rejette**. Impact commission : `R` est prélevé d'abord
+  sur `owner_payout_amount` puis, en cas de dépassement, sur `platform_amount`
+  (`= commission_amount`), gardant `owner_payout + platform = total − R`. Un remboursement
+  **total** annule la réservation (`cancelled`/`refunded`), passe la commission `refunded`
+  et libère le créneau ; un remboursement **partiel** met la réservation en
+  `partially_refunded` et ajuste les montants de la commission. Refus si la commission a
+  déjà été **reversée** (`paid`) — traitement manuel requis.
 - **Surcoût check-out** (`validation.ts`) : si `now > end_date`,
   `heures_dépassement = ceil((now−end)/1h)`, `surcoût = heures × hourly_rate`, ajouté
   à `total_amount`, statut → `completed`.

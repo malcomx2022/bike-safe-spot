@@ -1,63 +1,100 @@
-import { useState } from "react";
-import Navigation from "@/components/Navigation";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { useAuth } from "@/hooks/useAuth";
-import { useToast } from "@/hooks/use-toast";
-import { AlertTriangle } from "lucide-react";
+import { useEffect, useState, useCallback } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import Navigation from '@/components/Navigation';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
+import { api, ApiError } from '@/lib/api';
+import { AlertTriangle, Loader2 } from 'lucide-react';
+import { format } from 'date-fns';
+import { fr } from 'date-fns/locale';
 
 interface Dispute {
   id: string;
-  reservationId: string;
+  reservation_id: string;
   reason: string;
-  status: "open" | "resolved";
-  createdAt: string;
+  status: 'open' | 'resolved' | 'rejected';
+  resolution: string | null;
+  refund_amount: number | null;
+  created_at: string;
+  resolved_at: string | null;
 }
 
-// Démo locale (sans table dédiée en base pour l'instant)
+const STATUS: Record<Dispute['status'], { label: string; variant: 'destructive' | 'default' | 'secondary' }> = {
+  open: { label: 'Ouvert', variant: 'destructive' },
+  resolved: { label: 'Résolu', variant: 'default' },
+  rejected: { label: 'Rejeté', variant: 'secondary' },
+};
+
 export default function Disputes() {
-  const { userRole } = useAuth();
+  const { user, userRole, loading: authLoading } = useAuth();
   const { toast } = useToast();
-  const [disputes, setDisputes] = useState<Dispute[]>(() => {
-    const raw = localStorage.getItem("demo_disputes");
-    return raw ? JSON.parse(raw) : [];
-  });
-  const [resId, setResId] = useState("");
-  const [reason, setReason] = useState("");
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [disputes, setDisputes] = useState<Dispute[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [resId, setResId] = useState(searchParams.get('reservation') ?? '');
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const persist = (list: Dispute[]) => {
-    setDisputes(list);
-    localStorage.setItem("demo_disputes", JSON.stringify(list));
-  };
+  useEffect(() => {
+    if (!authLoading && !user) navigate('/auth');
+  }, [authLoading, user, navigate]);
 
-  const submit = () => {
-    if (!resId || !reason) {
-      toast({ variant: "destructive", title: "Champs requis" });
+  const load = useCallback(async () => {
+    try {
+      const data = await api.listDisputes('mine');
+      setDisputes(data as Dispute[]);
+    } catch {
+      toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de charger les litiges' });
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    if (user) load();
+  }, [user, load]);
+
+  const submit = async () => {
+    if (!resId || reason.trim().length < 5) {
+      toast({ variant: 'destructive', title: 'Champs requis', description: 'Indiquez la réservation et une description (5 caractères min).' });
       return;
     }
-    const next: Dispute = {
-      id: crypto.randomUUID(),
-      reservationId: resId,
-      reason,
-      status: "open",
-      createdAt: new Date().toISOString(),
-    };
-    persist([next, ...disputes]);
-    setResId(""); setReason("");
-    toast({ title: "Litige déclaré", description: "Un administrateur vous répondra sous 48h." });
+    setSubmitting(true);
+    try {
+      await api.createDispute({ reservation_id: resId.trim(), reason: reason.trim() });
+      toast({ title: 'Litige déclaré', description: 'Un administrateur examinera votre demande.' });
+      setResId('');
+      setReason('');
+      await load();
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Erreur',
+        description: error instanceof ApiError ? error.message : 'Impossible de déclarer le litige',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const resolve = (id: string) => {
-    persist(disputes.map((d) => (d.id === id ? { ...d, status: "resolved" } : d)));
-    toast({ title: "Litige résolu" });
-  };
+  if (authLoading || loading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
-      <Navigation userType={(userRole as any) || "user"} />
+      <Navigation userType={(userRole as string) || 'user'} />
       <div className="max-w-4xl mx-auto p-6 space-y-6">
         <div className="flex items-center gap-3">
           <AlertTriangle className="w-7 h-7 text-bike-orange" />
@@ -65,11 +102,25 @@ export default function Disputes() {
         </div>
 
         <Card>
-          <CardHeader><CardTitle>Déclarer un litige</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle>Déclarer un litige</CardTitle>
+            <CardDescription>
+              Contestez une réservation payée. Retrouvez l'identifiant sur la page « Mes réservations ».
+            </CardDescription>
+          </CardHeader>
           <CardContent className="space-y-3">
-            <Input placeholder="ID de la réservation" value={resId} onChange={(e) => setResId(e.target.value)} />
-            <Textarea placeholder="Décrivez le problème…" value={reason} onChange={(e) => setReason(e.target.value)} rows={4} />
-            <Button onClick={submit}>Envoyer</Button>
+            <div className="space-y-1">
+              <Label htmlFor="res-id">Identifiant de la réservation</Label>
+              <Input id="res-id" placeholder="Ex: 1c1726cf-…" value={resId} onChange={(e) => setResId(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="reason">Motif</Label>
+              <Textarea id="reason" placeholder="Décrivez le problème…" value={reason} onChange={(e) => setReason(e.target.value)} rows={4} />
+            </div>
+            <Button onClick={submit} disabled={submitting}>
+              {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+              Envoyer
+            </Button>
           </CardContent>
         </Card>
 
@@ -77,25 +128,32 @@ export default function Disputes() {
           <h2 className="text-xl font-semibold mb-3">Historique ({disputes.length})</h2>
           <div className="grid gap-3">
             {disputes.length === 0 && <p className="text-muted-foreground">Aucun litige.</p>}
-            {disputes.map((d) => (
-              <Card key={d.id}>
-                <CardContent className="p-4 flex justify-between items-start gap-4">
-                  <div className="flex-1">
-                    <p className="text-sm text-muted-foreground">Réservation {d.reservationId.slice(0, 8)}</p>
-                    <p className="mt-1">{d.reason}</p>
-                    <p className="text-xs text-muted-foreground mt-2">{new Date(d.createdAt).toLocaleString("fr-FR")}</p>
-                  </div>
-                  <div className="flex flex-col items-end gap-2">
-                    <Badge variant={d.status === "open" ? "destructive" : "outline"}>
-                      {d.status === "open" ? "Ouvert" : "Résolu"}
-                    </Badge>
-                    {d.status === "open" && (
-                      <Button size="sm" variant="outline" onClick={() => resolve(d.id)}>Marquer résolu</Button>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+            {disputes.map((d) => {
+              const s = STATUS[d.status];
+              return (
+                <Card key={d.id}>
+                  <CardContent className="p-4 flex justify-between items-start gap-4">
+                    <div className="flex-1">
+                      <p className="text-sm text-muted-foreground">Réservation #{d.reservation_id.slice(0, 8)}</p>
+                      <p className="mt-1">{d.reason}</p>
+                      <p className="text-xs text-muted-foreground mt-2">
+                        {format(new Date(d.created_at), 'dd MMM yyyy à HH:mm', { locale: fr })}
+                      </p>
+                      {d.status !== 'open' && d.resolution && (
+                        <p className="text-sm mt-2">
+                          <span className="text-muted-foreground">Réponse : </span>
+                          {d.resolution}
+                        </p>
+                      )}
+                      {d.status === 'resolved' && d.refund_amount != null && d.refund_amount > 0 && (
+                        <p className="text-sm text-bike-green mt-1">Remboursement : {Number(d.refund_amount).toFixed(2)} €</p>
+                      )}
+                    </div>
+                    <Badge variant={s.variant}>{s.label}</Badge>
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         </div>
       </div>

@@ -12,6 +12,7 @@ import validationRoutes from './routes/validation.js';
 import reviewRoutes from './routes/reviews.js';
 import commissionRoutes from './routes/commissions.js';
 import payoutRoutes from './routes/payouts.js';
+import disputeRoutes from './routes/disputes.js';
 import settingsRoutes from './routes/settings.js';
 import adminRoutes from './routes/admin.js';
 import uploadRoutes from './routes/uploads.js';
@@ -42,6 +43,7 @@ export function createApp() {
   app.use('/api/reviews', reviewRoutes);
   app.use('/api/commissions', commissionRoutes);
   app.use('/api/payouts', payoutRoutes);
+  app.use('/api/disputes', disputeRoutes);
   app.use('/api/commission-settings', settingsRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/uploads', uploadRoutes);
