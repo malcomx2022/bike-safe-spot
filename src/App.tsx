@@ -18,6 +18,13 @@ import OwnerValidation from "./pages/OwnerValidation";
 import OwnerConcierges from "./pages/OwnerConcierges";
 import OwnerConciergeForm from "./pages/OwnerConciergeForm";
 import OwnerConciergeDetail from "./pages/OwnerConciergeDetail";
+import OwnerDashboard from "./pages/OwnerDashboard";
+import AdminDashboard from "./pages/AdminDashboard";
+import AdminUsers from "./pages/AdminUsers";
+import Payments from "./pages/Payments";
+import Receipt from "./pages/Receipt";
+import Profile from "./pages/Profile";
+import Disputes from "./pages/Disputes";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -36,15 +43,23 @@ const App = () => (
             <Route path="/reservations" element={<Reservations />} />
             <Route path="/reservation/:id/qr" element={<ReservationQRCode />} />
             <Route path="/reservation/:reservationId/review" element={<ReviewPage />} />
+          <Route path="/admin" element={<AdminDashboard />} />
           <Route path="/admin/commissions" element={<AdminCommissions />} />
           <Route path="/admin/payouts" element={<AdminPayouts />} />
           <Route path="/admin/concierges" element={<AdminConcierges />} />
+          <Route path="/admin/users" element={<AdminUsers />} />
+            <Route path="/owner" element={<OwnerDashboard />} />
             <Route path="/owner/commissions" element={<OwnerCommissions />} />
             <Route path="/owner/validation" element={<OwnerValidation />} />
             <Route path="/owner/concierges" element={<OwnerConcierges />} />
             <Route path="/owner/concierge/new" element={<OwnerConciergeForm />} />
             <Route path="/owner/concierge/:id" element={<OwnerConciergeDetail />} />
             <Route path="/owner/concierge/:id/edit" element={<OwnerConciergeForm />} />
+            <Route path="/owner/disputes" element={<Disputes />} />
+            <Route path="/payments" element={<Payments />} />
+            <Route path="/receipt/:id" element={<Receipt />} />
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/disputes" element={<Disputes />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

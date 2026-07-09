@@ -26,17 +26,23 @@ const Navigation = ({ userType }: NavigationProps) => {
 
   const menuItems = {
     user: [
-      { icon: MapIcon, label: "Carte des conciergeries", id: "map", path: "/" },
+      { icon: MapIcon, label: "Carte", id: "map", path: "/" },
       { icon: UserIcon, label: "Mes réservations", id: "bookings", path: "/reservations" },
       { icon: BanknotesIcon, label: "Paiements", id: "payments", path: "/payments" },
+      { icon: ShieldCheckIcon, label: "Litiges", id: "disputes", path: "/disputes" },
+      { icon: CogIcon, label: "Profil", id: "profile", path: "/profile" },
     ],
     owner: [
+      { icon: CogIcon, label: "Dashboard", id: "dash", path: "/owner" },
       { icon: BuildingStorefrontIcon, label: "Mes conciergeries", id: "concierges", path: "/owner/concierges" },
       { icon: BanknotesIcon, label: "Revenus", id: "earnings", path: "/owner/commissions" },
       { icon: ShieldCheckIcon, label: "Validation", id: "validation", path: "/owner/validation" },
+      { icon: UserIcon, label: "Profil", id: "profile", path: "/profile" },
     ],
     admin: [
+      { icon: CogIcon, label: "Dashboard", id: "dash", path: "/admin" },
       { icon: BuildingStorefrontIcon, label: "Conciergeries", id: "concierges", path: "/admin/concierges" },
+      { icon: UserIcon, label: "Utilisateurs", id: "users", path: "/admin/users" },
       { icon: BanknotesIcon, label: "Commissions", id: "commissions", path: "/admin/commissions" },
       { icon: BanknotesIcon, label: "Reversements", id: "payouts", path: "/admin/payouts" },
     ]
