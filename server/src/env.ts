@@ -23,6 +23,8 @@ export const env = {
   stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? '',
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
   stripeCurrency: process.env.STRIPE_CURRENCY ?? 'eur',
+  // Public app URL, used for Stripe Connect onboarding return/refresh links.
+  appUrl: process.env.APP_URL ?? process.env.CORS_ORIGIN ?? 'http://localhost:8080',
   resendApiKey: process.env.RESEND_API_KEY ?? '',
   emailFrom: process.env.EMAIL_FROM ?? 'BikeConciergerie <onboarding@resend.dev>',
   // Local disk storage for uploaded images. Absolute path; defaults to <server>/uploads.

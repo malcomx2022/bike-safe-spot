@@ -59,7 +59,7 @@ Défini dans `server/prisma/schema.prisma`. Toutes les clés primaires sont des 
 `id, email (unique), password_hash, created_at, updated_at`
 
 **profiles** — profil public/perso, clé = `users.id`
-`id, email, full_name, phone, created_at, updated_at`
+`id, email, full_name, phone, stripe_account_id (compte Connect owner), created_at, updated_at`
 
 **user_roles** — rôles (relation N-1 vers users), `unique(user_id, role)`
 `id, user_id, role (enum: cyclist|owner|admin), created_at`
@@ -236,6 +236,8 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/payouts?scope=owner\|admin&status=` | owner/admin | Liste des lots de reversement |
 | GET | `/payouts/export.csv?scope=&status=&from=&to=` | owner/admin | Export CSV des lots de reversement |
 | GET | `/payouts/:id/bordereau` | owner(own)/admin | Bordereau de reversement (PDF) |
+| GET | `/payouts/connect/status` | owner/admin | État du compte de versement Stripe Connect |
+| POST | `/payouts/connect` | owner/admin | Démarre l'onboarding Stripe Connect (renvoie une `url`, ou `{ mock }`) |
 | GET | `/payouts/:id` | owner(own)/admin | Détail d'un lot + commissions incluses |
 | POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) |
 | POST | `/payouts/:id/process` | admin | Verse le lot (`pending` → `paid`/`failed`) |
@@ -313,6 +315,11 @@ le front les résout en URL absolue via `assetUrl` (origine de l'API). Migration
   suit les tentatives. Génération manuelle (`/payouts/run`) ou périodique via le scheduler
   in-process opt-in (`scheduler.ts`, `PAYOUT_INTERVAL_MS`) — mono-instance ; en
   multi-instances, piloter `/payouts/run` depuis un cron externe avec verrou distribué.
+  **Versement** (`disburse`, `payouts.ts`) : sans clé Stripe, mode mock (succès) ; avec
+  Stripe, un **transfer Stripe Connect** est émis vers le **compte connecté** du
+  propriétaire (`profile.stripe_account_id`, onboardé via `/payouts/connect`) — échec du
+  lot avec motif si le compte n'est pas configuré ou si le transfert échoue. Le transfert
+  a lieu **entre deux transactions courtes** (jamais pendant une transaction ouverte).
 - **Litiges** (`disputes.ts`) : un cycliste ouvre un litige sur sa réservation payée
   (un seul litige `open` à la fois). L'admin **résout avec remboursement** `R` (partiel
   ou total, refund Stripe) ou **rejette**. Impact commission : `R` est prélevé d'abord
@@ -357,6 +364,8 @@ PORT, CORS_ORIGIN, ADMIN_SIGNUP_CODE, DEFAULT_COMMISSION_RATE` (+ seed :
 
 Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 `STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CURRENCY`.
+`APP_URL` (défaut `CORS_ORIGIN`) sert aux liens de retour de l'onboarding Stripe Connect
+(versements propriétaires).
 
 Email (optionnel — sans `RESEND_API_KEY`, les emails sont journalisés au lieu d'être
 envoyés) : `RESEND_API_KEY, EMAIL_FROM`. À la validation d'un paiement, un email de
