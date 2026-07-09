@@ -63,3 +63,77 @@ jobs:
         run: npx tsc --noEmit
       - name: Test
         run: npm test
+
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bikeconciergerie
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bikeconciergerie?schema=public
+      JWT_ACCESS_SECRET: ci-access-secret
+      JWT_REFRESH_SECRET: ci-refresh-secret
+      ADMIN_SIGNUP_CODE: ci-admin-code
+      CORS_ORIGIN: http://localhost:8080
+      PORT: 4000
+      VITE_API_URL: http://localhost:4000/api
+      E2E_BASE_URL: http://localhost:8080
+      E2E_API_URL: http://localhost:4000/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # --- Backend: install, migrate, seed, start ---
+      - name: Install backend deps
+        working-directory: server
+        run: npm ci
+      - name: Prepare database
+        working-directory: server
+        run: |
+          npx prisma generate
+          npx prisma db push --skip-generate
+          npm run seed
+      - name: Start API server
+        working-directory: server
+        run: |
+          nohup npm run dev > api.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:4000/api/health && break; sleep 1; done
+
+      # --- Frontend: install, build, serve ---
+      - name: Install frontend deps
+        run: npm ci
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Build frontend
+        run: npm run build
+      - name: Serve frontend
+        run: |
+          nohup npx vite preview --port 8080 --host > preview.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/ >/dev/null && break; sleep 1; done
+
+      - name: Run Playwright tests
+        run: npm run test:e2e
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
