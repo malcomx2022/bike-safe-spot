@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Plus, MapPin, Users, DollarSign, Edit, Eye, Power } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, assetUrl } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 
 interface OwnerConcierge {
@@ -121,7 +121,7 @@ export default function OwnerConcierges() {
                 <div className="relative h-48 bg-gradient-to-br from-bike-green/20 to-bike-blue/20">
                   {concierge.images && concierge.images.length > 0 ? (
                     <img
-                      src={concierge.images[0]}
+                      src={assetUrl(concierge.images[0])}
                       alt={concierge.name}
                       className="w-full h-full object-cover"
                     />

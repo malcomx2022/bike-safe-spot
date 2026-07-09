@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useConcierges } from "@/hooks/useConcierges";
+import { assetUrl } from "@/lib/api";
 import { useGeocode, geocodingEnabled } from "@/hooks/useGeocode";
 import { haversineKm, formatDistance, type LatLng } from "@/lib/geo";
 import ConciergeDetail from "./ConciergeDetail";
@@ -282,11 +283,18 @@ const MapSection = ({ userType }: MapSectionProps) => {
             {results.map(({ c: concierge, distance }) => (
               <Card
                 key={concierge.id}
-                className={`cursor-pointer transition-all hover:shadow-lg ${
+                className={`cursor-pointer overflow-hidden transition-all hover:shadow-lg ${
                   selectedConcierge === concierge.id ? 'ring-2 ring-primary' : ''
                 }`}
                 onClick={() => setSelectedConcierge(concierge.id)}
               >
+                {concierge.images && concierge.images.length > 0 && (
+                  <img
+                    src={assetUrl(concierge.images[0])}
+                    alt={concierge.name}
+                    className="w-full h-40 object-cover"
+                  />
+                )}
                 <CardContent className="p-6">
                   <div className="flex justify-between items-start mb-4">
                     <div>

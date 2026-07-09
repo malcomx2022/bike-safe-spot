@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Loader2, Save, X } from 'lucide-react';
-import { api } from '@/lib/api';
+import { Loader2, Save, X, ImagePlus, Trash2 } from 'lucide-react';
+import { api, assetUrl, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { z } from 'zod';
 
@@ -67,6 +67,8 @@ export default function OwnerConciergeForm() {
   });
   
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
+  const [images, setImages] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -97,6 +99,7 @@ export default function OwnerConciergeForm() {
           longitude: Number(data.longitude),
         });
         setSelectedAmenities(data.amenities || []);
+        setImages(data.images || []);
       }
     } catch (error: any) {
       toast({
@@ -137,6 +140,7 @@ export default function OwnerConciergeForm() {
         cancellation_cutoff_hours: validatedData.cancellation_cutoff_hours,
         cancellation_fee_rate: validatedData.cancellation_fee_rate_pct / 100,
         amenities: selectedAmenities,
+        images,
         latitude: formData.latitude,
         longitude: formData.longitude,
       };
@@ -177,6 +181,33 @@ export default function OwnerConciergeForm() {
         ? prev.filter(a => a !== amenity)
         : [...prev, amenity]
     );
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = ''; // allow re-selecting the same file
+    if (files.length === 0) return;
+    if (images.length + files.length > 8) {
+      toast({ variant: 'destructive', title: 'Trop de photos', description: '8 photos maximum par conciergerie.' });
+      return;
+    }
+    setUploading(true);
+    try {
+      const urls = await api.uploadImages(files);
+      setImages((prev) => [...prev, ...urls]);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Envoi impossible',
+        description: error instanceof ApiError ? error.message : "L'envoi de l'image a échoué",
+      });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removeImage = (url: string) => {
+    setImages((prev) => prev.filter((u) => u !== url));
   };
 
   if (authLoading || loadingData) {
@@ -425,10 +456,76 @@ export default function OwnerConciergeForm() {
             </CardContent>
           </Card>
 
+          <Card className="mt-6">
+            <CardHeader>
+              <CardTitle>Photos</CardTitle>
+              <CardDescription>
+                Ajoutez jusqu'à 8 photos (JPEG, PNG, WebP — 5 Mo max). La première sert de vignette.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {images.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {images.map((url, index) => (
+                    <div key={url} className="relative group aspect-square rounded-lg overflow-hidden border">
+                      <img src={assetUrl(url)} alt={`Photo ${index + 1}`} className="w-full h-full object-cover" />
+                      {index === 0 && (
+                        <span className="absolute bottom-1 left-1 text-[10px] px-1.5 py-0.5 rounded bg-black/60 text-white">
+                          Vignette
+                        </span>
+                      )}
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="icon"
+                        className="absolute top-1 right-1 h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity"
+                        onClick={() => removeImage(url)}
+                        aria-label="Supprimer la photo"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div>
+                <input
+                  id="image-upload"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  multiple
+                  className="hidden"
+                  onChange={handleImageUpload}
+                  disabled={uploading || images.length >= 8}
+                />
+                <Label
+                  htmlFor="image-upload"
+                  className="inline-flex items-center gap-2 cursor-pointer rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+                  data-disabled={uploading || images.length >= 8 ? '' : undefined}
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Envoi en cours...
+                    </>
+                  ) : (
+                    <>
+                      <ImagePlus className="h-4 w-4" />
+                      Ajouter des photos
+                    </>
+                  )}
+                </Label>
+                {images.length >= 8 && (
+                  <p className="text-xs text-muted-foreground mt-2">Limite de 8 photos atteinte.</p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
           <div className="flex gap-4 mt-6">
             <Button
               type="submit"
-              disabled={loading}
+              disabled={loading || uploading}
               className="flex-1"
             >
               {loading ? (

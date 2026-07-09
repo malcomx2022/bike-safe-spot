@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import path from 'node:path';
 
 function required(name: string): string {
   const value = process.env[name];
@@ -24,6 +25,12 @@ export const env = {
   stripeCurrency: process.env.STRIPE_CURRENCY ?? 'eur',
   resendApiKey: process.env.RESEND_API_KEY ?? '',
   emailFrom: process.env.EMAIL_FROM ?? 'BikeConciergerie <onboarding@resend.dev>',
+  // Local disk storage for uploaded images. Absolute path; defaults to <server>/uploads.
+  uploadDir: process.env.UPLOAD_DIR
+    ? path.resolve(process.env.UPLOAD_DIR)
+    : path.resolve(process.cwd(), 'uploads'),
+  // Max upload size per image, in bytes (default 5 MB).
+  uploadMaxBytes: Number(process.env.UPLOAD_MAX_BYTES ?? 5 * 1024 * 1024),
 };
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */

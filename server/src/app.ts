@@ -13,6 +13,7 @@ import reviewRoutes from './routes/reviews.js';
 import commissionRoutes from './routes/commissions.js';
 import settingsRoutes from './routes/settings.js';
 import adminRoutes from './routes/admin.js';
+import uploadRoutes from './routes/uploads.js';
 
 /** Builds the Express app (without listening) so it can be imported by tests. */
 export function createApp() {
@@ -26,6 +27,9 @@ export function createApp() {
 
   app.use(express.json());
 
+  // Serve uploaded images from local disk (self-hosted object storage).
+  app.use('/uploads', express.static(env.uploadDir, { immutable: true, maxAge: '1y' }));
+
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
   app.use('/api/auth', authRoutes);
@@ -38,6 +42,7 @@ export function createApp() {
   app.use('/api/commissions', commissionRoutes);
   app.use('/api/commission-settings', settingsRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/uploads', uploadRoutes);
 
   app.use((_req, res) => res.status(404).json({ error: 'Route introuvable' }));
   app.use(errorHandler);

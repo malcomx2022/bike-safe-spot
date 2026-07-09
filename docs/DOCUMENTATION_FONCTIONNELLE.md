@@ -38,7 +38,9 @@ par la plateforme (validé côté serveur).
 ### 3.2 Owner
 - Création et édition de sa **conciergerie** (adresse, coordonnées GPS, tarifs
   horaire/journalier et, en option, hebdomadaire/mensuel, **politique d'annulation**
-  — délai gratuit et taux de frais —, capacité, équipements).
+  — délai gratuit et taux de frais —, capacité, équipements, **photos**).
+- Ajout de **photos** de la conciergerie (jusqu'à 8, la première servant de vignette),
+  affichées sur les listes et la fiche détaillée.
 - Soumission à **validation** de la plateforme (statut en attente → approuvée/rejetée).
 - Gestion de la **capacité disponible** (avec journal d'audit).
 - **Blocage de créneaux** datés (maintenance, fermeture) rendant des places
