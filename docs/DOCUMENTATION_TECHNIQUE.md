@@ -90,6 +90,9 @@ updated_at`
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
 
+**capacity_blocks** — blocages datés (maintenance/fermeture) réservant des places
+`id, concierge_id, start_date, end_date, spots, reason, created_by, created_at`
+
 **reviews** — avis (1-1 avec reservation)
 `id, reservation_id (unique), concierge_id, cyclist_id, rating (1..5), comment,
 created_at, updated_at`
@@ -161,6 +164,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/concierges/:id/reject` | admin | Rejette (`reason`) |
 | PATCH | `/concierges/:id/capacity` | owner(own)/admin | MAJ capacité + audit |
 | GET | `/concierges/:id/availability` | public | Disponibilité pour un créneau (`?start=&end=`) |
+| GET | `/concierges/:id/availability/stream` | public | Flux **SSE** poussant les changements de dispo |
+| GET/POST/DELETE | `/concierges/:id/blocks[/:blockId]` | owner(own)/admin | Blocages de créneaux (maintenance/fermeture) |
 
 ### Réservations
 | Méthode | Route | Auth | Description |
@@ -229,9 +234,12 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
   à `total_amount`, statut → `completed`.
 - **Disponibilité / anti-surbooking** (`availability.ts`) : une réservation occupe une
   place tant qu'elle est `pending`/`confirmed`/`in_progress`. `disponible =
-  available_capacity − réservations actives chevauchant [start, end)`. La création de
-  réservation refuse (`409`) si `disponible ≤ 0`, dans une transaction **sérialisable**
-  pour éviter deux réservations concurrentes sur la dernière place.
+  available_capacity − réservations chevauchant [start, end) − places bloquées`. La
+  création de réservation refuse (`409`) si `disponible ≤ 0`, dans une transaction
+  **sérialisable** pour éviter deux réservations concurrentes sur la dernière place.
+- **Temps réel** (`events.ts`) : un `EventEmitter` en mémoire notifie les abonnés SSE
+  (`/availability/stream`) à chaque changement (réservation, annulation, check-out,
+  capacité, blocage). Le front (`ConciergeDetail`) rafraîchit alors la dispo affichée.
 
 ## 9. Variables d'environnement
 

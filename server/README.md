@@ -66,7 +66,7 @@ downloadable at `GET /payments/:reservationId/receipt`.
 |------|--------|
 | Auth | `POST /api/auth/signup`, `/login`, `/refresh`, `GET /api/auth/me` |
 | Profiles | `GET /api/profiles/:id`, `PATCH /api/profiles/me` |
-| Concierges | `GET /api/concierges` (public), `/mine`, `/admin`, `GET/:id`, `POST /`, `PATCH/:id`, `DELETE/:id`, `POST /:id/approve`, `/:id/reject`, `PATCH /:id/capacity` |
+| Concierges | `GET /api/concierges` (public), `/mine`, `/admin`, `GET/:id`, `POST /`, `PATCH/:id`, `DELETE/:id`, `POST /:id/approve`, `/:id/reject`, `PATCH /:id/capacity`, `GET /:id/availability`, `GET /:id/availability/stream` (SSE), `GET/POST/DELETE /:id/blocks` |
 | Reservations | `GET /api/reservations?scope=`, `GET/:id`, `POST /`, `POST /:id/cancel` |
 | Payments | `POST /api/payments/:reservationId/intent`, `/confirm`, `/pay` (mock), `POST /api/payments/webhook` |
 | Validation | `GET /api/validation/reservation/:id`, `POST /check-in/pin`, `/check-in/qr`, `/check-out` |

@@ -6,7 +6,8 @@ import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeReservation } from '../serializers.js';
-import { countOverlapping } from '../availability.js';
+import { computeOccupancy } from '../availability.js';
+import { emitAvailabilityChanged } from '../events.js';
 
 const router = Router();
 
@@ -109,8 +110,8 @@ router.post(
     // concurrent bookings for the last spot cannot both succeed.
     const reservation = await prisma.$transaction(
       async (tx) => {
-        const booked = await countOverlapping(concierge.id, start, end, tx);
-        if (booked >= concierge.availableCapacity) {
+        const occupied = await computeOccupancy(concierge.id, start, end, tx);
+        if (occupied >= concierge.availableCapacity) {
           throw new ApiError(409, 'Plus de place disponible sur ce créneau');
         }
         const created = await tx.reservation.create({
@@ -137,6 +138,7 @@ router.post(
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
 
+    emitAvailabilityChanged(concierge.id);
     res.status(201).json(serializeReservation(reservation));
   }),
 );
@@ -161,6 +163,7 @@ router.post(
       data: { status: 'cancelled' },
       include: reservationInclude,
     });
+    emitAvailabilityChanged(updated.conciergeId);
     res.json(serializeReservation(updated));
   }),
 );

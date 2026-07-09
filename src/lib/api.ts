@@ -143,12 +143,34 @@ export const api = {
   getConcierge(id: string) {
     return request<any>(`/concierges/${id}`);
   },
-  /** Availability for a booking window: { capacity, available_capacity, booked, available }. */
+  /** Availability for a booking window. */
   getAvailability(conciergeId: string, start: string, end: string) {
-    return request<{ capacity: number; available_capacity: number; booked: number; available: number }>(
+    return request<{
+      capacity: number;
+      available_capacity: number;
+      booked: number;
+      blocked: number;
+      available: number;
+    }>(
       `/concierges/${conciergeId}/availability?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
       { auth: false },
     );
+  },
+  /** URL of the Server-Sent Events stream that pushes availability changes. */
+  availabilityStreamUrl(conciergeId: string) {
+    return `${API_URL}/concierges/${conciergeId}/availability/stream`;
+  },
+  listBlocks(conciergeId: string) {
+    return request<any[]>(`/concierges/${conciergeId}/blocks`);
+  },
+  createBlock(
+    conciergeId: string,
+    input: { start_date: string; end_date: string; spots: number; reason?: string },
+  ) {
+    return request<any>(`/concierges/${conciergeId}/blocks`, { method: 'POST', body: input });
+  },
+  deleteBlock(conciergeId: string, blockId: string) {
+    return request<void>(`/concierges/${conciergeId}/blocks/${blockId}`, { method: 'DELETE' });
   },
   createConcierge(input: Record<string, unknown>) {
     return request<any>('/concierges', { method: 'POST', body: input });

@@ -33,6 +33,15 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [availability, setAvailability] = useState<{ available: number } | null>(null);
   const [checkingAvail, setCheckingAvail] = useState(false);
+  const [availVersion, setAvailVersion] = useState(0);
+
+  // Live push: refresh availability when the server signals a change (SSE).
+  useEffect(() => {
+    const es = new EventSource(api.availabilityStreamUrl(concierge.id));
+    const bump = () => setAvailVersion((v) => v + 1);
+    es.addEventListener('changed', bump);
+    return () => es.close();
+  }, [concierge.id]);
 
   // Live availability check for the selected window (anti-overbooking).
   useEffect(() => {
@@ -56,7 +65,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
     return () => {
       cancelled = true;
     };
-  }, [startDate, endDate, concierge.id]);
+  }, [startDate, endDate, concierge.id, availVersion]);
 
   const isFull = availability !== null && availability.available <= 0;
 
