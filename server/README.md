@@ -32,6 +32,16 @@ npm run dev                   # http://localhost:4000
 Seed admin credentials come from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`
 (defaults: `admin@bikeconciergerie.com` / `ChangeMe123!`). Change them.
 
+## Tests
+
+```bash
+npm test   # Vitest + supertest integration tests (needs a reachable PostgreSQL)
+```
+
+Tests exercise the API against a real database (auth & RBAC, server-side pricing,
+commission/idempotency, anti-overbooking, PDF receipt). They run in CI against a
+Postgres service container — see `.github/workflows/ci.yml`.
+
 ## Environment variables
 See `.env.example`. Notably:
 - `DATABASE_URL` — PostgreSQL connection string

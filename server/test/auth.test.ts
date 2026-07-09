@@ -1,0 +1,50 @@
+import { describe, it, expect } from 'vitest';
+import { api, signup, auth, uniqueEmail, ADMIN_CODE } from './helpers.js';
+
+describe('auth', () => {
+  it('signs up a cyclist and returns tokens', async () => {
+    const email = uniqueEmail('cyclist');
+    const res = await api()
+      .post('/api/auth/signup')
+      .send({ email, password: 'pass1234', fullName: 'Jean Test', role: 'cyclist' });
+    expect(res.status).toBe(201);
+    expect(res.body.user.role).toBe('cyclist');
+    expect(res.body.accessToken).toBeTruthy();
+    expect(res.body.refreshToken).toBeTruthy();
+  });
+
+  it('rejects admin signup without the admin code (403)', async () => {
+    const res = await api()
+      .post('/api/auth/signup')
+      .send({ email: uniqueEmail('hacker'), password: 'pass1234', fullName: 'Mallory', role: 'admin' });
+    expect(res.status).toBe(403);
+  });
+
+  it('allows admin signup with the correct code', async () => {
+    const res = await api().post('/api/auth/signup').send({
+      email: uniqueEmail('admin'),
+      password: 'pass1234',
+      fullName: 'Admin',
+      role: 'admin',
+      adminCode: ADMIN_CODE,
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.user.role).toBe('admin');
+  });
+
+  it('logs in with valid credentials and rejects wrong password', async () => {
+    const acc = await signup('cyclist');
+    const ok = await api().post('/api/auth/login').send({ email: acc.email, password: 'pass1234' });
+    expect(ok.status).toBe(200);
+    const bad = await api().post('/api/auth/login').send({ email: acc.email, password: 'wrong' });
+    expect(bad.status).toBe(401);
+  });
+
+  it('returns the current user from /me', async () => {
+    const acc = await signup('owner');
+    const res = await api().get('/api/auth/me').set(auth(acc.token));
+    expect(res.status).toBe(200);
+    expect(res.body.user.email).toBe(acc.email);
+    expect(res.body.user.role).toBe('owner');
+  });
+});

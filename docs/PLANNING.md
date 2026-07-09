@@ -115,12 +115,13 @@ Implémentation : `server/src/routes/payments.ts`, `server/src/stripe.ts`,
 
 ## PT — Transverse (à mener en parallèle)
 
-| Tâche | Détail |
-|-------|--------|
-| Tests backend | Vitest + supertest sur les routes (auth, RBAC, pricing, commission) |
-| Tests e2e | Playwright sur les parcours clés |
-| CI GitHub Actions | typecheck + lint + build + tests sur PR (aucune CI aujourd'hui) |
-| Migrations Prisma versionnées | Passer de `db push` à `prisma migrate` en prod |
+| Tâche | Détail | État |
+|-------|--------|------|
+| Tests backend | Vitest + supertest (auth, RBAC, prix serveur, commission/idempotence, anti-surbooking, reçu) — `server/test/` | ✅ |
+| CI GitHub Actions | Frontend (typecheck + build) et backend (Postgres + prisma + typecheck + tests) sur chaque PR — `.github/workflows/ci.yml` | ✅ |
+| Tests e2e front | Playwright sur les parcours clés, intégrés à la CI | ⏳ |
+| Lint en CI | Ajouter `npm run lint` au job frontend | ⏳ |
+| Migrations Prisma versionnées | Passer de `db push` à `prisma migrate` en prod | ⏳ |
 | Observabilité | Logs structurés, gestion d'erreurs, rate limiting sur routes sensibles |
 | Durcissement auth | Politique mot de passe, verrouillage, rotation refresh |
 
