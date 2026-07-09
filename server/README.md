@@ -42,6 +42,8 @@ See `.env.example`. Notably:
 - `STRIPE_SECRET_KEY` / `STRIPE_PUBLISHABLE_KEY` / `STRIPE_WEBHOOK_SECRET` /
   `STRIPE_CURRENCY` — Stripe. **Leave `STRIPE_SECRET_KEY` empty to run payments in
   mock mode** (no real charge; the app stays fully usable locally).
+- `RESEND_API_KEY` / `EMAIL_FROM` — email. **Leave `RESEND_API_KEY` empty to log
+  emails instead of sending** (mock mode).
 
 ### Payments (Stripe)
 
@@ -53,6 +55,10 @@ PaymentIntent succeeded and settles the reservation + commission. The
 commission, no double-charge). In mock mode, `/intent` returns `{ mock: true }` and
 the client calls `/confirm` directly. For local webhook testing use
 `stripe listen --forward-to localhost:4000/api/payments/webhook`.
+
+On settlement, a confirmation email with a PDF receipt (generated with pdfkit) is
+sent to the cyclist (best-effort; logged in mock mode). The receipt is also
+downloadable at `GET /payments/:reservationId/receipt`.
 
 ## API overview
 

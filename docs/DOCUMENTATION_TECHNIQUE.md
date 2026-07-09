@@ -175,6 +175,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/payments/:reservationId/intent` | cycliste(own)/admin | Crée/réutilise un PaymentIntent Stripe (`{ mock:true }` si Stripe désactivé) |
 | POST | `/payments/:reservationId/confirm` | cycliste(own)/admin | Vérifie le paiement (Stripe ou mock) et règle la réservation + commission |
 | POST | `/payments/:reservationId/pay` | cycliste(own)/admin | Règlement direct (mode mock uniquement) |
+| GET | `/payments/:reservationId/receipt` | cycliste(own)/admin | Reçu PDF (réservation payée) |
 | POST | `/payments/webhook` | signature Stripe | Webhook `payment_intent.succeeded` → règle la réservation (idempotent) |
 
 Le paiement fonctionne en **mode réel** (clés Stripe configurées) ou en **mode mock**
@@ -235,6 +236,10 @@ PORT, CORS_ORIGIN, ADMIN_SIGNUP_CODE, DEFAULT_COMMISSION_RATE` (+ seed :
 
 Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 `STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CURRENCY`.
+
+Email (optionnel — sans `RESEND_API_KEY`, les emails sont journalisés au lieu d'être
+envoyés) : `RESEND_API_KEY, EMAIL_FROM`. À la validation d'un paiement, un email de
+confirmation avec le reçu PDF joint est envoyé au cycliste (best-effort).
 
 ### Frontend (`.env`)
 `VITE_API_URL` (défaut `http://localhost:4000/api`). La clé publique Stripe est

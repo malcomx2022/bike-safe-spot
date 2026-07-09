@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ArrowLeft, Printer, Download } from "lucide-react";
@@ -10,7 +11,29 @@ import { fr } from "date-fns/locale";
 export default function Receipt() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { toast } = useToast();
   const [data, setData] = useState<any>(null);
+  const [downloading, setDownloading] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    if (!id) return;
+    setDownloading(true);
+    try {
+      const blob = await api.downloadReceipt(id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `recu-${id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      toast({ variant: "destructive", title: "Erreur", description: e.message });
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     (async () => {
@@ -40,8 +63,8 @@ export default function Receipt() {
             <Button variant="outline" onClick={() => window.print()}>
               <Printer className="w-4 h-4 mr-2" /> Imprimer
             </Button>
-            <Button onClick={() => window.print()}>
-              <Download className="w-4 h-4 mr-2" /> PDF
+            <Button onClick={handleDownloadPdf} disabled={downloading}>
+              <Download className="w-4 h-4 mr-2" /> {downloading ? "Génération…" : "PDF"}
             </Button>
           </div>
         </div>

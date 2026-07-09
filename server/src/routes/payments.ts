@@ -6,6 +6,8 @@ import { authenticate } from '../middleware/authenticate.js';
 import { env, stripeEnabled } from '../env.js';
 import { getStripe } from '../stripe.js';
 import { serializeReservation } from '../serializers.js';
+import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
+import { sendEmail, receiptEmailHtml } from '../email.js';
 
 const router = Router();
 
@@ -20,10 +22,53 @@ const reservationInclude = {
  * than once (from the confirm endpoint AND the Stripe webhook) — it no-ops if the
  * reservation is already paid / the commission already exists.
  */
+function buildReceiptData(reservation: any): ReceiptData {
+  const profile = reservation.cyclist?.profile;
+  const concierge = reservation.concierge;
+  return {
+    reservationId: reservation.id,
+    issuedAt: new Date(),
+    customerName: profile?.fullName ?? '',
+    customerEmail: profile?.email ?? reservation.cyclist?.email ?? '',
+    conciergeName: concierge?.name ?? '',
+    conciergeAddress: concierge ? [concierge.address, concierge.postalCode, concierge.city].filter(Boolean).join(', ') : '',
+    startDate: new Date(reservation.startDate),
+    endDate: new Date(reservation.endDate),
+    total: Number(reservation.totalAmount),
+    currency: env.stripeCurrency,
+  };
+}
+
+/** Emails the paid-reservation confirmation with the PDF receipt attached (best-effort). */
+async function sendReceiptEmail(reservation: any) {
+  try {
+    const data = buildReceiptData(reservation);
+    if (!data.customerEmail) return;
+    const pdf = await generateReceiptPdf(data);
+    const fmt = (d: Date) => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeStyle: 'short' }).format(d);
+    const money = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: data.currency.toUpperCase() }).format(data.total);
+    await sendEmail({
+      to: data.customerEmail,
+      subject: 'Votre reçu BikeConciergerie',
+      html: receiptEmailHtml({
+        customerName: data.customerName,
+        conciergeName: data.conciergeName,
+        total: money,
+        start: fmt(data.startDate),
+        end: fmt(data.endDate),
+      }),
+      attachments: [{ filename: `recu-${reservation.id}.pdf`, content: pdf }],
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to send receipt email', reservation.id, err);
+  }
+}
+
 async function settleReservation(reservationId: string) {
   const reservation = await prisma.reservation.findUnique({
     where: { id: reservationId },
-    include: { concierge: true, commission: true },
+    include: { concierge: true, commission: true, cyclist: { include: { profile: true } } },
   });
   if (!reservation) throw new ApiError(404, 'Réservation introuvable');
 
@@ -34,7 +79,7 @@ async function settleReservation(reservationId: string) {
   const commissionAmount = Math.round(total * rate * 100) / 100;
   const ownerPayout = Math.round((total - commissionAmount) * 100) / 100;
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const r = alreadyPaid
       ? await tx.reservation.findUnique({ where: { id: reservationId }, include: reservationInclude })
       : await tx.reservation.update({
@@ -57,6 +102,12 @@ async function settleReservation(reservationId: string) {
     }
     return r;
   });
+
+  // Only email on the transition to paid, not on repeated (idempotent) calls.
+  if (!alreadyPaid) {
+    await sendReceiptEmail(reservation);
+  }
+  return result;
 }
 
 async function loadOwnedReservation(reservationId: string, userId: string, role: string) {
@@ -162,6 +213,29 @@ router.post(
     }
     const settled = await settleReservation(reservation.id);
     res.json(serializeReservation(settled));
+  }),
+);
+
+// GET /api/payments/:reservationId/receipt — PDF receipt for a paid reservation.
+router.get(
+  '/:reservationId/receipt',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const reservation = await prisma.reservation.findUnique({
+      where: { id: req.params.reservationId },
+      include: { concierge: true, cyclist: { include: { profile: true } } },
+    });
+    if (!reservation) throw new ApiError(404, 'Réservation introuvable');
+    if (reservation.cyclistId !== req.user!.id && req.user!.role !== 'admin') {
+      throw new ApiError(403, 'Accès refusé');
+    }
+    if (reservation.paymentStatus !== 'paid') {
+      throw new ApiError(400, "Le reçu n'est disponible qu'après paiement");
+    }
+    const pdf = await generateReceiptPdf(buildReceiptData(reservation));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="recu-${reservation.id}.pdf"`);
+    res.send(pdf);
   }),
 );
 

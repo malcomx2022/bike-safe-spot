@@ -1,0 +1,79 @@
+import { env, emailEnabled } from './env.js';
+
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+}
+
+export interface SendEmailInput {
+  to: string;
+  subject: string;
+  html: string;
+  attachments?: EmailAttachment[];
+}
+
+/**
+ * Sends a transactional email via Resend when RESEND_API_KEY is configured;
+ * otherwise logs the email (mock mode) so local dev works without a provider.
+ * Best-effort: failures are logged, never thrown to the caller.
+ */
+export async function sendEmail(input: SendEmailInput): Promise<void> {
+  if (!emailEnabled()) {
+    // eslint-disable-next-line no-console
+    console.log(`[email:mock] to=${input.to} subject="${input.subject}"` +
+      (input.attachments?.length ? ` attachments=${input.attachments.map((a) => a.filename).join(',')}` : ''));
+    return;
+  }
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: env.emailFrom,
+        to: input.to,
+        subject: input.subject,
+        html: input.html,
+        attachments: input.attachments?.map((a) => ({
+          filename: a.filename,
+          content: a.content.toString('base64'),
+        })),
+      }),
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      // eslint-disable-next-line no-console
+      console.error(`[email] Resend error ${res.status}: ${body}`);
+    }
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[email] send failed', err);
+  }
+}
+
+/** Builds the confirmation email HTML for a paid reservation. */
+export function receiptEmailHtml(params: {
+  customerName: string;
+  conciergeName: string;
+  total: string;
+  start: string;
+  end: string;
+}): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Confirmation de paiement</p>
+      <p>Bonjour ${params.customerName || ''},</p>
+      <p>Votre réservation à <strong>${params.conciergeName}</strong> est confirmée et payée.</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0">
+        <tr><td style="padding:6px 0;color:#6b7280">Début</td><td style="text-align:right">${params.start}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Fin</td><td style="text-align:right">${params.end}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Montant payé</td><td style="text-align:right;font-weight:bold;color:#16a34a">${params.total}</td></tr>
+      </table>
+      <p>Votre reçu est joint à cet email (PDF) et disponible dans votre espace.</p>
+      <p style="color:#6b7280;font-size:12px">Merci d'avoir utilisé BikeConciergerie.</p>
+    </div>`;
+}

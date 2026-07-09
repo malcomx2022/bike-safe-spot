@@ -201,6 +201,23 @@ export const api = {
   confirmPayment(reservationId: string) {
     return request<any>(`/payments/${reservationId}/confirm`, { method: 'POST' });
   },
+  /** Fetch the server-generated PDF receipt for a paid reservation as a Blob. */
+  async downloadReceipt(reservationId: string): Promise<Blob> {
+    const res = await fetch(`${API_URL}/payments/${reservationId}/receipt`, {
+      headers: tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {},
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      let message = 'Téléchargement du reçu impossible';
+      try {
+        message = JSON.parse(text)?.error ?? message;
+      } catch {
+        /* keep default */
+      }
+      throw new ApiError(res.status, message);
+    }
+    return res.blob();
+  },
 
   // ---- Validation (check-in / check-out) ----
   getValidationByReservation(reservationId: string) {
