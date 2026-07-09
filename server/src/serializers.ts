@@ -1,0 +1,136 @@
+// Convert Prisma (camelCase, Decimal, Date) records into the snake_case JSON
+// shape the React frontend already expects — keeping the former Supabase/PostgREST
+// response contract intact so the client needs minimal changes.
+import { Prisma } from '@prisma/client';
+
+type Dec = Prisma.Decimal | number | null | undefined;
+
+function num(value: Dec): number | null {
+  if (value === null || value === undefined) return null;
+  return typeof value === 'number' ? value : Number(value);
+}
+
+function iso(value: Date | null | undefined): string | null {
+  return value ? value.toISOString() : null;
+}
+
+export function serializeProfile(p: any) {
+  if (!p) return null;
+  return {
+    id: p.id,
+    email: p.email,
+    full_name: p.fullName ?? null,
+    phone: p.phone ?? null,
+    created_at: iso(p.createdAt),
+    updated_at: iso(p.updatedAt),
+  };
+}
+
+export function serializeConcierge(c: any): any {
+  if (!c) return null;
+  return {
+    id: c.id,
+    owner_id: c.ownerId,
+    name: c.name,
+    description: c.description ?? null,
+    address: c.address,
+    city: c.city,
+    postal_code: c.postalCode,
+    latitude: num(c.latitude),
+    longitude: num(c.longitude),
+    hourly_rate: num(c.hourlyRate),
+    daily_rate: num(c.dailyRate),
+    capacity: c.capacity,
+    available_capacity: c.availableCapacity,
+    amenities: c.amenities ?? [],
+    images: c.images ?? [],
+    is_active: c.isActive,
+    approval_status: c.approvalStatus,
+    approved_at: iso(c.approvedAt),
+    approved_by: c.approvedById ?? null,
+    rejection_reason: c.rejectionReason ?? null,
+    created_at: iso(c.createdAt),
+    updated_at: iso(c.updatedAt),
+  };
+}
+
+export function serializeReservation(r: any): any {
+  if (!r) return null;
+  const out: any = {
+    id: r.id,
+    cyclist_id: r.cyclistId,
+    concierge_id: r.conciergeId,
+    start_date: iso(r.startDate),
+    end_date: iso(r.endDate),
+    total_amount: num(r.totalAmount),
+    status: r.status,
+    payment_status: r.paymentStatus,
+    payment_intent_id: r.paymentIntentId ?? null,
+    special_requests: r.specialRequests ?? null,
+    created_at: iso(r.createdAt),
+    updated_at: iso(r.updatedAt),
+  };
+  if (r.concierge) out.concierge_services = serializeConcierge(r.concierge);
+  if (r.cyclist?.profile) out.profiles = serializeProfile(r.cyclist.profile);
+  return out;
+}
+
+export function serializeValidationCode(v: any): any {
+  if (!v) return null;
+  const out: any = {
+    id: v.id,
+    reservation_id: v.reservationId,
+    qr_code: v.qrCode,
+    pin_code: v.pinCode,
+    is_validated: v.isValidated,
+    validated_at: iso(v.validatedAt),
+    validated_by: v.validatedById ?? null,
+    created_at: iso(v.createdAt),
+  };
+  if (v.reservation) out.reservations = serializeReservation(v.reservation);
+  return out;
+}
+
+export function serializeCommission(c: any): any {
+  if (!c) return null;
+  const out: any = {
+    id: c.id,
+    reservation_id: c.reservationId,
+    owner_id: c.ownerId,
+    commission_amount: num(c.commissionAmount),
+    platform_amount: num(c.platformAmount),
+    owner_payout_amount: num(c.ownerPayoutAmount),
+    commission_rate: num(c.commissionRate),
+    status: c.status,
+    paid_at: iso(c.paidAt),
+    created_at: iso(c.createdAt),
+  };
+  if (c.reservation) out.reservations = serializeReservation(c.reservation);
+  return out;
+}
+
+export function serializeCommissionSettings(s: any) {
+  if (!s) return null;
+  return {
+    id: s.id,
+    commission_rate: num(s.commissionRate),
+    description: s.description ?? null,
+    is_active: s.isActive,
+  };
+}
+
+export function serializeReview(r: any): any {
+  if (!r) return null;
+  return {
+    id: r.id,
+    reservation_id: r.reservationId,
+    concierge_id: r.conciergeId,
+    cyclist_id: r.cyclistId,
+    rating: r.rating,
+    comment: r.comment ?? null,
+    created_at: iso(r.createdAt),
+    updated_at: iso(r.updatedAt),
+    cyclist_name: r.cyclist?.profile?.fullName ?? undefined,
+    cyclist_email: r.cyclist?.profile?.email ?? undefined,
+  };
+}

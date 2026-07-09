@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Navigation from "@/components/Navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useNavigate } from "react-router-dom";
 import { Building2, CalendarCheck, Euro, Star } from "lucide-react";
@@ -15,14 +15,13 @@ export default function OwnerDashboard() {
   useEffect(() => {
     if (!user) return;
     (async () => {
-      const { data: concierges } = await supabase.from("concierge_services").select("id").eq("owner_id", user.id);
-      const ids = (concierges || []).map((c: any) => c.id);
-      if (ids.length === 0) { setStats((s) => ({ ...s, concierges: 0 })); return; }
-      const { data: res } = await supabase.from("reservations").select("*").in("concierge_id", ids);
-      const paid = (res || []).filter((r: any) => r.payment_status === "paid");
+      const concierges = await api.listMyConcierges();
+      if (concierges.length === 0) { setStats((s) => ({ ...s, concierges: 0 })); return; }
+      const res = await api.listReservations({ scope: "owner" });
+      const paid = res.filter((r: any) => r.payment_status === "paid");
       const revenue = paid.reduce((s: number, r: any) => s + Number(r.total_amount || 0) * 0.85, 0);
-      const pending = (res || []).filter((r: any) => r.status === "pending").length;
-      setStats({ concierges: ids.length, reservations: (res || []).length, revenue, pending });
+      const pending = res.filter((r: any) => r.status === "pending").length;
+      setStats({ concierges: concierges.length, reservations: res.length, revenue, pending });
     })();
   }, [user]);
 

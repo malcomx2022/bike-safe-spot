@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ArrowLeft, Printer, Download } from "lucide-react";
@@ -14,12 +14,13 @@ export default function Receipt() {
 
   useEffect(() => {
     (async () => {
-      const { data: r } = await supabase
-        .from("reservations")
-        .select("*, concierge_services(name, address, city)")
-        .eq("id", id)
-        .single();
-      setData(r);
+      if (!id) return;
+      try {
+        const r = await api.getReservation(id);
+        setData(r);
+      } catch {
+        setData(null);
+      }
     })();
   }, [id]);
 

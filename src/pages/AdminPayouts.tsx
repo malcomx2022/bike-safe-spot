@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Loader2, DollarSign, TrendingUp, Clock, CheckCircle, AlertCircle } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 
 interface CommissionWithDetails extends Commission {
@@ -21,7 +21,7 @@ interface CommissionWithDetails extends Commission {
 
 export default function AdminPayouts() {
   const { user, userRole, loading: authLoading } = useAuth();
-  const { commissions, loading, markAsPaid, refetch } = useCommissions();
+  const { commissions, loading, markAsPaid, refetch } = useCommissions('admin');
   const { toast } = useToast();
   const [commissionsWithDetails, setCommissionsWithDetails] = useState<CommissionWithDetails[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(true);
@@ -39,28 +39,11 @@ export default function AdminPayouts() {
       const enrichedCommissions = await Promise.all(
         commissions.map(async (commission) => {
           // Fetch owner profile
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('full_name, email')
-            .eq('id', commission.owner_id)
-            .single();
+          const profile = await api.getProfile(commission.owner_id);
 
           // Fetch reservation and concierge details
-          const { data: reservation } = await supabase
-            .from('reservations')
-            .select('concierge_id')
-            .eq('id', commission.reservation_id)
-            .single();
-
-          let conciergeName = '';
-          if (reservation) {
-            const { data: concierge } = await supabase
-              .from('concierge_services')
-              .select('name')
-              .eq('id', reservation.concierge_id)
-              .single();
-            conciergeName = concierge?.name || '';
-          }
+          const reservation = await api.getReservation(commission.reservation_id);
+          const conciergeName = reservation?.concierge_services?.name || '';
 
           return {
             ...commission,
@@ -104,17 +87,7 @@ export default function AdminPayouts() {
 
   const handleBatchPayout = async () => {
     try {
-      const updates = pendingPayouts.map(payout => 
-        supabase
-          .from('commissions')
-          .update({ 
-            status: 'paid',
-            paid_at: new Date().toISOString()
-          })
-          .eq('id', payout.id)
-      );
-
-      await Promise.all(updates);
+      await api.payCommissions(pendingPayouts.map(payout => payout.id));
 
       toast({
         title: "Succès",

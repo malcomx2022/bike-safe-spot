@@ -1,0 +1,202 @@
+// Prisma schema — PostgreSQL port of the former Supabase database.
+// The former Supabase `auth.users` table is replaced by the `users` table below,
+// which now owns credentials (email + bcrypt hash). Everything else mirrors the
+// original SQL migrations under ../../supabase/migrations.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  cyclist
+  owner
+  admin
+}
+
+/// Authentication identity (replaces Supabase auth.users).
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  profile         Profile?
+  roles           UserRole[]
+  concierges      ConciergeService[]  @relation("OwnerConcierges")
+  reservations    Reservation[]       @relation("CyclistReservations")
+  commissions     Commission[]        @relation("OwnerCommissions")
+  reviews         Review[]            @relation("CyclistReviews")
+  approvedServices ConciergeService[] @relation("ApprovedBy")
+  validatedCodes  ValidationCode[]    @relation("ValidatedBy")
+  capacityChanges CapacityAuditLog[]  @relation("ChangedBy")
+
+  @@map("users")
+}
+
+model Profile {
+  id        String   @id @db.Uuid
+  email     String
+  fullName  String?  @map("full_name")
+  phone     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [id], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      Role
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@map("user_roles")
+}
+
+model ConciergeService {
+  id                String   @id @default(uuid()) @db.Uuid
+  ownerId           String   @map("owner_id") @db.Uuid
+  name              String
+  description       String?
+  address           String
+  city              String
+  postalCode        String   @map("postal_code")
+  latitude          Decimal? @db.Decimal(10, 8)
+  longitude         Decimal? @db.Decimal(11, 8)
+  hourlyRate        Decimal  @map("hourly_rate") @db.Decimal(10, 2)
+  dailyRate         Decimal  @map("daily_rate") @db.Decimal(10, 2)
+  capacity          Int      @default(1)
+  availableCapacity Int      @default(0) @map("available_capacity")
+  amenities         String[]
+  images            String[]
+  isActive          Boolean  @default(true) @map("is_active")
+  approvalStatus    String   @default("pending") @map("approval_status")
+  approvedAt        DateTime? @map("approved_at")
+  approvedById      String?  @map("approved_by") @db.Uuid
+  rejectionReason   String?  @map("rejection_reason")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  owner        User               @relation("OwnerConcierges", fields: [ownerId], references: [id], onDelete: Cascade)
+  approvedBy   User?              @relation("ApprovedBy", fields: [approvedById], references: [id])
+  reservations Reservation[]
+  reviews      Review[]
+  auditLogs    CapacityAuditLog[]
+
+  @@map("concierge_services")
+}
+
+model Reservation {
+  id              String   @id @default(uuid()) @db.Uuid
+  cyclistId       String   @map("cyclist_id") @db.Uuid
+  conciergeId     String   @map("concierge_id") @db.Uuid
+  startDate       DateTime @map("start_date")
+  endDate         DateTime @map("end_date")
+  totalAmount     Decimal  @map("total_amount") @db.Decimal(10, 2)
+  status          String   @default("pending")
+  paymentStatus   String   @default("pending") @map("payment_status")
+  paymentIntentId String?  @map("payment_intent_id")
+  specialRequests String?  @map("special_requests")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  cyclist        User            @relation("CyclistReservations", fields: [cyclistId], references: [id], onDelete: Cascade)
+  concierge      ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Cascade)
+  validationCode ValidationCode?
+  commission     Commission?
+  review         Review?
+
+  @@map("reservations")
+}
+
+model ValidationCode {
+  id            String    @id @default(uuid()) @db.Uuid
+  reservationId String    @unique @map("reservation_id") @db.Uuid
+  qrCode        String    @unique @map("qr_code")
+  pinCode       String    @map("pin_code")
+  isValidated   Boolean   @default(false) @map("is_validated")
+  validatedAt   DateTime? @map("validated_at")
+  validatedById String?   @map("validated_by") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  validatedBy User?       @relation("ValidatedBy", fields: [validatedById], references: [id])
+
+  @@map("validation_codes")
+}
+
+model CommissionSetting {
+  id             String   @id @default(uuid()) @db.Uuid
+  commissionRate Decimal  @default(0.15) @map("commission_rate") @db.Decimal
+  description    String?
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("commission_settings")
+}
+
+model Commission {
+  id                String    @id @default(uuid()) @db.Uuid
+  reservationId     String    @unique @map("reservation_id") @db.Uuid
+  ownerId           String    @map("owner_id") @db.Uuid
+  commissionAmount  Decimal   @map("commission_amount") @db.Decimal
+  platformAmount    Decimal   @map("platform_amount") @db.Decimal
+  ownerPayoutAmount Decimal   @map("owner_payout_amount") @db.Decimal
+  commissionRate    Decimal   @map("commission_rate") @db.Decimal
+  status            String    @default("pending")
+  paidAt            DateTime? @map("paid_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  owner       User        @relation("OwnerCommissions", fields: [ownerId], references: [id])
+
+  @@map("commissions")
+}
+
+model CapacityAuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  conciergeId String   @map("concierge_id") @db.Uuid
+  changedById String   @map("changed_by") @db.Uuid
+  oldCapacity Int      @map("old_capacity")
+  newCapacity Int      @map("new_capacity")
+  reason      String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  concierge ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Cascade)
+  changedBy User             @relation("ChangedBy", fields: [changedById], references: [id])
+
+  @@map("capacity_audit_log")
+}
+
+model Review {
+  id            String   @id @default(uuid()) @db.Uuid
+  reservationId String   @unique @map("reservation_id") @db.Uuid
+  conciergeId   String   @map("concierge_id") @db.Uuid
+  cyclistId     String   @map("cyclist_id") @db.Uuid
+  rating        Int
+  comment       String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  reservation Reservation      @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  concierge   ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Cascade)
+  cyclist     User             @relation("CyclistReviews", fields: [cyclistId], references: [id])
+
+  @@index([conciergeId])
+  @@index([cyclistId])
+  @@map("reviews")
+}

@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Plus, MapPin, Users, DollarSign, Edit, Eye, Power } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 
 interface OwnerConcierge {
@@ -38,13 +38,7 @@ export default function OwnerConcierges() {
 
   const fetchOwnerConcierges = async () => {
     try {
-      const { data, error } = await supabase
-        .from('concierge_services')
-        .select('*')
-        .eq('owner_id', user?.id)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
+      const data = await api.listMyConcierges();
       setConcierges(data || []);
     } catch (error: any) {
       toast({
@@ -59,12 +53,7 @@ export default function OwnerConcierges() {
 
   const toggleActiveStatus = async (conciergeId: string, currentStatus: boolean) => {
     try {
-      const { error } = await supabase
-        .from('concierge_services')
-        .update({ is_active: !currentStatus })
-        .eq('id', conciergeId);
-
-      if (error) throw error;
+      await api.updateConcierge(conciergeId, { is_active: !currentStatus });
 
       toast({
         title: "Succès",

@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { Users, Search } from "lucide-react";
 
@@ -17,22 +17,21 @@ export default function AdminUsers() {
 
   const load = async () => {
     setLoading(true);
-    const { data: profiles } = await supabase.from("profiles").select("*");
-    const { data: roles } = await supabase.from("user_roles").select("*");
-    const merged = (profiles || []).map((p: any) => ({
-      ...p,
-      role: roles?.find((r: any) => r.user_id === p.id)?.role || "cyclist",
-    }));
-    setUsers(merged);
+    const data = await api.adminUsers();
+    setUsers(data || []);
     setLoading(false);
   };
 
   useEffect(() => { load(); }, []);
 
   const updateRole = async (userId: string, newRole: string) => {
-    const { error } = await supabase.from("user_roles").update({ role: newRole as any }).eq("user_id", userId);
-    if (error) toast({ variant: "destructive", title: "Erreur", description: error.message });
-    else { toast({ title: "Rôle mis à jour" }); load(); }
+    try {
+      await api.setUserRole(userId, newRole as any);
+      toast({ title: "Rôle mis à jour" });
+      load();
+    } catch (error: any) {
+      toast({ variant: "destructive", title: "Erreur", description: error.message });
+    }
   };
 
   const filtered = users.filter((u) =>

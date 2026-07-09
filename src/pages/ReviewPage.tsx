@@ -7,7 +7,7 @@ import ReviewForm from '@/components/ReviewForm';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Loader2 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 
 export default function ReviewPage() {
   const { reservationId } = useParams();
@@ -38,29 +38,16 @@ export default function ReviewPage() {
         return;
       }
 
-      // Fetch reservation details
-      const { data: reservation, error } = await supabase
-        .from('reservations')
-        .select('concierge_id')
-        .eq('id', reservationId)
-        .eq('cyclist_id', user?.id)
-        .maybeSingle();
+      // Fetch reservation details (includes nested concierge_services)
+      const reservation = await api.getReservation(reservationId);
 
-      if (error || !reservation) {
+      if (!reservation || reservation.cyclist_id !== user?.id) {
         navigate('/reservations');
         return;
       }
 
       setConciergeId(reservation.concierge_id);
-
-      // Fetch concierge name
-      const { data: concierge } = await supabase
-        .from('concierge_services')
-        .select('name')
-        .eq('id', reservation.concierge_id)
-        .maybeSingle();
-
-      setConciergeName(concierge?.name || 'Conciergerie');
+      setConciergeName(reservation.concierge_services?.name || 'Conciergerie');
     } catch (error) {
       console.error('Error:', error);
       navigate('/reservations');

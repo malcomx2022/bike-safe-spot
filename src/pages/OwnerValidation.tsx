@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Loader2, Key, QrCode, CheckCircle, LogOut, Clock } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
@@ -48,44 +48,11 @@ export default function OwnerValidation() {
     if (!user) return;
     
     try {
-      // Get owner's concierge services
-      const { data: concierges, error: conciergeError } = await supabase
-        .from('concierge_services')
-        .select('id')
-        .eq('owner_id', user.id);
-
-      if (conciergeError) throw conciergeError;
-
-      const conciergeIds = concierges?.map(c => c.id) || [];
-
-      if (conciergeIds.length === 0) {
-        setActiveReservations([]);
-        return;
-      }
-
       // Get active reservations (confirmed or pending, not completed or cancelled)
-      const { data: reservations, error: reservationsError } = await supabase
-        .from('reservations')
-        .select(`
-          id,
-          cyclist_id,
-          start_date,
-          end_date,
-          total_amount,
-          profiles!reservations_cyclist_id_fkey (
-            full_name,
-            email
-          ),
-          concierge_services!inner (
-            name,
-            hourly_rate
-          )
-        `)
-        .in('concierge_id', conciergeIds)
-        .in('status', ['confirmed', 'pending'])
-        .order('start_date', { ascending: true });
-
-      if (reservationsError) throw reservationsError;
+      const reservations = await api.listReservations({
+        scope: 'owner',
+        status: 'confirmed,pending',
+      });
 
       setActiveReservations(reservations as unknown as ActiveReservation[] || []);
     } catch (error) {

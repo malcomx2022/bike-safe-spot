@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 
 export interface Commission {
@@ -22,7 +22,7 @@ export interface CommissionSettings {
   is_active: boolean;
 }
 
-export function useCommissions() {
+export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   const [commissions, setCommissions] = useState<Commission[]>([]);
   const [settings, setSettings] = useState<CommissionSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,23 +31,15 @@ export function useCommissions() {
   useEffect(() => {
     fetchCommissions();
     fetchSettings();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope]);
 
   const fetchCommissions = async () => {
     try {
-      const { data, error } = await supabase
-        .from('commissions')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setCommissions(data || []);
+      const data = await api.listCommissions(scope);
+      setCommissions(data as Commission[]);
     } catch (error: any) {
-      toast({
-        variant: "destructive",
-        title: "Erreur",
-        description: "Impossible de charger les commissions",
-      });
+      toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de charger les commissions' });
     } finally {
       setLoading(false);
     }
@@ -55,14 +47,8 @@ export function useCommissions() {
 
   const fetchSettings = async () => {
     try {
-      const { data, error } = await supabase
-        .from('commission_settings')
-        .select('*')
-        .eq('is_active', true)
-        .single();
-
-      if (error) throw error;
-      setSettings(data);
+      const data = await api.getCommissionSettings();
+      setSettings(data as CommissionSettings | null);
     } catch (error: any) {
       console.error('Error fetching commission settings:', error);
     }
@@ -71,65 +57,34 @@ export function useCommissions() {
   const updateSettings = async (newRate: number, description?: string) => {
     try {
       if (!settings) return;
-
-      const { error } = await supabase
-        .from('commission_settings')
-        .update({ 
-          commission_rate: newRate,
-          description: description || settings.description
-        })
-        .eq('id', settings.id);
-
-      if (error) throw error;
-
-      toast({
-        title: "Succès",
-        description: "Taux de commission mis à jour",
-      });
-      
+      await api.updateCommissionSettings(settings.id, newRate, description ?? settings.description);
+      toast({ title: 'Succès', description: 'Taux de commission mis à jour' });
       fetchSettings();
     } catch (error: any) {
       toast({
-        variant: "destructive",
-        title: "Erreur",
-        description: "Impossible de mettre à jour le taux de commission",
+        variant: 'destructive',
+        title: 'Erreur',
+        description: 'Impossible de mettre à jour le taux de commission',
       });
     }
   };
 
   const markAsPaid = async (commissionId: string) => {
     try {
-      const { error } = await supabase
-        .from('commissions')
-        .update({ 
-          status: 'paid',
-          paid_at: new Date().toISOString()
-        })
-        .eq('id', commissionId);
-
-      if (error) throw error;
-
-      toast({
-        title: "Succès",
-        description: "Commission marquée comme payée",
-      });
-      
+      await api.payCommission(commissionId);
+      toast({ title: 'Succès', description: 'Commission marquée comme payée' });
       fetchCommissions();
     } catch (error: any) {
-      toast({
-        variant: "destructive",
-        title: "Erreur",
-        description: "Impossible de mettre à jour la commission",
-      });
+      toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de mettre à jour la commission' });
     }
   };
 
-  return { 
-    commissions, 
-    settings, 
-    loading, 
+  return {
+    commissions,
+    settings,
+    loading,
     updateSettings,
     markAsPaid,
-    refetch: fetchCommissions 
+    refetch: fetchCommissions,
   };
 }

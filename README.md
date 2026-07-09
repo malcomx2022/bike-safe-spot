@@ -1,73 +1,89 @@
-# Welcome to your Lovable project
+# BikeConciergerie 🚲
 
-## Project info
+Marketplace de conciergerie / stationnement sécurisé pour vélos, avec trois rôles :
+**cycliste**, **propriétaire** (owner) et **administrateur**.
 
-**URL**: https://lovable.dev/projects/8d35c30e-ea86-4cc7-ac04-bf4b21f4103f
+> Ce projet a été **rétro-ingénieré depuis une base Supabase vers une stack
+> PostgreSQL auto-hébergée**. La couche BaaS (Supabase Auth + PostgREST + RLS) a
+> été remplacée par un backend Express + Prisma avec authentification JWT maison
+> et autorisations appliquées au niveau de l'API. Voir `server/`.
 
-## How can I edit this code?
+## Architecture
 
-There are several ways of editing your application.
-
-**Use Lovable**
-
-Simply visit the [Lovable Project](https://lovable.dev/projects/8d35c30e-ea86-4cc7-ac04-bf4b21f4103f) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
-
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
-npm run dev
+```
+┌─────────────────────┐        HTTP/JSON (JWT)        ┌──────────────────────────┐
+│  Frontend (Vite)    │  ───────────────────────────► │  API (Express + Prisma)  │
+│  React + TS + shadcn │  ◄─────────────────────────── │  server/                 │
+│  src/lib/api.ts     │                                └───────────┬──────────────┘
+└─────────────────────┘                                            │ Prisma
+                                                          ┌────────▼─────────┐
+                                                          │   PostgreSQL     │
+                                                          └──────────────────┘
 ```
 
-**Edit a file directly in GitHub**
+- **Frontend** : Vite, React, TypeScript, shadcn/ui, Tailwind, react-query,
+  react-router. Tout l'accès données passe par le client typé `src/lib/api.ts`.
+- **Backend** : voir [`server/README.md`](./server/README.md).
+- **`supabase/migrations/`** : conservé à titre historique ; le schéma fait
+  désormais autorité dans `server/prisma/schema.prisma`.
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+## Démarrage
 
-**Use GitHub Codespaces**
+### 1. Backend + base de données
+```bash
+cd server
+cp .env.example .env      # éditer les secrets
+npm install
+npm run prisma:generate
+docker compose up -d      # PostgreSQL local (ou votre instance)
+npx prisma db push
+npm run seed              # taux de commission + compte admin
+npm run dev               # http://localhost:4000
+```
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+### 2. Frontend
+```bash
+cp .env.example .env      # VITE_API_URL=http://localhost:4000/api
+npm install
+npm run dev               # http://localhost:8080
+```
 
-## What technologies are used for this project?
+## Workflows implémentés
 
-This project is built with:
+| Workflow | Rôle | Points d'API |
+|----------|------|--------------|
+| Authentification & rôles (inscription, connexion, refresh, session) | tous | `/api/auth/*` |
+| Découverte / carte des conciergeries + avis | cycliste | `/api/concierges`, `/api/reviews` |
+| CRUD conciergerie + gestion de capacité (+ audit log) | owner | `/api/concierges/*` |
+| Workflow d'approbation (pending → approved/rejected) | admin | `/api/concierges/:id/approve\|reject` |
+| Réservation (prix calculé serveur) + QR/PIN | cycliste | `/api/reservations`, `/api/validation` |
+| Paiement (mock Stripe) + génération de commission | cycliste | `/api/payments/:id/pay` |
+| Check-in (PIN/QR) & check-out (surcoûts de dépassement) | owner | `/api/validation/*` |
+| Notation (avis + moyenne) | cycliste | `/api/reviews/*` |
+| Commissions & reversements (unitaire / groupé, taux config.) | owner/admin | `/api/commissions`, `/api/commission-settings` |
+| Administration (dashboard, utilisateurs, rôles) | admin | `/api/admin/*` |
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+## API / services externes requis
 
-## How can I deploy this project?
+| Service | Usage | État |
+|---------|-------|------|
+| **PostgreSQL** | Base de données | ✅ requis (self-hosted) |
+| **Mapbox GL JS** | Carte interactive (token public saisi dans l'UI) | ✅ intégré |
+| **Mapbox Geocoding API** | Autocomplétion d'adresse, tri par distance | ⏳ prévu |
+| **Stripe** | Paiements réels (Payment Intents + webhooks) | ⏳ mocké (`/api/payments`) |
+| **Fournisseur email** (Resend/SMTP) | Reçus & confirmations automatiques | ⏳ prévu |
+| **Mobile Money** | Paiement alternatif hors Stripe | ⏳ prévu |
+| Génération **PDF** | Reçus / bordereaux de reversement | ⏳ prévu |
 
-Simply open [Lovable](https://lovable.dev/projects/8d35c30e-ea86-4cc7-ac04-bf4b21f4103f) and click on Share -> Publish.
+Aucune clé secrète tierce n'est requise pour lancer l'application en local : la
+carte demande un token Mapbox public côté client, et le paiement est simulé.
 
-## Can I connect a custom domain to my Lovable project?
+## Sécurité (corrigée lors de la migration)
+- Pas d'escalade de privilèges : le rôle ne provient jamais du client ; `admin`
+  exige un code serveur (`ADMIN_SIGNUP_CODE`).
+- Prix de réservation calculé côté serveur.
+- Profils non lisibles publiquement (soi-même ou admin uniquement).
+- Mots de passe hashés bcrypt ; JWT courts + refresh.
 
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/tips-tricks/custom-domain#step-by-step-guide)
+## Technologies
+Vite · TypeScript · React · shadcn/ui · Tailwind CSS · Express · Prisma · PostgreSQL · JWT

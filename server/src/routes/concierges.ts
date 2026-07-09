@@ -1,0 +1,243 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../prisma.js';
+import { ApiError, asyncHandler } from '../http.js';
+import { authenticate, optionalAuth } from '../middleware/authenticate.js';
+import { requireRole } from '../middleware/authorize.js';
+import { validateBody } from '../middleware/validate.js';
+import { serializeConcierge } from '../serializers.js';
+
+const router = Router();
+
+const conciergeInput = z.object({
+  name: z.string().min(2),
+  description: z.string().optional().nullable(),
+  address: z.string().min(2),
+  city: z.string().min(1),
+  postal_code: z.string().min(1),
+  latitude: z.number().optional().nullable(),
+  longitude: z.number().optional().nullable(),
+  hourly_rate: z.number().nonnegative(),
+  daily_rate: z.number().nonnegative(),
+  capacity: z.number().int().min(1),
+  amenities: z.array(z.string()).optional(),
+  images: z.array(z.string()).optional(),
+});
+
+function toData(body: z.infer<typeof conciergeInput>) {
+  return {
+    name: body.name,
+    description: body.description ?? null,
+    address: body.address,
+    city: body.city,
+    postalCode: body.postal_code,
+    latitude: body.latitude ?? null,
+    longitude: body.longitude ?? null,
+    hourlyRate: body.hourly_rate,
+    dailyRate: body.daily_rate,
+    capacity: body.capacity,
+    amenities: body.amenities ?? [],
+    images: body.images ?? [],
+  };
+}
+
+async function loadOwnedOrAdmin(id: string, userId: string, role: string) {
+  const concierge = await prisma.conciergeService.findUnique({ where: { id } });
+  if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
+  if (concierge.ownerId !== userId && role !== 'admin') {
+    throw new ApiError(403, 'Accès refusé');
+  }
+  return concierge;
+}
+
+// GET /api/concierges — public: approved & active
+router.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    const city = typeof req.query.city === 'string' ? req.query.city : undefined;
+    const concierges = await prisma.conciergeService.findMany({
+      where: {
+        approvalStatus: 'approved',
+        isActive: true,
+        ...(city ? { city: { contains: city, mode: 'insensitive' } } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(concierges.map(serializeConcierge));
+  }),
+);
+
+// GET /api/concierges/mine — owner's own services
+router.get(
+  '/mine',
+  authenticate,
+  requireRole('owner', 'admin'),
+  asyncHandler(async (req, res) => {
+    const concierges = await prisma.conciergeService.findMany({
+      where: { ownerId: req.user!.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(concierges.map(serializeConcierge));
+  }),
+);
+
+// GET /api/concierges/admin — admin: all, optional ?status=
+router.get(
+  '/admin',
+  authenticate,
+  requireRole('admin'),
+  asyncHandler(async (req, res) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const concierges = await prisma.conciergeService.findMany({
+      where: status ? { approvalStatus: status } : {},
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json(concierges.map(serializeConcierge));
+  }),
+);
+
+// GET /api/concierges/:id — public if approved, else owner/admin
+router.get(
+  '/:id',
+  optionalAuth,
+  asyncHandler(async (req, res) => {
+    const concierge = await prisma.conciergeService.findUnique({ where: { id: req.params.id } });
+    if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
+    const isPublic = concierge.approvalStatus === 'approved' && concierge.isActive;
+    const isOwnerOrAdmin =
+      req.user && (req.user.id === concierge.ownerId || req.user.role === 'admin');
+    if (!isPublic && !isOwnerOrAdmin) {
+      throw new ApiError(403, 'Accès refusé');
+    }
+    res.json(serializeConcierge(concierge));
+  }),
+);
+
+// POST /api/concierges — owner creates a service (starts pending)
+router.post(
+  '/',
+  authenticate,
+  requireRole('owner', 'admin'),
+  validateBody(conciergeInput),
+  asyncHandler(async (req, res) => {
+    const data = toData(req.body);
+    const concierge = await prisma.conciergeService.create({
+      data: {
+        ...data,
+        ownerId: req.user!.id,
+        availableCapacity: data.capacity,
+        approvalStatus: 'pending',
+      },
+    });
+    res.status(201).json(serializeConcierge(concierge));
+  }),
+);
+
+// PATCH /api/concierges/:id — owner(own)/admin
+router.patch(
+  '/:id',
+  authenticate,
+  validateBody(conciergeInput.partial()),
+  asyncHandler(async (req, res) => {
+    await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const b = req.body as Partial<z.infer<typeof conciergeInput>>;
+    const data: Record<string, unknown> = {};
+    if (b.name !== undefined) data.name = b.name;
+    if (b.description !== undefined) data.description = b.description;
+    if (b.address !== undefined) data.address = b.address;
+    if (b.city !== undefined) data.city = b.city;
+    if (b.postal_code !== undefined) data.postalCode = b.postal_code;
+    if (b.latitude !== undefined) data.latitude = b.latitude;
+    if (b.longitude !== undefined) data.longitude = b.longitude;
+    if (b.hourly_rate !== undefined) data.hourlyRate = b.hourly_rate;
+    if (b.daily_rate !== undefined) data.dailyRate = b.daily_rate;
+    if (b.capacity !== undefined) data.capacity = b.capacity;
+    if (b.amenities !== undefined) data.amenities = b.amenities;
+    if (b.images !== undefined) data.images = b.images;
+    const concierge = await prisma.conciergeService.update({ where: { id: req.params.id }, data });
+    res.json(serializeConcierge(concierge));
+  }),
+);
+
+// DELETE /api/concierges/:id — owner(own)/admin
+router.delete(
+  '/:id',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    await prisma.conciergeService.delete({ where: { id: req.params.id } });
+    res.status(204).end();
+  }),
+);
+
+// POST /api/concierges/:id/approve — admin
+router.post(
+  '/:id/approve',
+  authenticate,
+  requireRole('admin'),
+  asyncHandler(async (req, res) => {
+    const concierge = await prisma.conciergeService.update({
+      where: { id: req.params.id },
+      data: {
+        approvalStatus: 'approved',
+        approvedAt: new Date(),
+        approvedById: req.user!.id,
+        rejectionReason: null,
+      },
+    });
+    res.json(serializeConcierge(concierge));
+  }),
+);
+
+// POST /api/concierges/:id/reject — admin { reason }
+router.post(
+  '/:id/reject',
+  authenticate,
+  requireRole('admin'),
+  validateBody(z.object({ reason: z.string().optional() })),
+  asyncHandler(async (req, res) => {
+    const concierge = await prisma.conciergeService.update({
+      where: { id: req.params.id },
+      data: {
+        approvalStatus: 'rejected',
+        rejectionReason: req.body.reason ?? null,
+        approvedById: req.user!.id,
+        approvedAt: new Date(),
+      },
+    });
+    res.json(serializeConcierge(concierge));
+  }),
+);
+
+// PATCH /api/concierges/:id/capacity — owner(own)/admin, writes an audit row
+router.patch(
+  '/:id/capacity',
+  authenticate,
+  validateBody(z.object({ available_capacity: z.number().int().min(0), reason: z.string().optional() })),
+  asyncHandler(async (req, res) => {
+    const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const newCapacity = req.body.available_capacity as number;
+
+    const concierge = await prisma.$transaction(async (tx) => {
+      const updated = await tx.conciergeService.update({
+        where: { id: req.params.id },
+        data: { availableCapacity: newCapacity },
+      });
+      if (existing.availableCapacity !== newCapacity) {
+        await tx.capacityAuditLog.create({
+          data: {
+            conciergeId: existing.id,
+            changedById: req.user!.id,
+            oldCapacity: existing.availableCapacity,
+            newCapacity,
+            reason: req.body.reason ?? null,
+          },
+        });
+      }
+      return updated;
+    });
+    res.json(serializeConcierge(concierge));
+  }),
+);
+
+export default router;

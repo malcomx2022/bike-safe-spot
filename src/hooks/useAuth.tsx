@@ -1,174 +1,98 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from 'react';
-import { User, Session } from '@supabase/supabase-js';
-import { supabase } from '@/integrations/supabase/client';
+import { api, tokenStore, ApiError, type AuthUser, type Profile } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 
+type Role = 'cyclist' | 'owner' | 'admin';
+
 interface AuthContextType {
-  user: User | null;
-  session: Session | null;
+  user: AuthUser | null;
+  profile: Profile | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<{ error: any }>;
-  signUp: (email: string, password: string, fullName: string, role: 'cyclist' | 'owner' | 'admin') => Promise<{ error: any }>;
+  signIn: (email: string, password: string) => Promise<{ error: unknown }>;
+  signUp: (
+    email: string,
+    password: string,
+    fullName: string,
+    role: Role,
+    adminCode?: string,
+  ) => Promise<{ error: unknown }>;
   signOut: () => Promise<void>;
-  userRole: 'cyclist' | 'owner' | 'admin' | null;
+  userRole: Role | null;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [userRole, setUserRole] = useState<'cyclist' | 'owner' | 'admin' | null>(null);
   const { toast } = useToast();
 
   useEffect(() => {
-    // Set up auth state listener
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        
-        // Fetch user role when session changes
-        if (session?.user) {
-          setTimeout(() => {
-            fetchUserRole(session.user.id);
-          }, 0);
-        } else {
-          setUserRole(null);
-        }
-      }
-    );
-
-    // Check for existing session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      
-      if (session?.user) {
-        fetchUserRole(session.user.id);
-      }
+    // Restore the session from a stored token, if any.
+    if (!tokenStore.access) {
       setLoading(false);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
-
-  const fetchUserRole = async (userId: string) => {
-    try {
-      const { data, error } = await supabase
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', userId)
-        .single();
-
-      if (error) throw error;
-      setUserRole(data?.role as 'cyclist' | 'owner' | 'admin');
-    } catch (error) {
-      console.error('Error fetching user role:', error);
-      setUserRole('cyclist'); // Default role
+      return;
     }
-  };
+    api
+      .me()
+      .then(({ user, profile }) => {
+        setUser(user);
+        setProfile(profile);
+      })
+      .catch(() => {
+        tokenStore.clear();
+        setUser(null);
+        setProfile(null);
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
   const signIn = async (email: string, password: string) => {
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-
-      if (error) {
-        toast({
-          variant: "destructive",
-          title: "Erreur de connexion",
-          description: error.message === "Invalid login credentials"
-            ? "Email ou mot de passe incorrect"
-            : error.message,
-        });
-      } else {
-        toast({
-          title: "Connexion réussie",
-          description: "Bienvenue !",
-        });
-      }
-
-      return { error };
-    } catch (error: any) {
-      toast({
-        variant: "destructive",
-        title: "Erreur",
-        description: "Une erreur est survenue lors de la connexion",
-      });
+      const res = await api.login(email, password);
+      tokenStore.set(res.accessToken, res.refreshToken);
+      setUser(res.user);
+      setProfile(res.profile);
+      toast({ title: 'Connexion réussie', description: 'Bienvenue !' });
+      return { error: null };
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : 'Une erreur est survenue lors de la connexion';
+      toast({ variant: 'destructive', title: 'Erreur de connexion', description: message });
       return { error };
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string, role: 'cyclist' | 'owner' | 'admin') => {
+  const signUp = async (email: string, password: string, fullName: string, role: Role, adminCode?: string) => {
     try {
-      const redirectUrl = `${window.location.origin}/`;
-      
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          emailRedirectTo: redirectUrl,
-          data: {
-            full_name: fullName,
-            role: role,
-          },
-        },
-      });
-
-      if (error) {
-        if (error.message.includes("already registered")) {
-          toast({
-            variant: "destructive",
-            title: "Compte existant",
-            description: "Un compte existe déjà avec cet email",
-          });
-        } else {
-          toast({
-            variant: "destructive",
-            title: "Erreur d'inscription",
-            description: error.message,
-          });
-        }
-      } else {
-        toast({
-          title: "Inscription réussie",
-          description: "Votre compte a été créé avec succès",
-        });
-      }
-
-      return { error };
-    } catch (error: any) {
+      const res = await api.signup({ email, password, fullName, role, adminCode });
+      tokenStore.set(res.accessToken, res.refreshToken);
+      setUser(res.user);
+      setProfile(res.profile);
+      toast({ title: 'Inscription réussie', description: 'Votre compte a été créé avec succès' });
+      return { error: null };
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Une erreur est survenue lors de l'inscription";
       toast({
-        variant: "destructive",
-        title: "Erreur",
-        description: "Une erreur est survenue lors de l'inscription",
+        variant: 'destructive',
+        title: error instanceof ApiError && error.status === 409 ? 'Compte existant' : "Erreur d'inscription",
+        description: message,
       });
       return { error };
     }
   };
 
   const signOut = async () => {
-    try {
-      await supabase.auth.signOut();
-      toast({
-        title: "Déconnexion",
-        description: "À bientôt !",
-      });
-    } catch (error) {
-      toast({
-        variant: "destructive",
-        title: "Erreur",
-        description: "Erreur lors de la déconnexion",
-      });
-    }
+    tokenStore.clear();
+    setUser(null);
+    setProfile(null);
+    toast({ title: 'Déconnexion', description: 'À bientôt !' });
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signIn, signUp, signOut, userRole }}>
+    <AuthContext.Provider
+      value={{ user, profile, loading, signIn, signUp, signOut, userRole: user?.role ?? null }}
+    >
       {children}
     </AuthContext.Provider>
   );
