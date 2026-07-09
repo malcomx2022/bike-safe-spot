@@ -18,4 +18,11 @@ export const env = {
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:8080',
   adminSignupCode: process.env.ADMIN_SIGNUP_CODE ?? '',
   defaultCommissionRate: Number(process.env.DEFAULT_COMMISSION_RATE ?? 0.15),
+  stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',
+  stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? '',
+  stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
+  stripeCurrency: process.env.STRIPE_CURRENCY ?? 'eur',
 };
+
+/** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
+export const stripeEnabled = () => Boolean(env.stripeSecretKey);

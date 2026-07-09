@@ -16,13 +16,19 @@ import {
 } from "@heroicons/react/24/outline";
 
 interface NavigationProps {
-  userType: 'user' | 'owner' | 'admin';
+  // Callers sometimes pass the raw role (e.g. 'cyclist'); it is normalized below.
+  userType: 'user' | 'owner' | 'admin' | 'cyclist' | (string & {});
 }
 
 const Navigation = ({ userType }: NavigationProps) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+
+  // 'cyclist' (and any unknown value) map to the standard 'user' navigation,
+  // which is what the menuItems/labels maps are keyed on.
+  const navType: 'user' | 'owner' | 'admin' =
+    userType === 'owner' || userType === 'admin' ? userType : 'user';
 
   const menuItems = {
     user: [
@@ -70,7 +76,7 @@ const Navigation = ({ userType }: NavigationProps) => {
 
           {/* Desktop Menu */}
           <div className="hidden md:flex items-center space-x-4">
-            {menuItems[userType].map((item) => (
+            {menuItems[navType].map((item) => (
               <Button 
                 key={item.id}
                 variant="ghost" 
@@ -89,7 +95,7 @@ const Navigation = ({ userType }: NavigationProps) => {
               <>
                 <div className="flex items-center space-x-2 text-sm">
                   <span className="text-muted-foreground">Mode:</span>
-                  <span className="font-medium text-foreground">{userTypeLabels[userType]}</span>
+                  <span className="font-medium text-foreground">{userTypeLabels[navType]}</span>
                 </div>
                 <div className="h-6 w-px bg-border"></div>
                 <span className="text-sm text-muted-foreground">{user?.email}</span>
@@ -142,7 +148,7 @@ const Navigation = ({ userType }: NavigationProps) => {
       {isMobileMenuOpen && (
         <div className="md:hidden border-t border-border">
           <div className="px-2 pt-2 pb-3 space-y-1">
-            {menuItems[userType].map((item) => (
+            {menuItems[navType].map((item) => (
               <Button 
                 key={item.id}
                 variant="ghost" 
@@ -163,7 +169,7 @@ const Navigation = ({ userType }: NavigationProps) => {
                 <>
                   <div className="px-3 pb-2">
                     <p className="text-sm text-muted-foreground">Mode actuel</p>
-                    <p className="font-medium">{userTypeLabels[userType]}</p>
+                    <p className="font-medium">{userTypeLabels[navType]}</p>
                     <p className="text-sm text-muted-foreground mt-2">{user?.email}</p>
                   </div>
                   <Button

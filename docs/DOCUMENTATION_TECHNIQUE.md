@@ -169,10 +169,18 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) |
 | POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation (si `pending`) |
 
-### Paiements
+### Paiements (Stripe)
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| POST | `/payments/:reservationId/pay` | cycliste(own)/admin | Paiement (mock) + commission |
+| POST | `/payments/:reservationId/intent` | cycliste(own)/admin | Crée/réutilise un PaymentIntent Stripe (`{ mock:true }` si Stripe désactivé) |
+| POST | `/payments/:reservationId/confirm` | cycliste(own)/admin | Vérifie le paiement (Stripe ou mock) et règle la réservation + commission |
+| POST | `/payments/:reservationId/pay` | cycliste(own)/admin | Règlement direct (mode mock uniquement) |
+| POST | `/payments/webhook` | signature Stripe | Webhook `payment_intent.succeeded` → règle la réservation (idempotent) |
+
+Le paiement fonctionne en **mode réel** (clés Stripe configurées) ou en **mode mock**
+(aucune clé : `intent` renvoie `{ mock:true }`, le front appelle directement `confirm`).
+Le règlement (`settleReservation`) est **idempotent** : appelé par `confirm` **et** le
+webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà réglé.
 
 ### Validation (check-in / out)
 | Méthode | Route | Auth | Description |
@@ -225,8 +233,12 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 PORT, CORS_ORIGIN, ADMIN_SIGNUP_CODE, DEFAULT_COMMISSION_RATE` (+ seed :
 `SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD`).
 
+Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
+`STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CURRENCY`.
+
 ### Frontend (`.env`)
-`VITE_API_URL` (défaut `http://localhost:4000/api`).
+`VITE_API_URL` (défaut `http://localhost:4000/api`). La clé publique Stripe est
+fournie par l'API (`/intent`), pas besoin de variable côté front.
 
 ## 10. Installation & exécution
 

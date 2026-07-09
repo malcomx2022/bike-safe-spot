@@ -15,7 +15,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | Phase | Thème | État | Priorité |
 |-------|-------|------|----------|
 | P0 | Migration PostgreSQL + sécurité | ✅ Fait | — |
-| P1 | Paiement Stripe + reçus + emails | ⏳ | 🔴 P0 |
+| P1 | Paiement Stripe + reçus + emails | 🟡 Stripe fait ; reçus/emails à faire | 🔴 P0 |
 | P2 | Capacité temps réel + anti-surbooking | ⏳ | Haute |
 | P3 | Découverte : géoloc, recherche, filtres | ⏳ | Haute |
 | P4 | Uploads photos, plans tarifaires, annulation | ⏳ | Moyenne |
@@ -36,20 +36,22 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 
 ---
 
-## P1 — Paiement, reçus & emails 🔴 (prochaine étape)
+## P1 — Paiement, reçus & emails 🟡 (Stripe fait)
 
-Bloquant pour la mise en production (aujourd'hui le paiement est simulé).
+| Tâche | Détail | État |
+|-------|--------|------|
+| Intégration Stripe | Payment Intents (`/intent`), confirmation carte (Stripe Elements), `payment_intent_id` | ✅ |
+| Webhooks Stripe | `payment_intent.succeeded` → règle la réservation & la commission | ✅ |
+| Idempotence paiement | `settleReservation` idempotent (confirm + webhook), une seule commission | ✅ |
+| Mode mock de repli | Sans clé Stripe : paiement simulé, app pleinement utilisable en local | ✅ |
+| Reçus PDF | Génération à la confirmation (lib PDF côté serveur) | ⏳ |
+| Emails transactionnels | Confirmation, reçu (Resend/SMTP) | ⏳ |
+| Frais fixes + versioning commission | En plus du taux %, historiser les taux | ⏳ |
+| Remboursements | `payment_status = refunded` + flux Stripe refund | ⏳ |
 
-| Tâche | Détail | Dépend de |
-|-------|--------|-----------|
-| Intégration Stripe | Payment Intents, confirmation carte, `payment_intent_id` | — |
-| Webhooks Stripe | `payment_intent.succeeded` → confirme la réservation & la commission | Stripe |
-| Idempotence paiement | Empêcher double paiement / double commission | Stripe |
-| Reçus PDF | Génération à la confirmation (lib PDF côté serveur) | Paiement |
-| Emails transactionnels | Confirmation, reçu (Resend/SMTP) | Reçus |
-| Frais fixes + versioning commission | En plus du taux %, historiser les taux | — |
-
-Point de branchement prêt : `server/src/routes/payments.ts` (`/api/payments/:id/pay`).
+Implémentation : `server/src/routes/payments.ts`, `server/src/stripe.ts`,
+`src/components/StripePaymentDialog.tsx`, `src/pages/Payments.tsx`. Configurer les
+clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` (voir `server/.env.example`).
 
 ---
 

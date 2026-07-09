@@ -7,7 +7,7 @@ import authRoutes from './routes/auth.js';
 import profileRoutes from './routes/profiles.js';
 import conciergeRoutes from './routes/concierges.js';
 import reservationRoutes from './routes/reservations.js';
-import paymentRoutes from './routes/payments.js';
+import paymentRoutes, { stripeWebhookHandler } from './routes/payments.js';
 import validationRoutes from './routes/validation.js';
 import reviewRoutes from './routes/reviews.js';
 import commissionRoutes from './routes/commissions.js';
@@ -17,6 +17,11 @@ import adminRoutes from './routes/admin.js';
 const app = express();
 
 app.use(cors({ origin: env.corsOrigin, credentials: true }));
+
+// Stripe webhook needs the raw request body for signature verification, so it is
+// registered BEFORE the JSON body parser (which would otherwise consume the body).
+app.post('/api/payments/webhook', ...stripeWebhookHandler);
+
 app.use(express.json());
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
