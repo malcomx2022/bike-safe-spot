@@ -7,11 +7,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Loader2, DollarSign, TrendingUp, Clock, CheckCircle, AlertCircle } from 'lucide-react';
+import { Loader2, DollarSign, TrendingUp, Clock, CheckCircle, AlertCircle, Banknote } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
+import PayoutBatches from '@/components/PayoutBatches';
 
 interface CommissionWithDetails extends Commission {
   owner_name?: string;
@@ -210,8 +211,12 @@ export default function AdminPayouts() {
           </Card>
         </div>
 
-        <Tabs defaultValue="pending" className="space-y-4">
+        <Tabs defaultValue="batches" className="space-y-4">
           <TabsList>
+            <TabsTrigger value="batches" className="flex items-center gap-2">
+              <Banknote className="w-4 h-4" />
+              Lots de reversement
+            </TabsTrigger>
             <TabsTrigger value="pending" className="flex items-center gap-2">
               <Clock className="w-4 h-4" />
               En attente ({pendingPayouts.length})
@@ -221,6 +226,10 @@ export default function AdminPayouts() {
               Payés ({paidPayouts.length})
             </TabsTrigger>
           </TabsList>
+
+          <TabsContent value="batches" className="space-y-4">
+            <PayoutBatches />
+          </TabsContent>
 
           <TabsContent value="pending" className="space-y-4">
             <Card>

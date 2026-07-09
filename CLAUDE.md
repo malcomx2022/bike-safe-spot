@@ -80,7 +80,7 @@ server/
   src/
     index.ts            # app Express + montage des routes
     routes/             # auth, profiles, concierges, reservations, payments,
-                        # validation, reviews, commissions, settings, admin, uploads
+                        # validation, reviews, commissions, payouts, settings, admin, uploads
     uploads/            # images envoyées (disque local, servi sur /uploads ; ignoré par git)
     middleware/         # authenticate, authorize, validate, error
     auth/               # password (bcrypt), tokens (JWT), roles

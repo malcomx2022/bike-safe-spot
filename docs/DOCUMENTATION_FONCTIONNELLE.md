@@ -100,6 +100,17 @@ par la plateforme (validé côté serveur).
 2. L'admin marque les commissions comme **payées** (reversement), à l'unité ou en lot.
 3. L'owner suit ses montants en attente et payés.
 
+### 4.7 Reversements automatiques (lots)
+1. L'admin **génère les reversements** : les commissions dues sont regroupées par
+   propriétaire en **lots** (un lot = un versement, avec référence, montant et nombre de
+   commissions). La génération est répétable (aucune commission n'est regroupée deux fois)
+   et peut aussi être **périodique** (planificateur configurable ou cron externe).
+2. Chaque lot suit un cycle de vie : **en attente → en cours → versé**, ou **échec**
+   (avec motif) si une commission n'est plus due entre-temps (remboursement).
+3. Un lot en échec peut être **relancé** ; un lot en attente ou en échec peut être
+   **annulé**, ce qui libère ses commissions pour un futur regroupement.
+4. Le propriétaire consulte ses propres lots et leur statut.
+
 ## 5. Règles métier
 
 - **Tarification** : paliers dégressifs choisis par le serveur selon la durée —
@@ -136,6 +147,9 @@ l'annulation d'une réservation payée, total ou partiel selon la politique).
 
 **Commission** : `pending` → `paid` (au reversement), ou `refunded` (si la réservation
 est remboursée — la commission est alors exclue des reversements).
+
+**Lot de reversement (Payout)** : `pending` → `processing` → `paid`, ou `failed` (retry
+possible), ou `cancelled` (les commissions rattachées sont libérées).
 
 ## 7. Écrans / pages
 

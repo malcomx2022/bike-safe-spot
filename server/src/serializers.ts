@@ -108,9 +108,32 @@ export function serializeCommission(c: any): any {
     fixed_fee: num(c.fixedFee),
     status: c.status,
     paid_at: iso(c.paidAt),
+    payout_id: c.payoutId ?? null,
     created_at: iso(c.createdAt),
   };
   if (c.reservation) out.reservations = serializeReservation(c.reservation);
+  return out;
+}
+
+export function serializePayout(p: any): any {
+  if (!p) return null;
+  const out: any = {
+    id: p.id,
+    reference: p.reference,
+    owner_id: p.ownerId,
+    amount: num(p.amount),
+    commission_count: p.commissionCount,
+    status: p.status,
+    period_start: iso(p.periodStart),
+    period_end: iso(p.periodEnd),
+    attempts: p.attempts,
+    failure_reason: p.failureReason ?? null,
+    processed_at: iso(p.processedAt),
+    created_at: iso(p.createdAt),
+    updated_at: iso(p.updatedAt),
+  };
+  if (p.owner?.profile) out.owner_profile = serializeProfile(p.owner.profile);
+  if (p.commissions) out.commissions = p.commissions.map(serializeCommission);
   return out;
 }
 

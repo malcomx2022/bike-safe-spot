@@ -330,6 +330,29 @@ export const api = {
   payCommissions(ids: string[]) {
     return request<{ updated: number }>('/commissions/pay', { method: 'POST', body: { ids } });
   },
+  // ---- Payouts (batch reversements) ----
+  listPayouts(scope: 'owner' | 'admin' = 'owner', status?: string) {
+    const q = new URLSearchParams({ scope });
+    if (status) q.set('status', status);
+    return request<any[]>(`/payouts?${q.toString()}`);
+  },
+  getPayout(id: string) {
+    return request<any>(`/payouts/${id}`);
+  },
+  /** Admin: batch the due commissions into payout runs (optionally disburse now). */
+  runPayouts(input: { period_start?: string; period_end?: string; auto_process?: boolean } = {}) {
+    return request<{ created: number; payouts: any[] }>('/payouts/run', { method: 'POST', body: input });
+  },
+  processPayout(id: string) {
+    return request<any>(`/payouts/${id}/process`, { method: 'POST' });
+  },
+  retryPayout(id: string) {
+    return request<any>(`/payouts/${id}/retry`, { method: 'POST' });
+  },
+  cancelPayout(id: string) {
+    return request<any>(`/payouts/${id}/cancel`, { method: 'POST' });
+  },
+
   getCommissionSettings() {
     return request<any>('/commission-settings', { auth: false });
   },
