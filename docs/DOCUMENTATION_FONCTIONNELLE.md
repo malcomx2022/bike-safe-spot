@@ -53,6 +53,8 @@ par la plateforme (validé côté serveur).
 - **Check-out** des cyclistes, avec application automatique d'un **surcoût** en cas de
   dépassement d'horaire.
 - Consultation de ses **revenus** (commissions déduites) et de l'historique des paiements.
+- Configuration de son **compte de versement** (Stripe Connect) pour recevoir ses
+  reversements.
 
 ### 3.3 Admin
 - **Approbation / rejet** des nouvelles conciergeries (avec motif).
@@ -109,7 +111,9 @@ par la plateforme (validé côté serveur).
    (avec motif) si une commission n'est plus due entre-temps (remboursement).
 3. Un lot en échec peut être **relancé** ; un lot en attente ou en échec peut être
    **annulé**, ce qui libère ses commissions pour un futur regroupement.
-4. Le propriétaire consulte ses propres lots et leur statut.
+4. Le propriétaire consulte ses propres lots et leur statut. Il **configure son compte
+   de versement** (Stripe Connect) depuis sa page Revenus ; le versement échoue tant que
+   ce compte n'est pas prêt (en mode Stripe réel).
 5. **Exports comptables** : l'admin exporte les reversements et le grand-livre des
    commissions en **CSV** (ouvrable dans Excel), et télécharge un **bordereau PDF** par
    lot (détail des commissions et total à reverser). Le propriétaire peut télécharger le

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { recordLedger } from './ledger.js';
+import { getStripe } from './stripe.js';
+import { env } from './env.js';
 
 /** Human-readable batch reference, e.g. PO-3F2A9C1B. */
 function generateReference(): string {
@@ -70,11 +72,33 @@ export async function runPayouts(opts: RunOptions = {}): Promise<any[]> {
 }
 
 /**
- * Disburse a payout to the owner. This is the seam where a real transfer provider
- * (e.g. Stripe Connect transfers) would be called; in mock mode it always succeeds.
+ * Disburse a payout to the owner via Stripe Connect transfers. When Stripe is not
+ * configured the API runs in mock mode and this always succeeds (dev/tests). With
+ * Stripe configured, the owner must have onboarded a connected account
+ * (`profile.stripeAccountId`); otherwise the disbursement fails with a reason.
  */
-async function disburse(_payout: { id: string; amount: Prisma.Decimal }): Promise<{ ok: boolean; reason?: string }> {
-  return { ok: true };
+async function disburse(payout: { id: string; amount: number; ownerId: string; reference: string }): Promise<{ ok: boolean; reason?: string }> {
+  const stripe = getStripe();
+  if (!stripe) return { ok: true }; // mock mode — no real transfer
+
+  const profile = await prisma.profile.findUnique({
+    where: { id: payout.ownerId },
+    select: { stripeAccountId: true },
+  });
+  if (!profile?.stripeAccountId) {
+    return { ok: false, reason: "Le propriétaire n'a pas configuré son compte de versement Stripe" };
+  }
+  try {
+    await stripe.transfers.create({
+      amount: Math.round(payout.amount * 100),
+      currency: env.stripeCurrency,
+      destination: profile.stripeAccountId,
+      metadata: { payout_id: payout.id, reference: payout.reference },
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : 'Échec du transfert Stripe' };
+  }
 }
 
 /**
@@ -82,19 +106,22 @@ async function disburse(_payout: { id: string; amount: Prisma.Decimal }): Promis
  * Re-validates that every attached commission is still `pending` before paying —
  * if one was refunded after batching, the payout fails with a reason and can be
  * cancelled/rebuilt. On success the payout and its commissions become `paid`.
+ *
+ * The Stripe transfer happens BETWEEN two short transactions (like the refund flow)
+ * so a network call never holds a DB transaction open.
  */
 export async function processPayout(id: string): Promise<any> {
-  return prisma.$transaction(async (tx) => {
+  // Phase 1 — validate under a transaction; fail fast on stale commissions.
+  const prep = await prisma.$transaction(async (tx) => {
     const payout = await tx.payout.findUnique({ where: { id }, include: { commissions: true } });
-    if (!payout) return { notFound: true };
+    if (!payout) return { notFound: true as const };
     if (!['pending', 'failed'].includes(payout.status)) {
-      return { invalid: true, status: payout.status };
+      return { invalid: true as const, status: payout.status };
     }
-
     const attempts = payout.attempts + 1;
     const stale = payout.commissions.filter((c) => c.status !== 'pending');
     if (stale.length > 0) {
-      return tx.payout.update({
+      const failed = await tx.payout.update({
         where: { id },
         data: {
           status: 'failed',
@@ -103,41 +130,47 @@ export async function processPayout(id: string): Promise<any> {
         },
         include: { commissions: true },
       });
+      return { done: failed };
     }
+    return { proceed: true as const, attempts, amount: Number(payout.amount), ownerId: payout.ownerId, reference: payout.reference };
+  });
 
-    const result = await disburse({ id: payout.id, amount: payout.amount });
+  if ('notFound' in prep || 'invalid' in prep) return prep;
+  if ('done' in prep) return prep.done;
+
+  // Phase 2 — the actual transfer (outside any transaction).
+  const result = await disburse({ id, amount: prep.amount, ownerId: prep.ownerId, reference: prep.reference });
+
+  // Phase 3 — finalize.
+  return prisma.$transaction(async (tx) => {
     if (!result.ok) {
       return tx.payout.update({
         where: { id },
-        data: { status: 'failed', attempts, failureReason: result.reason ?? 'Échec du versement' },
+        data: { status: 'failed', attempts: prep.attempts, failureReason: result.reason ?? 'Échec du versement' },
         include: { commissions: true },
       });
     }
-
     const now = new Date();
-    await tx.commission.updateMany({
-      where: { payoutId: id },
-      data: { status: 'paid', paidAt: now },
-    });
+    await tx.commission.updateMany({ where: { payoutId: id }, data: { status: 'paid', paidAt: now } });
     // Ledger: move the amount from owner payable to owner paid.
     await recordLedger(
       tx,
       {
         entryType: 'payout',
         occurredAt: now,
-        reference: payout.reference,
+        reference: prep.reference,
         description: 'Versement propriétaire',
-        ownerId: payout.ownerId,
-        payoutId: payout.id,
+        ownerId: prep.ownerId,
+        payoutId: id,
       },
       [
-        { account: 'owner_payable', amount: -Number(payout.amount) },
-        { account: 'owner_paid', amount: Number(payout.amount) },
+        { account: 'owner_payable', amount: -prep.amount },
+        { account: 'owner_paid', amount: prep.amount },
       ],
     );
     return tx.payout.update({
       where: { id },
-      data: { status: 'paid', attempts, failureReason: null, processedAt: now },
+      data: { status: 'paid', attempts: prep.attempts, failureReason: null, processedAt: now },
       include: { commissions: true },
     });
   });

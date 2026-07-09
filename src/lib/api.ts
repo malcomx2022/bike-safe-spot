@@ -422,6 +422,15 @@ export const api = {
     return request<any>(`/disputes/${id}/reject`, { method: 'POST', body: { resolution } });
   },
 
+  // ---- Payout account (Stripe Connect onboarding, owner) ----
+  payoutConnectStatus() {
+    return request<{ mock: boolean; configured: boolean; payouts_enabled: boolean }>('/payouts/connect/status');
+  },
+  /** Start/continue onboarding. Returns an onboarding `url` (real Stripe) or `{ mock, configured }`. */
+  payoutConnect() {
+    return request<{ mock: boolean; configured?: boolean; url?: string }>('/payouts/connect', { method: 'POST' });
+  },
+
   getCommissionSettings() {
     return request<any>('/commission-settings', { auth: false });
   },

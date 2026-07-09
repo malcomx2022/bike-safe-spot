@@ -10,6 +10,8 @@ import { runPayouts, processPayout, cancelPayout } from '../payouts.js';
 import { toCsv } from '../csv.js';
 import { generatePayoutBordereauPdf, type BordereauData } from '../pdf.js';
 import { env } from '../env.js';
+import { getStripe } from '../stripe.js';
+import { randomUUID } from 'node:crypto';
 
 const router = Router();
 
@@ -38,6 +40,67 @@ router.get(
       orderBy: { createdAt: 'desc' },
     });
     res.json(payouts.map(serializePayout));
+  }),
+);
+
+// GET /api/payouts/connect/status — owner: is their Stripe Connect payout account ready?
+router.get(
+  '/connect/status',
+  authenticate,
+  requireRole('owner', 'admin'),
+  asyncHandler(async (req, res) => {
+    const profile = await prisma.profile.findUnique({
+      where: { id: req.user!.id },
+      select: { stripeAccountId: true },
+    });
+    const stripe = getStripe();
+    if (!stripe) {
+      // Mock mode: "configured" once the owner has run onboarding (sets a mock id).
+      const configured = Boolean(profile?.stripeAccountId);
+      return res.json({ mock: true, configured, payouts_enabled: configured });
+    }
+    if (!profile?.stripeAccountId) {
+      return res.json({ mock: false, configured: false, payouts_enabled: false });
+    }
+    const account = await stripe.accounts.retrieve(profile.stripeAccountId);
+    res.json({ mock: false, configured: true, payouts_enabled: Boolean(account.payouts_enabled) });
+  }),
+);
+
+// POST /api/payouts/connect — owner: start/continue Stripe Connect onboarding.
+router.post(
+  '/connect',
+  authenticate,
+  requireRole('owner', 'admin'),
+  asyncHandler(async (req, res) => {
+    const stripe = getStripe();
+    const profile = await prisma.profile.findUnique({
+      where: { id: req.user!.id },
+      select: { stripeAccountId: true },
+    });
+    if (!stripe) {
+      // Mock mode: mark the account configured immediately so the flow is demoable.
+      if (!profile?.stripeAccountId) {
+        await prisma.profile.update({
+          where: { id: req.user!.id },
+          data: { stripeAccountId: `acct_mock_${randomUUID().slice(0, 8)}` },
+        });
+      }
+      return res.json({ mock: true, configured: true });
+    }
+    let accountId = profile?.stripeAccountId;
+    if (!accountId) {
+      const account = await stripe.accounts.create({ type: 'express', metadata: { owner_id: req.user!.id } });
+      accountId = account.id;
+      await prisma.profile.update({ where: { id: req.user!.id }, data: { stripeAccountId: accountId } });
+    }
+    const link = await stripe.accountLinks.create({
+      account: accountId,
+      refresh_url: `${env.appUrl}/owner/commissions?connect=refresh`,
+      return_url: `${env.appUrl}/owner/commissions?connect=done`,
+      type: 'account_onboarding',
+    });
+    res.json({ mock: false, url: link.url });
   }),
 );
 

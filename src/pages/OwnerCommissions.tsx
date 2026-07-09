@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Loader2, DollarSign, Clock, CheckCircle } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import PayoutAccountCard from '@/components/PayoutAccountCard';
 
 export default function OwnerCommissions() {
   const { user, userRole, loading: authLoading } = useAuth();
@@ -56,6 +57,10 @@ export default function OwnerCommissions() {
         <div className="mb-8">
           <h1 className="text-4xl font-bold mb-2">Mes Revenus</h1>
           <p className="text-muted-foreground">Suivez vos paiements et commissions</p>
+        </div>
+
+        <div className="mb-8">
+          <PayoutAccountCard />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
