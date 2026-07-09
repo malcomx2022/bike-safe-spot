@@ -83,7 +83,7 @@ export default function Payments() {
   };
 
   const pending = items.filter((r) => r.payment_status === "pending" && r.status !== "cancelled");
-  const paid = items.filter((r) => r.payment_status === "paid");
+  const settled = items.filter((r) => r.payment_status === "paid" || r.payment_status === "refunded");
 
   return (
     <div className="min-h-screen bg-background">
@@ -128,25 +128,34 @@ export default function Payments() {
 
         <section>
           <h2 className="text-xl font-semibold mb-3 flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-bike-green" /> Historique ({paid.length})
+            <CheckCircle2 className="w-5 h-5 text-bike-green" /> Historique ({settled.length})
           </h2>
           <div className="grid gap-4">
-            {paid.map((r) => (
-              <Card key={r.id}>
-                <CardContent className="p-5 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="font-semibold">{r.concierge_services?.name || "Conciergerie"}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {format(new Date(r.start_date), "dd MMM yyyy", { locale: fr })}
-                    </p>
-                    <Badge className="mt-1 bg-bike-green">Payé — {r.total_amount} €</Badge>
-                  </div>
-                  <Button variant="outline" onClick={() => navigate(`/receipt/${r.id}`)}>
-                    <Receipt className="w-4 h-4 mr-2" /> Reçu
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
+            {settled.map((r) => {
+              const refunded = r.payment_status === "refunded";
+              return (
+                <Card key={r.id}>
+                  <CardContent className="p-5 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="font-semibold">{r.concierge_services?.name || "Conciergerie"}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {format(new Date(r.start_date), "dd MMM yyyy", { locale: fr })}
+                      </p>
+                      {refunded ? (
+                        <Badge variant="destructive" className="mt-1">Remboursé — {r.total_amount} €</Badge>
+                      ) : (
+                        <Badge className="mt-1 bg-bike-green">Payé — {r.total_amount} €</Badge>
+                      )}
+                    </div>
+                    {!refunded && (
+                      <Button variant="outline" onClick={() => navigate(`/receipt/${r.id}`)}>
+                        <Receipt className="w-4 h-4 mr-2" /> Reçu
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         </section>
       </div>

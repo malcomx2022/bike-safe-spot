@@ -3,11 +3,13 @@ import type { Request, Response } from 'express';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
+import { requireRole } from '../middleware/authorize.js';
 import { env, stripeEnabled } from '../env.js';
 import { getStripe } from '../stripe.js';
 import { serializeReservation } from '../serializers.js';
 import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
+import { emitAvailabilityChanged } from '../events.js';
 
 const router = Router();
 
@@ -75,8 +77,10 @@ async function settleReservation(reservationId: string) {
   const alreadyPaid = reservation.paymentStatus === 'paid';
   const settings = await prisma.commissionSetting.findFirst({ where: { isActive: true } });
   const rate = settings ? Number(settings.commissionRate) : env.defaultCommissionRate;
+  const fixedFee = settings ? Number(settings.fixedFee) : 0;
   const total = Number(reservation.totalAmount);
-  const commissionAmount = Math.round(total * rate * 100) / 100;
+  // Commission = rate × total + fixed fee, capped at the total so payout stays ≥ 0.
+  const commissionAmount = Math.min(total, Math.round((total * rate + fixedFee) * 100) / 100);
   const ownerPayout = Math.round((total - commissionAmount) * 100) / 100;
 
   const result = await prisma.$transaction(async (tx) => {
@@ -96,6 +100,7 @@ async function settleReservation(reservationId: string) {
           platformAmount: commissionAmount,
           ownerPayoutAmount: ownerPayout,
           commissionRate: rate,
+          fixedFee,
           status: 'pending',
         },
       });
@@ -213,6 +218,66 @@ router.post(
     }
     const settled = await settleReservation(reservation.id);
     res.json(serializeReservation(settled));
+  }),
+);
+
+// POST /api/payments/:reservationId/refund — admin refunds a paid reservation.
+router.post(
+  '/:reservationId/refund',
+  authenticate,
+  requireRole('admin'),
+  asyncHandler(async (req, res) => {
+    const reservation = await prisma.reservation.findUnique({
+      where: { id: req.params.reservationId },
+      include: { concierge: true, commission: true, cyclist: { include: { profile: true } } },
+    });
+    if (!reservation) throw new ApiError(404, 'Réservation introuvable');
+    if (reservation.paymentStatus !== 'paid') {
+      throw new ApiError(400, 'Seules les réservations payées peuvent être remboursées');
+    }
+
+    // Issue the Stripe refund first (if configured); only mutate our state if it succeeds.
+    const stripe = getStripe();
+    if (stripe && reservation.paymentIntentId) {
+      try {
+        await stripe.refunds.create({ payment_intent: reservation.paymentIntentId });
+      } catch {
+        throw new ApiError(502, 'Le remboursement Stripe a échoué');
+      }
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const r = await tx.reservation.update({
+        where: { id: reservation.id },
+        data: { paymentStatus: 'refunded', status: 'cancelled' },
+        include: reservationInclude,
+      });
+      if (reservation.commission && reservation.commission.status !== 'refunded') {
+        // Reverse the commission so it is excluded from owner payouts.
+        await tx.commission.update({ where: { id: reservation.commission.id }, data: { status: 'refunded' } });
+      }
+      return r;
+    });
+
+    emitAvailabilityChanged(reservation.conciergeId);
+
+    // Best-effort refund notification.
+    const email = reservation.cyclist?.profile?.email ?? reservation.cyclist?.email;
+    if (email) {
+      const amount = new Intl.NumberFormat('fr-FR', {
+        style: 'currency',
+        currency: env.stripeCurrency.toUpperCase(),
+      }).format(Number(reservation.totalAmount));
+      await sendEmail({
+        to: email,
+        subject: 'Remboursement de votre réservation BikeConciergerie',
+        html: `<div style="font-family:Arial,sans-serif"><h2 style="color:#16a34a">BikeConciergerie</h2>
+          <p>Votre réservation a été annulée et remboursée pour un montant de <strong>${amount}</strong>.</p>
+          <p style="color:#6b7280;font-size:12px">Le remboursement peut prendre quelques jours à apparaître selon votre banque.</p></div>`,
+      });
+    }
+
+    res.json(serializeReservation(updated));
   }),
 );
 

@@ -81,11 +81,11 @@ validated_by, created_at, updated_at`
 
 **commissions** — grand-livre des commissions (1-1 avec reservation)
 `id, reservation_id (unique), owner_id, commission_amount, platform_amount,
-owner_payout_amount, commission_rate, status (pending|paid), paid_at, created_at,
-updated_at`
+owner_payout_amount, commission_rate, fixed_fee, status (pending|paid|refunded),
+paid_at, created_at, updated_at`
 
-**commission_settings** — configuration du taux
-`id, commission_rate (0..1), description, is_active, created_at, updated_at`
+**commission_settings** — versions du barème de commission (une seule `is_active`)
+`id, commission_rate (0..1), fixed_fee, description, is_active, created_at, updated_at`
 
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
@@ -181,6 +181,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/payments/:reservationId/intent` | cycliste(own)/admin | Crée/réutilise un PaymentIntent Stripe (`{ mock:true }` si Stripe désactivé) |
 | POST | `/payments/:reservationId/confirm` | cycliste(own)/admin | Vérifie le paiement (Stripe ou mock) et règle la réservation + commission |
 | POST | `/payments/:reservationId/pay` | cycliste(own)/admin | Règlement direct (mode mock uniquement) |
+| POST | `/payments/:reservationId/refund` | admin | Remboursement (refund Stripe si configuré) |
 | GET | `/payments/:reservationId/receipt` | cycliste(own)/admin | Reçu PDF (réservation payée) |
 | POST | `/payments/webhook` | signature Stripe | Webhook `payment_intent.succeeded` → règle la réservation (idempotent) |
 
@@ -213,8 +214,9 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/commissions?scope=owner\|admin` | owner/admin | Liste |
 | POST | `/commissions/:id/pay` | admin | Marque payée |
 | POST | `/commissions/pay` | admin | Paiement groupé (`ids[]`) |
-| GET | `/commission-settings` | public | Taux actif |
-| PATCH | `/commission-settings/:id` | admin | MAJ taux |
+| GET | `/commission-settings` | public | Version active (taux + frais fixe) |
+| GET | `/commission-settings/history` | admin | Historique des versions |
+| POST | `/commission-settings` | admin | Crée une nouvelle version active (versioning) |
 
 ### Admin
 | Méthode | Route | Auth | Description |
@@ -227,8 +229,13 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 
 - **Prix réservation** (`reservations.ts`) : `heures = ceil((fin−début)/1h)` ; si
   `heures ≥ 24` → `ceil(heures/24) × daily_rate`, sinon `heures × hourly_rate`.
-- **Commission** (`payments.ts`) : au paiement, `commission = round(total × taux)`,
-  `owner_payout = total − commission`, taux issu de `commission_settings` actif.
+- **Commission** (`payments.ts`) : au paiement, `commission = min(total, round(total ×
+  taux + frais_fixe))`, `owner_payout = total − commission` ; taux et frais issus de la
+  version `commission_settings` active, et stockés sur la ligne `commissions`.
+- **Remboursement** (`payments.ts`) : un admin appelle `/refund` ; si Stripe est
+  configuré, un refund est émis avant toute mutation ; la réservation passe
+  `payment_status = refunded` / `status = cancelled`, la commission passe `refunded`
+  (exclue des reversements) et le créneau est libéré.
 - **Surcoût check-out** (`validation.ts`) : si `now > end_date`,
   `heures_dépassement = ceil((now−end)/1h)`, `surcoût = heures × hourly_rate`, ajouté
   à `total_amount`, statut → `completed`.

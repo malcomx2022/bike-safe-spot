@@ -78,10 +78,10 @@ downloadable at `GET /payments/:reservationId/receipt`.
 | Profiles | `GET /api/profiles/:id`, `PATCH /api/profiles/me` |
 | Concierges | `GET /api/concierges` (public), `/mine`, `/admin`, `GET/:id`, `POST /`, `PATCH/:id`, `DELETE/:id`, `POST /:id/approve`, `/:id/reject`, `PATCH /:id/capacity`, `GET /:id/availability`, `GET /:id/availability/stream` (SSE), `GET/POST/DELETE /:id/blocks` |
 | Reservations | `GET /api/reservations?scope=`, `GET/:id`, `POST /`, `POST /:id/cancel` |
-| Payments | `POST /api/payments/:reservationId/intent`, `/confirm`, `/pay` (mock), `POST /api/payments/webhook` |
+| Payments | `POST /api/payments/:reservationId/intent`, `/confirm`, `/pay` (mock), `/refund` (admin), `GET /:id/receipt`, `POST /api/payments/webhook` |
 | Validation | `GET /api/validation/reservation/:id`, `POST /check-in/pin`, `/check-in/qr`, `/check-out` |
 | Reviews | `GET /api/reviews`, `/stats`, `/can-review/:id`, `POST /`, `PATCH/:id`, `DELETE/:id` |
-| Commissions | `GET /api/commissions?scope=`, `POST /:id/pay`, `POST /pay`, `GET/PATCH /api/commission-settings` |
+| Commissions | `GET /api/commissions?scope=`, `POST /:id/pay`, `POST /pay`, `GET /api/commission-settings`, `GET /commission-settings/history`, `POST /commission-settings` (new version) |
 | Admin | `GET /api/admin/stats`, `/users`, `PATCH /users/:id/role` |
 
 ## Security notes (fixes carried over from the review)

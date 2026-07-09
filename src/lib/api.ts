@@ -300,11 +300,16 @@ export const api = {
   getCommissionSettings() {
     return request<any>('/commission-settings', { auth: false });
   },
-  updateCommissionSettings(id: string, commission_rate: number, description?: string | null) {
-    return request<any>(`/commission-settings/${id}`, {
-      method: 'PATCH',
-      body: { commission_rate, description },
-    });
+  /** Create a NEW active commission version (rate + fixed fee); history is preserved. */
+  createCommissionSettings(input: { commission_rate: number; fixed_fee: number; description?: string | null }) {
+    return request<any>('/commission-settings', { method: 'POST', body: input });
+  },
+  commissionSettingsHistory() {
+    return request<any[]>('/commission-settings/history');
+  },
+  /** Admin: refund a paid reservation (Stripe refund if configured). */
+  refundReservation(reservationId: string) {
+    return request<any>(`/payments/${reservationId}/refund`, { method: 'POST' });
   },
 
   // ---- Admin ----

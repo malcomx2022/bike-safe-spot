@@ -49,8 +49,11 @@ par la plateforme (validé côté serveur).
 - **Tableau de bord** : nombre d'utilisateurs, de conciergeries, réservations, volume
   payé, commissions.
 - **Gestion des utilisateurs** et de leurs rôles.
-- Configuration du **taux de commission**.
+- Configuration du **barème de commission** : taux (%) + **frais fixe** par réservation ;
+  chaque modification crée une **nouvelle version** (l'historique des taux est conservé).
 - **Reversements** aux propriétaires : marquage payé unitaire ou groupé, historique.
+- **Remboursements** : rembourser une réservation payée (refund Stripe si configuré) ;
+  la commission associée est annulée.
 
 ## 4. Parcours utilisateur (workflows)
 
@@ -89,8 +92,9 @@ par la plateforme (validé côté serveur).
 
 - **Tarification** : facturation horaire ; au-delà de 24 h, bascule sur le tarif
   journalier. Le montant est toujours calculé côté serveur.
-- **Commission** : pourcentage configurable (défaut 15 %) prélevé sur le montant payé ;
-  le solde est dû au propriétaire.
+- **Commission** : `taux × montant + frais fixe` (taux et frais configurables, versionnés),
+  prélevée sur le montant payé ; le solde est dû au propriétaire. Chaque commission
+  conserve le barème appliqué au moment du paiement.
 - **Surcoût de dépassement** : chaque heure entamée au-delà de l'heure de fin est
   facturée au tarif horaire de la conciergerie.
 - **Capacité / anti-surbooking** : une réservation est refusée si toutes les places
@@ -107,11 +111,13 @@ par la plateforme (validé côté serveur).
 **Réservation** : `pending` → `confirmed` (paiement) → `in_progress` (check-in) →
 `completed` (check-out). `cancelled` possible depuis `pending`.
 
-**Paiement** : `pending` → `paid`. (`refunded` prévu, non implémenté.)
+**Paiement** : `pending` → `paid` → `refunded` (remboursement par l'admin, qui annule
+aussi la réservation).
 
 **Conciergerie (approbation)** : `pending` → `approved` ou `rejected`.
 
-**Commission** : `pending` → `paid` (au reversement).
+**Commission** : `pending` → `paid` (au reversement), ou `refunded` (si la réservation
+est remboursée — la commission est alors exclue des reversements).
 
 ## 7. Écrans / pages
 

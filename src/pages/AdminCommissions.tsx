@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useCommissions } from '@/hooks/useCommissions';
 import { Navigate } from 'react-router-dom';
@@ -14,8 +14,15 @@ import { fr } from 'date-fns/locale';
 
 export default function AdminCommissions() {
   const { user, userRole, loading: authLoading } = useAuth();
-  const { commissions, settings, loading, updateSettings, markAsPaid } = useCommissions('admin');
+  const { commissions, settings, history, loading, updateSettings, markAsPaid, refund, loadHistory } =
+    useCommissions('admin');
   const [newRate, setNewRate] = useState('');
+  const [newFee, setNewFee] = useState('');
+
+  useEffect(() => {
+    if (user && userRole === 'admin') loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, userRole]);
 
   if (authLoading || loading) {
     return (
@@ -31,9 +38,11 @@ export default function AdminCommissions() {
 
   const handleUpdateRate = async () => {
     const rate = parseFloat(newRate) / 100;
-    if (rate >= 0 && rate <= 1) {
-      await updateSettings(rate);
+    const fee = newFee ? parseFloat(newFee) : (settings?.fixed_fee ?? 0);
+    if (rate >= 0 && rate <= 1 && fee >= 0) {
+      await updateSettings(rate, fee);
       setNewRate('');
+      setNewFee('');
     }
   };
 
@@ -52,8 +61,9 @@ export default function AdminCommissions() {
       pending: 'En attente',
       paid: 'Payé',
       cancelled: 'Annulé',
+      refunded: 'Remboursé',
     };
-
+    if (status === 'refunded') return <Badge variant="destructive">Remboursé</Badge>;
     return <Badge variant={variants[status] || 'default'}>{labels[status] || status}</Badge>;
   };
 
@@ -102,13 +112,14 @@ export default function AdminCommissions() {
           <CardHeader>
             <CardTitle>Paramètres de Commission</CardTitle>
             <CardDescription>
-              Taux actuel: {settings ? (settings.commission_rate * 100).toFixed(1) : '15'}%
+              Taux actuel : {settings ? (settings.commission_rate * 100).toFixed(1) : '15'}% + frais fixe{' '}
+              {settings ? Number(settings.fixed_fee).toFixed(2) : '0.00'} € par réservation
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex gap-4 items-end">
-              <div className="flex-1">
-                <Label htmlFor="rate">Nouveau taux de commission (%)</Label>
+            <div className="flex flex-wrap gap-4 items-end">
+              <div className="flex-1 min-w-[140px]">
+                <Label htmlFor="rate">Nouveau taux (%)</Label>
                 <Input
                   id="rate"
                   type="number"
@@ -117,13 +128,42 @@ export default function AdminCommissions() {
                   step="0.1"
                   value={newRate}
                   onChange={(e) => setNewRate(e.target.value)}
-                  placeholder="Ex: 15"
+                  placeholder={settings ? (settings.commission_rate * 100).toFixed(1) : 'Ex: 15'}
                 />
               </div>
-              <Button onClick={handleUpdateRate} disabled={!newRate}>
-                Mettre à jour
+              <div className="flex-1 min-w-[140px]">
+                <Label htmlFor="fee">Frais fixe (€)</Label>
+                <Input
+                  id="fee"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={newFee}
+                  onChange={(e) => setNewFee(e.target.value)}
+                  placeholder={settings ? Number(settings.fixed_fee).toFixed(2) : 'Ex: 0.50'}
+                />
+              </div>
+              <Button onClick={handleUpdateRate} disabled={!newRate && !newFee}>
+                Nouvelle version
               </Button>
             </div>
+            {history.length > 1 && (
+              <div className="mt-6">
+                <p className="text-sm font-medium mb-2">Historique des taux</p>
+                <ul className="space-y-1 text-sm text-muted-foreground">
+                  {history.map((h) => (
+                    <li key={h.id} className="flex items-center gap-2">
+                      {h.is_active && <Badge variant="default" className="h-5">actif</Badge>}
+                      <span>
+                        {(h.commission_rate * 100).toFixed(1)}% + {Number(h.fixed_fee).toFixed(2)} €
+                        {h.created_at ? ` — ${format(new Date(h.created_at), 'dd MMM yyyy', { locale: fr })}` : ''}
+                        {h.description ? ` (${h.description})` : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -163,14 +203,14 @@ export default function AdminCommissions() {
                       </div>
                     </div>
                     {commission.status === 'pending' && (
-                      <Button 
-                        onClick={() => markAsPaid(commission.id)}
-                        className="mt-4"
-                        variant="outline"
-                        size="sm"
-                      >
-                        Marquer comme payé
-                      </Button>
+                      <div className="mt-4 flex gap-2">
+                        <Button onClick={() => markAsPaid(commission.id)} variant="outline" size="sm">
+                          Marquer comme payé
+                        </Button>
+                        <Button onClick={() => refund(commission.reservation_id)} variant="ghost" size="sm">
+                          Rembourser
+                        </Button>
+                      </div>
                     )}
                   </div>
                 ))}

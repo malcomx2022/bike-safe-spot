@@ -15,7 +15,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | Phase | Thème | État | Priorité |
 |-------|-------|------|----------|
 | P0 | Migration PostgreSQL + sécurité | ✅ Fait | — |
-| P1 | Paiement Stripe + reçus + emails | 🟢 Stripe + reçus PDF + emails faits | 🔴 P0 |
+| P1 | Paiement Stripe + reçus + emails + remboursements | ✅ Terminé | 🔴 P0 |
 | P2 | Capacité temps réel + anti-surbooking | ✅ Anti-surbooking + SSE + blocage de créneaux | Haute |
 | P3 | Découverte : géoloc, recherche, filtres | ⏳ | Haute |
 | P4 | Uploads photos, plans tarifaires, annulation | ⏳ | Moyenne |
@@ -36,7 +36,7 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 
 ---
 
-## P1 — Paiement, reçus & emails 🟡 (Stripe fait)
+## P1 — Paiement, reçus, emails & remboursements ✅
 
 | Tâche | Détail | État |
 |-------|--------|------|
@@ -46,13 +46,14 @@ suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`
 | Mode mock de repli | Sans clé Stripe : paiement simulé, app pleinement utilisable en local | ✅ |
 | Reçus PDF | Génération serveur (pdfkit), route `GET /payments/:id/receipt`, bouton de téléchargement | ✅ |
 | Emails transactionnels | Confirmation + reçu PDF joint, à la validation du paiement (Resend, repli log) | ✅ |
-| Frais fixes + versioning commission | En plus du taux %, historiser les taux | ⏳ |
-| Remboursements | `payment_status = refunded` + flux Stripe refund | ⏳ |
+| Frais fixes + versioning commission | `commission = taux × total + frais fixe` ; chaque changement crée une **nouvelle version active** (`POST /commission-settings`, historique `/history`) ; chaque commission stocke le taux + les frais appliqués | ✅ |
+| Remboursements | `POST /payments/:id/refund` (admin) : refund Stripe si configuré, `payment_status=refunded`, commission `refunded` (exclue des reversements), créneau libéré, email de notification | ✅ |
 
-Implémentation : `server/src/routes/payments.ts`, `server/src/stripe.ts`,
-`server/src/pdf.ts`, `server/src/email.ts`, `src/components/StripePaymentDialog.tsx`,
-`src/pages/Payments.tsx`, `src/pages/Receipt.tsx`. Configurer les clés via
-`STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND_API_KEY` (voir `server/.env.example`).
+Implémentation : `server/src/routes/payments.ts` (refund), `server/src/routes/settings.ts`
+(versioning), `server/src/stripe.ts`, `server/src/pdf.ts`, `server/src/email.ts`,
+`src/pages/AdminCommissions.tsx`, `src/pages/Payments.tsx`, `src/pages/Receipt.tsx`.
+Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND_API_KEY`
+(voir `server/.env.example`).
 
 ---
 
