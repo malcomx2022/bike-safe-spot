@@ -7,12 +7,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ArrowLeft, Printer, Download } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
+import type { ReservationDTO } from '@/lib/apiTypes';
 
 export default function Receipt() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<ReservationDTO | null>(null);
   const [downloading, setDownloading] = useState(false);
 
   const handleDownloadPdf = async () => {
@@ -28,7 +29,7 @@ export default function Receipt() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-    } catch (e: any) {
+    } catch (e) {
       toast({ variant: "destructive", title: "Erreur", description: e.message });
     } finally {
       setDownloading(false);

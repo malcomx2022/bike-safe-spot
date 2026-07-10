@@ -34,13 +34,14 @@ export default function OwnerConcierges() {
     if (user && userRole === 'owner') {
       fetchOwnerConcierges();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, userRole]);
 
   const fetchOwnerConcierges = async () => {
     try {
       const data = await api.listMyConcierges();
       setConcierges(data || []);
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Erreur",
@@ -61,7 +62,7 @@ export default function OwnerConcierges() {
       });
 
       fetchOwnerConcierges();
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Erreur",

@@ -33,6 +33,7 @@ export default function AdminPayouts() {
     } else if (!loading) {
       setLoadingDetails(false);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commissions, loading]);
 
   const fetchCommissionDetails = async () => {

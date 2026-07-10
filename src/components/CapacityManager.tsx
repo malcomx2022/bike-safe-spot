@@ -71,7 +71,7 @@ export default function CapacityManager({
       });
 
       onUpdate?.();
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Erreur",

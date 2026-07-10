@@ -31,13 +31,14 @@ export function useConcierges() {
 
   useEffect(() => {
     fetchConcierges();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchConcierges = async () => {
     try {
       const data = await api.listConcierges();
       setConcierges(data as Concierge[]);
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Erreur',

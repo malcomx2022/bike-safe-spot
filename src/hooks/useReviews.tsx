@@ -45,7 +45,7 @@ export function useReviews(conciergeId?: string) {
     try {
       const data = await api.listReviews(conciergeId);
       setReviews(data as Review[]);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error fetching reviews:', error);
     } finally {
       setLoading(false);
@@ -58,7 +58,7 @@ export function useReviews(conciergeId?: string) {
       const stats = await api.reviewStats(conciergeId);
       setAverageRating(Number(stats.average) || 0);
       setTotalReviews(Number(stats.count) || 0);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error fetching rating stats:', error);
     }
   };
@@ -77,7 +77,7 @@ export function useReviews(conciergeId?: string) {
       toast({ title: 'Succès', description: 'Votre avis a été publié' });
       await fetchReviews();
       await fetchRatingStats();
-    } catch (error: any) {
+    } catch (error) {
       if (error instanceof z.ZodError) {
         toast({ variant: 'destructive', title: 'Données invalides', description: error.errors[0].message });
       } else {
@@ -98,7 +98,7 @@ export function useReviews(conciergeId?: string) {
       toast({ title: 'Succès', description: 'Votre avis a été mis à jour' });
       await fetchReviews();
       await fetchRatingStats();
-    } catch (error: any) {
+    } catch (error) {
       if (error instanceof z.ZodError) {
         toast({ variant: 'destructive', title: 'Données invalides', description: error.errors[0].message });
       } else {
@@ -114,7 +114,7 @@ export function useReviews(conciergeId?: string) {
       toast({ title: 'Succès', description: 'Votre avis a été supprimé' });
       await fetchReviews();
       await fetchRatingStats();
-    } catch (error: any) {
+    } catch (error) {
       toast({ variant: 'destructive', title: 'Erreur', description: "Impossible de supprimer l'avis" });
       throw error;
     }

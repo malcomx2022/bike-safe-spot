@@ -56,6 +56,7 @@ export default function OwnerConciergeDetail() {
     if (id && user) {
       fetchConciergeAndReservations();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, user]);
 
   const fetchConciergeAndReservations = async () => {
@@ -69,15 +70,15 @@ export default function OwnerConciergeDetail() {
 
       // Enrich with cyclist info from nested profiles
       const enrichedReservations = (reservationsData || [])
-        .filter((reservation: any) => reservation.concierge_id === id)
-        .map((reservation: any) => ({
+        .filter((reservation) => reservation.concierge_id === id)
+        .map((reservation) => ({
           ...reservation,
           cyclist_email: reservation.profiles?.email || '',
           cyclist_name: reservation.profiles?.full_name || 'Cycliste',
         }));
 
       setReservations(enrichedReservations);
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Erreur",

@@ -33,7 +33,7 @@ export function useGeocode(query: string): GeoResult[] {
         if (!res.ok) return;
         const data = await res.json();
         setResults(
-          (data.features ?? []).map((f: any) => ({
+          (data.features ?? []).map((f: { id: string; place_name: string; center: [number, number] }) => ({
             id: f.id,
             name: f.place_name,
             lng: f.center[0],

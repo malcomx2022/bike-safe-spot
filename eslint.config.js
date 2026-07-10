@@ -34,6 +34,15 @@ export default tseslint.config(
     },
   },
   {
+    // shadcn/ui generated components colocate a component with its variant helpers
+    // (e.g. buttonVariants), and hooks colocate a provider with its hook. Both are
+    // intentional patterns that trip react-refresh's single-export rule.
+    files: ["src/components/ui/**/*.{ts,tsx}", "src/hooks/**/*.{ts,tsx}"],
+    rules: {
+      "react-refresh/only-export-components": "off",
+    },
+  },
+  {
     // Node-run files: tests and build config (not browser code).
     files: ["e2e/**/*.ts", "**/*.config.ts", "playwright.config.ts"],
     languageOptions: {

@@ -35,7 +35,7 @@ export default function OwnerCommissions() {
     .reduce((sum, c) => sum + Number(c.owner_payout_amount), 0);
 
   const getStatusBadge = (status: string) => {
-    const variants: { [key: string]: any } = {
+    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
       pending: 'default',
       paid: 'default',
       cancelled: 'destructive',

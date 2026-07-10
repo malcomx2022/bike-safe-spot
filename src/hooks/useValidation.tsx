@@ -29,7 +29,7 @@ export function useValidation() {
         description: 'Le cycliste peut maintenant accéder à la conciergerie',
       });
       return code;
-    } catch (error: any) {
+    } catch (error) {
       if (error instanceof z.ZodError) {
         toast({ variant: 'destructive', title: 'Code invalide', description: error.errors[0].message });
       } else {
@@ -56,7 +56,7 @@ export function useValidation() {
         description: 'Le cycliste peut maintenant accéder à la conciergerie',
       });
       return code;
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Code invalide',
@@ -85,7 +85,7 @@ export function useValidation() {
             : 'La réservation est maintenant terminée',
       });
       return result;
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Erreur',

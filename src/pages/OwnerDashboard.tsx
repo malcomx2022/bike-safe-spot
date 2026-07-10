@@ -18,9 +18,9 @@ export default function OwnerDashboard() {
       const concierges = await api.listMyConcierges();
       if (concierges.length === 0) { setStats((s) => ({ ...s, concierges: 0 })); return; }
       const res = await api.listReservations({ scope: "owner" });
-      const paid = res.filter((r: any) => r.payment_status === "paid");
-      const revenue = paid.reduce((s: number, r: any) => s + Number(r.total_amount || 0) * 0.85, 0);
-      const pending = res.filter((r: any) => r.status === "pending").length;
+      const paid = res.filter((r) => r.payment_status === "paid");
+      const revenue = paid.reduce((s, r) => s + Number(r.total_amount || 0) * 0.85, 0);
+      const pending = res.filter((r) => r.status === "pending").length;
       setStats({ concierges: concierges.length, reservations: res.length, revenue, pending });
     })();
   }, [user]);
