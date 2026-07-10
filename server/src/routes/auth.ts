@@ -22,6 +22,8 @@ import {
   verifyEmailVerificationToken,
   consumeEmailVerificationTokens,
 } from '../auth/emailVerification.js';
+import { generateTotpSecret, totpKeyUri, verifyTotp, generateRecoveryCodes } from '../auth/totp.js';
+import { storeRecoveryCodes, verifyMfaCode } from '../auth/mfa.js';
 import { primaryRole } from '../auth/roles.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
@@ -58,6 +60,8 @@ const signupSchema = z.object({
 const loginSchema = z.object({
   email: z.string().email('Email invalide'),
   password: z.string().min(1, 'Mot de passe requis'),
+  // Optional TOTP / recovery code, required when the account has MFA enabled.
+  code: z.string().optional(),
 });
 
 const refreshSchema = z.object({
@@ -83,12 +87,18 @@ async function buildAuthResponse(userId: string, email: string, role: Role, ip?:
   const refreshToken = await issueRefreshToken(userId, ip);
   const [profile, dbUser] = await Promise.all([
     prisma.profile.findUnique({ where: { id: userId } }),
-    prisma.user.findUnique({ where: { id: userId }, select: { emailVerifiedAt: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { emailVerifiedAt: true, totpEnabled: true } }),
   ]);
   return {
     accessToken,
     refreshToken,
-    user: { id: userId, email, role, email_verified: dbUser?.emailVerifiedAt != null },
+    user: {
+      id: userId,
+      email,
+      role,
+      email_verified: dbUser?.emailVerifiedAt != null,
+      mfa_enabled: dbUser?.totpEnabled ?? false,
+    },
     profile: serializeProfile(profile),
   };
 }
@@ -164,6 +174,17 @@ router.post(
         });
       }
       throw new ApiError(401, 'Email ou mot de passe incorrect');
+    }
+
+    // Second factor: if MFA is enabled, a valid TOTP / recovery code is required.
+    if (user.totpEnabled) {
+      const code = (req.body as z.infer<typeof loginSchema>).code;
+      if (!code) {
+        return res.status(401).json({ error: 'Code de vérification requis', mfa_required: true });
+      }
+      if (!(await verifyMfaCode(user, code))) {
+        return res.status(401).json({ error: 'Code de vérification invalide', mfa_required: true });
+      }
     }
 
     // Success: clear any accumulated failure state.
@@ -324,6 +345,62 @@ router.post(
   }),
 );
 
+// POST /api/auth/mfa/setup — begins TOTP enrolment: stores a pending secret and
+// returns it + the otpauth URI (to render a QR). Not active until /mfa/enable.
+router.post(
+  '/mfa/setup',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+    if (!user) throw new ApiError(404, 'Utilisateur introuvable');
+    if (user.totpEnabled) throw new ApiError(400, 'La double authentification est déjà activée');
+    const secret = generateTotpSecret();
+    await prisma.user.update({ where: { id: user.id }, data: { totpSecret: secret } });
+    res.json({ secret, otpauth_url: totpKeyUri(secret, user.email) });
+  }),
+);
+
+// POST /api/auth/mfa/enable — confirms enrolment with a valid code, activates MFA,
+// and returns one-time recovery codes (shown once).
+router.post(
+  '/mfa/enable',
+  authenticate,
+  validateBody(z.object({ code: z.string().min(1, 'Code requis') })),
+  asyncHandler(async (req, res) => {
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+    if (!user) throw new ApiError(404, 'Utilisateur introuvable');
+    if (user.totpEnabled) throw new ApiError(400, 'La double authentification est déjà activée');
+    if (!user.totpSecret) throw new ApiError(400, 'Commencez par /mfa/setup');
+    if (!verifyTotp(user.totpSecret, req.body.code.trim())) {
+      throw new ApiError(400, 'Code de vérification invalide');
+    }
+    const recoveryCodes = generateRecoveryCodes();
+    await prisma.user.update({ where: { id: user.id }, data: { totpEnabled: true } });
+    await storeRecoveryCodes(user.id, recoveryCodes);
+    res.json({ enabled: true, recovery_codes: recoveryCodes });
+  }),
+);
+
+// POST /api/auth/mfa/disable — turns MFA off after a valid TOTP / recovery code.
+router.post(
+  '/mfa/disable',
+  authenticate,
+  validateBody(z.object({ code: z.string().min(1, 'Code requis') })),
+  asyncHandler(async (req, res) => {
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+    if (!user) throw new ApiError(404, 'Utilisateur introuvable');
+    if (!user.totpEnabled) throw new ApiError(400, 'La double authentification n’est pas activée');
+    if (!(await verifyMfaCode(user, req.body.code))) {
+      throw new ApiError(400, 'Code de vérification invalide');
+    }
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { totpEnabled: false, totpSecret: null } }),
+      prisma.mfaRecoveryCode.deleteMany({ where: { userId: user.id } }),
+    ]);
+    res.json({ enabled: false });
+  }),
+);
+
 // GET /api/auth/me
 router.get(
   '/me',
@@ -338,7 +415,13 @@ router.get(
     }
     const role = primaryRole(user.roles);
     res.json({
-      user: { id: user.id, email: user.email, role, email_verified: user.emailVerifiedAt != null },
+      user: {
+        id: user.id,
+        email: user.email,
+        role,
+        email_verified: user.emailVerifiedAt != null,
+        mfa_enabled: user.totpEnabled,
+      },
       profile: serializeProfile(user.profile),
     });
   }),

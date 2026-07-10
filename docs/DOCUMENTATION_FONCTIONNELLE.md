@@ -89,6 +89,9 @@ par la plateforme (validé côté serveur).
    contrer les attaques par force brute.
 5. Depuis son profil, l'utilisateur peut **changer son mot de passe** ; cela déconnecte
    ses autres appareils. La déconnexion révoque la session côté serveur.
+   Il peut aussi activer la **double authentification (2FA)** via une application
+   d'authentification (QR code) : un **code** est alors demandé à chaque connexion, avec
+   des **codes de secours** à usage unique en cas de perte de l'appareil.
 6. En cas d'oubli, le lien **« Mot de passe oublié ? »** envoie par email un lien de
    réinitialisation à usage unique (valable 1 h) permettant de définir un nouveau mot
    de passe sans être connecté ; toutes les sessions existantes sont alors révoquées.

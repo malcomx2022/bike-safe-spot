@@ -37,6 +37,8 @@ const Auth = () => {
   // Login form
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [loginCode, setLoginCode] = useState('');
+  const [mfaRequired, setMfaRequired] = useState(false);
 
   // Signup form
   const [signupFullName, setSignupFullName] = useState('');
@@ -63,9 +65,17 @@ const Auth = () => {
         password: loginPassword,
       });
 
-      const { error } = await signIn(validated.email, validated.password);
-      
-      if (!error) {
+      const { error, mfaRequired: needsCode } = await signIn(
+        validated.email,
+        validated.password,
+        loginCode.trim() || undefined,
+      );
+
+      if (needsCode) {
+        // Reveal the code field and let the user submit again (no error shown yet).
+        setMfaRequired(true);
+        if (loginCode.trim()) setErrors({ code: 'Code de vérification invalide' });
+      } else if (!error) {
         navigate('/');
       }
     } catch (error) {
@@ -172,8 +182,26 @@ const Auth = () => {
                     <p className="text-sm text-destructive">{errors.password}</p>
                   )}
                 </div>
+                {mfaRequired && (
+                  <div className="space-y-2">
+                    <Label htmlFor="login-code">Code de vérification (2FA)</Label>
+                    <Input
+                      id="login-code"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder="123456 ou code de secours"
+                      value={loginCode}
+                      onChange={(e) => setLoginCode(e.target.value)}
+                      autoFocus
+                    />
+                    {errors.code && <p className="text-sm text-destructive">{errors.code}</p>}
+                    <p className="text-xs text-muted-foreground">
+                      Saisissez le code de votre application d'authentification ou un code de secours.
+                    </p>
+                  </div>
+                )}
                 <Button type="submit" className="w-full" disabled={loading}>
-                  {loading ? 'Connexion...' : 'Se connecter'}
+                  {loading ? 'Connexion...' : mfaRequired ? 'Vérifier' : 'Se connecter'}
                 </Button>
                 <div className="text-center">
                   <Link to="/forgot-password" className="text-sm text-muted-foreground hover:text-primary underline">

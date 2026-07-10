@@ -57,7 +57,10 @@ Défini dans `server/prisma/schema.prisma`. Toutes les clés primaires sont des 
 
 **users** — identité d'authentification (remplace `auth.users` de Supabase)
 `id, email (unique), password_hash, failed_login_attempts, locked_until,
-password_changed_at, email_verified_at, created_at, updated_at`
+password_changed_at, email_verified_at, totp_secret, totp_enabled, created_at, updated_at`
+
+**mfa_recovery_codes** — codes de secours 2FA à usage unique (hachés)
+`id, user_id, code_hash (SHA-256), used_at, created_at`
 
 **refresh_tokens** — refresh tokens persistés (rotation + révocation)
 `id (= jti du JWT), user_id, token_hash (SHA-256, unique), expires_at, revoked_at,
@@ -185,6 +188,14 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
   valide le jeton (non utilisé, non expiré), applique la politique, met à jour le mot
   de passe, **marque le jeton et les autres jetons de reset comme utilisés**, réinitialise
   le verrouillage et **révoque toutes les sessions**.
+- **Double authentification (TOTP)** (voir `src/auth/totp.ts`, `src/auth/mfa.ts`) —
+  opt-in par utilisateur. `POST /auth/mfa/setup` génère un secret (base32) et l'URI
+  `otpauth://` (QR) ; `POST /auth/mfa/enable` valide un premier code, active
+  `users.totp_enabled` et renvoie des **codes de secours** à usage unique (hachés dans
+  `mfa_recovery_codes`) ; `POST /auth/mfa/disable` désactive après un code valide.
+  Quand la 2FA est active, `login` exige un `code` (TOTP ou code de secours) et répond
+  `401 { mfa_required: true }` sinon. TOTP implémenté maison (RFC 6238, HMAC-SHA1, fenêtre
+  ±1 pas de 30 s), sans dépendance externe.
 - **Vérification d'email** (voir `src/auth/emailVerification.ts`) — à l'inscription, un
   lien à usage unique `APP_URL/verify-email?token=…` est envoyé (jeton haché SHA-256 dans
   `email_verification_tokens`, TTL `EMAIL_VERIFICATION_TTL_MS`, déf. 24 h). `POST
@@ -215,7 +226,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
 | POST | `/auth/signup` | public | Inscription (`role` cyclist/owner ; admin exige `adminCode`) ; politique de mot de passe |
-| POST | `/auth/login` | public | Connexion ; verrouillage après N échecs (`423`) |
+| POST | `/auth/login` | public | Connexion ; verrouillage après N échecs (`423`) ; `code` 2FA requis si activée (`401 { mfa_required }`) |
 | POST | `/auth/refresh` | public | Rotation du refresh token (usage unique ; réutilisation ⇒ révocation) |
 | POST | `/auth/logout` | public | Révoque le refresh token présenté |
 | POST | `/auth/change-password` | token | Change le mot de passe ; révoque toutes les sessions |
@@ -223,6 +234,9 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/auth/reset-password` | public | Réinitialise via un jeton ; révoque les sessions |
 | POST | `/auth/verify-email` | public | Confirme l'email via un jeton |
 | POST | `/auth/resend-verification` | token | Renvoie le lien de vérification |
+| POST | `/auth/mfa/setup` | token | Démarre l'enrôlement 2FA (secret + otpauth) |
+| POST | `/auth/mfa/enable` | token | Active la 2FA (code) ; renvoie les codes de secours |
+| POST | `/auth/mfa/disable` | token | Désactive la 2FA (code) |
 | GET | `/auth/me` | token | Session courante (avec `email_verified`) |
 
 ### Profils
@@ -503,8 +517,9 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
 - **Journal d'audit admin** (`audit_logs`, append-only) : trace l'acteur, la cible, les
   métadonnées et l'IP de chaque action sensible (approbation/rejet de conciergerie,
   changement de rôle, résolution/rejet de litige, opérations de reversement).
-- **À renforcer** (voir planning) : observabilité avancée (métriques/traçage),
-  MFA/OTP optionnelle.
+- **Double authentification (TOTP)** opt-in avec codes de secours à usage unique ; le
+  `login` exige un second facteur quand elle est activée.
+- **À renforcer** (voir planning) : observabilité avancée (métriques/traçage).
 
 ## 13. Durcissement infrastructure (app)
 

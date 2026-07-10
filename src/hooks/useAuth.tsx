@@ -8,7 +8,7 @@ interface AuthContextType {
   user: AuthUser | null;
   profile: Profile | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<{ error: unknown }>;
+  signIn: (email: string, password: string, code?: string) => Promise<{ error: unknown; mfaRequired: boolean }>;
   signUp: (
     email: string,
     password: string,
@@ -48,18 +48,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (email: string, password: string, code?: string) => {
     try {
-      const res = await api.login(email, password);
+      const res = await api.login(email, password, code);
       tokenStore.set(res.accessToken, res.refreshToken);
       setUser(res.user);
       setProfile(res.profile);
       toast({ title: 'Connexion réussie', description: 'Bienvenue !' });
-      return { error: null };
+      return { error: null, mfaRequired: false };
     } catch (error) {
+      // MFA challenge: the caller should prompt for a code and retry (no error toast).
+      if (error instanceof ApiError && error.data?.mfa_required) {
+        return { error, mfaRequired: true };
+      }
       const message = error instanceof ApiError ? error.message : 'Une erreur est survenue lors de la connexion';
       toast({ variant: 'destructive', title: 'Erreur de connexion', description: message });
-      return { error };
+      return { error, mfaRequired: false };
     }
   };
 

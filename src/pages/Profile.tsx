@@ -10,6 +10,7 @@ import { api, ApiError, tokenStore, type NotificationPrefs } from "@/lib/api";
 import { passwordSchema, PASSWORD_HINT } from "@/lib/password";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
+import QRCode from "qrcode";
 
 const NOTIF_LABELS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
   { key: "payment_receipt", label: "Reçu de paiement", hint: "Confirmation et reçu PDF après un paiement." },
@@ -29,11 +30,67 @@ export default function Profile() {
   const [changingPassword, setChangingPassword] = useState(false);
   const [resending, setResending] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs | null>(null);
+  // MFA (2FA) state
+  const [mfaEnabled, setMfaEnabled] = useState(false);
+  const [mfaSetup, setMfaSetup] = useState<{ secret: string; qr: string } | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [disableCode, setDisableCode] = useState("");
+
+  useEffect(() => {
+    setMfaEnabled(Boolean(user?.mfa_enabled));
+  }, [user?.mfa_enabled]);
 
   useEffect(() => {
     if (!user) return;
     api.getNotificationPrefs().then(setNotifPrefs).catch(() => setNotifPrefs(null));
   }, [user]);
+
+  const startMfaSetup = async () => {
+    setMfaBusy(true);
+    try {
+      const { secret, otpauth_url } = await api.mfaSetup();
+      const qr = await QRCode.toDataURL(otpauth_url);
+      setMfaSetup({ secret, qr });
+      setRecoveryCodes(null);
+      setMfaCode("");
+    } catch (error) {
+      toast({ variant: "destructive", title: "Erreur", description: error instanceof ApiError ? error.message : "Une erreur est survenue" });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const confirmMfa = async () => {
+    setMfaBusy(true);
+    try {
+      const { recovery_codes } = await api.mfaEnable(mfaCode.trim());
+      setRecoveryCodes(recovery_codes);
+      setMfaSetup(null);
+      setMfaEnabled(true);
+      setMfaCode("");
+      toast({ title: "2FA activée", description: "Conservez vos codes de secours en lieu sûr." });
+    } catch (error) {
+      toast({ variant: "destructive", title: "Code invalide", description: error instanceof ApiError ? error.message : "Une erreur est survenue" });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const disableMfa = async () => {
+    setMfaBusy(true);
+    try {
+      await api.mfaDisable(disableCode.trim());
+      setMfaEnabled(false);
+      setDisableCode("");
+      toast({ title: "2FA désactivée" });
+    } catch (error) {
+      toast({ variant: "destructive", title: "Erreur", description: error instanceof ApiError ? error.message : "Une erreur est survenue" });
+    } finally {
+      setMfaBusy(false);
+    }
+  };
 
   const toggleNotif = async (key: keyof NotificationPrefs, value: boolean) => {
     const previous = notifPrefs;
@@ -250,6 +307,90 @@ export default function Profile() {
             <p className="text-xs text-muted-foreground">
               Les emails de sécurité (vérification, réinitialisation de mot de passe) sont toujours envoyés.
             </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Double authentification (2FA)</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {mfaEnabled ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="bg-bike-green/10 text-bike-green border-bike-green/20">
+                    Activée
+                  </Badge>
+                  <span className="text-sm text-muted-foreground">
+                    Un code est demandé à chaque connexion.
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="mfa-disable">Désactiver (saisissez un code)</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="mfa-disable"
+                      inputMode="numeric"
+                      placeholder="Code 2FA ou de secours"
+                      value={disableCode}
+                      onChange={(e) => setDisableCode(e.target.value)}
+                    />
+                    <Button variant="destructive" onClick={disableMfa} disabled={mfaBusy || !disableCode.trim()}>
+                      Désactiver
+                    </Button>
+                  </div>
+                </div>
+              </>
+            ) : recoveryCodes ? (
+              <div className="space-y-3">
+                <p className="text-sm font-medium text-bike-green">2FA activée. Conservez vos codes de secours :</p>
+                <div className="grid grid-cols-2 gap-2 font-mono text-sm bg-secondary/50 rounded-lg p-3">
+                  {recoveryCodes.map((c) => (
+                    <span key={c}>{c}</span>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Chaque code n'est utilisable qu'une fois, en remplacement du code de l'application.
+                </p>
+                <Button variant="outline" onClick={() => setRecoveryCodes(null)}>
+                  J'ai noté mes codes
+                </Button>
+              </div>
+            ) : mfaSetup ? (
+              <div className="space-y-3">
+                <p className="text-sm">
+                  Scannez ce QR code avec votre application d'authentification (Google Authenticator, Authy…),
+                  puis saisissez le code affiché.
+                </p>
+                <img src={mfaSetup.qr} alt="QR code 2FA" className="w-40 h-40 rounded-lg border bg-white p-2" />
+                <p className="text-xs text-muted-foreground">
+                  Ou saisie manuelle de la clé : <span className="font-mono break-all">{mfaSetup.secret}</span>
+                </p>
+                <div className="flex gap-2">
+                  <Input
+                    inputMode="numeric"
+                    placeholder="Code à 6 chiffres"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value)}
+                  />
+                  <Button onClick={confirmMfa} disabled={mfaBusy || mfaCode.trim().length < 6}>
+                    Activer
+                  </Button>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => setMfaSetup(null)}>
+                  Annuler
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">
+                  Ajoutez une couche de sécurité : un code temporaire sera demandé à la connexion.
+                </p>
+                <Button onClick={startMfaSetup} disabled={mfaBusy}>
+                  {mfaBusy ? "Chargement…" : "Activer la 2FA"}
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
