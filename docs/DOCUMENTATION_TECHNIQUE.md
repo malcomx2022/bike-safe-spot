@@ -63,6 +63,9 @@ password_changed_at, created_at, updated_at`
 `id (= jti du JWT), user_id, token_hash (SHA-256, unique), expires_at, revoked_at,
 replaced_by, created_by_ip, created_at`
 
+**password_reset_tokens** — jetons de réinitialisation à usage unique (mot de passe oublié)
+`id, user_id, token_hash (SHA-256, unique), expires_at, used_at, created_at`
+
 **profiles** — profil public/perso, clé = `users.id`
 `id, email, full_name, phone, stripe_account_id (compte Connect owner),
 payouts_enabled (cache Connect, MAJ par webhook), created_at, updated_at`
@@ -161,6 +164,14 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
   renvoie une session fraîche à l'appelant.
 - **Déconnexion** (`/auth/logout`) — révoque le refresh token présenté (best-effort ;
   appelé par `signOut` côté front).
+- **Mot de passe oublié** (`/auth/forgot-password` → email → `/auth/reset-password`,
+  voir `src/auth/passwordReset.ts`) — `forgot-password` renvoie **toujours 200** (pas
+  d'énumération de comptes) et, si l'email existe, envoie un lien à usage unique
+  `APP_URL/reset-password?token=…` (jeton aléatoire, seul son SHA-256 est stocké dans
+  `password_reset_tokens`, TTL `PASSWORD_RESET_TTL_MS`, déf. 1 h). `reset-password`
+  valide le jeton (non utilisé, non expiré), applique la politique, met à jour le mot
+  de passe, **marque le jeton et les autres jetons de reset comme utilisés**, réinitialise
+  le verrouillage et **révoque toutes les sessions**.
 
 ## 6. Autorisation (remplace la RLS)
 
@@ -188,6 +199,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/auth/refresh` | public | Rotation du refresh token (usage unique ; réutilisation ⇒ révocation) |
 | POST | `/auth/logout` | public | Révoque le refresh token présenté |
 | POST | `/auth/change-password` | token | Change le mot de passe ; révoque toutes les sessions |
+| POST | `/auth/forgot-password` | public | Envoie un lien de réinitialisation (toujours `200`) |
+| POST | `/auth/reset-password` | public | Réinitialise via un jeton ; révoque les sessions |
 | GET | `/auth/me` | token | Session courante |
 
 ### Profils
@@ -398,7 +411,8 @@ Rate limiting : `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX` (global), `AUTH_RATE_LI
 (auth) — désactivé sous `NODE_ENV=test`.
 
 Verrouillage de compte : `AUTH_MAX_FAILED_ATTEMPTS` (déf. 5), `AUTH_LOCK_DURATION_MS`
-(déf. 15 min).
+(déf. 15 min). Réinitialisation de mot de passe : `PASSWORD_RESET_TTL_MS` (déf. 1 h ; le
+lien pointe vers `APP_URL/reset-password`).
 
 Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 `STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CURRENCY`.
@@ -446,6 +460,8 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
 - **Rotation des refresh tokens** (usage unique, persistés/révocables ; réutilisation ⇒
   révocation de toute la famille). Changement de mot de passe et déconnexion révoquent
   les sessions.
+- **Réinitialisation par email** (« mot de passe oublié ») : jeton à usage unique haché,
+  réponse anti-énumération (toujours `200`), révocation des sessions au reset.
 - **À renforcer** (voir planning) : journaux d'audit admin, observabilité avancée
   (métriques/traçage), MFA/OTP optionnelle.
 

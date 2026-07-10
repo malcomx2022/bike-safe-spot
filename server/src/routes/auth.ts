@@ -12,10 +12,16 @@ import {
   revokeRefreshToken,
   revokeAllForUser,
 } from '../auth/refreshTokens.js';
+import {
+  createPasswordResetToken,
+  verifyPasswordResetToken,
+  consumePasswordResetTokens,
+} from '../auth/passwordReset.js';
 import { primaryRole } from '../auth/roles.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
 import { env } from '../env.js';
+import { sendEmail, passwordResetEmailHtml } from '../email.js';
 import { serializeProfile } from '../serializers.js';
 
 const router = Router();
@@ -40,6 +46,15 @@ const refreshSchema = z.object({
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Mot de passe actuel requis'),
+  newPassword: passwordSchema,
+});
+
+const forgotPasswordSchema = z.object({
+  email: z.string().email('Email invalide'),
+});
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(1, 'Jeton requis'),
   newPassword: passwordSchema,
 });
 
@@ -199,6 +214,54 @@ router.post(
 
     // Issue a fresh session for the caller so they stay logged in on this device.
     res.json(await buildAuthResponse(user.id, user.email, primaryRole(user.roles), req.ip));
+  }),
+);
+
+// POST /api/auth/forgot-password — emails a one-time reset link. Always returns 200
+// (never reveals whether the email is registered) to avoid account enumeration.
+router.post(
+  '/forgot-password',
+  validateBody(forgotPasswordSchema),
+  asyncHandler(async (req, res) => {
+    const { email } = req.body as z.infer<typeof forgotPasswordSchema>;
+    const user = await prisma.user.findUnique({ where: { email }, include: { profile: true } });
+    if (user) {
+      const rawToken = await createPasswordResetToken(user.id);
+      const resetUrl = `${env.appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      await sendEmail({
+        to: user.email,
+        subject: 'Réinitialisation de votre mot de passe BikeConciergerie',
+        html: passwordResetEmailHtml({
+          customerName: user.profile?.fullName ?? '',
+          resetUrl,
+          expiresInMinutes: Math.round(env.passwordResetTtlMs / 60000),
+        }),
+      });
+    }
+    res.json({ message: 'Si un compte existe pour cet email, un lien de réinitialisation a été envoyé.' });
+  }),
+);
+
+// POST /api/auth/reset-password — consumes a valid token, sets the new password,
+// and revokes all sessions and outstanding reset tokens.
+router.post(
+  '/reset-password',
+  validateBody(resetPasswordSchema),
+  asyncHandler(async (req, res) => {
+    const { token, newPassword } = req.body as z.infer<typeof resetPasswordSchema>;
+    const userId = await verifyPasswordResetToken(token);
+    if (!userId) {
+      throw new ApiError(400, 'Lien de réinitialisation invalide ou expiré');
+    }
+    const passwordHash = await hashPassword(newPassword);
+    await prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash, passwordChangedAt: new Date(), failedLoginAttempts: 0, lockedUntil: null },
+    });
+    await consumePasswordResetTokens(userId);
+    // Invalidate every existing session — a reset should log out other devices.
+    await revokeAllForUser(userId);
+    res.json({ message: 'Mot de passe réinitialisé. Vous pouvez maintenant vous connecter.' });
   }),
 );
 

@@ -127,6 +127,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Durcissement infra (app) | **helmet** (en-têtes de sécurité), **rate limiting** par IP (global + auth), **request-id + logs JSON**, **arrêt gracieux** (SIGTERM/SIGINT), endpoints **`/health`** (liveness) et **`/ready`** (DB), **code-splitting** front (routes en `React.lazy` + Map/mapbox lazy) | ✅ |
 | Observabilité avancée | Traçage distribué, métriques, agrégation de logs | ⏳ |
 | Durcissement auth | **Politique de mot de passe** (≥ 8 car., min/maj/chiffre, front+back), **verrouillage de compte** après N échecs (`423`), **rotation des refresh tokens** (persistés, usage unique, réutilisation ⇒ révocation famille), `/auth/change-password` + `/auth/logout` révoquant les sessions | ✅ |
+| Mot de passe oublié | Flux par email : `/auth/forgot-password` (anti-énumération, toujours `200`) → lien à usage unique haché (`password_reset_tokens`, TTL 1 h) → `/auth/reset-password` (politique appliquée, sessions révoquées). Pages front `/forgot-password` et `/reset-password` | ✅ |
 
 ---
 

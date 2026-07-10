@@ -79,6 +79,9 @@ par la plateforme (validé côté serveur).
    contrer les attaques par force brute.
 5. Depuis son profil, l'utilisateur peut **changer son mot de passe** ; cela déconnecte
    ses autres appareils. La déconnexion révoque la session côté serveur.
+6. En cas d'oubli, le lien **« Mot de passe oublié ? »** envoie par email un lien de
+   réinitialisation à usage unique (valable 1 h) permettant de définir un nouveau mot
+   de passe sans être connecté ; toutes les sessions existantes sont alors révoquées.
 
 ### 4.2 Réservation (cyclist)
 1. Le cycliste sélectionne une conciergerie approuvée et un créneau (début/fin).

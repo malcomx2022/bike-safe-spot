@@ -26,6 +26,8 @@ export const env = {
   // temporarily locked for the duration below (per-account, complements IP rate limiting).
   authMaxFailedAttempts: Number(process.env.AUTH_MAX_FAILED_ATTEMPTS ?? 5),
   authLockDurationMs: Number(process.env.AUTH_LOCK_DURATION_MS ?? 15 * 60 * 1000),
+  // Validity window of an emailed password-reset link (default 1 hour).
+  passwordResetTtlMs: Number(process.env.PASSWORD_RESET_TTL_MS ?? 60 * 60 * 1000),
   adminSignupCode: process.env.ADMIN_SIGNUP_CODE ?? '',
   defaultCommissionRate: Number(process.env.DEFAULT_COMMISSION_RATE ?? 0.15),
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',
