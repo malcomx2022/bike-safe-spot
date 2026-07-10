@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import mapboxgl from 'mapbox-gl';
-import 'mapbox-gl/dist/mapbox-gl.css';
+import { useEffect, useRef, useState } from 'react';
+// Type-only import: erased at build time, so the heavy mapbox-gl bundle is NOT pulled
+// into this chunk. The runtime module is loaded on demand via dynamic import below.
+import type mapboxgl from 'mapbox-gl';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 
@@ -24,20 +25,30 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
   const map = useRef<mapboxgl.Map | null>(null);
   const markers = useRef<mapboxgl.Marker[]>([]);
   const userMarker = useRef<mapboxgl.Marker | null>(null);
+  // Runtime mapbox-gl module, populated by the dynamic import in initializeMap.
+  const mb = useRef<typeof mapboxgl | null>(null);
   // Token from the environment (VITE_MAPBOX_TOKEN); falls back to a manual input.
   const [mapboxToken, setMapboxToken] = useState<string>(
     (import.meta.env.VITE_MAPBOX_TOKEN as string | undefined) ?? '',
   );
   const [isMapReady, setIsMapReady] = useState(false);
 
-  const initializeMap = (token: string) => {
+  const initializeMap = async (token: string) => {
+    if (!mapContainer.current || map.current) return;
+
+    // Load mapbox-gl (JS + CSS) on demand so it stays out of the initial bundle.
+    const mapboxgl = (await import('mapbox-gl')).default;
+    await import('mapbox-gl/dist/mapbox-gl.css');
+    mb.current = mapboxgl;
+
+    // Guard against a concurrent init that already created the map while we awaited.
     if (!mapContainer.current || map.current) return;
 
     mapboxgl.accessToken = token;
-    
+
     // Centre par défaut : Paris
     const defaultCenter: [number, number] = [2.3522, 48.8566];
-    
+
     map.current = new mapboxgl.Map({
       container: mapContainer.current,
       style: 'mapbox://styles/mapbox/streets-v12',
@@ -45,10 +56,7 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
       zoom: 13,
     });
 
-    map.current.addControl(
-      new mapboxgl.NavigationControl(),
-      'top-right'
-    );
+    map.current.addControl(new mapboxgl.NavigationControl(), 'top-right');
 
     map.current.on('load', () => {
       setIsMapReady(true);
@@ -58,13 +66,14 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
   // Initialize map when token is provided
   useEffect(() => {
     if (mapboxToken && !map.current) {
-      initializeMap(mapboxToken);
+      void initializeMap(mapboxToken);
     }
   }, [mapboxToken]);
 
   // Update markers when concierges change
   useEffect(() => {
-    if (!map.current || !isMapReady) return;
+    const mapboxgl = mb.current;
+    if (!map.current || !isMapReady || !mapboxgl) return;
 
     // Clear existing markers
     markers.current.forEach(marker => marker.remove());
@@ -141,7 +150,8 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
 
   // Show / center on the user's location when provided
   useEffect(() => {
-    if (!map.current || !isMapReady || !userLocation) return;
+    const mapboxgl = mb.current;
+    if (!map.current || !isMapReady || !userLocation || !mapboxgl) return;
 
     userMarker.current?.remove();
     const el = document.createElement('div');
@@ -196,10 +206,10 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
               onChange={(e) => setMapboxToken(e.target.value)}
               className="flex-1"
             />
-            <Button 
+            <Button
               onClick={() => {
                 if (mapboxToken) {
-                  initializeMap(mapboxToken);
+                  void initializeMap(mapboxToken);
                 }
               }}
             >
