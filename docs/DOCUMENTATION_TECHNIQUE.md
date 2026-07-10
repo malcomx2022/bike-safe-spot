@@ -57,13 +57,16 @@ Défini dans `server/prisma/schema.prisma`. Toutes les clés primaires sont des 
 
 **users** — identité d'authentification (remplace `auth.users` de Supabase)
 `id, email (unique), password_hash, failed_login_attempts, locked_until,
-password_changed_at, created_at, updated_at`
+password_changed_at, email_verified_at, created_at, updated_at`
 
 **refresh_tokens** — refresh tokens persistés (rotation + révocation)
 `id (= jti du JWT), user_id, token_hash (SHA-256, unique), expires_at, revoked_at,
 replaced_by, created_by_ip, created_at`
 
 **password_reset_tokens** — jetons de réinitialisation à usage unique (mot de passe oublié)
+`id, user_id, token_hash (SHA-256, unique), expires_at, used_at, created_at`
+
+**email_verification_tokens** — jetons de vérification d'email à usage unique
 `id, user_id, token_hash (SHA-256, unique), expires_at, used_at, created_at`
 
 **profiles** — profil public/perso, clé = `users.id`
@@ -178,6 +181,13 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
   valide le jeton (non utilisé, non expiré), applique la politique, met à jour le mot
   de passe, **marque le jeton et les autres jetons de reset comme utilisés**, réinitialise
   le verrouillage et **révoque toutes les sessions**.
+- **Vérification d'email** (voir `src/auth/emailVerification.ts`) — à l'inscription, un
+  lien à usage unique `APP_URL/verify-email?token=…` est envoyé (jeton haché SHA-256 dans
+  `email_verification_tokens`, TTL `EMAIL_VERIFICATION_TTL_MS`, déf. 24 h). `POST
+  /auth/verify-email` valide le jeton et renseigne `users.email_verified_at` ; `POST
+  /auth/resend-verification` (authentifié) renvoie un lien tant que l'email n'est pas
+  confirmé. La vérification est **souple** : le compte est utilisable sans bloquer, et
+  `email_verified` est exposé dans la réponse d'auth et `/auth/me` (bannière UI + renvoi).
 
 ## 6. Autorisation (remplace la RLS)
 
@@ -207,7 +217,9 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/auth/change-password` | token | Change le mot de passe ; révoque toutes les sessions |
 | POST | `/auth/forgot-password` | public | Envoie un lien de réinitialisation (toujours `200`) |
 | POST | `/auth/reset-password` | public | Réinitialise via un jeton ; révoque les sessions |
-| GET | `/auth/me` | token | Session courante |
+| POST | `/auth/verify-email` | public | Confirme l'email via un jeton |
+| POST | `/auth/resend-verification` | token | Renvoie le lien de vérification |
+| GET | `/auth/me` | token | Session courante (avec `email_verified`) |
 
 ### Profils
 | Méthode | Route | Auth | Description |
@@ -420,7 +432,8 @@ Rate limiting : `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX` (global), `AUTH_RATE_LI
 
 Verrouillage de compte : `AUTH_MAX_FAILED_ATTEMPTS` (déf. 5), `AUTH_LOCK_DURATION_MS`
 (déf. 15 min). Réinitialisation de mot de passe : `PASSWORD_RESET_TTL_MS` (déf. 1 h ; le
-lien pointe vers `APP_URL/reset-password`).
+lien pointe vers `APP_URL/reset-password`). Vérification d'email :
+`EMAIL_VERIFICATION_TTL_MS` (déf. 24 h ; le lien pointe vers `APP_URL/verify-email`).
 
 Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 `STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CURRENCY`.

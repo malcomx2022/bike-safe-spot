@@ -79,6 +79,8 @@ par la plateforme (validé côté serveur).
    de passe doit respecter une **politique** (≥ 8 caractères, avec minuscule, majuscule
    et chiffre).
 2. À l'inscription, un profil est créé et le rôle attribué. Une session (JWT) est ouverte.
+   Un **email de confirmation** est envoyé ; l'utilisateur peut confirmer son adresse via
+   le lien (statut visible dans son profil, avec possibilité de **renvoyer** le lien).
 3. L'accès administrateur passe par une page dédiée nécessitant un code.
 4. Après plusieurs échecs de connexion, le compte est **temporairement verrouillé** pour
    contrer les attaques par force brute.

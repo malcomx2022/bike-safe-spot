@@ -20,6 +20,7 @@ export default function Profile() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
+  const [resending, setResending] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -82,6 +83,19 @@ export default function Profile() {
     }
   };
 
+  const resendVerification = async () => {
+    setResending(true);
+    try {
+      await api.resendVerification();
+      toast({ title: "Email envoyé", description: "Un lien de confirmation vient de vous être envoyé." });
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Une erreur est survenue";
+      toast({ variant: "destructive", title: "Erreur", description: message });
+    } finally {
+      setResending(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType={(userRole as any) || "user"} />
@@ -96,6 +110,22 @@ export default function Profile() {
             <div>
               <Label>Email</Label>
               <Input value={user?.email || ""} disabled />
+              <div className="mt-2">
+                {user?.email_verified ? (
+                  <Badge variant="outline" className="bg-bike-green/10 text-bike-green border-bike-green/20">
+                    Email vérifié
+                  </Badge>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline" className="bg-yellow-500/10 text-yellow-700 border-yellow-500/20">
+                      Email non vérifié
+                    </Badge>
+                    <Button variant="link" size="sm" className="h-auto p-0" onClick={resendVerification} disabled={resending}>
+                      {resending ? "Envoi…" : "Renvoyer le lien"}
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
             <div>
               <Label>Rôle</Label>

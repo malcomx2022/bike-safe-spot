@@ -28,6 +28,8 @@ export const env = {
   authLockDurationMs: Number(process.env.AUTH_LOCK_DURATION_MS ?? 15 * 60 * 1000),
   // Validity window of an emailed password-reset link (default 1 hour).
   passwordResetTtlMs: Number(process.env.PASSWORD_RESET_TTL_MS ?? 60 * 60 * 1000),
+  // Validity window of an emailed email-verification link (default 24 hours).
+  emailVerificationTtlMs: Number(process.env.EMAIL_VERIFICATION_TTL_MS ?? 24 * 60 * 60 * 1000),
   adminSignupCode: process.env.ADMIN_SIGNUP_CODE ?? '',
   defaultCommissionRate: Number(process.env.DEFAULT_COMMISSION_RATE ?? 0.15),
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',

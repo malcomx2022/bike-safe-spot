@@ -132,6 +132,30 @@ export function reservationReminderEmailHtml(params: {
     </div>`;
 }
 
+/** Builds the "confirm your email" verification email HTML with a one-time link. */
+export function emailVerificationEmailHtml(params: {
+  customerName: string;
+  verifyUrl: string;
+  expiresInHours: number;
+}): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Confirmez votre adresse email</p>
+      <p>Bonjour ${params.customerName || ''},</p>
+      <p>Bienvenue ! Confirmez votre adresse email en cliquant sur le bouton ci-dessous.
+        Ce lien expire dans ${params.expiresInHours} heures.</p>
+      <p style="margin:24px 0">
+        <a href="${params.verifyUrl}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block">
+          Confirmer mon email
+        </a>
+      </p>
+      <p style="color:#6b7280;font-size:12px">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br>
+        <span style="word-break:break-all">${params.verifyUrl}</span></p>
+      <p style="color:#6b7280;font-size:12px">Si vous n'êtes pas à l'origine de cette inscription, ignorez cet email.</p>
+    </div>`;
+}
+
 /** Builds the confirmation email HTML for a paid reservation. */
 export function receiptEmailHtml(params: {
   customerName: string;

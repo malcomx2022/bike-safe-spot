@@ -130,6 +130,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Mot de passe oublié | Flux par email : `/auth/forgot-password` (anti-énumération, toujours `200`) → lien à usage unique haché (`password_reset_tokens`, TTL 1 h) → `/auth/reset-password` (politique appliquée, sessions révoquées). Pages front `/forgot-password` et `/reset-password` | ✅ |
 | Journal d'audit admin | Table append-only `audit_logs` traçant les actions sensibles (approbation/rejet de conciergerie, changement de rôle, résolution/rejet de litige, run/traitement/relance/annulation de reversement) avec acteur, cible, métadonnées JSON et IP. Lecture admin `GET /admin/audit-logs` (filtres action/target_type + pagination) ; vue admin `/admin/audit` | ✅ |
 | Notifications transactionnelles | **Alerte owner** à chaque nouvelle réservation (email best-effort à la création) ; **rappel de réservation à venir** au cycliste (email unique, `reservation.reminder_sent_at`, fenêtre `REMINDER_LEAD_HOURS`). Envoi via planificateur in-process opt-in (`REMINDER_INTERVAL_MS`) ou cron externe (`POST /admin/reminders/run`) | ✅ |
+| Vérification d'email | Lien à usage unique haché envoyé à l'inscription (`email_verification_tokens`, TTL 24 h) → `/auth/verify-email` renseigne `users.email_verified_at` ; `/auth/resend-verification` pour renvoyer. Vérification souple (n'empêche pas l'usage) ; statut `email_verified` exposé + bannière/renvoi côté profil ; page front `/verify-email` | ✅ |
 
 ---
 
