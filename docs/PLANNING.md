@@ -134,6 +134,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Qualité front — chunk Map | `mapbox-gl` chargé en **import dynamique** (JS + CSS) au montage de la carte : le chunk de la route Map passe de ~1,6 Mo à ~4,6 Ko, `mapbox-gl` devient un chunk asynchrone chargé à la demande | ✅ |
 | Qualité front — lint | **0 warning ESLint** (était 111) : boundary API typée via DTOs (`src/lib/apiTypes.ts`, remplace 42 `any` de `api.ts`), `catch` sans `any` explicite, `useState`/callbacks typés ; override `react-refresh` pour `ui/**` + `hooks/**` (shadcn) ; `exhaustive-deps` documentés (effets intentionnels au montage) | ✅ |
 | Préférences de notification | Table `notification_preferences` (par user + type, défaut activé). Types opt-out : `payment_receipt`, `reservation_reminder`, `new_reservation` (owner). Respectées à l'envoi (paiement, rappel, alerte owner) ; les emails de sécurité (vérif, reset) ne sont jamais filtrés. `GET`/`PATCH /profiles/me/notifications` + carte de réglages côté profil | ✅ |
+| Double authentification (2FA/TOTP) | Opt-in par utilisateur : `/auth/mfa/setup` → QR/otpauth → `/auth/mfa/enable` (code + **codes de secours** à usage unique) → `/auth/mfa/disable`. `login` exige un code TOTP ou de secours quand activé (`401 { mfa_required }`). Implémentation TOTP maison (RFC 6238, `auth/totp.ts`, sans dépendance) ; secret + `totp_enabled` sur `users`, `mfa_recovery_codes` hachés. UI : carte profil (QR + codes) et champ code à la connexion | ✅ |
 
 ---
 

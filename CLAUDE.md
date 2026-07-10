@@ -83,7 +83,7 @@ server/
                         # validation, reviews, commissions, payouts, disputes, settings, admin, uploads
     uploads/            # images envoyées (disque local, servi sur /uploads ; ignoré par git)
     middleware/         # authenticate, authorize, validate, error
-    auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, roles
+    auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
     audit.ts            # journal des actions sensibles admin (table audit_logs)
     email.ts            # emails transactionnels (Resend/mock) + builders HTML
     reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run)
@@ -123,6 +123,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Vérification d'email** : jeton à usage unique haché (`email_verification_tokens`),
   envoyé à l'inscription ; `users.email_verified_at` + `email_verified` exposé. Voir
   `server/src/auth/emailVerification.ts`. Vérification souple (ne bloque pas l'usage).
+- **Double authentification (TOTP)** opt-in (`users.totp_enabled/totp_secret`,
+  `mfa_recovery_codes` hachés). Voir `server/src/auth/totp.ts` (RFC 6238 maison) et
+  `mfa.ts`. `login` exige un `code` quand activée. Ne jamais logguer le secret TOTP.
 - JWT courts + refresh. Aucun secret committé (`.env` ignoré, `.env.example` fourni).
 - **Journal d'audit** : toute nouvelle action admin sensible doit appeler `recordAudit`
   (`server/src/audit.ts`) — table append-only `audit_logs`, best-effort (ne casse jamais

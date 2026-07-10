@@ -37,6 +37,7 @@ export interface AuthUser {
   email: string;
   role: 'cyclist' | 'owner' | 'admin';
   email_verified?: boolean;
+  mfa_enabled?: boolean;
 }
 
 export interface Profile {
@@ -63,9 +64,12 @@ export interface NotificationPrefs {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Full parsed response body (e.g. to read flags like `mfa_required`). */
+  data?: Record<string, unknown> | null;
+  constructor(status: number, message: string, data?: Record<string, unknown> | null) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -135,7 +139,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    throw new ApiError(res.status, data?.error ?? 'Une erreur est survenue');
+    throw new ApiError(res.status, data?.error ?? 'Une erreur est survenue', data);
   }
   return data as T;
 }
@@ -175,8 +179,23 @@ export const api = {
   signup(input: { email: string; password: string; fullName: string; role?: string; adminCode?: string }) {
     return request<AuthResponse>('/auth/signup', { method: 'POST', body: input, auth: false });
   },
-  login(email: string, password: string) {
-    return request<AuthResponse>('/auth/login', { method: 'POST', body: { email, password }, auth: false });
+  login(email: string, password: string, code?: string) {
+    return request<AuthResponse>('/auth/login', { method: 'POST', body: { email, password, code }, auth: false });
+  },
+  /** Begin TOTP enrolment — returns the secret + otpauth URL to render a QR. */
+  mfaSetup() {
+    return request<{ secret: string; otpauth_url: string }>('/auth/mfa/setup', { method: 'POST' });
+  },
+  /** Confirm enrolment with a code; returns one-time recovery codes. */
+  mfaEnable(code: string) {
+    return request<{ enabled: boolean; recovery_codes: string[] }>('/auth/mfa/enable', {
+      method: 'POST',
+      body: { code },
+    });
+  },
+  /** Disable MFA with a valid TOTP / recovery code. */
+  mfaDisable(code: string) {
+    return request<{ enabled: boolean }>('/auth/mfa/disable', { method: 'POST', body: { code } });
   },
   me() {
     return request<{ user: AuthUser; profile: Profile | null }>('/auth/me');

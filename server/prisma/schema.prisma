@@ -29,6 +29,10 @@ model User {
   passwordChangedAt   DateTime? @map("password_changed_at")
   // Set once the user confirms their email via the emailed verification link.
   emailVerifiedAt     DateTime? @map("email_verified_at")
+  // TOTP two-factor auth. `totpSecret` holds a pending secret during setup and the
+  // active secret once `totpEnabled` is true.
+  totpSecret          String?   @map("totp_secret")
+  totpEnabled         Boolean   @default(false) @map("totp_enabled")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -38,6 +42,7 @@ model User {
   passwordResets     PasswordResetToken[]
   emailVerifications EmailVerificationToken[]
   notificationPrefs  NotificationPreference[]
+  mfaRecoveryCodes   MfaRecoveryCode[]
   concierges      ConciergeService[]  @relation("OwnerConcierges")
   reservations    Reservation[]       @relation("CyclistReservations")
   commissions     Commission[]        @relation("OwnerCommissions")
@@ -111,6 +116,21 @@ model PasswordResetToken {
 
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+/// One-time TOTP recovery codes (used in place of an authenticator code at login).
+/// Only a SHA-256 hash of each code is stored.
+model MfaRecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  String    @map("code_hash")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("mfa_recovery_codes")
 }
 
 /// Per-user opt-out for non-critical notification emails. A missing row means the
