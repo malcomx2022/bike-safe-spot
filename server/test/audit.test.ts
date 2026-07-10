@@ -73,4 +73,46 @@ describe('admin audit log', () => {
     expect(filtered.body.limit).toBe(5);
     expect(filtered.body.logs.every((l: any) => l.target_type === 'user')).toBe(true);
   });
+
+  it('records owner concierge create / update / delete with the owner as actor', async () => {
+    const token = await adminToken();
+    const owner = await signup('owner');
+    const created = await api()
+      .post('/api/concierges')
+      .set(auth(owner.token))
+      .send({ name: `Own-${Date.now()}`, address: '1 rue O', city: 'Lyon', postal_code: '69001', hourly_rate: 2, daily_rate: 15, capacity: 4 });
+    const cid = created.body.id;
+    await api().patch(`/api/concierges/${cid}`).set(auth(owner.token)).send({ daily_rate: 20 });
+    await api().delete(`/api/concierges/${cid}`).set(auth(owner.token));
+
+    const logs = (await listAudit(token, '?target_type=concierge&limit=500')).body.logs as any[];
+    const forThis = logs.filter((l) => l.target_id === cid);
+    const actions = forThis.map((l) => l.action);
+    expect(actions).toContain('concierge.create');
+    expect(actions).toContain('concierge.update');
+    expect(actions).toContain('concierge.delete');
+    // The owner (not the admin) is recorded as the actor.
+    const createEntry = forThis.find((l) => l.action === 'concierge.create');
+    expect(createEntry.actor_email).toBe(owner.email);
+  });
+
+  it('records capacity blocks (create/delete)', async () => {
+    const token = await adminToken();
+    const owner = await signup('owner');
+    const created = await api()
+      .post('/api/concierges')
+      .set(auth(owner.token))
+      .send({ name: `Blk-${Date.now()}`, address: '1 rue B', city: 'Lyon', postal_code: '69001', hourly_rate: 2, daily_rate: 15, capacity: 4 });
+    const cid = created.body.id;
+    const block = await api()
+      .post(`/api/concierges/${cid}/blocks`)
+      .set(auth(owner.token))
+      .send({ start_date: '2031-01-01T10:00:00.000Z', end_date: '2031-01-02T10:00:00.000Z', spots: 1 });
+    await api().delete(`/api/concierges/${cid}/blocks/${block.body.id}`).set(auth(owner.token));
+
+    const logs = (await listAudit(token, '?target_type=block&limit=500')).body.logs as any[];
+    const forBlock = logs.filter((l) => l.target_id === block.body.id).map((l) => l.action);
+    expect(forBlock).toContain('block.create');
+    expect(forBlock).toContain('block.delete');
+  });
 });

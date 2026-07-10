@@ -125,10 +125,12 @@ amount (signé), owner_id?, reservation_id?, payout_id?, reference, description,
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
 
-**audit_logs** — journal append-only des actions sensibles des admins
-`id, actor_id (admin, SetNull), action, target_type, target_id, metadata (JSON), ip,
-created_at` — actions : `concierge.approve|reject`, `user.role_change`,
-`dispute.resolve|reject`, `payout.run|process|retry|cancel`
+**audit_logs** — journal append-only des actions sensibles (admin **et** owner)
+`id, actor_id (SetNull), action, target_type (concierge|user|dispute|payout|block),
+target_id, metadata (JSON), ip, created_at` — actions admin :
+`concierge.approve|reject`, `user.role_change`, `dispute.resolve|reject`,
+`payout.run|process|retry|cancel` ; actions owner : `concierge.create|update|delete`,
+`concierge.capacity_change`, `block.create|delete`
 
 **capacity_blocks** — blocages datés (maintenance/fermeture) réservant des places
 `id, concierge_id, start_date, end_date, spots, reason, created_by, created_at`

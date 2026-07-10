@@ -239,6 +239,14 @@ router.post(
         createdById: req.user!.id,
       },
     });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'block.create',
+      targetType: 'block',
+      targetId: block.id,
+      metadata: { concierge_id: concierge.id, spots: block.spots },
+      ip: req.ip,
+    });
     emitAvailabilityChanged(concierge.id);
     res.status(201).json(serializeBlock(block));
   }),
@@ -252,6 +260,14 @@ router.delete(
     await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
     await prisma.capacityBlock.deleteMany({
       where: { id: req.params.blockId, conciergeId: req.params.id },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'block.delete',
+      targetType: 'block',
+      targetId: req.params.blockId,
+      metadata: { concierge_id: req.params.id },
+      ip: req.ip,
     });
     emitAvailabilityChanged(req.params.id);
     res.status(204).end();
@@ -273,6 +289,14 @@ router.post(
         availableCapacity: data.capacity,
         approvalStatus: 'pending',
       },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.create',
+      targetType: 'concierge',
+      targetId: concierge.id,
+      metadata: { name: concierge.name, city: concierge.city },
+      ip: req.ip,
     });
     res.status(201).json(serializeConcierge(concierge));
   }),
@@ -308,6 +332,14 @@ router.patch(
     if (b.amenities !== undefined) data.amenities = b.amenities;
     if (b.images !== undefined) data.images = b.images;
     const concierge = await prisma.conciergeService.update({ where: { id: req.params.id }, data });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.update',
+      targetType: 'concierge',
+      targetId: concierge.id,
+      metadata: { fields: Object.keys(data) },
+      ip: req.ip,
+    });
     res.json(serializeConcierge(concierge));
   }),
 );
@@ -317,8 +349,16 @@ router.delete(
   '/:id',
   authenticate,
   asyncHandler(async (req, res) => {
-    await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
     await prisma.conciergeService.delete({ where: { id: req.params.id } });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.delete',
+      targetType: 'concierge',
+      targetId: req.params.id,
+      metadata: { name: existing.name },
+      ip: req.ip,
+    });
     res.status(204).end();
   }),
 );
@@ -408,6 +448,16 @@ router.patch(
       }
       return updated;
     });
+    if (existing.availableCapacity !== newCapacity) {
+      await recordAudit({
+        actorId: req.user!.id,
+        action: 'concierge.capacity_change',
+        targetType: 'concierge',
+        targetId: existing.id,
+        metadata: { from: existing.availableCapacity, to: newCapacity, reason: req.body.reason ?? null },
+        ip: req.ip,
+      });
+    }
     emitAvailabilityChanged(existing.id);
     res.json(serializeConcierge(concierge));
   }),

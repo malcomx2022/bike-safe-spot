@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from './prisma.js';
 
-/** Canonical action identifiers recorded in the admin audit log. */
+/** Canonical action identifiers recorded in the audit log (admin + owner actions). */
 export type AuditAction =
   | 'concierge.approve'
   | 'concierge.reject'
@@ -11,12 +11,19 @@ export type AuditAction =
   | 'payout.run'
   | 'payout.process'
   | 'payout.retry'
-  | 'payout.cancel';
+  | 'payout.cancel'
+  // Owner (or admin acting on a concierge) actions:
+  | 'concierge.create'
+  | 'concierge.update'
+  | 'concierge.delete'
+  | 'concierge.capacity_change'
+  | 'block.create'
+  | 'block.delete';
 
 export interface AuditInput {
   actorId?: string | null;
   action: AuditAction;
-  targetType: 'concierge' | 'user' | 'dispute' | 'payout';
+  targetType: 'concierge' | 'user' | 'dispute' | 'payout' | 'block';
   targetId?: string | null;
   metadata?: Prisma.InputJsonValue;
   ip?: string | null;

@@ -70,9 +70,11 @@ par la plateforme (validé côté serveur).
 - **Reversements** aux propriétaires : marquage payé unitaire ou groupé, historique.
 - **Remboursements** : rembourser une réservation payée (refund Stripe si configuré) ;
   la commission associée est annulée.
-- **Journal d'audit** : consultation de l'historique horodaté des actions sensibles
-  (approbation/rejet de conciergerie, changement de rôle, résolution/rejet de litige,
-  opérations de reversement) avec l'administrateur à l'origine, la cible et les détails.
+- **Journal d'audit** : consultation de l'historique horodaté des actions sensibles —
+  côté **admin** (approbation/rejet de conciergerie, changement de rôle, résolution/rejet
+  de litige, opérations de reversement) et côté **owner** (création/modification/suppression
+  de conciergerie, changement de capacité, blocages de créneaux) — avec l'acteur à
+  l'origine, la cible et les détails.
 
 ## 4. Parcours utilisateur (workflows)
 
