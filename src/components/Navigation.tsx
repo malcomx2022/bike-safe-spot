@@ -14,6 +14,7 @@ import {
   ShieldCheckIcon,
   ChartBarIcon,
   BookOpenIcon,
+  ClipboardDocumentListIcon,
   ArrowRightOnRectangleIcon
 } from "@heroicons/react/24/outline";
 
@@ -56,6 +57,7 @@ const Navigation = ({ userType }: NavigationProps) => {
       { icon: ShieldCheckIcon, label: "Litiges", id: "disputes", path: "/admin/disputes" },
       { icon: ChartBarIcon, label: "Reporting", id: "reports", path: "/admin/reports" },
       { icon: BookOpenIcon, label: "Grand-livre", id: "ledger", path: "/admin/ledger" },
+      { icon: ClipboardDocumentListIcon, label: "Audit", id: "audit", path: "/admin/audit" },
     ]
   };
 

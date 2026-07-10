@@ -128,6 +128,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Observabilité avancée | Traçage distribué, métriques, agrégation de logs | ⏳ |
 | Durcissement auth | **Politique de mot de passe** (≥ 8 car., min/maj/chiffre, front+back), **verrouillage de compte** après N échecs (`423`), **rotation des refresh tokens** (persistés, usage unique, réutilisation ⇒ révocation famille), `/auth/change-password` + `/auth/logout` révoquant les sessions | ✅ |
 | Mot de passe oublié | Flux par email : `/auth/forgot-password` (anti-énumération, toujours `200`) → lien à usage unique haché (`password_reset_tokens`, TTL 1 h) → `/auth/reset-password` (politique appliquée, sessions révoquées). Pages front `/forgot-password` et `/reset-password` | ✅ |
+| Journal d'audit admin | Table append-only `audit_logs` traçant les actions sensibles (approbation/rejet de conciergerie, changement de rôle, résolution/rejet de litige, run/traitement/relance/annulation de reversement) avec acteur, cible, métadonnées JSON et IP. Lecture admin `GET /admin/audit-logs` (filtres action/target_type + pagination) ; vue admin `/admin/audit` | ✅ |
 
 ---
 

@@ -45,8 +45,30 @@ model User {
   validatedCodes  ValidationCode[]    @relation("ValidatedBy")
   capacityChanges CapacityAuditLog[]  @relation("ChangedBy")
   capacityBlocks  CapacityBlock[]     @relation("BlockCreatedBy")
+  auditLogs       AuditLog[]          @relation("AuditActor")
 
   @@map("users")
+}
+
+/// Append-only journal of sensitive admin actions (concierge approval/rejection,
+/// role changes, dispute resolution, payout operations). Immutable: rows are only
+/// ever inserted. `metadata` carries action-specific details as JSON.
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String
+  targetType String   @map("target_type")
+  targetId   String?  @map("target_id")
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+  @@map("audit_logs")
 }
 
 /// Persisted refresh tokens for rotation + revocation. The raw token is a JWT whose
