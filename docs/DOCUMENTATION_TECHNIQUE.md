@@ -448,7 +448,8 @@ PORT, CORS_ORIGIN, ADMIN_SIGNUP_CODE, DEFAULT_COMMISSION_RATE` (+ seed :
 `SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD`).
 
 Rate limiting : `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX` (global), `AUTH_RATE_LIMIT_MAX`
-(auth) — désactivé sous `NODE_ENV=test`.
+(auth) — désactivé sous `NODE_ENV=test`. Métriques : `METRICS_TOKEN` (vide = `/metrics`
+ouvert ; sinon Bearer requis).
 
 Verrouillage de compte : `AUTH_MAX_FAILED_ATTEMPTS` (déf. 5), `AUTH_LOCK_DURATION_MS`
 (déf. 15 min). Réinitialisation de mot de passe : `PASSWORD_RESET_TTL_MS` (déf. 1 h ; le
@@ -534,6 +535,11 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   renvoyé au client) + un **log JSON** par requête (méthode, chemin, statut, durée).
 - **Santé** : `GET /api/health` (liveness : `status`, `uptime`, `timestamp`) et
   `GET /api/ready` (readiness : `SELECT 1`, `503` si la base est indisponible).
+- **Métriques Prometheus** : `GET /metrics` (`metrics.ts`, `prom-client`) — compteur
+  `http_requests_total` et histogramme `http_request_duration_seconds` labellisés par
+  méthode / route (**pattern** `/api/…/:id`, pas l'URL brute) / statut, plus les métriques
+  process par défaut (CPU, mémoire, GC, event-loop lag). Optionnellement protégé par
+  `METRICS_TOKEN` (Bearer ou `?token=`) ; hors `/api` (ni CORS ni rate limiter).
 - **Arrêt gracieux** : `SIGTERM`/`SIGINT` → arrêt du serveur HTTP, `prisma.$disconnect`,
   puis sortie (timeout de secours 10 s).
 - **Code-splitting front** : pages de routes en `React.lazy` (chunks par route ; recharts

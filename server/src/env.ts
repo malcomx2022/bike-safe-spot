@@ -18,6 +18,8 @@ export const env = {
   port: Number(process.env.PORT ?? 4000),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:8080',
   nodeEnv: process.env.NODE_ENV ?? 'development',
+  // Optional bearer token guarding GET /metrics. Empty = open (scrape from a trusted net).
+  metricsToken: process.env.METRICS_TOKEN ?? '',
   // Rate limiting (per IP). Disabled automatically under NODE_ENV=test.
   rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 600),
