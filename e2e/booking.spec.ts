@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { signup, createApprovedConcierge, createReservation, ADMIN_CODE } from './helpers';
+import { signup, createApprovedConcierge, createReservation, ADMIN_CODE, TEST_PASSWORD } from './helpers';
 
 test('anti-overbooking in the booking modal, then mock payment', async ({ page }) => {
   const tag = `E2EB${Date.now()}`;
@@ -18,7 +18,7 @@ test('anti-overbooking in the booking modal, then mock payment', async ({ page }
   const viewer = await signup('cyclist');
   await page.goto('/auth');
   await page.locator('#login-email').fill(viewer.email);
-  await page.locator('#login-password').fill('pass1234');
+  await page.locator('#login-password').fill(TEST_PASSWORD);
   await page.getByRole('button', { name: 'Se connecter' }).click();
   await page.waitForURL('http://localhost:8080/');
 
