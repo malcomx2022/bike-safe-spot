@@ -131,6 +131,8 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Journal d'audit admin | Table append-only `audit_logs` traçant les actions sensibles (approbation/rejet de conciergerie, changement de rôle, résolution/rejet de litige, run/traitement/relance/annulation de reversement) avec acteur, cible, métadonnées JSON et IP. Lecture admin `GET /admin/audit-logs` (filtres action/target_type + pagination) ; vue admin `/admin/audit` | ✅ |
 | Notifications transactionnelles | **Alerte owner** à chaque nouvelle réservation (email best-effort à la création) ; **rappel de réservation à venir** au cycliste (email unique, `reservation.reminder_sent_at`, fenêtre `REMINDER_LEAD_HOURS`). Envoi via planificateur in-process opt-in (`REMINDER_INTERVAL_MS`) ou cron externe (`POST /admin/reminders/run`) | ✅ |
 | Vérification d'email | Lien à usage unique haché envoyé à l'inscription (`email_verification_tokens`, TTL 24 h) → `/auth/verify-email` renseigne `users.email_verified_at` ; `/auth/resend-verification` pour renvoyer. Vérification souple (n'empêche pas l'usage) ; statut `email_verified` exposé + renvoi côté profil ; **bannière globale non-bloquante** tant que l'email n'est pas confirmé ; page front `/verify-email` | ✅ |
+| Qualité front — chunk Map | `mapbox-gl` chargé en **import dynamique** (JS + CSS) au montage de la carte : le chunk de la route Map passe de ~1,6 Mo à ~4,6 Ko, `mapbox-gl` devient un chunk asynchrone chargé à la demande | ✅ |
+| Qualité front — lint | Résorption des warnings ESLint restants (`no-explicit-any`, `react-refresh`) | ⏳ |
 
 ---
 
