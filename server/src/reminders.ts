@@ -1,6 +1,7 @@
 import { prisma } from './prisma.js';
 import { env } from './env.js';
 import { sendEmail, reservationReminderEmailHtml } from './email.js';
+import { isNotificationEnabled } from './notifications.js';
 
 function fmtDate(d: Date): string {
   return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeStyle: 'short' }).format(d);
@@ -33,6 +34,9 @@ export async function sendDueReminders(now: Date = new Date()): Promise<number> 
       data: { reminderSentAt: new Date() },
     });
     if (claim.count === 0) continue;
+
+    // Respect the cyclist's opt-out (the reservation is still marked handled above).
+    if (!(await isNotificationEnabled(r.cyclistId, 'reservation_reminder'))) continue;
 
     const email = r.cyclist?.profile?.email;
     if (email) {

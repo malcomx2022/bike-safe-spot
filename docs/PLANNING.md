@@ -133,6 +133,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Vérification d'email | Lien à usage unique haché envoyé à l'inscription (`email_verification_tokens`, TTL 24 h) → `/auth/verify-email` renseigne `users.email_verified_at` ; `/auth/resend-verification` pour renvoyer. Vérification souple (n'empêche pas l'usage) ; statut `email_verified` exposé + renvoi côté profil ; **bannière globale non-bloquante** tant que l'email n'est pas confirmé ; page front `/verify-email` | ✅ |
 | Qualité front — chunk Map | `mapbox-gl` chargé en **import dynamique** (JS + CSS) au montage de la carte : le chunk de la route Map passe de ~1,6 Mo à ~4,6 Ko, `mapbox-gl` devient un chunk asynchrone chargé à la demande | ✅ |
 | Qualité front — lint | **0 warning ESLint** (était 111) : boundary API typée via DTOs (`src/lib/apiTypes.ts`, remplace 42 `any` de `api.ts`), `catch` sans `any` explicite, `useState`/callbacks typés ; override `react-refresh` pour `ui/**` + `hooks/**` (shadcn) ; `exhaustive-deps` documentés (effets intentionnels au montage) | ✅ |
+| Préférences de notification | Table `notification_preferences` (par user + type, défaut activé). Types opt-out : `payment_receipt`, `reservation_reminder`, `new_reservation` (owner). Respectées à l'envoi (paiement, rappel, alerte owner) ; les emails de sécurité (vérif, reset) ne sont jamais filtrés. `GET`/`PATCH /profiles/me/notifications` + carte de réglages côté profil | ✅ |
 
 ---
 

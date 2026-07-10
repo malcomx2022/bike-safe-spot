@@ -11,6 +11,7 @@ import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
 import { recordLedger, ownerReversalAccount } from '../ledger.js';
 import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
+import { isNotificationEnabled } from '../notifications.js';
 import { emitAvailabilityChanged } from '../events.js';
 
 const router = Router();
@@ -48,6 +49,7 @@ async function sendReceiptEmail(reservation: any) {
   try {
     const data = buildReceiptData(reservation);
     if (!data.customerEmail) return;
+    if (!(await isNotificationEnabled(reservation.cyclistId, 'payment_receipt'))) return;
     const pdf = await generateReceiptPdf(data);
     const fmt = (d: Date) => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeStyle: 'short' }).format(d);
     const money = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: data.currency.toUpperCase() }).format(data.total);

@@ -37,6 +37,7 @@ model User {
   refreshTokens      RefreshToken[]
   passwordResets     PasswordResetToken[]
   emailVerifications EmailVerificationToken[]
+  notificationPrefs  NotificationPreference[]
   concierges      ConciergeService[]  @relation("OwnerConcierges")
   reservations    Reservation[]       @relation("CyclistReservations")
   commissions     Commission[]        @relation("OwnerCommissions")
@@ -110,6 +111,23 @@ model PasswordResetToken {
 
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+/// Per-user opt-out for non-critical notification emails. A missing row means the
+/// notification is enabled (default on). Security/transactional emails (verification,
+/// password reset) are never gated by these preferences.
+model NotificationPreference {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  type      String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type])
+  @@map("notification_preferences")
 }
 
 /// Single-use email-verification tokens (emailed at signup / on resend). Only a

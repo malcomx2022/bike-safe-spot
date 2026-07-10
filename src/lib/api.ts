@@ -55,6 +55,12 @@ export interface AuthResponse {
   profile: Profile | null;
 }
 
+export interface NotificationPrefs {
+  reservation_reminder: boolean;
+  new_reservation: boolean;
+  payment_receipt: boolean;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -225,6 +231,13 @@ export const api = {
   },
   updateMyProfile(input: { full_name?: string; phone?: string | null }) {
     return request<Profile>('/profiles/me', { method: 'PATCH', body: input });
+  },
+  /** Current user's notification preferences (each type enabled by default). */
+  getNotificationPrefs() {
+    return request<NotificationPrefs>('/profiles/me/notifications');
+  },
+  updateNotificationPrefs(input: Partial<NotificationPrefs>) {
+    return request<NotificationPrefs>('/profiles/me/notifications', { method: 'PATCH', body: input });
   },
 
   // ---- Concierges ----
