@@ -1,4 +1,5 @@
 import { env } from './env.js';
+import { logger } from './logger.js';
 import { runPayouts, processPayout } from './payouts.js';
 import { sendDueReminders } from './reminders.js';
 
@@ -18,18 +19,15 @@ export function startPayoutScheduler(): void {
         await Promise.all(created.map((p) => processPayout(p.id)));
       }
       if (created.length > 0) {
-        // eslint-disable-next-line no-console
-        console.log(`[payouts] scheduled run created ${created.length} batch(es)`);
+        logger.info('payouts.scheduled_run', { batches: created.length });
       }
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error('[payouts] scheduled run failed', err);
+      logger.error('payouts.scheduled_run_failed', { error: String(err) });
     }
   };
 
   setInterval(tick, env.payoutIntervalMs).unref();
-  // eslint-disable-next-line no-console
-  console.log(`[payouts] scheduler enabled (every ${env.payoutIntervalMs} ms)`);
+  logger.info('payouts.scheduler_enabled', { interval_ms: env.payoutIntervalMs });
 }
 
 /**
@@ -44,16 +42,13 @@ export function startReminderScheduler(): void {
     try {
       const sent = await sendDueReminders();
       if (sent > 0) {
-        // eslint-disable-next-line no-console
-        console.log(`[reminders] sent ${sent} reminder(s)`);
+        logger.info('reminders.sent', { count: sent });
       }
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error('[reminders] scheduled run failed', err);
+      logger.error('reminders.scheduled_run_failed', { error: String(err) });
     }
   };
 
   setInterval(tick, env.reminderIntervalMs).unref();
-  // eslint-disable-next-line no-console
-  console.log(`[reminders] scheduler enabled (every ${env.reminderIntervalMs} ms)`);
+  logger.info('reminders.scheduler_enabled', { interval_ms: env.reminderIntervalMs });
 }

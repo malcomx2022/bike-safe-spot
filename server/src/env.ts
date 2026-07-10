@@ -74,6 +74,16 @@ export const env = {
   redisUrl: process.env.REDIS_URL ?? '',
   // Channel name used for the availability pub/sub (must match across replicas).
   redisAvailabilityChannel: process.env.REDIS_AVAILABILITY_CHANNEL ?? 'bikeconciergerie:availability',
+  // OpenTelemetry distributed tracing (opt-in). Empty = disabled. Set to an OTLP/HTTP
+  // collector base URL (e.g. http://otel-collector:4318) to export spans.
+  otelExporterEndpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? '',
+  otelServiceName: process.env.OTEL_SERVICE_NAME ?? 'bikeconciergerie-api',
+  otelServiceVersion: process.env.OTEL_SERVICE_VERSION ?? '1.0.0',
+  // Structured logging. LOG_LEVEL filters output (debug<info<warn<error). LOG_FORMAT
+  // 'json' emits one JSON object per line (for log aggregation); 'pretty' is human
+  // readable. Defaults: json in production, pretty otherwise; silent under test.
+  logLevel: process.env.LOG_LEVEL ?? 'info',
+  logFormat: process.env.LOG_FORMAT ?? '',
 };
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
@@ -84,3 +94,6 @@ export const emailEnabled = () => Boolean(env.resendApiKey);
 
 /** True when a Redis URL is configured; otherwise the availability bus is in-process only. */
 export const redisEnabled = () => Boolean(env.redisUrl);
+
+/** True when an OTLP endpoint is configured; otherwise tracing is a no-op. */
+export const tracingEnabled = () => Boolean(env.otelExporterEndpoint);

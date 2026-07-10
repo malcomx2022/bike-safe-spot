@@ -2,9 +2,10 @@ import type { NextFunction, Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
 import { ApiError } from '../http.js';
+import { logger } from '../logger.js';
 
 /** Central error handler — normalizes ApiError, Zod and Prisma errors into JSON. */
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (err instanceof ApiError) {
     return res.status(err.status).json({ error: err.message });
   }
@@ -26,7 +27,12 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return res.status(400).json({ error: 'Erreur de base de données' });
   }
 
-  // eslint-disable-next-line no-console
-  console.error(err);
+  logger.error('unhandled_error', {
+    id: (req as { requestId?: string }).requestId,
+    method: req.method,
+    path: req.originalUrl.split('?')[0],
+    error: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+  });
   return res.status(500).json({ error: 'Erreur interne du serveur' });
 }
