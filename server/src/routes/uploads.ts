@@ -1,39 +1,22 @@
 import { Router } from 'express';
-import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import multer from 'multer';
 import { env } from '../env.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
+import { putImage } from '../storage.js';
 
 const router = Router();
 
-// Allowed image types mapped to their canonical file extension.
-const ALLOWED: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/webp': '.webp',
-  'image/gif': '.gif',
-};
+// Allowed image MIME types.
+const ALLOWED = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
-// Ensure the upload directory exists at startup so writes don't race on first upload.
-fs.mkdirSync(env.uploadDir, { recursive: true });
-
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, env.uploadDir),
-  filename: (_req, file, cb) => {
-    const ext = ALLOWED[file.mimetype] ?? path.extname(file.originalname).toLowerCase();
-    cb(null, `${randomUUID()}${ext}`);
-  },
-});
-
+// Buffer files in memory, then hand them to the storage driver (local disk or S3/MinIO).
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: env.uploadMaxBytes, files: 8 },
   fileFilter: (_req, file, cb) => {
-    if (ALLOWED[file.mimetype]) return cb(null, true);
+    if (ALLOWED.has(file.mimetype)) return cb(null, true);
     cb(new ApiError(400, 'Format d’image non supporté (jpeg, png, webp ou gif attendu)'));
   },
 });
@@ -62,7 +45,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const files = (req.files as Express.Multer.File[] | undefined) ?? [];
     if (files.length === 0) throw new ApiError(400, 'Aucun fichier reçu');
-    const urls = files.map((f) => `/uploads/${f.filename}`);
+    const urls = await Promise.all(files.map((f) => putImage(f.buffer, f.mimetype)));
     res.status(201).json({ urls });
   }),
 );

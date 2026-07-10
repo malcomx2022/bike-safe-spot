@@ -48,6 +48,16 @@ export const env = {
     : path.resolve(process.cwd(), 'uploads'),
   // Max upload size per image, in bytes (default 5 MB).
   uploadMaxBytes: Number(process.env.UPLOAD_MAX_BYTES ?? 5 * 1024 * 1024),
+  // Image storage driver: 'local' (disk, served on /uploads) or 's3' (S3/MinIO).
+  storageDriver: (process.env.STORAGE_DRIVER ?? 'local') as 'local' | 's3',
+  s3Bucket: process.env.S3_BUCKET ?? '',
+  s3Region: process.env.S3_REGION ?? 'us-east-1',
+  s3Endpoint: process.env.S3_ENDPOINT ?? '', // set for MinIO / non-AWS
+  s3AccessKeyId: process.env.S3_ACCESS_KEY_ID ?? '',
+  s3SecretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? '',
+  s3ForcePathStyle: (process.env.S3_FORCE_PATH_STYLE ?? '') === 'true', // true for MinIO
+  // Public base URL for stored objects (e.g. https://cdn… or the MinIO bucket URL).
+  s3PublicUrl: process.env.S3_PUBLIC_URL ?? '',
   // Periodic automatic payout runs. 0/unset disables the in-process scheduler
   // (run payouts manually via POST /api/payouts/run, or from an external cron).
   payoutIntervalMs: Number(process.env.PAYOUT_INTERVAL_MS ?? 0),
