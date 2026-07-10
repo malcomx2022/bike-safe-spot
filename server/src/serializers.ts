@@ -180,6 +180,22 @@ export function serializeLedgerEntry(e: any): any {
   };
 }
 
+export function serializeAuditLog(a: any): any {
+  if (!a) return null;
+  return {
+    id: a.id,
+    actor_id: a.actorId ?? null,
+    actor_email: a.actor?.email ?? null,
+    actor_name: a.actor?.profile?.fullName ?? null,
+    action: a.action,
+    target_type: a.targetType,
+    target_id: a.targetId ?? null,
+    metadata: a.metadata ?? null,
+    ip: a.ip ?? null,
+    created_at: iso(a.createdAt),
+  };
+}
+
 export function serializeDispute(d: any): any {
   if (!d) return null;
   const out: any = {

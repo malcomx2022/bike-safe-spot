@@ -11,6 +11,7 @@ import { getStripe } from '../stripe.js';
 import { env } from '../env.js';
 import { sendEmail } from '../email.js';
 import { recordLedger } from '../ledger.js';
+import { recordAudit } from '../audit.js';
 
 const router = Router();
 
@@ -235,6 +236,19 @@ router.post(
       });
     }
 
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'dispute.resolve',
+      targetType: 'dispute',
+      targetId: dispute.id,
+      metadata: {
+        reservation_id: reservation.id,
+        refund_amount: refund,
+        kind: isFull ? 'full' : 'partial',
+        resolution: req.body.resolution ?? null,
+      },
+      ip: req.ip,
+    });
     res.json(serializeDispute(updated));
   }),
 );
@@ -259,6 +273,14 @@ router.post(
         resolvedAt: new Date(),
       },
       include: disputeInclude,
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'dispute.reject',
+      targetType: 'dispute',
+      targetId: dispute.id,
+      metadata: { reservation_id: dispute.reservationId, resolution: req.body.resolution ?? null },
+      ip: req.ip,
     });
     res.json(serializeDispute(updated));
   }),

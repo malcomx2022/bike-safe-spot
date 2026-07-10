@@ -7,8 +7,9 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { primaryRole } from '../auth/roles.js';
-import { serializeProfile, serializeLedgerEntry } from '../serializers.js';
+import { serializeProfile, serializeLedgerEntry, serializeAuditLog } from '../serializers.js';
 import { summarizeLedger } from '../ledger.js';
+import { recordAudit } from '../audit.js';
 import { toCsv } from '../csv.js';
 
 const router = Router();
@@ -216,11 +217,49 @@ router.patch(
   validateBody(z.object({ role: z.enum(['cyclist', 'owner', 'admin']) })),
   asyncHandler(async (req, res) => {
     const role = req.body.role as Role;
+    const existing = await prisma.userRole.findMany({ where: { userId: req.params.id } });
+    const previousRole = primaryRole(existing);
     await prisma.$transaction([
       prisma.userRole.deleteMany({ where: { userId: req.params.id } }),
       prisma.userRole.create({ data: { userId: req.params.id, role } }),
     ]);
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'user.role_change',
+      targetType: 'user',
+      targetId: req.params.id,
+      metadata: { from: previousRole, to: role },
+      ip: req.ip,
+    });
     res.json({ id: req.params.id, role });
+  }),
+);
+
+// GET /api/admin/audit-logs — sensitive-action journal, newest first.
+// Optional filters: ?action=&target_type=&limit=&offset=
+router.get(
+  '/audit-logs',
+  asyncHandler(async (req, res) => {
+    const action = typeof req.query.action === 'string' ? req.query.action : undefined;
+    const targetType = typeof req.query.target_type === 'string' ? req.query.target_type : undefined;
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+
+    const where = {
+      ...(action ? { action } : {}),
+      ...(targetType ? { targetType } : {}),
+    };
+    const [total, logs] = await Promise.all([
+      prisma.auditLog.count({ where }),
+      prisma.auditLog.findMany({
+        where,
+        include: { actor: { include: { profile: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip: offset,
+      }),
+    ]);
+    res.json({ total, limit, offset, logs: logs.map(serializeAuditLog) });
   }),
 );
 

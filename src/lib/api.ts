@@ -539,4 +539,29 @@ export const api = {
     if (params.account) q.set('account', params.account);
     return downloadBlob(`/admin/ledger/export.csv?${q.toString()}`, 'Export CSV impossible');
   },
+  /** Admin audit log of sensitive actions (approvals, role changes, disputes, payouts). */
+  adminAuditLogs(params: { action?: string; target_type?: string; limit?: number; offset?: number } = {}) {
+    const q = new URLSearchParams();
+    if (params.action) q.set('action', params.action);
+    if (params.target_type) q.set('target_type', params.target_type);
+    q.set('limit', String(params.limit ?? 100));
+    q.set('offset', String(params.offset ?? 0));
+    return request<{
+      logs: {
+        id: string;
+        actor_id: string | null;
+        actor_email: string | null;
+        actor_name: string | null;
+        action: string;
+        target_type: string;
+        target_id: string | null;
+        metadata: Record<string, unknown> | null;
+        ip: string | null;
+        created_at: string;
+      }[];
+      total: number;
+      limit: number;
+      offset: number;
+    }>(`/admin/audit-logs?${q.toString()}`);
+  },
 };

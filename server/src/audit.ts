@@ -1,0 +1,48 @@
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { prisma } from './prisma.js';
+
+/** Canonical action identifiers recorded in the admin audit log. */
+export type AuditAction =
+  | 'concierge.approve'
+  | 'concierge.reject'
+  | 'user.role_change'
+  | 'dispute.resolve'
+  | 'dispute.reject'
+  | 'payout.run'
+  | 'payout.process'
+  | 'payout.retry'
+  | 'payout.cancel';
+
+export interface AuditInput {
+  actorId?: string | null;
+  action: AuditAction;
+  targetType: 'concierge' | 'user' | 'dispute' | 'payout';
+  targetId?: string | null;
+  metadata?: Prisma.InputJsonValue;
+  ip?: string | null;
+}
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+/**
+ * Writes one audit-log row. Best-effort: a logging failure is reported but never
+ * propagates, so it cannot break the sensitive action it records. Pass a transaction
+ * client (`tx`) to make the audit row atomic with that action.
+ */
+export async function recordAudit(input: AuditInput, db: Db = prisma): Promise<void> {
+  try {
+    await db.auditLog.create({
+      data: {
+        actorId: input.actorId ?? null,
+        action: input.action,
+        targetType: input.targetType,
+        targetId: input.targetId ?? null,
+        metadata: input.metadata,
+        ip: input.ip ?? null,
+      },
+    });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[audit] failed to record', input.action, err);
+  }
+}

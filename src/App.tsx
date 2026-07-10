@@ -30,6 +30,7 @@ const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 const AdminDisputes = lazy(() => import("./pages/AdminDisputes"));
 const AdminReports = lazy(() => import("./pages/AdminReports"));
 const AdminLedger = lazy(() => import("./pages/AdminLedger"));
+const AdminAudit = lazy(() => import("./pages/AdminAudit"));
 const Payments = lazy(() => import("./pages/Payments"));
 const Receipt = lazy(() => import("./pages/Receipt"));
 const Profile = lazy(() => import("./pages/Profile"));
@@ -69,6 +70,7 @@ const App = () => (
           <Route path="/admin/disputes" element={<AdminDisputes />} />
           <Route path="/admin/reports" element={<AdminReports />} />
           <Route path="/admin/ledger" element={<AdminLedger />} />
+          <Route path="/admin/audit" element={<AdminAudit />} />
             <Route path="/owner" element={<OwnerDashboard />} />
             <Route path="/owner/commissions" element={<OwnerCommissions />} />
             <Route path="/owner/validation" element={<OwnerValidation />} />

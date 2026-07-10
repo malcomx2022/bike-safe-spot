@@ -8,6 +8,7 @@ import { validateBody } from '../middleware/validate.js';
 import { serializeConcierge, serializeBlock } from '../serializers.js';
 import { getAvailability } from '../availability.js';
 import { emitAvailabilityChanged, onAvailabilityChanged, onAnyAvailabilityChanged } from '../events.js';
+import { recordAudit } from '../audit.js';
 
 const router = Router();
 
@@ -337,6 +338,14 @@ router.post(
         rejectionReason: null,
       },
     });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.approve',
+      targetType: 'concierge',
+      targetId: concierge.id,
+      metadata: { name: concierge.name },
+      ip: req.ip,
+    });
     res.json(serializeConcierge(concierge));
   }),
 );
@@ -356,6 +365,14 @@ router.post(
         approvedById: req.user!.id,
         approvedAt: new Date(),
       },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.reject',
+      targetType: 'concierge',
+      targetId: concierge.id,
+      metadata: { name: concierge.name, reason: req.body.reason ?? null },
+      ip: req.ip,
     });
     res.json(serializeConcierge(concierge));
   }),

@@ -114,6 +114,11 @@ amount (signé), owner_id?, reservation_id?, payout_id?, reference, description,
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
 
+**audit_logs** — journal append-only des actions sensibles des admins
+`id, actor_id (admin, SetNull), action, target_type, target_id, metadata (JSON), ip,
+created_at` — actions : `concierge.approve|reject`, `user.role_change`,
+`dispute.resolve|reject`, `payout.run|process|retry|cancel`
+
 **capacity_blocks** — blocages datés (maintenance/fermeture) réservant des places
 `id, concierge_id, start_date, end_date, spots, reason, created_by, created_at`
 
@@ -306,7 +311,8 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/admin/ledger?type=&account=&from=&to=&limit=&offset=` | admin | Journal du grand-livre + soldes par compte + réconciliation |
 | GET | `/admin/ledger/export.csv` | admin | Export CSV du grand-livre |
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
-| PATCH | `/admin/users/:id/role` | admin | Change le rôle |
+| PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
+| GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
 
 ### Uploads
 | Méthode | Route | Auth | Description |
@@ -462,8 +468,11 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   les sessions.
 - **Réinitialisation par email** (« mot de passe oublié ») : jeton à usage unique haché,
   réponse anti-énumération (toujours `200`), révocation des sessions au reset.
-- **À renforcer** (voir planning) : journaux d'audit admin, observabilité avancée
-  (métriques/traçage), MFA/OTP optionnelle.
+- **Journal d'audit admin** (`audit_logs`, append-only) : trace l'acteur, la cible, les
+  métadonnées et l'IP de chaque action sensible (approbation/rejet de conciergerie,
+  changement de rôle, résolution/rejet de litige, opérations de reversement).
+- **À renforcer** (voir planning) : observabilité avancée (métriques/traçage),
+  MFA/OTP optionnelle.
 
 ## 13. Durcissement infrastructure (app)
 

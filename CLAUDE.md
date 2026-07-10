@@ -84,6 +84,7 @@ server/
     uploads/            # images envoyées (disque local, servi sur /uploads ; ignoré par git)
     middleware/         # authenticate, authorize, validate, error
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, roles
+    audit.ts            # journal des actions sensibles admin (table audit_logs)
     serializers.ts      # camelCase Prisma -> snake_case API
 docs/                   # documentation technique & fonctionnelle, planning
 supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
@@ -117,6 +118,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   réponse anti-énumération (`/auth/forgot-password` renvoie toujours 200). Voir
   `server/src/auth/passwordReset.ts`. Le reset révoque toutes les sessions.
 - JWT courts + refresh. Aucun secret committé (`.env` ignoré, `.env.example` fourni).
+- **Journal d'audit** : toute nouvelle action admin sensible doit appeler `recordAudit`
+  (`server/src/audit.ts`) — table append-only `audit_logs`, best-effort (ne casse jamais
+  l'action).
 
 ## Pièges
 

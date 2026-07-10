@@ -7,6 +7,7 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializePayout } from '../serializers.js';
 import { runPayouts, processPayout, cancelPayout } from '../payouts.js';
+import { recordAudit } from '../audit.js';
 import { toCsv } from '../csv.js';
 import { generatePayoutBordereauPdf, type BordereauData } from '../pdf.js';
 import { env } from '../env.js';
@@ -229,6 +230,20 @@ router.post(
       include: { owner: { include: { profile: true } } },
       orderBy: { createdAt: 'desc' },
     });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'payout.run',
+      targetType: 'payout',
+      targetId: null,
+      metadata: {
+        created: full.length,
+        auto_process: req.body.auto_process ?? false,
+        period_start: req.body.period_start ?? null,
+        period_end: req.body.period_end ?? null,
+        payout_ids: ids,
+      },
+      ip: req.ip,
+    });
     res.status(201).json({ created: full.length, payouts: full.map(serializePayout) });
   }),
 );
@@ -244,6 +259,14 @@ router.post(
     if (result?.invalid) {
       throw new ApiError(400, `Un reversement « ${result.status} » ne peut pas être traité`);
     }
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'payout.process',
+      targetType: 'payout',
+      targetId: req.params.id,
+      metadata: { status: result?.status ?? null, amount: result ? Number(result.amount) : null },
+      ip: req.ip,
+    });
     res.json(serializePayout(result));
   }),
 );
@@ -260,6 +283,14 @@ router.post(
       throw new ApiError(400, 'Seul un reversement en échec peut être relancé');
     }
     const result = await processPayout(req.params.id);
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'payout.retry',
+      targetType: 'payout',
+      targetId: req.params.id,
+      metadata: { status: result?.status ?? null },
+      ip: req.ip,
+    });
     res.json(serializePayout(result));
   }),
 );
@@ -275,6 +306,14 @@ router.post(
     if (result?.invalid) {
       throw new ApiError(400, `Un reversement « ${result.status} » ne peut pas être annulé`);
     }
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'payout.cancel',
+      targetType: 'payout',
+      targetId: req.params.id,
+      metadata: { status: result?.status ?? null },
+      ip: req.ip,
+    });
     res.json(serializePayout(result));
   }),
 );
