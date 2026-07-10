@@ -56,7 +56,12 @@ Défini dans `server/prisma/schema.prisma`. Toutes les clés primaires sont des 
 ### Tables
 
 **users** — identité d'authentification (remplace `auth.users` de Supabase)
-`id, email (unique), password_hash, created_at, updated_at`
+`id, email (unique), password_hash, failed_login_attempts, locked_until,
+password_changed_at, created_at, updated_at`
+
+**refresh_tokens** — refresh tokens persistés (rotation + révocation)
+`id (= jti du JWT), user_id, token_hash (SHA-256, unique), expires_at, revoked_at,
+replaced_by, created_by_ip, created_at`
 
 **profiles** — profil public/perso, clé = `users.id`
 `id, email, full_name, phone, stripe_account_id (compte Connect owner),
@@ -136,6 +141,27 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
 - Mots de passe : bcrypt (10 rounds).
 - Le token porte `{ sub, email, role }`.
 
+### 5.1 Durcissement (voir `src/auth/passwordPolicy.ts`, `src/auth/refreshTokens.ts`)
+
+- **Politique de mot de passe** — appliquée à l'inscription et au changement : ≥ 8
+  caractères, au moins une minuscule, une majuscule et un chiffre (schéma zod partagé
+  front/back, `src/lib/password.ts` côté front).
+- **Verrouillage de compte** — après `AUTH_MAX_FAILED_ATTEMPTS` (déf. 5) connexions
+  échouées consécutives, le compte est verrouillé pour `AUTH_LOCK_DURATION_MS`
+  (déf. 15 min) ; les tentatives sont alors refusées avec `423` (même mot de passe
+  correct). Une connexion réussie remet le compteur à zéro. Complète le rate-limit par
+  IP (`authLimiter`). Champs `users.failed_login_attempts` / `locked_until`.
+- **Rotation des refresh tokens** — les refresh tokens sont persistés (table
+  `refresh_tokens`, seul un SHA-256 du token est stocké ; le `jti` du JWT est l'id de
+  la ligne). Chaque `/auth/refresh` **révoque** le token présenté et en émet un nouveau
+  (usage unique). Présenter un token déjà révoqué est traité comme une **réutilisation /
+  vol** et révoque **toute la famille** de tokens de l'utilisateur.
+- **Changement de mot de passe** (`/auth/change-password`) — re-vérifie le mot de passe
+  actuel, applique la politique, **révoque toutes les sessions** (refresh tokens) puis
+  renvoie une session fraîche à l'appelant.
+- **Déconnexion** (`/auth/logout`) — révoque le refresh token présenté (best-effort ;
+  appelé par `signOut` côté front).
+
 ## 6. Autorisation (remplace la RLS)
 
 Les anciennes policies RLS sont traduites en middlewares Express :
@@ -157,9 +183,11 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 ### Auth
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| POST | `/auth/signup` | public | Inscription (`role` cyclist/owner ; admin exige `adminCode`) |
-| POST | `/auth/login` | public | Connexion |
-| POST | `/auth/refresh` | public | Rafraîchit les tokens |
+| POST | `/auth/signup` | public | Inscription (`role` cyclist/owner ; admin exige `adminCode`) ; politique de mot de passe |
+| POST | `/auth/login` | public | Connexion ; verrouillage après N échecs (`423`) |
+| POST | `/auth/refresh` | public | Rotation du refresh token (usage unique ; réutilisation ⇒ révocation) |
+| POST | `/auth/logout` | public | Révoque le refresh token présenté |
+| POST | `/auth/change-password` | token | Change le mot de passe ; révoque toutes les sessions |
 | GET | `/auth/me` | token | Session courante |
 
 ### Profils
@@ -369,6 +397,9 @@ PORT, CORS_ORIGIN, ADMIN_SIGNUP_CODE, DEFAULT_COMMISSION_RATE` (+ seed :
 Rate limiting : `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX` (global), `AUTH_RATE_LIMIT_MAX`
 (auth) — désactivé sous `NODE_ENV=test`.
 
+Verrouillage de compte : `AUTH_MAX_FAILED_ATTEMPTS` (déf. 5), `AUTH_LOCK_DURATION_MS`
+(déf. 15 min).
+
 Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 `STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CURRENCY`.
 `APP_URL` (défaut `CORS_ORIGIN`) sert aux liens de retour de l'onboarding Stripe Connect
@@ -409,8 +440,14 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
 - Montants et commissions calculés serveur.
 - Profils non lisibles publiquement.
 - Bcrypt + JWT courts + refresh ; secrets hors dépôt.
-- **À renforcer** (voir planning) : politique de mot de passe, verrouillage/rotation
-  refresh, journaux d'audit admin, observabilité avancée (métriques/traçage).
+- **Politique de mot de passe** (≥ 8 car., minuscule + majuscule + chiffre), appliquée
+  à l'inscription et au changement.
+- **Verrouillage de compte** après N échecs (`423`) — complète le rate-limit par IP.
+- **Rotation des refresh tokens** (usage unique, persistés/révocables ; réutilisation ⇒
+  révocation de toute la famille). Changement de mot de passe et déconnexion révoquent
+  les sessions.
+- **À renforcer** (voir planning) : journaux d'audit admin, observabilité avancée
+  (métriques/traçage), MFA/OTP optionnelle.
 
 ## 13. Durcissement infrastructure (app)
 

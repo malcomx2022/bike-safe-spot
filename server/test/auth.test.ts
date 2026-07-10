@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, uniqueEmail, ADMIN_CODE } from './helpers.js';
+import { api, signup, auth, uniqueEmail, ADMIN_CODE, TEST_PASSWORD } from './helpers.js';
 
 describe('auth', () => {
   it('signs up a cyclist and returns tokens', async () => {
     const email = uniqueEmail('cyclist');
     const res = await api()
       .post('/api/auth/signup')
-      .send({ email, password: 'pass1234', fullName: 'Jean Test', role: 'cyclist' });
+      .send({ email, password: TEST_PASSWORD, fullName: 'Jean Test', role: 'cyclist' });
     expect(res.status).toBe(201);
     expect(res.body.user.role).toBe('cyclist');
     expect(res.body.accessToken).toBeTruthy();
@@ -16,14 +16,14 @@ describe('auth', () => {
   it('rejects admin signup without the admin code (403)', async () => {
     const res = await api()
       .post('/api/auth/signup')
-      .send({ email: uniqueEmail('hacker'), password: 'pass1234', fullName: 'Mallory', role: 'admin' });
+      .send({ email: uniqueEmail('hacker'), password: TEST_PASSWORD, fullName: 'Mallory', role: 'admin' });
     expect(res.status).toBe(403);
   });
 
   it('allows admin signup with the correct code', async () => {
     const res = await api().post('/api/auth/signup').send({
       email: uniqueEmail('admin'),
-      password: 'pass1234',
+      password: TEST_PASSWORD,
       fullName: 'Admin',
       role: 'admin',
       adminCode: ADMIN_CODE,
@@ -32,9 +32,16 @@ describe('auth', () => {
     expect(res.body.user.role).toBe('admin');
   });
 
+  it('rejects a weak password at signup (policy)', async () => {
+    const res = await api()
+      .post('/api/auth/signup')
+      .send({ email: uniqueEmail('weak'), password: 'pass1234', fullName: 'Weak Pw', role: 'cyclist' });
+    expect(res.status).toBe(400);
+  });
+
   it('logs in with valid credentials and rejects wrong password', async () => {
     const acc = await signup('cyclist');
-    const ok = await api().post('/api/auth/login').send({ email: acc.email, password: 'pass1234' });
+    const ok = await api().post('/api/auth/login').send({ email: acc.email, password: TEST_PASSWORD });
     expect(ok.status).toBe(200);
     const bad = await api().post('/api/auth/login').send({ email: acc.email, password: 'wrong' });
     expect(bad.status).toBe(401);

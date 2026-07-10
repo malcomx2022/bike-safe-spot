@@ -22,6 +22,10 @@ export const env = {
   rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 600),
   authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 30),
+  // Account lockout: after this many consecutive failed logins, the account is
+  // temporarily locked for the duration below (per-account, complements IP rate limiting).
+  authMaxFailedAttempts: Number(process.env.AUTH_MAX_FAILED_ATTEMPTS ?? 5),
+  authLockDurationMs: Number(process.env.AUTH_LOCK_DURATION_MS ?? 15 * 60 * 1000),
   adminSignupCode: process.env.ADMIN_SIGNUP_CODE ?? '',
   defaultCommissionRate: Number(process.env.DEFAULT_COMMISSION_RATE ?? 0.15),
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',

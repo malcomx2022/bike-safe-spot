@@ -83,7 +83,7 @@ server/
                         # validation, reviews, commissions, payouts, disputes, settings, admin, uploads
     uploads/            # images envoyées (disque local, servi sur /uploads ; ignoré par git)
     middleware/         # authenticate, authorize, validate, error
-    auth/               # password (bcrypt), tokens (JWT), roles
+    auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), roles
     serializers.ts      # camelCase Prisma -> snake_case API
 docs/                   # documentation technique & fonctionnelle, planning
 supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
@@ -107,8 +107,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - Le rôle ne provient jamais de données contrôlées par le client.
 - Les profils ne sont pas lisibles publiquement (soi-même ou admin).
 - Montants et commissions calculés serveur, jamais confiance au client.
-- Mots de passe bcrypt ; JWT courts + refresh. Aucun secret committé (`.env` ignoré,
-  `.env.example` fourni).
+- Mots de passe bcrypt + **politique** (≥ 8 car., minuscule/majuscule/chiffre — schéma
+  zod partagé `server/src/auth/passwordPolicy.ts` ↔ `src/lib/password.ts`).
+- **Verrouillage de compte** après N échecs de connexion (`users.locked_until`).
+- **Refresh tokens persistés et à rotation** (`refresh_tokens` ; usage unique,
+  réutilisation ⇒ révocation de la famille). Voir `server/src/auth/refreshTokens.ts`.
+  Changement de mot de passe et déconnexion révoquent les sessions.
+- JWT courts + refresh. Aucun secret committé (`.env` ignoré, `.env.example` fourni).
 
 ## Pièges
 

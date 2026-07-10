@@ -7,16 +7,17 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { z } from 'zod';
+import { passwordSchema, PASSWORD_HINT } from '@/lib/password';
 
 const loginSchema = z.object({
   email: z.string().email('Email invalide'),
-  password: z.string().min(6, 'Le mot de passe doit contenir au moins 6 caractères'),
+  password: z.string().min(1, 'Mot de passe requis'),
 });
 
 const signupSchema = z.object({
   fullName: z.string().min(2, 'Le nom doit contenir au moins 2 caractères'),
   email: z.string().email('Email invalide'),
-  password: z.string().min(6, 'Le mot de passe doit contenir au moins 6 caractères'),
+  password: passwordSchema,
   confirmPassword: z.string(),
   role: z.enum(['cyclist', 'owner'], {
     required_error: 'Veuillez sélectionner un type de compte',
@@ -240,8 +241,10 @@ const Auth = () => {
                     onChange={(e) => setSignupPassword(e.target.value)}
                     required
                   />
-                  {errors.password && (
+                  {errors.password ? (
                     <p className="text-sm text-destructive">{errors.password}</p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">{PASSWORD_HINT}</p>
                   )}
                 </div>
                 <div className="space-y-2">

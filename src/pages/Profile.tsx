@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, tokenStore } from "@/lib/api";
+import { passwordSchema, PASSWORD_HINT } from "@/lib/password";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 
@@ -15,6 +16,10 @@ export default function Profile() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -50,6 +55,33 @@ export default function Profile() {
     }
   };
 
+  const changePassword = async () => {
+    const parsed = passwordSchema.safeParse(newPassword);
+    if (!parsed.success) {
+      toast({ variant: "destructive", title: "Mot de passe trop faible", description: parsed.error.errors[0].message });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast({ variant: "destructive", title: "Erreur", description: "Les mots de passe ne correspondent pas" });
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      const res = await api.changePassword(currentPassword, newPassword);
+      // The server revoked all sessions and returned a fresh one — persist it.
+      tokenStore.set(res.accessToken, res.refreshToken);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast({ title: "Mot de passe modifié", description: "Vos autres sessions ont été déconnectées." });
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Une erreur est survenue";
+      toast({ variant: "destructive", title: "Erreur", description: message });
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType={(userRole as any) || "user"} />
@@ -81,6 +113,54 @@ export default function Profile() {
               <Button onClick={save} disabled={saving}>{saving ? "Sauvegarde…" : "Enregistrer"}</Button>
               <Button variant="outline" onClick={signOut}>Se déconnecter</Button>
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Sécurité — mot de passe</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div>
+              <Label htmlFor="current-password">Mot de passe actuel</Label>
+              <Input
+                id="current-password"
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+            </div>
+            <div>
+              <Label htmlFor="new-password">Nouveau mot de passe</Label>
+              <Input
+                id="new-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+              />
+              <p className="text-xs text-muted-foreground mt-1">{PASSWORD_HINT}</p>
+            </div>
+            <div>
+              <Label htmlFor="confirm-password">Confirmer le nouveau mot de passe</Label>
+              <Input
+                id="confirm-password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Modifier votre mot de passe déconnectera vos autres appareils.
+            </p>
+            <Button
+              onClick={changePassword}
+              disabled={changingPassword || !currentPassword || !newPassword || !confirmPassword}
+            >
+              {changingPassword ? "Modification…" : "Modifier le mot de passe"}
+            </Button>
           </CardContent>
         </Card>
       </div>

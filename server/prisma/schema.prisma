@@ -23,11 +23,16 @@ model User {
   id           String   @id @default(uuid()) @db.Uuid
   email        String   @unique
   passwordHash String   @map("password_hash")
+  // Brute-force protection: consecutive failed logins and a temporary lock window.
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until")
+  passwordChangedAt   DateTime? @map("password_changed_at")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   profile         Profile?
   roles           UserRole[]
+  refreshTokens   RefreshToken[]
   concierges      ConciergeService[]  @relation("OwnerConcierges")
   reservations    Reservation[]       @relation("CyclistReservations")
   commissions     Commission[]        @relation("OwnerCommissions")
@@ -41,6 +46,26 @@ model User {
   capacityBlocks  CapacityBlock[]     @relation("BlockCreatedBy")
 
   @@map("users")
+}
+
+/// Persisted refresh tokens for rotation + revocation. The raw token is a JWT whose
+/// `jti` claim is this row's id; only a SHA-256 hash of the full token is stored.
+/// On refresh the presented token is rotated (revoked + replaced); presenting an
+/// already-revoked token is treated as reuse/theft and revokes the whole family.
+model RefreshToken {
+  id           String    @id @db.Uuid // the token's jti claim
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  replacedById String?   @map("replaced_by") @db.Uuid
+  createdByIp  String?   @map("created_by_ip")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
 }
 
 model Profile {

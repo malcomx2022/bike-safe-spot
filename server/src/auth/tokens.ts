@@ -13,8 +13,9 @@ export function signAccessToken(payload: AccessTokenPayload): string {
   return jwt.sign(payload, env.jwtAccessSecret, options);
 }
 
-export function signRefreshToken(userId: string): string {
-  const options = { expiresIn: env.jwtRefreshTtl } as SignOptions;
+/** Signs a refresh token whose `jti` claim is the given token id (for rotation/revocation). */
+export function signRefreshToken(userId: string, jti: string): string {
+  const options = { expiresIn: env.jwtRefreshTtl, jwtid: jti } as SignOptions;
   return jwt.sign({ sub: userId }, env.jwtRefreshSecret, options);
 }
 
@@ -22,6 +23,7 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
   return jwt.verify(token, env.jwtAccessSecret) as AccessTokenPayload;
 }
 
-export function verifyRefreshToken(token: string): { sub: string } {
-  return jwt.verify(token, env.jwtRefreshSecret) as { sub: string };
+export function verifyRefreshToken(token: string): { sub: string; jti: string; exp: number } {
+  const decoded = jwt.verify(token, env.jwtRefreshSecret) as { sub: string; jti?: string; exp: number };
+  return { sub: decoded.sub, jti: decoded.jti ?? '', exp: decoded.exp };
 }
