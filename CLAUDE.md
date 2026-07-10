@@ -85,6 +85,8 @@ server/
     middleware/         # authenticate, authorize, validate, error
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, roles
     audit.ts            # journal des actions sensibles admin (table audit_logs)
+    email.ts            # emails transactionnels (Resend/mock) + builders HTML
+    reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run)
     serializers.ts      # camelCase Prisma -> snake_case API
 docs/                   # documentation technique & fonctionnelle, planning
 supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma

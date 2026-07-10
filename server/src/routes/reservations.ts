@@ -10,6 +10,17 @@ import { computeOccupancy } from '../availability.js';
 import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
 import { recordLedger, ownerReversalAccount } from '../ledger.js';
+import { sendEmail, newReservationOwnerEmailHtml } from '../email.js';
+import { env } from '../env.js';
+
+/** Formats a Date for emails (French locale, date + time). */
+function fmtDate(d: Date): string {
+  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeStyle: 'short' }).format(d);
+}
+
+function fmtMoney(amount: number): string {
+  return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: env.stripeCurrency.toUpperCase() }).format(amount);
+}
 
 const router = Router();
 
@@ -168,6 +179,24 @@ router.post(
     );
 
     emitAvailabilityChanged(concierge.id);
+
+    // Best-effort owner alert: notify the concierge owner of the new reservation.
+    const ownerProfile = await prisma.profile.findUnique({ where: { id: concierge.ownerId } });
+    if (ownerProfile?.email) {
+      await sendEmail({
+        to: ownerProfile.email,
+        subject: `Nouvelle réservation — ${concierge.name}`,
+        html: newReservationOwnerEmailHtml({
+          ownerName: ownerProfile.fullName ?? '',
+          conciergeName: concierge.name,
+          cyclistName: reservation!.cyclist?.profile?.fullName ?? '',
+          start: fmtDate(start),
+          end: fmtDate(end),
+          total: fmtMoney(total),
+        }),
+      });
+    }
+
     res.status(201).json(serializeReservation(reservation));
   }),
 );

@@ -49,6 +49,11 @@ export const env = {
   payoutIntervalMs: Number(process.env.PAYOUT_INTERVAL_MS ?? 0),
   // When the scheduler runs, also attempt disbursement of the created batches.
   payoutAutoProcess: (process.env.PAYOUT_AUTO_PROCESS ?? 'true') !== 'false',
+  // Periodic "upcoming reservation" reminder emails. 0/unset disables the in-process
+  // scheduler (run manually via POST /api/admin/reminders/run, or from an external cron).
+  reminderIntervalMs: Number(process.env.REMINDER_INTERVAL_MS ?? 0),
+  // How many hours before start a reservation reminder is sent.
+  reminderLeadHours: Number(process.env.REMINDER_LEAD_HOURS ?? 24),
 };
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
