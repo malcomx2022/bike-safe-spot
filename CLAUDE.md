@@ -83,7 +83,7 @@ server/
                         # validation, reviews, commissions, payouts, disputes, settings, admin, uploads
     uploads/            # images envoyées (disque local, servi sur /uploads ; ignoré par git)
     middleware/         # authenticate, authorize, validate, error
-    auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), roles
+    auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, roles
     serializers.ts      # camelCase Prisma -> snake_case API
 docs/                   # documentation technique & fonctionnelle, planning
 supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
@@ -113,6 +113,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Refresh tokens persistés et à rotation** (`refresh_tokens` ; usage unique,
   réutilisation ⇒ révocation de la famille). Voir `server/src/auth/refreshTokens.ts`.
   Changement de mot de passe et déconnexion révoquent les sessions.
+- **Mot de passe oublié** : jeton de reset à usage unique haché (`password_reset_tokens`),
+  réponse anti-énumération (`/auth/forgot-password` renvoie toujours 200). Voir
+  `server/src/auth/passwordReset.ts`. Le reset révoque toutes les sessions.
 - JWT courts + refresh. Aucun secret committé (`.env` ignoré, `.env.example` fourni).
 
 ## Pièges

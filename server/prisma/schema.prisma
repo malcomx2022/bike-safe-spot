@@ -33,6 +33,7 @@ model User {
   profile         Profile?
   roles           UserRole[]
   refreshTokens   RefreshToken[]
+  passwordResets  PasswordResetToken[]
   concierges      ConciergeService[]  @relation("OwnerConcierges")
   reservations    Reservation[]       @relation("CyclistReservations")
   commissions     Commission[]        @relation("OwnerCommissions")
@@ -66,6 +67,24 @@ model RefreshToken {
 
   @@index([userId])
   @@map("refresh_tokens")
+}
+
+/// Single-use password reset tokens (emailed "forgot password" flow). Only a
+/// SHA-256 hash of the raw token is stored; the raw token travels in the email link.
+/// A successful reset marks it used, revokes the user's other reset tokens and all
+/// refresh tokens (sessions).
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
 }
 
 model Profile {

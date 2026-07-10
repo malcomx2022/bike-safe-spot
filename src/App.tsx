@@ -11,6 +11,8 @@ import Index from "./pages/Index"; // eager: landing page (first paint)
 // split into per-route chunks instead of the initial bundle.
 const Auth = lazy(() => import("./pages/Auth"));
 const AuthAdmin = lazy(() => import("./pages/AuthAdmin"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const Reservations = lazy(() => import("./pages/Reservations"));
 const ReservationQRCode = lazy(() => import("./pages/ReservationQRCode"));
 const ReviewPage = lazy(() => import("./pages/ReviewPage"));
@@ -54,6 +56,8 @@ const App = () => (
             <Route path="/" element={<Index />} />
             <Route path="/auth" element={<Auth />} />
             <Route path="/auth/admin" element={<AuthAdmin />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/reservations" element={<Reservations />} />
             <Route path="/reservation/:id/qr" element={<ReservationQRCode />} />
             <Route path="/reservation/:reservationId/review" element={<ReviewPage />} />

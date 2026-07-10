@@ -12,12 +12,19 @@ export interface SendEmailInput {
   attachments?: EmailAttachment[];
 }
 
+/** Under NODE_ENV=test, sent emails are captured here (not sent) so tests can assert. */
+export const sentEmails: SendEmailInput[] = [];
+
 /**
  * Sends a transactional email via Resend when RESEND_API_KEY is configured;
  * otherwise logs the email (mock mode) so local dev works without a provider.
  * Best-effort: failures are logged, never thrown to the caller.
  */
 export async function sendEmail(input: SendEmailInput): Promise<void> {
+  if (env.nodeEnv === 'test') {
+    sentEmails.push(input);
+    return;
+  }
   if (!emailEnabled()) {
     // eslint-disable-next-line no-console
     console.log(`[email:mock] to=${input.to} subject="${input.subject}"` +
@@ -52,6 +59,31 @@ export async function sendEmail(input: SendEmailInput): Promise<void> {
     // eslint-disable-next-line no-console
     console.error('[email] send failed', err);
   }
+}
+
+/** Builds the "reset your password" email HTML with a one-time link. */
+export function passwordResetEmailHtml(params: {
+  customerName: string;
+  resetUrl: string;
+  expiresInMinutes: number;
+}): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Réinitialisation du mot de passe</p>
+      <p>Bonjour ${params.customerName || ''},</p>
+      <p>Vous avez demandé à réinitialiser votre mot de passe. Cliquez sur le bouton
+        ci-dessous pour en choisir un nouveau. Ce lien expire dans
+        ${params.expiresInMinutes} minutes.</p>
+      <p style="margin:24px 0">
+        <a href="${params.resetUrl}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block">
+          Réinitialiser mon mot de passe
+        </a>
+      </p>
+      <p style="color:#6b7280;font-size:12px">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br>
+        <span style="word-break:break-all">${params.resetUrl}</span></p>
+      <p style="color:#6b7280;font-size:12px">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre mot de passe reste inchangé.</p>
+    </div>`;
 }
 
 /** Builds the confirmation email HTML for a paid reservation. */

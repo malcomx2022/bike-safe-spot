@@ -175,6 +175,22 @@ export const api = {
       () => undefined,
     );
   },
+  /** Request a password-reset email. Always resolves (no account enumeration). */
+  forgotPassword(email: string) {
+    return request<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: { email },
+      auth: false,
+    });
+  },
+  /** Set a new password from a reset-link token. */
+  resetPassword(token: string, newPassword: string) {
+    return request<{ message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: { token, newPassword },
+      auth: false,
+    });
+  },
 
   // ---- Profiles ----
   getProfile(id: string) {
