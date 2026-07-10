@@ -160,6 +160,21 @@ export const api = {
   me() {
     return request<{ user: AuthUser; profile: Profile | null }>('/auth/me');
   },
+  /** Change the current user's password. Returns a fresh session (old sessions are revoked). */
+  changePassword(currentPassword: string, newPassword: string) {
+    return request<AuthResponse>('/auth/change-password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    });
+  },
+  /** Revoke the stored refresh token server-side (best-effort). */
+  logout() {
+    const refreshToken = tokenStore.refresh;
+    if (!refreshToken) return Promise.resolve();
+    return request<void>('/auth/logout', { method: 'POST', body: { refreshToken }, auth: false }).catch(
+      () => undefined,
+    );
+  },
 
   // ---- Profiles ----
   getProfile(id: string) {

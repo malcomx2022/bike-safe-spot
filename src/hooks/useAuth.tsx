@@ -83,6 +83,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
+    // Best-effort server-side revocation of the refresh token before clearing local state.
+    await api.logout();
     tokenStore.clear();
     setUser(null);
     setProfile(null);

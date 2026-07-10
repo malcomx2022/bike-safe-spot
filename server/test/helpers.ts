@@ -7,6 +7,8 @@ type Role = 'cyclist' | 'owner' | 'admin';
 export const api = () => request(app);
 export const uniqueEmail = (prefix = 'u') => `${prefix}_${randomUUID()}@test.com`;
 export const ADMIN_CODE = process.env.ADMIN_SIGNUP_CODE || 'SECRET-ADMIN-CODE';
+// Satisfies the password policy (>=8 chars, upper + lower + digit).
+export const TEST_PASSWORD = 'Pass1234';
 export const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 export interface Account {
@@ -19,7 +21,7 @@ export async function signup(role: Role, extra: Record<string, unknown> = {}): P
   const email = uniqueEmail(role);
   const res = await api()
     .post('/api/auth/signup')
-    .send({ email, password: 'pass1234', fullName: 'Test User', role, ...extra });
+    .send({ email, password: TEST_PASSWORD, fullName: 'Test User', role, ...extra });
   return { email, token: res.body.accessToken, userId: res.body.user?.id };
 }
 

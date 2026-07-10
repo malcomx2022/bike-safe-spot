@@ -70,9 +70,15 @@ par la plateforme (validé côté serveur).
 ## 4. Parcours utilisateur (workflows)
 
 ### 4.1 Inscription & connexion
-1. Le visiteur choisit un type de compte (Cycliste / Propriétaire) et s'inscrit.
+1. Le visiteur choisit un type de compte (Cycliste / Propriétaire) et s'inscrit. Le mot
+   de passe doit respecter une **politique** (≥ 8 caractères, avec minuscule, majuscule
+   et chiffre).
 2. À l'inscription, un profil est créé et le rôle attribué. Une session (JWT) est ouverte.
 3. L'accès administrateur passe par une page dédiée nécessitant un code.
+4. Après plusieurs échecs de connexion, le compte est **temporairement verrouillé** pour
+   contrer les attaques par force brute.
+5. Depuis son profil, l'utilisateur peut **changer son mot de passe** ; cela déconnecte
+   ses autres appareils. La déconnexion révoque la session côté serveur.
 
 ### 4.2 Réservation (cyclist)
 1. Le cycliste sélectionne une conciergerie approuvée et un créneau (début/fin).

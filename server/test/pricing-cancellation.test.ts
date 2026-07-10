@@ -87,9 +87,12 @@ describe('cancellation policy', () => {
     await api().post(`/api/concierges/${c.body.id}/approve`).set(auth(adminAcc.token));
     const cyclist = await signup('cyclist');
 
-    // Starts in ~1h (within the 24h cutoff) -> 50% fee retained.
-    const start = new Date(Date.now() + 3_600_000).toISOString();
-    const end = new Date(Date.now() + 3 * 3_600_000).toISOString(); // 2h => 4€
+    // Starts in ~1h (within the 24h cutoff) -> 50% fee retained. Derive `end` from
+    // `start` (not a second Date.now()) so the window is exactly 2h => 4€ — otherwise
+    // a sub-ms drift makes Math.ceil round 2h up to 3h.
+    const startMs = Date.now() + 3_600_000;
+    const start = new Date(startMs).toISOString();
+    const end = new Date(startMs + 2 * 3_600_000).toISOString(); // 2h => 4€
     const r = await book(cyclist.token, c.body.id, { start_date: start, end_date: end });
     await payFor(cyclist.token, r.id);
     const cancel = await api().post(`/api/reservations/${r.id}/cancel`).set(auth(cyclist.token));
