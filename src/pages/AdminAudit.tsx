@@ -40,6 +40,12 @@ const ACTION_LABELS: Record<string, { label: string; variant: 'default' | 'secon
   'payout.process': { label: 'Reversement traité', variant: 'default' },
   'payout.retry': { label: 'Reversement relancé', variant: 'secondary' },
   'payout.cancel': { label: 'Reversement annulé', variant: 'destructive' },
+  'concierge.create': { label: 'Conciergerie créée', variant: 'secondary' },
+  'concierge.update': { label: 'Conciergerie modifiée', variant: 'outline' },
+  'concierge.delete': { label: 'Conciergerie supprimée', variant: 'destructive' },
+  'concierge.capacity_change': { label: 'Capacité modifiée', variant: 'outline' },
+  'block.create': { label: 'Créneau bloqué', variant: 'secondary' },
+  'block.delete': { label: 'Blocage retiré', variant: 'outline' },
 };
 
 const PAGE_SIZE = 100;
