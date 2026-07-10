@@ -23,6 +23,7 @@ export default function ReviewPage() {
     if (reservationId && user) {
       checkReservationAndFetchDetails();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reservationId, user]);
 
   const checkReservationAndFetchDetails = async () => {

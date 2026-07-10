@@ -8,10 +8,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { Users, Search } from "lucide-react";
+import type { AdminUserDTO } from '@/lib/apiTypes';
 
 export default function AdminUsers() {
   const { toast } = useToast();
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<AdminUserDTO[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -26,10 +27,10 @@ export default function AdminUsers() {
 
   const updateRole = async (userId: string, newRole: string) => {
     try {
-      await api.setUserRole(userId, newRole as any);
+      await api.setUserRole(userId, newRole as 'cyclist' | 'owner' | 'admin');
       toast({ title: "Rôle mis à jour" });
       load();
-    } catch (error: any) {
+    } catch (error) {
       toast({ variant: "destructive", title: "Erreur", description: error.message });
     }
   };

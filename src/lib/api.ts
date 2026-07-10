@@ -2,6 +2,20 @@
 // Handles JWT storage, auto-attaches the access token, and transparently refreshes
 // it once on a 401 before retrying the request.
 
+import type {
+  ProfileDTO,
+  ConciergeDTO,
+  ReservationDTO,
+  CommissionDTO,
+  PayoutDTO,
+  CommissionSettingsDTO,
+  BlockDTO,
+  DisputeDTO,
+  ReviewDTO,
+  ValidationCodeDTO,
+  AdminUserDTO,
+} from '@/lib/apiTypes';
+
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:4000/api';
 
 // Origin of the API (API_URL without its trailing `/api`), used to resolve the
@@ -216,17 +230,17 @@ export const api = {
   // ---- Concierges ----
   listConcierges(params?: { city?: string }) {
     const q = params?.city ? `?city=${encodeURIComponent(params.city)}` : '';
-    return request<any[]>(`/concierges${q}`, { auth: false });
+    return request<ConciergeDTO[]>(`/concierges${q}`, { auth: false });
   },
   listMyConcierges() {
-    return request<any[]>('/concierges/mine');
+    return request<ConciergeDTO[]>('/concierges/mine');
   },
   listConciergesAdmin(status?: string) {
     const q = status ? `?status=${status}` : '';
-    return request<any[]>(`/concierges/admin${q}`);
+    return request<ConciergeDTO[]>(`/concierges/admin${q}`);
   },
   getConcierge(id: string) {
-    return request<any>(`/concierges/${id}`);
+    return request<ConciergeDTO>(`/concierges/${id}`);
   },
   /** Availability for a booking window. */
   getAvailability(conciergeId: string, start: string, end: string) {
@@ -250,34 +264,34 @@ export const api = {
     return `${API_URL}/concierges/availability/stream`;
   },
   listBlocks(conciergeId: string) {
-    return request<any[]>(`/concierges/${conciergeId}/blocks`);
+    return request<BlockDTO[]>(`/concierges/${conciergeId}/blocks`);
   },
   createBlock(
     conciergeId: string,
     input: { start_date: string; end_date: string; spots: number; reason?: string },
   ) {
-    return request<any>(`/concierges/${conciergeId}/blocks`, { method: 'POST', body: input });
+    return request<BlockDTO>(`/concierges/${conciergeId}/blocks`, { method: 'POST', body: input });
   },
   deleteBlock(conciergeId: string, blockId: string) {
     return request<void>(`/concierges/${conciergeId}/blocks/${blockId}`, { method: 'DELETE' });
   },
   createConcierge(input: Record<string, unknown>) {
-    return request<any>('/concierges', { method: 'POST', body: input });
+    return request<ConciergeDTO>('/concierges', { method: 'POST', body: input });
   },
   updateConcierge(id: string, input: Record<string, unknown>) {
-    return request<any>(`/concierges/${id}`, { method: 'PATCH', body: input });
+    return request<ConciergeDTO>(`/concierges/${id}`, { method: 'PATCH', body: input });
   },
   deleteConcierge(id: string) {
     return request<void>(`/concierges/${id}`, { method: 'DELETE' });
   },
   approveConcierge(id: string) {
-    return request<any>(`/concierges/${id}/approve`, { method: 'POST' });
+    return request<ConciergeDTO>(`/concierges/${id}/approve`, { method: 'POST' });
   },
   rejectConcierge(id: string, reason?: string) {
-    return request<any>(`/concierges/${id}/reject`, { method: 'POST', body: { reason } });
+    return request<ConciergeDTO>(`/concierges/${id}/reject`, { method: 'POST', body: { reason } });
   },
   updateCapacity(id: string, available_capacity: number, reason?: string) {
-    return request<any>(`/concierges/${id}/capacity`, { method: 'PATCH', body: { available_capacity, reason } });
+    return request<ConciergeDTO>(`/concierges/${id}/capacity`, { method: 'PATCH', body: { available_capacity, reason } });
   },
 
   // ---- Uploads ----
@@ -304,10 +318,10 @@ export const api = {
     if (params?.scope) q.set('scope', params.scope);
     if (params?.status) q.set('status', params.status);
     const qs = q.toString();
-    return request<any[]>(`/reservations${qs ? `?${qs}` : ''}`);
+    return request<ReservationDTO[]>(`/reservations${qs ? `?${qs}` : ''}`);
   },
   getReservation(id: string) {
-    return request<any>(`/reservations/${id}`);
+    return request<ReservationDTO>(`/reservations/${id}`);
   },
   createReservation(input: {
     concierge_id: string;
@@ -315,16 +329,16 @@ export const api = {
     end_date: string;
     special_requests?: string | null;
   }) {
-    return request<any>('/reservations', { method: 'POST', body: input });
+    return request<ReservationDTO>('/reservations', { method: 'POST', body: input });
   },
   cancelReservation(id: string) {
-    return request<any>(`/reservations/${id}/cancel`, { method: 'POST' });
+    return request<ReservationDTO>(`/reservations/${id}/cancel`, { method: 'POST' });
   },
 
   // ---- Payments ----
   /** Mock-mode settle (only when Stripe is disabled server-side). */
   payReservation(reservationId: string) {
-    return request<any>(`/payments/${reservationId}/pay`, { method: 'POST' });
+    return request<ReservationDTO>(`/payments/${reservationId}/pay`, { method: 'POST' });
   },
   /** Create/reuse a Stripe PaymentIntent. `mock: true` when Stripe is disabled. */
   createPaymentIntent(reservationId: string) {
@@ -335,7 +349,7 @@ export const api = {
   },
   /** Verify the payment (via Stripe or immediately in mock mode) and settle it. */
   confirmPayment(reservationId: string) {
-    return request<any>(`/payments/${reservationId}/confirm`, { method: 'POST' });
+    return request<ReservationDTO>(`/payments/${reservationId}/confirm`, { method: 'POST' });
   },
   /** Fetch the server-generated PDF receipt for a paid reservation as a Blob. */
   async downloadReceipt(reservationId: string): Promise<Blob> {
@@ -357,13 +371,13 @@ export const api = {
 
   // ---- Validation (check-in / check-out) ----
   getValidationByReservation(reservationId: string) {
-    return request<any>(`/validation/reservation/${reservationId}`);
+    return request<ValidationCodeDTO>(`/validation/reservation/${reservationId}`);
   },
   checkInByPin(pin_code: string) {
-    return request<any>('/validation/check-in/pin', { method: 'POST', body: { pin_code } });
+    return request<ValidationCodeDTO>('/validation/check-in/pin', { method: 'POST', body: { pin_code } });
   },
   checkInByQr(qr_code: string) {
-    return request<any>('/validation/check-in/qr', { method: 'POST', body: { qr_code } });
+    return request<ValidationCodeDTO>('/validation/check-in/qr', { method: 'POST', body: { qr_code } });
   },
   checkOut(reservation_id: string) {
     return request<{ success: boolean; surcharge: number }>('/validation/check-out', {
@@ -374,7 +388,7 @@ export const api = {
 
   // ---- Reviews ----
   listReviews(conciergeId: string) {
-    return request<any[]>(`/reviews?concierge_id=${conciergeId}`, { auth: false });
+    return request<ReviewDTO[]>(`/reviews?concierge_id=${conciergeId}`, { auth: false });
   },
   reviewStats(conciergeId: string) {
     return request<{ average: number; count: number }>(`/reviews/stats?concierge_id=${conciergeId}`, {
@@ -385,10 +399,10 @@ export const api = {
     return request<{ canReview: boolean }>(`/reviews/can-review/${reservationId}`);
   },
   createReview(input: { reservation_id: string; rating: number; comment?: string | null }) {
-    return request<any>('/reviews', { method: 'POST', body: input });
+    return request<ReviewDTO>('/reviews', { method: 'POST', body: input });
   },
   updateReview(id: string, input: { rating: number; comment?: string | null }) {
-    return request<any>(`/reviews/${id}`, { method: 'PATCH', body: input });
+    return request<ReviewDTO>(`/reviews/${id}`, { method: 'PATCH', body: input });
   },
   deleteReview(id: string) {
     return request<void>(`/reviews/${id}`, { method: 'DELETE' });
@@ -396,10 +410,10 @@ export const api = {
 
   // ---- Commissions & payouts ----
   listCommissions(scope: 'owner' | 'admin' = 'owner') {
-    return request<any[]>(`/commissions?scope=${scope}`);
+    return request<CommissionDTO[]>(`/commissions?scope=${scope}`);
   },
   payCommission(id: string) {
-    return request<any>(`/commissions/${id}/pay`, { method: 'POST' });
+    return request<CommissionDTO>(`/commissions/${id}/pay`, { method: 'POST' });
   },
   payCommissions(ids: string[]) {
     return request<{ updated: number }>('/commissions/pay', { method: 'POST', body: { ids } });
@@ -408,17 +422,17 @@ export const api = {
   listPayouts(scope: 'owner' | 'admin' = 'owner', status?: string) {
     const q = new URLSearchParams({ scope });
     if (status) q.set('status', status);
-    return request<any[]>(`/payouts?${q.toString()}`);
+    return request<PayoutDTO[]>(`/payouts?${q.toString()}`);
   },
   getPayout(id: string) {
-    return request<any>(`/payouts/${id}`);
+    return request<PayoutDTO>(`/payouts/${id}`);
   },
   /** Admin: batch the due commissions into payout runs (optionally disburse now). */
   runPayouts(input: { period_start?: string; period_end?: string; auto_process?: boolean } = {}) {
-    return request<{ created: number; payouts: any[] }>('/payouts/run', { method: 'POST', body: input });
+    return request<{ created: number; payouts: PayoutDTO[] }>('/payouts/run', { method: 'POST', body: input });
   },
   processPayout(id: string) {
-    return request<any>(`/payouts/${id}/process`, { method: 'POST' });
+    return request<PayoutDTO>(`/payouts/${id}/process`, { method: 'POST' });
   },
   /** Download the payouts accounting export as a CSV Blob. */
   exportPayoutsCsv(scope: 'owner' | 'admin' = 'admin', params?: { status?: string; from?: string; to?: string }) {
@@ -439,31 +453,31 @@ export const api = {
     return downloadBlob(`/payouts/${id}/bordereau`, 'Téléchargement du bordereau impossible');
   },
   retryPayout(id: string) {
-    return request<any>(`/payouts/${id}/retry`, { method: 'POST' });
+    return request<PayoutDTO>(`/payouts/${id}/retry`, { method: 'POST' });
   },
   cancelPayout(id: string) {
-    return request<any>(`/payouts/${id}/cancel`, { method: 'POST' });
+    return request<PayoutDTO>(`/payouts/${id}/cancel`, { method: 'POST' });
   },
 
   // ---- Disputes (litiges) ----
   listDisputes(scope: 'mine' | 'admin' = 'mine', status?: string) {
     const q = new URLSearchParams({ scope });
     if (status) q.set('status', status);
-    return request<any[]>(`/disputes?${q.toString()}`);
+    return request<DisputeDTO[]>(`/disputes?${q.toString()}`);
   },
   getDispute(id: string) {
-    return request<any>(`/disputes/${id}`);
+    return request<DisputeDTO>(`/disputes/${id}`);
   },
   createDispute(input: { reservation_id: string; reason: string }) {
-    return request<any>('/disputes', { method: 'POST', body: input });
+    return request<DisputeDTO>('/disputes', { method: 'POST', body: input });
   },
   /** Admin: resolve a dispute with a (partial or full) refund. */
   resolveDispute(id: string, input: { refund_amount: number; resolution?: string }) {
-    return request<any>(`/disputes/${id}/resolve`, { method: 'POST', body: input });
+    return request<DisputeDTO>(`/disputes/${id}/resolve`, { method: 'POST', body: input });
   },
   /** Admin: reject a dispute (no refund). */
   rejectDispute(id: string, resolution?: string) {
-    return request<any>(`/disputes/${id}/reject`, { method: 'POST', body: { resolution } });
+    return request<DisputeDTO>(`/disputes/${id}/reject`, { method: 'POST', body: { resolution } });
   },
 
   // ---- Payout account (Stripe Connect onboarding, owner) ----
@@ -476,18 +490,18 @@ export const api = {
   },
 
   getCommissionSettings() {
-    return request<any>('/commission-settings', { auth: false });
+    return request<CommissionSettingsDTO>('/commission-settings', { auth: false });
   },
   /** Create a NEW active commission version (rate + fixed fee); history is preserved. */
   createCommissionSettings(input: { commission_rate: number; fixed_fee: number; description?: string | null }) {
-    return request<any>('/commission-settings', { method: 'POST', body: input });
+    return request<CommissionSettingsDTO>('/commission-settings', { method: 'POST', body: input });
   },
   commissionSettingsHistory() {
-    return request<any[]>('/commission-settings/history');
+    return request<CommissionSettingsDTO[]>('/commission-settings/history');
   },
   /** Admin: refund a paid reservation (Stripe refund if configured). */
   refundReservation(reservationId: string) {
-    return request<any>(`/payments/${reservationId}/refund`, { method: 'POST' });
+    return request<ReservationDTO>(`/payments/${reservationId}/refund`, { method: 'POST' });
   },
 
   // ---- Admin ----
@@ -502,7 +516,7 @@ export const api = {
     }>('/admin/stats');
   },
   adminUsers() {
-    return request<any[]>('/admin/users');
+    return request<AdminUserDTO[]>('/admin/users');
   },
   /** Time-series KPIs + breakdowns for the admin reporting dashboard. */
   adminReports(months = 6) {
@@ -516,7 +530,7 @@ export const api = {
     }>(`/admin/reports?months=${months}`);
   },
   setUserRole(userId: string, role: 'cyclist' | 'owner' | 'admin') {
-    return request<any>(`/admin/users/${userId}/role`, { method: 'PATCH', body: { role } });
+    return request<AdminUserDTO>(`/admin/users/${userId}/role`, { method: 'PATCH', body: { role } });
   },
   /** General ledger (grand-livre): journal entries + account balances + reconciliation. */
   adminLedger(params: { type?: string; account?: string; limit?: number; offset?: number } = {}) {

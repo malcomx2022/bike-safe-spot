@@ -75,6 +75,7 @@ export default function OwnerConciergeForm() {
     if (id && user) {
       fetchConcierge();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, user]);
 
   const fetchConcierge = async () => {
@@ -101,7 +102,7 @@ export default function OwnerConciergeForm() {
         setSelectedAmenities(data.amenities || []);
         setImages(data.images || []);
       }
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Erreur",
@@ -154,7 +155,7 @@ export default function OwnerConciergeForm() {
       }
 
       navigate('/owner/concierges');
-    } catch (error: any) {
+    } catch (error) {
       if (error instanceof z.ZodError) {
         const newErrors: Record<string, string> = {};
         error.errors.forEach((err) => {
@@ -195,7 +196,7 @@ export default function OwnerConciergeForm() {
     try {
       const urls = await api.uploadImages(files);
       setImages((prev) => [...prev, ...urls]);
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Envoi impossible',

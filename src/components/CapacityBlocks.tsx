@@ -62,7 +62,7 @@ export default function CapacityBlocks({ conciergeId, capacity }: Props) {
       setSpots(1);
       setReason('');
       load();
-    } catch (err: any) {
+    } catch (err) {
       toast({
         variant: 'destructive',
         title: 'Erreur',
@@ -77,7 +77,7 @@ export default function CapacityBlocks({ conciergeId, capacity }: Props) {
     try {
       await api.deleteBlock(conciergeId, id);
       load();
-    } catch (err: any) {
+    } catch (err) {
       toast({ variant: 'destructive', title: 'Erreur', description: 'Suppression impossible' });
     }
   };

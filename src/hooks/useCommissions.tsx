@@ -41,7 +41,7 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     try {
       const data = await api.listCommissions(scope);
       setCommissions(data as Commission[]);
-    } catch (error: any) {
+    } catch (error) {
       toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de charger les commissions' });
     } finally {
       setLoading(false);
@@ -52,7 +52,7 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     try {
       const data = await api.getCommissionSettings();
       setSettings(data as CommissionSettings | null);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error fetching commission settings:', error);
     }
   };
@@ -76,7 +76,7 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
       toast({ title: 'Succès', description: 'Nouvelle version de commission enregistrée' });
       fetchSettings();
       loadHistory();
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Erreur',
@@ -90,7 +90,7 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
       await api.payCommission(commissionId);
       toast({ title: 'Succès', description: 'Commission marquée comme payée' });
       fetchCommissions();
-    } catch (error: any) {
+    } catch (error) {
       toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de mettre à jour la commission' });
     }
   };
@@ -100,7 +100,7 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
       await api.refundReservation(reservationId);
       toast({ title: 'Remboursé', description: 'La réservation a été remboursée' });
       fetchCommissions();
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Erreur',

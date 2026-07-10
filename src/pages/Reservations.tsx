@@ -27,6 +27,7 @@ export default function Reservations() {
     if (user && reservations.length > 0) {
       checkExistingReviews();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reservations, user]);
 
   const checkExistingReviews = async () => {

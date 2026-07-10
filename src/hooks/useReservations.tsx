@@ -26,6 +26,7 @@ export function useReservations() {
     if (user) {
       fetchReservations();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   const fetchReservations = async () => {
@@ -33,7 +34,7 @@ export function useReservations() {
     try {
       const data = await api.listReservations({ scope: 'mine' });
       setReservations(data as Reservation[]);
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Erreur',
@@ -73,7 +74,7 @@ export function useReservations() {
       });
       await fetchReservations();
       return { data: reservation, error: null };
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Erreur de réservation',
@@ -97,7 +98,7 @@ export function useReservations() {
       toast({ title: 'Réservation annulée', description });
       await fetchReservations();
       return { data: result, error: null };
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Erreur',

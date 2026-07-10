@@ -11,6 +11,7 @@ import { CreditCard, CheckCircle2, Clock, Receipt } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { StripePaymentDialog } from "@/components/StripePaymentDialog";
+import type { ReservationDTO } from '@/lib/apiTypes';
 
 interface StripeSession {
   reservationId: string;
@@ -23,7 +24,7 @@ export default function Payments() {
   const { user, userRole } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<ReservationDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [stripeSession, setStripeSession] = useState<StripeSession | null>(null);
@@ -42,9 +43,10 @@ export default function Payments() {
 
   useEffect(() => {
     load();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  const handlePay = async (r: any) => {
+  const handlePay = async (r: ReservationDTO) => {
     setPayingId(r.id);
     try {
       const intent = await api.createPaymentIntent(r.id);
@@ -62,7 +64,7 @@ export default function Payments() {
           amountLabel: `${r.total_amount} €`,
         });
       }
-    } catch (error: any) {
+    } catch (error) {
       toast({ variant: "destructive", title: "Paiement échoué", description: error.message });
     } finally {
       setPayingId(null);
@@ -74,7 +76,7 @@ export default function Payments() {
     try {
       await api.confirmPayment(stripeSession.reservationId);
       toast({ title: "Paiement réussi ✅", description: "Votre réservation est confirmée." });
-    } catch (error: any) {
+    } catch (error) {
       toast({ variant: "destructive", title: "Erreur", description: error.message });
     } finally {
       setStripeSession(null);
@@ -87,7 +89,7 @@ export default function Payments() {
 
   return (
     <div className="min-h-screen bg-background">
-      <Navigation userType={(userRole as any) || "user"} />
+      <Navigation userType={userRole || "user"} />
       <div className="max-w-5xl mx-auto p-6 space-y-8">
         <div>
           <h1 className="text-3xl font-bold">Paiements</h1>

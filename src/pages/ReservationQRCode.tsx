@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Loader2, QrCode, Key, CheckCircle } from 'lucide-react';
 import QRCode from 'qrcode';
+import type { ValidationCodeDTO } from '@/lib/apiTypes';
 
 export default function ReservationQRCode() {
   const { id } = useParams();
@@ -16,13 +17,14 @@ export default function ReservationQRCode() {
   const { reservations, loading: reservationsLoading } = useReservations();
   const { getValidationByReservation } = useValidation();
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
-  const [validationCode, setValidationCode] = useState<any>(null);
+  const [validationCode, setValidationCode] = useState<ValidationCodeDTO | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (id && !reservationsLoading) {
       loadValidationCode();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reservationsLoading]);
 
   const loadValidationCode = async () => {

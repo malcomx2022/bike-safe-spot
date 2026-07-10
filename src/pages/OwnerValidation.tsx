@@ -42,6 +42,7 @@ export default function OwnerValidation() {
     if (user && userRole === 'owner') {
       fetchActiveReservations();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, userRole]);
 
   const fetchActiveReservations = async () => {

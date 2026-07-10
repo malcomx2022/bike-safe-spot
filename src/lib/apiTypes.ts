@@ -1,0 +1,170 @@
+// Response DTOs for the snake_case API contract (see server/src/serializers.ts).
+// These replace the pervasive `any` at the network boundary with real shapes.
+
+export interface ProfileDTO {
+  id: string;
+  email: string;
+  full_name: string | null;
+  phone: string | null;
+  stripe_account_id?: string | null;
+  payouts_enabled?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConciergeDTO {
+  id: string;
+  owner_id: string;
+  name: string;
+  description: string | null;
+  address: string;
+  city: string;
+  postal_code: string;
+  latitude: number | null;
+  longitude: number | null;
+  hourly_rate: number;
+  daily_rate: number;
+  weekly_rate: number | null;
+  monthly_rate: number | null;
+  cancellation_cutoff_hours: number;
+  cancellation_fee_rate: number;
+  capacity: number;
+  available_capacity: number;
+  amenities: string[];
+  images: string[];
+  is_active: boolean;
+  approval_status: string;
+  approved_at: string | null;
+  approved_by: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReservationDTO {
+  id: string;
+  cyclist_id: string;
+  concierge_id: string;
+  start_date: string;
+  end_date: string;
+  total_amount: number;
+  status: string;
+  payment_status: string;
+  payment_intent_id: string | null;
+  special_requests: string | null;
+  created_at: string;
+  updated_at: string;
+  concierge_services?: ConciergeDTO;
+  profiles?: ProfileDTO;
+  // Present on cancel responses.
+  refund_amount?: number;
+  cancellation_fee?: number;
+}
+
+export interface CommissionDTO {
+  id: string;
+  reservation_id: string;
+  owner_id: string;
+  commission_amount: number;
+  platform_amount: number;
+  owner_payout_amount: number;
+  commission_rate: number;
+  fixed_fee: number;
+  status: string;
+  paid_at: string | null;
+  payout_id: string | null;
+  created_at: string;
+  reservations?: ReservationDTO;
+}
+
+export interface PayoutDTO {
+  id: string;
+  reference: string;
+  owner_id: string;
+  amount: number;
+  commission_count: number;
+  status: string;
+  period_start: string | null;
+  period_end: string | null;
+  attempts: number;
+  failure_reason: string | null;
+  processed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  owner_profile?: ProfileDTO;
+  commissions?: CommissionDTO[];
+}
+
+export interface CommissionSettingsDTO {
+  id: string;
+  commission_rate: number;
+  fixed_fee: number;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface BlockDTO {
+  id: string;
+  concierge_id: string;
+  start_date: string;
+  end_date: string;
+  spots: number;
+  reason: string | null;
+  created_by: string;
+  created_at: string;
+}
+
+export interface DisputeDTO {
+  id: string;
+  reservation_id: string;
+  cyclist_id: string;
+  reason: string;
+  status: string;
+  resolution: string | null;
+  refund_amount: number | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+  reservations?: ReservationDTO;
+  cyclist_profile?: ProfileDTO;
+}
+
+export interface ReviewDTO {
+  id: string;
+  reservation_id: string;
+  concierge_id: string;
+  cyclist_id: string;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+  updated_at: string;
+  cyclist_name?: string;
+  cyclist_email?: string;
+}
+
+export interface ValidationCodeDTO {
+  id: string;
+  reservation_id: string;
+  qr_code: string;
+  pin_code: string;
+  is_validated: boolean;
+  validated_at: string | null;
+  validated_by: string | null;
+  created_at: string;
+  reservations?: ReservationDTO;
+}
+
+export interface AdminUserDTO extends ProfileDTO {
+  role: string;
+}
+
+export interface AdminStatsDTO {
+  users: number;
+  concierges: number;
+  pending: number;
+  reservations: number;
+  revenue: number;
+  commission: number;
+}

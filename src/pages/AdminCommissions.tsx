@@ -51,7 +51,7 @@ export default function AdminCommissions() {
   const pendingCommissions = commissions.filter(c => c.status === 'pending').length;
 
   const getStatusBadge = (status: string) => {
-    const variants: { [key: string]: any } = {
+    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
       pending: 'default',
       paid: 'default',
       cancelled: 'destructive',

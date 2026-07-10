@@ -45,13 +45,14 @@ export default function AdminConcierges() {
     if (user && userRole === 'admin') {
       fetchPendingConcierges();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, userRole]);
 
   const fetchPendingConcierges = async () => {
     try {
       const data = await api.listConciergesAdmin();
       setConcierges(data as unknown as PendingConcierge[] || []);
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Erreur",
@@ -73,7 +74,7 @@ export default function AdminConcierges() {
       });
 
       fetchPendingConcierges();
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Erreur",
@@ -106,7 +107,7 @@ export default function AdminConcierges() {
       setSelectedConcierge(null);
       setRejectionReason('');
       fetchPendingConcierges();
-    } catch (error: any) {
+    } catch (error) {
       toast({
         variant: "destructive",
         title: "Erreur",
