@@ -17,12 +17,32 @@ import {
   verifyPasswordResetToken,
   consumePasswordResetTokens,
 } from '../auth/passwordReset.js';
+import {
+  createEmailVerificationToken,
+  verifyEmailVerificationToken,
+  consumeEmailVerificationTokens,
+} from '../auth/emailVerification.js';
 import { primaryRole } from '../auth/roles.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
 import { env } from '../env.js';
-import { sendEmail, passwordResetEmailHtml } from '../email.js';
+import { sendEmail, passwordResetEmailHtml, emailVerificationEmailHtml } from '../email.js';
 import { serializeProfile } from '../serializers.js';
+
+/** Creates a verification token for the user and emails the confirmation link (best-effort). */
+async function sendVerificationEmail(userId: string, email: string, fullName: string | null): Promise<void> {
+  const rawToken = await createEmailVerificationToken(userId);
+  const verifyUrl = `${env.appUrl}/verify-email?token=${encodeURIComponent(rawToken)}`;
+  await sendEmail({
+    to: email,
+    subject: 'Confirmez votre adresse email BikeConciergerie',
+    html: emailVerificationEmailHtml({
+      customerName: fullName ?? '',
+      verifyUrl,
+      expiresInHours: Math.round(env.emailVerificationTtlMs / 3_600_000),
+    }),
+  });
+}
 
 const router = Router();
 
@@ -61,11 +81,14 @@ const resetPasswordSchema = z.object({
 async function buildAuthResponse(userId: string, email: string, role: Role, ip?: string | null) {
   const accessToken = signAccessToken({ sub: userId, email, role });
   const refreshToken = await issueRefreshToken(userId, ip);
-  const profile = await prisma.profile.findUnique({ where: { id: userId } });
+  const [profile, dbUser] = await Promise.all([
+    prisma.profile.findUnique({ where: { id: userId } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { emailVerifiedAt: true } }),
+  ]);
   return {
     accessToken,
     refreshToken,
-    user: { id: userId, email, role },
+    user: { id: userId, email, role, email_verified: dbUser?.emailVerifiedAt != null },
     profile: serializeProfile(profile),
   };
 }
@@ -104,6 +127,9 @@ router.post(
         roles: { create: { role: assignedRole } },
       },
     });
+
+    // Send the email-verification link (best-effort; signup still succeeds if it fails).
+    await sendVerificationEmail(user.id, user.email, fullName);
 
     res.status(201).json(await buildAuthResponse(user.id, user.email, assignedRole, req.ip));
   }),
@@ -265,6 +291,39 @@ router.post(
   }),
 );
 
+// POST /api/auth/verify-email — confirms an email from the emailed token.
+router.post(
+  '/verify-email',
+  validateBody(z.object({ token: z.string().min(1, 'Jeton requis') })),
+  asyncHandler(async (req, res) => {
+    const userId = await verifyEmailVerificationToken(req.body.token as string);
+    if (!userId) {
+      throw new ApiError(400, 'Lien de vérification invalide ou expiré');
+    }
+    await prisma.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+    await consumeEmailVerificationTokens(userId);
+    res.json({ message: 'Adresse email confirmée.' });
+  }),
+);
+
+// POST /api/auth/resend-verification — re-sends the verification link to the caller.
+router.post(
+  '/resend-verification',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      include: { profile: true },
+    });
+    if (!user) throw new ApiError(404, 'Utilisateur introuvable');
+    if (user.emailVerifiedAt) {
+      throw new ApiError(400, 'Votre adresse email est déjà confirmée');
+    }
+    await sendVerificationEmail(user.id, user.email, user.profile?.fullName ?? null);
+    res.json({ message: 'Un nouvel email de confirmation a été envoyé.' });
+  }),
+);
+
 // GET /api/auth/me
 router.get(
   '/me',
@@ -279,7 +338,7 @@ router.get(
     }
     const role = primaryRole(user.roles);
     res.json({
-      user: { id: user.id, email: user.email, role },
+      user: { id: user.id, email: user.email, role, email_verified: user.emailVerifiedAt != null },
       profile: serializeProfile(user.profile),
     });
   }),

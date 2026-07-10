@@ -22,6 +22,7 @@ export interface AuthUser {
   id: string;
   email: string;
   role: 'cyclist' | 'owner' | 'admin';
+  email_verified?: boolean;
 }
 
 export interface Profile {
@@ -190,6 +191,18 @@ export const api = {
       body: { token, newPassword },
       auth: false,
     });
+  },
+  /** Confirm an email address from a verification-link token. */
+  verifyEmail(token: string) {
+    return request<{ message: string }>('/auth/verify-email', {
+      method: 'POST',
+      body: { token },
+      auth: false,
+    });
+  },
+  /** Re-send the email-verification link to the current user. */
+  resendVerification() {
+    return request<{ message: string }>('/auth/resend-verification', { method: 'POST' });
   },
 
   // ---- Profiles ----

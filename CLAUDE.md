@@ -83,7 +83,7 @@ server/
                         # validation, reviews, commissions, payouts, disputes, settings, admin, uploads
     uploads/            # images envoyées (disque local, servi sur /uploads ; ignoré par git)
     middleware/         # authenticate, authorize, validate, error
-    auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, roles
+    auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, roles
     audit.ts            # journal des actions sensibles admin (table audit_logs)
     email.ts            # emails transactionnels (Resend/mock) + builders HTML
     reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run)
@@ -119,6 +119,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Mot de passe oublié** : jeton de reset à usage unique haché (`password_reset_tokens`),
   réponse anti-énumération (`/auth/forgot-password` renvoie toujours 200). Voir
   `server/src/auth/passwordReset.ts`. Le reset révoque toutes les sessions.
+- **Vérification d'email** : jeton à usage unique haché (`email_verification_tokens`),
+  envoyé à l'inscription ; `users.email_verified_at` + `email_verified` exposé. Voir
+  `server/src/auth/emailVerification.ts`. Vérification souple (ne bloque pas l'usage).
 - JWT courts + refresh. Aucun secret committé (`.env` ignoré, `.env.example` fourni).
 - **Journal d'audit** : toute nouvelle action admin sensible doit appeler `recordAudit`
   (`server/src/audit.ts`) — table append-only `audit_logs`, best-effort (ne casse jamais
