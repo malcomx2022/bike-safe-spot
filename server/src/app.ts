@@ -8,6 +8,7 @@ import { asyncHandler } from './http.js';
 import { errorHandler } from './middleware/error.js';
 import { requestContext } from './middleware/requestContext.js';
 import { globalLimiter, authLimiter } from './middleware/rateLimit.js';
+import { metricsMiddleware, metricsHandler } from './metrics.js';
 import authRoutes from './routes/auth.js';
 import profileRoutes from './routes/profiles.js';
 import conciergeRoutes from './routes/concierges.js';
@@ -30,7 +31,11 @@ export function createApp() {
   // Security headers. Allow uploaded images to be embedded by the frontend (other origin).
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(requestContext);
+  app.use(metricsMiddleware); // records timing/count for every request
   app.use(cors({ origin: env.corsOrigin, credentials: true }));
+
+  // Prometheus scrape endpoint (outside /api: no JSON parser, CORS or rate limiter).
+  app.get('/metrics', metricsHandler);
 
   // Stripe webhook needs the raw request body for signature verification, so it is
   // registered BEFORE the JSON body parser (which would otherwise consume the body).

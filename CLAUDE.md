@@ -88,6 +88,7 @@ server/
     email.ts            # emails transactionnels (Resend/mock) + builders HTML
     reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run)
     notifications.ts    # préférences de notification (opt-out par user/type, respectées à l'envoi)
+    metrics.ts          # métriques Prometheus (/metrics) + middleware de timing
     serializers.ts      # camelCase Prisma -> snake_case API
 docs/                   # documentation technique & fonctionnelle, planning
 supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
