@@ -69,6 +69,10 @@ replaced_by, created_by_ip, created_at`
 **email_verification_tokens** — jetons de vérification d'email à usage unique
 `id, user_id, token_hash (SHA-256, unique), expires_at, used_at, created_at`
 
+**notification_preferences** — opt-out par utilisateur pour les emails non critiques
+`id, user_id, type (reservation_reminder|new_reservation|payment_receipt), enabled
+(déf. true), created_at, updated_at`, `unique(user_id, type)` — ligne absente = activé
+
 **profiles** — profil public/perso, clé = `users.id`
 `id, email, full_name, phone, stripe_account_id (compte Connect owner),
 payouts_enabled (cache Connect, MAJ par webhook), created_at, updated_at`
@@ -226,6 +230,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 |---------|-------|------|-------------|
 | GET | `/profiles/:id` | self/admin | Profil |
 | PATCH | `/profiles/me` | token | Mise à jour de son profil |
+| GET | `/profiles/me/notifications` | token | Préférences de notification (effectives) |
+| PATCH | `/profiles/me/notifications` | token | Active/désactive un ou plusieurs types |
 
 ### Conciergeries
 | Méthode | Route | Auth | Description |
@@ -445,7 +451,10 @@ envoyés) : `RESEND_API_KEY, EMAIL_FROM`. Emails transactionnels (best-effort, v
 `email.ts` ; Resend en prod, journalisés en dev, capturés en test) : confirmation de
 paiement + reçu PDF, réinitialisation de mot de passe, résolution de litige, **alerte
 propriétaire à chaque nouvelle réservation**, et **rappel de réservation à venir** au
-cycliste (voir `reminders.ts`).
+cycliste (voir `reminders.ts`). Les emails **non critiques** (reçu de paiement, rappel,
+alerte owner) respectent les **préférences de notification** de l'utilisateur
+(`notifications.ts`, table `notification_preferences`) ; les emails de **sécurité**
+(vérification, réinitialisation de mot de passe) ne sont jamais filtrés.
 
 Uploads (disque local) : `UPLOAD_DIR` (dossier de stockage/serve des images, déf.
 `server/uploads` ; monter un volume persistant en prod) et `UPLOAD_MAX_BYTES` (taille max

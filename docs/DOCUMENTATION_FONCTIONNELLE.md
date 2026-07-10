@@ -39,6 +39,8 @@ par la plateforme (validé côté serveur).
 - **Rappel par email** avant le début d'une réservation à venir.
 - **Notation** de la conciergerie après une réservation terminée.
 - Consultation de ses réservations, paiements et **reçus**.
+- **Préférences de notification** : activer/désactiver les emails non critiques (reçu de
+  paiement, rappel de réservation) depuis son profil. Les emails de sécurité restent envoyés.
 
 ### 3.2 Owner
 - Création et édition de sa **conciergerie** (adresse, coordonnées GPS, tarifs

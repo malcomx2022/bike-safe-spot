@@ -11,6 +11,7 @@ import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
 import { recordLedger, ownerReversalAccount } from '../ledger.js';
 import { sendEmail, newReservationOwnerEmailHtml } from '../email.js';
+import { isNotificationEnabled } from '../notifications.js';
 import { env } from '../env.js';
 
 /** Formats a Date for emails (French locale, date + time). */
@@ -180,9 +181,10 @@ router.post(
 
     emitAvailabilityChanged(concierge.id);
 
-    // Best-effort owner alert: notify the concierge owner of the new reservation.
+    // Best-effort owner alert: notify the concierge owner of the new reservation
+    // (unless they opted out).
     const ownerProfile = await prisma.profile.findUnique({ where: { id: concierge.ownerId } });
-    if (ownerProfile?.email) {
+    if (ownerProfile?.email && (await isNotificationEnabled(concierge.ownerId, 'new_reservation'))) {
       await sendEmail({
         to: ownerProfile.email,
         subject: `Nouvelle réservation — ${concierge.name}`,

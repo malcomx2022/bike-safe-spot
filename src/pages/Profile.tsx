@@ -5,10 +5,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { api, ApiError, tokenStore } from "@/lib/api";
+import { Switch } from "@/components/ui/switch";
+import { api, ApiError, tokenStore, type NotificationPrefs } from "@/lib/api";
 import { passwordSchema, PASSWORD_HINT } from "@/lib/password";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
+
+const NOTIF_LABELS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
+  { key: "payment_receipt", label: "Reçu de paiement", hint: "Confirmation et reçu PDF après un paiement." },
+  { key: "reservation_reminder", label: "Rappel de réservation", hint: "Rappel avant le début d'une réservation." },
+  { key: "new_reservation", label: "Nouvelle réservation (propriétaire)", hint: "Alerte à chaque réservation de vos conciergeries." },
+];
 
 export default function Profile() {
   const { user, profile, userRole, signOut } = useAuth();
@@ -21,6 +28,28 @@ export default function Profile() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [changingPassword, setChangingPassword] = useState(false);
   const [resending, setResending] = useState(false);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    api.getNotificationPrefs().then(setNotifPrefs).catch(() => setNotifPrefs(null));
+  }, [user]);
+
+  const toggleNotif = async (key: keyof NotificationPrefs, value: boolean) => {
+    const previous = notifPrefs;
+    setNotifPrefs((p) => (p ? { ...p, [key]: value } : p)); // optimistic
+    try {
+      const updated = await api.updateNotificationPrefs({ [key]: value });
+      setNotifPrefs(updated);
+    } catch (error) {
+      setNotifPrefs(previous); // revert
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: error instanceof ApiError ? error.message : "Impossible de mettre à jour la préférence",
+      });
+    }
+  };
 
   useEffect(() => {
     (async () => {
@@ -191,6 +220,36 @@ export default function Profile() {
             >
               {changingPassword ? "Modification…" : "Modifier le mot de passe"}
             </Button>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Préférences de notification</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {!notifPrefs ? (
+              <p className="text-sm text-muted-foreground">Chargement…</p>
+            ) : (
+              NOTIF_LABELS.map(({ key, label, hint }) => (
+                <div key={key} className="flex items-start justify-between gap-4">
+                  <div>
+                    <Label htmlFor={`notif-${key}`} className="font-medium">
+                      {label}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">{hint}</p>
+                  </div>
+                  <Switch
+                    id={`notif-${key}`}
+                    checked={notifPrefs[key]}
+                    onCheckedChange={(v) => toggleNotif(key, v)}
+                  />
+                </div>
+              ))
+            )}
+            <p className="text-xs text-muted-foreground">
+              Les emails de sécurité (vérification, réinitialisation de mot de passe) sont toujours envoyés.
+            </p>
           </CardContent>
         </Card>
       </div>

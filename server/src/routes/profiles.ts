@@ -6,8 +6,34 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeProfile } from '../serializers.js';
+import { getPreferences, setPreferences } from '../notifications.js';
 
 const router = Router();
+
+// GET /api/profiles/me/notifications — current user's notification preferences
+router.get(
+  '/me/notifications',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.json(await getPreferences(req.user!.id));
+  }),
+);
+
+// PATCH /api/profiles/me/notifications — toggle one or more preferences
+router.patch(
+  '/me/notifications',
+  authenticate,
+  validateBody(
+    z.object({
+      reservation_reminder: z.boolean().optional(),
+      new_reservation: z.boolean().optional(),
+      payment_receipt: z.boolean().optional(),
+    }),
+  ),
+  asyncHandler(async (req, res) => {
+    res.json(await setPreferences(req.user!.id, req.body));
+  }),
+);
 
 // GET /api/profiles/:id — self or admin (profiles are no longer world-readable)
 router.get(
