@@ -451,7 +451,17 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   portant le `concierge_id` concerné). Le filtre de recherche (`useAvailabilities`)
   s'abonne au canal global via **une seule** connexion pour rafraîchir la dispo de toute
   la liste — ouvrir un flux par conciergerie saturerait la limite de connexions par hôte
-  du navigateur. Mono-instance ; à adosser à Redis pub/sub pour un déploiement multi-instances.
+  du navigateur.
+- **Multi-instances (Redis pub/sub)** — sans `REDIS_URL`, le bus est un simple
+  `EventEmitter` en mémoire (une seule instance). Avec `REDIS_URL`, `emitAvailabilityChanged`
+  émet **toujours** localement (livraison immédiate, indépendante de l'état de Redis) **et**
+  publie le changement sur un canal Redis (`REDIS_AVAILABILITY_CHANNEL`). Chaque instance a
+  un abonné Redis qui ré-émet sur son bus local les messages **des autres** instances — les
+  messages qu'elle a elle-même publiés sont ignorés (étiquetés d'un identifiant d'instance),
+  d'où une livraison locale **exactement une fois**. Un changement sur n'importe quelle
+  réplica atteint ainsi les clients SSE connectés à **toutes** les répliques. Les clients
+  Redis (`ioredis`, un pour `SUBSCRIBE`, un pour `PUBLISH`) sont chargés à la demande
+  (import dynamique) et fermés proprement à l'arrêt.
 
 ## 9. Variables d'environnement
 
@@ -499,6 +509,10 @@ Rappels de réservation : `REMINDER_INTERVAL_MS` (> 0 active le scheduler in-pro
 envoie les rappels dus ; 0/absent = désactivé, envoi manuel via `/admin/reminders/run` ou
 cron externe) et `REMINDER_LEAD_HOURS` (déf. 24 : délai avant le début où le rappel est
 envoyé). Le rappel est envoyé une seule fois (`reservation.reminder_sent_at`).
+
+Temps réel multi-instances (optionnel) : `REDIS_URL` (vide = bus SSE en mémoire, mono-instance ;
+défini = pub/sub Redis partagé entre répliques) et `REDIS_AVAILABILITY_CHANNEL`
+(déf. `bikeconciergerie:availability`, identique sur toutes les répliques).
 
 ### Frontend (`.env`)
 `VITE_API_URL` (défaut `http://localhost:4000/api`). La clé publique Stripe est

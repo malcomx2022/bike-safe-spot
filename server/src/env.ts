@@ -68,6 +68,12 @@ export const env = {
   reminderIntervalMs: Number(process.env.REMINDER_INTERVAL_MS ?? 0),
   // How many hours before start a reservation reminder is sent.
   reminderLeadHours: Number(process.env.REMINDER_LEAD_HOURS ?? 24),
+  // Optional Redis pub/sub backing the availability SSE bus. Empty = in-process
+  // EventEmitter only (single instance). Set REDIS_URL (redis[s]://…) to fan availability
+  // changes out across every API replica so SSE clients on any node see them.
+  redisUrl: process.env.REDIS_URL ?? '',
+  // Channel name used for the availability pub/sub (must match across replicas).
+  redisAvailabilityChannel: process.env.REDIS_AVAILABILITY_CHANNEL ?? 'bikeconciergerie:availability',
 };
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
@@ -75,3 +81,6 @@ export const stripeEnabled = () => Boolean(env.stripeSecretKey);
 
 /** True when an email provider is configured; otherwise emails are logged (mock). */
 export const emailEnabled = () => Boolean(env.resendApiKey);
+
+/** True when a Redis URL is configured; otherwise the availability bus is in-process only. */
+export const redisEnabled = () => Boolean(env.redisUrl);

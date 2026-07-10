@@ -90,6 +90,7 @@ server/
     reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run)
     notifications.ts    # préférences de notification (opt-out par user/type, respectées à l'envoi)
     metrics.ts          # métriques Prometheus (/metrics) + middleware de timing
+    events.ts           # bus SSE de disponibilité : EventEmitter local (+ pub/sub Redis multi-instances via REDIS_URL)
     serializers.ts      # camelCase Prisma -> snake_case API
 docs/                   # documentation technique & fonctionnelle, planning
 supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
@@ -139,8 +140,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - Après modif de `schema.prisma` : créer une migration `npm run prisma:migrate`
   (`prisma migrate dev`, régénère aussi le client). Ne pas utiliser `db push` (le
   schéma est versionné via `server/prisma/migrations/`).
-- Le temps réel Supabase (capacité, approbations) n'existe plus : ces vues se
-  rafraîchissent au montage. À re-brancher via SSE/WebSocket si nécessaire.
+- Le temps réel Supabase n'existe plus : la disponibilité passe désormais par le bus SSE
+  (`events.ts`) — `EventEmitter` en mémoire, adossé à Redis pub/sub (`REDIS_URL`) pour un
+  déploiement multi-instances. Les approbations admin ne sont pas encore branchées au SSE.
 - Deux lockfiles existaient (`package-lock.json` + `bun.lockb`) : utiliser npm.
 
 ## Docs
