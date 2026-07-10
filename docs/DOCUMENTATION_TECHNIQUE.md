@@ -353,15 +353,26 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 ### Uploads
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| POST | `/uploads/images` | owner/admin | Envoi multipart (`files`, jusqu'à 8) ; renvoie `{ urls: ['/uploads/<file>'] }` |
-| GET | `/uploads/:file` | public | Sert le fichier statique depuis le disque (`UPLOAD_DIR`) |
+| POST | `/uploads/images` | owner/admin | Envoi multipart (`files`, jusqu'à 8) ; renvoie `{ urls: [...] }` |
+| GET | `/uploads/:file` | public | Sert le fichier statique depuis le disque (driver `local` uniquement) |
 
-Les images sont stockées sur le **disque local** (`multer`, noms UUID) sous `UPLOAD_DIR`
-(déf. `server/uploads`, ignoré par git) et servies en statique via `express.static`.
-Filtre MIME (`image/jpeg|png|webp|gif`), taille par fichier plafonnée à `UPLOAD_MAX_BYTES`
-(déf. 5 Mo). Les chemins retournés sont enregistrés dans `concierge_services.images` ;
-le front les résout en URL absolue via `assetUrl` (origine de l'API). Migration objet
-(S3/MinIO) possible ultérieurement sans changer le contrat (`images[]` de chaînes).
+L'envoi passe par `multer` en **mémoire** (noms UUID, filtre MIME `image/jpeg|png|webp|gif`,
+taille par fichier plafonnée à `UPLOAD_MAX_BYTES`, déf. 5 Mo), puis le buffer est confié
+à une couche de stockage abstraite (`server/src/storage.ts`, `putImage`) pilotée par
+`STORAGE_DRIVER` :
+
+- **`local`** (défaut) : écriture sous `UPLOAD_DIR` (déf. `server/uploads`, ignoré par git),
+  servie en statique via `express.static` ; renvoie un chemin relatif `/uploads/<uuid>.<ext>`.
+- **`s3`** : upload vers un bucket **S3-compatible** (AWS S3 ou **MinIO**) via `@aws-sdk/client-s3`
+  (importé dynamiquement, chargé seulement si le driver est actif) ; renvoie une URL absolue
+  `S3_PUBLIC_URL/<uuid>.<ext>`. Requiert `S3_BUCKET` + `S3_PUBLIC_URL` ; pour MinIO, renseigner
+  `S3_ENDPOINT` et `S3_FORCE_PATH_STYLE=true`. Sans clés explicites, la chaîne de credentials
+  AWS standard (rôle IAM, `~/.aws`…) s'applique.
+
+Le contrat ne change pas selon le driver : `concierge_services.images` stocke des chaînes
+(relatives ou absolues) ; le front les résout via `assetUrl` (une URL absolue est renvoyée
+telle quelle). Le driver `s3` est recommandé en production **multi-instances** (les photos
+sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul nœud).
 
 ## 8. Règles de calcul
 
@@ -473,9 +484,11 @@ alerte owner) respectent les **préférences de notification** de l'utilisateur
 (`notifications.ts`, table `notification_preferences`) ; les emails de **sécurité**
 (vérification, réinitialisation de mot de passe) ne sont jamais filtrés.
 
-Uploads (disque local) : `UPLOAD_DIR` (dossier de stockage/serve des images, déf.
-`server/uploads` ; monter un volume persistant en prod) et `UPLOAD_MAX_BYTES` (taille max
-par image, déf. 5 Mo).
+Uploads : `UPLOAD_MAX_BYTES` (taille max par image, déf. 5 Mo) et `STORAGE_DRIVER`
+(`local` par défaut, ou `s3`). Driver `local` : `UPLOAD_DIR` (dossier de stockage/serve,
+déf. `server/uploads` ; monter un volume persistant en prod). Driver `s3` : `S3_BUCKET`,
+`S3_PUBLIC_URL` (requis), `S3_REGION`, `S3_ENDPOINT` + `S3_FORCE_PATH_STYLE` (MinIO),
+`S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` (sinon chaîne de credentials AWS standard).
 
 Reversements automatiques : `PAYOUT_INTERVAL_MS` (> 0 active le scheduler in-process qui
 regroupe périodiquement les commissions dues ; 0/absent = désactivé, génération manuelle

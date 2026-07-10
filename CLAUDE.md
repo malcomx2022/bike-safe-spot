@@ -81,7 +81,8 @@ server/
     index.ts            # app Express + montage des routes
     routes/             # auth, profiles, concierges, reservations, payments,
                         # validation, reviews, commissions, payouts, disputes, settings, admin, uploads
-    uploads/            # images envoyées (disque local, servi sur /uploads ; ignoré par git)
+    uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
+    storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
     middleware/         # authenticate, authorize, validate, error
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
     audit.ts            # journal des actions sensibles admin (table audit_logs)

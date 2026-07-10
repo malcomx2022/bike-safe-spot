@@ -98,7 +98,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 |-------|--------|------|-------------|
 | Plans tarifaires | Horaire, journalier, **hebdomadaire**, **mensuel** (paliers choisis côté serveur ; repli automatique quand un tarif manque) | ✅ Fait | — |
 | Règles d'annulation | Délai gratuit paramétrable (`cancellation_cutoff_hours`) puis frais en % (`cancellation_fee_rate`) ; remboursement Stripe calculé serveur ; annulation possible d'une réservation confirmée | ✅ Fait | Stripe |
-| Upload photos conciergerie | Envoi multi-fichiers (owner/admin) sur **disque local** (`/uploads`, servi en statique) ; jusqu'à 8 images, 5 Mo max, JPEG/PNG/WebP/GIF ; galerie côté fiche + vignettes listes. Migration objet (S3/MinIO) possible plus tard | ✅ Fait | — (disque local) |
+| Upload photos conciergerie | Envoi multi-fichiers (owner/admin) ; jusqu'à 8 images, 5 Mo max, JPEG/PNG/WebP/GIF ; galerie côté fiche + vignettes listes. Stockage abstrait `STORAGE_DRIVER` : **`local`** (disque, `/uploads` servi en statique) ou **`s3`** (bucket S3-compatible AWS/MinIO, URL publique) — le contrat `images[]` est identique | ✅ Fait | S3/MinIO (opt-in) |
 | Auth téléphone / OTP | Optionnel, post-MVP | ⏳ | Fournisseur SMS |
 
 ---
