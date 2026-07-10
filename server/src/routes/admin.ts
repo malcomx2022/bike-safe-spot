@@ -10,6 +10,7 @@ import { primaryRole } from '../auth/roles.js';
 import { serializeProfile, serializeLedgerEntry, serializeAuditLog } from '../serializers.js';
 import { summarizeLedger } from '../ledger.js';
 import { recordAudit } from '../audit.js';
+import { sendDueReminders } from '../reminders.js';
 import { toCsv } from '../csv.js';
 
 const router = Router();
@@ -260,6 +261,15 @@ router.get(
       }),
     ]);
     res.json({ total, limit, offset, logs: logs.map(serializeAuditLog) });
+  }),
+);
+
+// POST /api/admin/reminders/run — send due reservation reminders now (manual/cron).
+router.post(
+  '/reminders/run',
+  asyncHandler(async (_req, res) => {
+    const sent = await sendDueReminders();
+    res.json({ sent });
   }),
 );
 

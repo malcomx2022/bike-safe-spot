@@ -83,7 +83,8 @@ rejection_reason, created_at, updated_at`
 **reservations** — réservations
 `id, cyclist_id, concierge_id, start_date, end_date, total_amount, status
 (pending|confirmed|in_progress|completed|cancelled), payment_status
-(pending|paid|refunded), payment_intent_id, special_requests, created_at, updated_at`
+(pending|paid|refunded), payment_intent_id, special_requests, reminder_sent_at
+(rappel envoyé), created_at, updated_at`
 
 **validation_codes** — codes check-in (1-1 avec reservation)
 `id, reservation_id (unique), qr_code (unique), pin_code, is_validated, validated_at,
@@ -313,6 +314,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
+| POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus (manuel/cron) → `{ sent }` |
 
 ### Uploads
 | Méthode | Route | Auth | Description |
@@ -426,8 +428,11 @@ Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 (versements propriétaires).
 
 Email (optionnel — sans `RESEND_API_KEY`, les emails sont journalisés au lieu d'être
-envoyés) : `RESEND_API_KEY, EMAIL_FROM`. À la validation d'un paiement, un email de
-confirmation avec le reçu PDF joint est envoyé au cycliste (best-effort).
+envoyés) : `RESEND_API_KEY, EMAIL_FROM`. Emails transactionnels (best-effort, via
+`email.ts` ; Resend en prod, journalisés en dev, capturés en test) : confirmation de
+paiement + reçu PDF, réinitialisation de mot de passe, résolution de litige, **alerte
+propriétaire à chaque nouvelle réservation**, et **rappel de réservation à venir** au
+cycliste (voir `reminders.ts`).
 
 Uploads (disque local) : `UPLOAD_DIR` (dossier de stockage/serve des images, déf.
 `server/uploads` ; monter un volume persistant en prod) et `UPLOAD_MAX_BYTES` (taille max
@@ -437,6 +442,11 @@ Reversements automatiques : `PAYOUT_INTERVAL_MS` (> 0 active le scheduler in-pro
 regroupe périodiquement les commissions dues ; 0/absent = désactivé, génération manuelle
 via `/payouts/run` ou cron externe) et `PAYOUT_AUTO_PROCESS` (déf. `true` : verse aussi les
 lots créés par le scheduler).
+
+Rappels de réservation : `REMINDER_INTERVAL_MS` (> 0 active le scheduler in-process qui
+envoie les rappels dus ; 0/absent = désactivé, envoi manuel via `/admin/reminders/run` ou
+cron externe) et `REMINDER_LEAD_HOURS` (déf. 24 : délai avant le début où le rappel est
+envoyé). Le rappel est envoyé une seule fois (`reservation.reminder_sent_at`).
 
 ### Frontend (`.env`)
 `VITE_API_URL` (défaut `http://localhost:4000/api`). La clé publique Stripe est

@@ -36,6 +36,7 @@ par la plateforme (validé côté serveur).
 - **Réservation** d'un créneau (dates début/fin) — le prix est calculé automatiquement.
 - **Paiement** de la réservation (aujourd'hui simulé).
 - Obtention d'un **QR code + code PIN** pour le check-in.
+- **Rappel par email** avant le début d'une réservation à venir.
 - **Notation** de la conciergerie après une réservation terminée.
 - Consultation de ses réservations, paiements et **reçus**.
 
@@ -55,6 +56,7 @@ par la plateforme (validé côté serveur).
 - Consultation de ses **revenus** (commissions déduites) et de l'historique des paiements.
 - Configuration de son **compte de versement** (Stripe Connect) pour recevoir ses
   reversements.
+- Réception d'une **alerte email à chaque nouvelle réservation** de sa conciergerie.
 
 ### 3.3 Admin
 - **Approbation / rejet** des nouvelles conciergeries (avec motif).
@@ -89,11 +91,13 @@ par la plateforme (validé côté serveur).
 ### 4.2 Réservation (cyclist)
 1. Le cycliste sélectionne une conciergerie approuvée et un créneau (début/fin).
 2. Le **prix est calculé par le serveur** selon les tarifs et la durée.
-3. La réservation est créée au statut **pending** ; un **QR/PIN** est généré.
+3. La réservation est créée au statut **pending** ; un **QR/PIN** est généré. Le
+   **propriétaire est alerté par email** de la nouvelle réservation.
 4. Le cycliste **paie** → la réservation passe **confirmed**, une **commission** est
    enregistrée.
 5. Le cycliste peut **annuler** à tout moment avant le check-in ; le remboursement
    (total ou partiel) suit la politique d'annulation de la conciergerie.
+6. À l'approche du début, le cycliste reçoit un **rappel par email** (une seule fois).
 
 ### 4.3 Check-in / Check-out (owner)
 1. À l'arrivée, le propriétaire valide le **PIN** ou le **QR** → réservation **in_progress**.

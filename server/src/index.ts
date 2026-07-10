@@ -1,12 +1,13 @@
 import { app } from './app.js';
 import { env } from './env.js';
 import { prisma } from './prisma.js';
-import { startPayoutScheduler } from './scheduler.js';
+import { startPayoutScheduler, startReminderScheduler } from './scheduler.js';
 
 const server = app.listen(env.port, () => {
   // eslint-disable-next-line no-console
   console.log(`API server listening on http://localhost:${env.port}`);
   startPayoutScheduler();
+  startReminderScheduler();
 });
 
 // Graceful shutdown: stop accepting connections, close the DB, then exit.

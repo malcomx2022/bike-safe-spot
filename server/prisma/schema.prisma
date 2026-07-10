@@ -187,6 +187,8 @@ model Reservation {
   paymentStatus   String   @default("pending") @map("payment_status")
   paymentIntentId String?  @map("payment_intent_id")
   specialRequests String?  @map("special_requests")
+  // Set when the "upcoming reservation" reminder email has been sent (once).
+  reminderSentAt  DateTime? @map("reminder_sent_at")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 

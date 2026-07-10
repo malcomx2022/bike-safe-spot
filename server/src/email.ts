@@ -86,6 +86,52 @@ export function passwordResetEmailHtml(params: {
     </div>`;
 }
 
+/** Builds the "new reservation" alert sent to a concierge owner. */
+export function newReservationOwnerEmailHtml(params: {
+  ownerName: string;
+  conciergeName: string;
+  cyclistName: string;
+  start: string;
+  end: string;
+  total: string;
+}): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Nouvelle réservation</p>
+      <p>Bonjour ${params.ownerName || ''},</p>
+      <p>Une nouvelle réservation vient d'être créée pour <strong>${params.conciergeName}</strong>
+        par ${params.cyclistName || 'un cycliste'}.</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0">
+        <tr><td style="padding:6px 0;color:#6b7280">Début</td><td style="text-align:right">${params.start}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Fin</td><td style="text-align:right">${params.end}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Montant</td><td style="text-align:right;font-weight:bold">${params.total}</td></tr>
+      </table>
+      <p style="color:#6b7280;font-size:12px">Retrouvez le détail et gérez le check-in depuis votre espace propriétaire.</p>
+    </div>`;
+}
+
+/** Builds the "upcoming reservation" reminder sent to a cyclist. */
+export function reservationReminderEmailHtml(params: {
+  customerName: string;
+  conciergeName: string;
+  start: string;
+  end: string;
+}): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Rappel de réservation</p>
+      <p>Bonjour ${params.customerName || ''},</p>
+      <p>Petit rappel : votre réservation à <strong>${params.conciergeName}</strong> approche.</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0">
+        <tr><td style="padding:6px 0;color:#6b7280">Début</td><td style="text-align:right">${params.start}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Fin</td><td style="text-align:right">${params.end}</td></tr>
+      </table>
+      <p style="color:#6b7280;font-size:12px">Pensez à votre QR code / code PIN pour le check-in. À bientôt !</p>
+    </div>`;
+}
+
 /** Builds the confirmation email HTML for a paid reservation. */
 export function receiptEmailHtml(params: {
   customerName: string;
