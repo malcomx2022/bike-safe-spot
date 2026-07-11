@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { env, redisEnabled } from './env.js';
+import { logger } from './logger.js';
 
 // In-process pub/sub for pushing availability changes to SSE subscribers. Each open
 // SSE connection listens on this local bus. For multi-instance deployments a Redis
@@ -45,8 +46,8 @@ export async function initAvailabilityBus(): Promise<void> {
   publisher = new Redis(env.redisUrl, { lazyConnect: false, maxRetriesPerRequest: null });
   subscriber = publisher.duplicate();
 
-  publisher.on('error', (err) => console.error('[redis] publisher error', err.message));
-  subscriber.on('error', (err) => console.error('[redis] subscriber error', err.message));
+  publisher.on('error', (err) => logger.error('redis.publisher_error', { error: err.message }));
+  subscriber.on('error', (err) => logger.error('redis.subscriber_error', { error: err.message }));
 
   subscriber.on('message', (_ch, payload) => {
     try {
@@ -60,8 +61,7 @@ export async function initAvailabilityBus(): Promise<void> {
   });
 
   await subscriber.subscribe(env.redisAvailabilityChannel);
-  // eslint-disable-next-line no-console
-  console.log(`[redis] availability bus connected (channel "${env.redisAvailabilityChannel}")`);
+  logger.info('redis.availability_bus_connected', { channel: env.redisAvailabilityChannel });
 }
 
 /** Closes the Redis clients (graceful shutdown). No-op when Redis is disabled. */
@@ -85,7 +85,7 @@ export function emitAvailabilityChanged(conciergeId: string): void {
     const message: AvailabilityMessage = { id: conciergeId, origin: INSTANCE_ID };
     publisher
       .publish(env.redisAvailabilityChannel, JSON.stringify(message))
-      .catch((err) => console.error('[redis] publish failed', err?.message ?? err));
+      .catch((err) => logger.error('redis.publish_failed', { error: err?.message ?? String(err) }));
   }
 }
 

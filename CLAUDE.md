@@ -90,6 +90,8 @@ server/
     reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run)
     notifications.ts    # préférences de notification (opt-out par user/type, respectées à l'envoi)
     metrics.ts          # métriques Prometheus (/metrics) + middleware de timing
+    logger.ts           # logs structurés JSON (corrélés aux traces trace_id/span_id ; LOG_LEVEL/LOG_FORMAT)
+    tracing.ts          # traçage distribué OpenTelemetry (opt-in OTEL_EXPORTER_OTLP_ENDPOINT ; HTTP+Express)
     events.ts           # bus SSE de disponibilité : EventEmitter local (+ pub/sub Redis multi-instances via REDIS_URL)
     serializers.ts      # camelCase Prisma -> snake_case API
 docs/                   # documentation technique & fonctionnelle, planning

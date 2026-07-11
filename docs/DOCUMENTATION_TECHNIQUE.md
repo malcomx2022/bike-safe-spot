@@ -514,6 +514,11 @@ Temps réel multi-instances (optionnel) : `REDIS_URL` (vide = bus SSE en mémoir
 défini = pub/sub Redis partagé entre répliques) et `REDIS_AVAILABILITY_CHANNEL`
 (déf. `bikeconciergerie:availability`, identique sur toutes les répliques).
 
+Observabilité : `LOG_LEVEL` (déf. `info`) et `LOG_FORMAT` (`json`/`pretty` ; déf. `json` en
+prod, `pretty` sinon) pour les logs structurés. Traçage distribué (optionnel) :
+`OTEL_EXPORTER_OTLP_ENDPOINT` (vide = désactivé ; sinon URL d'un collecteur OTLP/HTTP),
+`OTEL_SERVICE_NAME`, `OTEL_SERVICE_VERSION`.
+
 ### Frontend (`.env`)
 `VITE_API_URL` (défaut `http://localhost:4000/api`). La clé publique Stripe est
 fournie par l'API (`/intent`), pas besoin de variable côté front.
@@ -549,7 +554,6 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   changement de rôle, résolution/rejet de litige, opérations de reversement).
 - **Double authentification (TOTP)** opt-in avec codes de secours à usage unique ; le
   `login` exige un second facteur quand elle est activée.
-- **À renforcer** (voir planning) : observabilité avancée (métriques/traçage).
 
 ## 13. Durcissement infrastructure (app)
 
@@ -561,7 +565,20 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX`) ; désactivé sous
   `NODE_ENV=test`. Le webhook Stripe est exclu du rate limiting.
 - **Traçabilité** : middleware `requestContext` — `x-request-id` (entrant ou généré,
-  renvoyé au client) + un **log JSON** par requête (méthode, chemin, statut, durée).
+  renvoyé au client) + un **log** par requête (méthode, chemin, statut, durée) via le
+  logger structuré ci-dessous.
+- **Logs structurés** (`logger.ts`) : un objet **JSON par ligne** (`level`, `msg`, `time`
+  + champs), écrit sur stdout/stderr pour être ingéré par un agrégateur (Loki, ELK,
+  Datadog). Format `json` en production, `pretty` sinon (`LOG_FORMAT`), niveau via
+  `LOG_LEVEL` ; silencieux sous `NODE_ENV=test`. Quand le traçage est actif, chaque ligne
+  porte `trace_id`/`span_id` (corrélation logs ↔ traces).
+- **Traçage distribué (OpenTelemetry)** (`tracing.ts`, **opt-in**) : sans
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, no-op (dev/test/single-node inchangés). Défini, le SDK
+  Node auto-instrumente **HTTP** et **Express** et exporte les spans en **OTLP/HTTP** vers
+  un collecteur ; le contexte se propage entre services via l'en-tête `traceparent` (W3C).
+  Les sondes `/api/health`, `/api/ready` et `/metrics` sont exclues du traçage. Démarré
+  **avant** l'import de l'app (dans `index.ts`) pour instrumenter les modules au chargement ;
+  SDK importé dynamiquement (jamais chargé sans endpoint) et arrêté proprement à l'extinction.
 - **Santé** : `GET /api/health` (liveness : `status`, `uptime`, `timestamp`) et
   `GET /api/ready` (readiness : `SELECT 1`, `503` si la base est indisponible).
 - **Métriques Prometheus** : `GET /metrics` (`metrics.ts`, `prom-client`) — compteur

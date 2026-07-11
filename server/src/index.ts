@@ -1,19 +1,21 @@
-import { app } from './app.js';
 import { env } from './env.js';
+import { logger } from './logger.js';
 import { prisma } from './prisma.js';
+import { startTracing, stopTracing } from './tracing.js';
 import { initAvailabilityBus, closeAvailabilityBus } from './events.js';
 import { startPayoutScheduler, startReminderScheduler } from './scheduler.js';
 
+// Start OpenTelemetry before importing the app, so HTTP/Express are instrumented as
+// they load (a no-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set). Then import the app.
+await startTracing();
+const { app } = await import('./app.js');
+
 const server = app.listen(env.port, () => {
-  // eslint-disable-next-line no-console
-  console.log(`API server listening on http://localhost:${env.port}`);
+  logger.info('server.listening', { port: env.port });
   startPayoutScheduler();
   startReminderScheduler();
   // Connect the availability SSE bus to Redis when REDIS_URL is set (multi-instance).
-  initAvailabilityBus().catch((err) => {
-    // eslint-disable-next-line no-console
-    console.error('[redis] availability bus init failed', err);
-  });
+  initAvailabilityBus().catch((err) => logger.error('redis.init_failed', { error: String(err) }));
 });
 
 // Graceful shutdown: stop accepting connections, close the DB, then exit.
@@ -21,10 +23,10 @@ let shuttingDown = false;
 function shutdown(signal: string): void {
   if (shuttingDown) return;
   shuttingDown = true;
-  // eslint-disable-next-line no-console
-  console.log(`Received ${signal}, shutting down gracefully…`);
+  logger.info('server.shutdown', { signal });
   server.close(async () => {
     await closeAvailabilityBus().catch(() => undefined);
+    await stopTracing().catch(() => undefined);
     await prisma.$disconnect().catch(() => undefined);
     process.exit(0);
   });
