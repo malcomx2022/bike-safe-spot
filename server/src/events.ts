@@ -3,24 +3,36 @@ import { randomUUID } from 'node:crypto';
 import { env, redisEnabled } from './env.js';
 import { logger } from './logger.js';
 
-// In-process pub/sub for pushing availability changes to SSE subscribers. Each open
-// SSE connection listens on this local bus. For multi-instance deployments a Redis
-// pub/sub layer (below) mirrors changes from other replicas onto this same bus, so a
-// change on any node reaches SSE clients connected to every node.
+// In-process pub/sub for pushing real-time changes to SSE subscribers. Each open SSE
+// connection listens on this local bus. For multi-instance deployments a Redis pub/sub
+// layer (below) mirrors changes from other replicas onto this same bus, so a change on
+// any node reaches SSE clients connected to every node. Two topics ride the bus:
+// availability (per concierge) and concierge approvals.
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
 
-const channel = (conciergeId: string) => `availability:${conciergeId}`;
-const GLOBAL = 'availability:*';
+const availChannel = (conciergeId: string) => `availability:${conciergeId}`;
+const AVAIL_GLOBAL = 'availability:*';
+const APPROVAL = 'approval:*';
+
+/** Payload broadcast when a concierge's approval status changes (or it enters the queue). */
+export interface ApprovalEvent {
+  concierge_id: string;
+  owner_id: string;
+  approval_status: 'pending' | 'approved' | 'rejected';
+}
 
 // Identifies this process so the Redis subscriber can skip messages this instance
 // published (it already emitted them locally) — exactly-once local delivery.
 const INSTANCE_ID = randomUUID();
 
-/** Emits an availability change on the local bus only (in-process subscribers). */
-function localEmit(conciergeId: string): void {
-  bus.emit(channel(conciergeId), conciergeId);
-  bus.emit(GLOBAL, conciergeId);
+function localEmitAvailability(conciergeId: string): void {
+  bus.emit(availChannel(conciergeId), conciergeId);
+  bus.emit(AVAIL_GLOBAL, conciergeId);
+}
+
+function localEmitApproval(event: ApprovalEvent): void {
+  bus.emit(APPROVAL, event);
 }
 
 // --- Redis pub/sub layer (opt-in via REDIS_URL) --------------------------------
@@ -30,14 +42,14 @@ type RedisClient = import('ioredis').Redis;
 let publisher: RedisClient | null = null;
 let subscriber: RedisClient | null = null;
 
-interface AvailabilityMessage {
-  id: string;
-  origin: string;
-}
+// Envelope carried over the shared Redis channel, discriminated by topic.
+type Envelope =
+  | { topic: 'availability'; data: string; origin: string }
+  | { topic: 'approval'; data: ApprovalEvent; origin: string };
 
 /**
- * Connects the availability bus to Redis when REDIS_URL is configured. Idempotent;
- * a no-op (in-process EventEmitter only) when Redis is disabled. Call once at startup.
+ * Connects the real-time bus to Redis when REDIS_URL is configured. Idempotent; a no-op
+ * (in-process EventEmitter only) when Redis is disabled. Call once at startup.
  */
 export async function initAvailabilityBus(): Promise<void> {
   if (!redisEnabled() || publisher) return;
@@ -51,10 +63,11 @@ export async function initAvailabilityBus(): Promise<void> {
 
   subscriber.on('message', (_ch, payload) => {
     try {
-      const msg = JSON.parse(payload) as AvailabilityMessage;
+      const msg = JSON.parse(payload) as Envelope;
       // Skip our own publications — they were already delivered via localEmit.
       if (msg.origin === INSTANCE_ID) return;
-      localEmit(msg.id);
+      if (msg.topic === 'availability') localEmitAvailability(msg.data);
+      else if (msg.topic === 'approval') localEmitApproval(msg.data);
     } catch {
       /* ignore malformed messages */
     }
@@ -74,23 +87,31 @@ export async function closeAvailabilityBus(): Promise<void> {
   publisher = null;
 }
 
+function publishRemote(envelope: Envelope): void {
+  if (!publisher) return;
+  publisher
+    .publish(env.redisAvailabilityChannel, JSON.stringify(envelope))
+    .catch((err) => logger.error('redis.publish_failed', { error: err?.message ?? String(err) }));
+}
+
 /**
  * Notifies SSE subscribers that a concierge's availability may have changed. Always
  * emits locally (immediate, independent of Redis health); when Redis is enabled it
  * also publishes so subscribers on other replicas are notified.
  */
 export function emitAvailabilityChanged(conciergeId: string): void {
-  localEmit(conciergeId);
-  if (publisher) {
-    const message: AvailabilityMessage = { id: conciergeId, origin: INSTANCE_ID };
-    publisher
-      .publish(env.redisAvailabilityChannel, JSON.stringify(message))
-      .catch((err) => logger.error('redis.publish_failed', { error: err?.message ?? String(err) }));
-  }
+  localEmitAvailability(conciergeId);
+  publishRemote({ topic: 'availability', data: conciergeId, origin: INSTANCE_ID });
+}
+
+/** Notifies SSE subscribers that a concierge's approval status changed (or it was created). */
+export function emitApprovalChanged(event: ApprovalEvent): void {
+  localEmitApproval(event);
+  publishRemote({ topic: 'approval', data: event, origin: INSTANCE_ID });
 }
 
 export function onAvailabilityChanged(conciergeId: string, listener: () => void): () => void {
-  const key = channel(conciergeId);
+  const key = availChannel(conciergeId);
   bus.on(key, listener);
   return () => bus.off(key, listener);
 }
@@ -101,6 +122,12 @@ export function onAvailabilityChanged(conciergeId: string, listener: () => void)
  * (which would exhaust the browser's per-host connection limit).
  */
 export function onAnyAvailabilityChanged(listener: (conciergeId: string) => void): () => void {
-  bus.on(GLOBAL, listener);
-  return () => bus.off(GLOBAL, listener);
+  bus.on(AVAIL_GLOBAL, listener);
+  return () => bus.off(AVAIL_GLOBAL, listener);
+}
+
+/** Subscribe to concierge approval-status changes (admin queue / owner status, live). */
+export function onApprovalChanged(listener: (event: ApprovalEvent) => void): () => void {
+  bus.on(APPROVAL, listener);
+  return () => bus.off(APPROVAL, listener);
 }

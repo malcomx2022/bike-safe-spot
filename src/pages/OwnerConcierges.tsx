@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { useApprovalStream } from '@/hooks/useApprovalStream';
 import { useConcierges } from '@/hooks/useConcierges';
 import { Navigate, useNavigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
@@ -36,6 +37,11 @@ export default function OwnerConcierges() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, userRole]);
+
+  // Live-update the status badges when an admin approves/rejects one of my concierges.
+  useApprovalStream(() => {
+    fetchOwnerConcierges();
+  }, Boolean(user) && userRole === 'owner');
 
   const fetchOwnerConcierges = async () => {
     try {

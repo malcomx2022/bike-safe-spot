@@ -314,6 +314,14 @@ export const api = {
   availabilityStreamAllUrl() {
     return `${API_URL}/concierges/availability/stream`;
   },
+  /**
+   * URL of the SSE stream pushing concierge approval changes. Auth travels as a query
+   * param because EventSource can't set headers; admins get all changes, owners their own.
+   */
+  approvalsStreamUrl() {
+    const token = tokenStore.access ?? '';
+    return `${API_URL}/concierges/approvals/stream?access_token=${encodeURIComponent(token)}`;
+  },
   listBlocks(conciergeId: string) {
     return request<BlockDTO[]>(`/concierges/${conciergeId}/blocks`);
   },
