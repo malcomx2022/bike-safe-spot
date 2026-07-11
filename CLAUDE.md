@@ -11,6 +11,10 @@ Le projet a été migré **de Supabase vers une stack PostgreSQL auto-hébergée
 Il y a donc deux applications dans ce dépôt :
 
 - **Racine** (`/`) : frontend React + Vite + TypeScript + shadcn/ui + Tailwind.
+  **PWA installable** (`vite-plugin-pwa` dans `vite.config.ts` : manifest + service worker
+  Workbox). Le SW n'existe **qu'en build de prod** (`vite dev` sans SW). L'API/SSE (autre
+  origine) n'est jamais interceptée — pas de mise en cache des données authentifiées.
+  Icônes/manifest dans `public/` (`pwa-*.png`, `maskable-icon-*.png`, `apple-touch-icon-*.png`).
 - **`server/`** : API backend Express + Prisma + PostgreSQL, auth JWT maison.
 
 > ⚠️ Il n'y a plus de Supabase. N'ajoute pas `@supabase/supabase-js` ni d'appel

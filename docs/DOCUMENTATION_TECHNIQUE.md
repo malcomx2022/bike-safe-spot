@@ -23,7 +23,7 @@ stationnement sécurisé de vélos. Elle a été migrée d'une architecture Supa
 
 | Couche | Technologies |
 |--------|--------------|
-| Frontend | React 18, Vite 5, TypeScript, React Router, @tanstack/react-query, shadcn/ui (Radix), Tailwind CSS, react-hook-form, zod, Mapbox GL |
+| Frontend | React 18, Vite 5, TypeScript, React Router, @tanstack/react-query, shadcn/ui (Radix), Tailwind CSS, react-hook-form, zod, Mapbox GL, PWA (vite-plugin-pwa / Workbox) |
 | Backend | Node.js, Express 4, Prisma 5, zod |
 | Auth | JWT (jsonwebtoken), bcryptjs |
 | Base de données | PostgreSQL 16 |
@@ -591,3 +591,13 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
 - **Code-splitting front** : pages de routes en `React.lazy` (chunks par route ; recharts
   isolé dans les pages admin) et **carte Mapbox chargée en différé** (`React.lazy`), la
   dépendance la plus lourde ne pesant plus sur le premier rendu.
+- **PWA installable** (`vite-plugin-pwa` / Workbox, config dans `vite.config.ts`) : un
+  **web app manifest** (`/manifest.webmanifest` — nom, `theme_color` vert de marque,
+  `display: standalone`, icônes `192`/`512`/**maskable** + `apple-touch-icon`) rend l'app
+  **installable** sur mobile et desktop. Un **service worker** (`registerType: autoUpdate`)
+  précache le *shell* applicatif (JS/CSS/HTML/icônes), sert `index.html` en repli pour les
+  **liens profonds SPA hors-ligne** (denylist `/api`, `/uploads`), et met en cache les
+  **images** en *stale-while-revalidate*. L'API et le flux **SSE** vivent sur une autre
+  origine et **ne sont jamais interceptés** : les données authentifiées sont toujours
+  récupérées en direct. Le SW n'est généré **qu'en build de prod** (`vite dev` non impacté) ;
+  les tests e2e Playwright, qui tournent sur `vite preview`, restent verts avec le SW actif.

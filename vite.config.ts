@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
+import { VitePWA } from "vite-plugin-pwa";
 import path from "path";
 
 // https://vitejs.dev/config/
@@ -8,7 +9,68 @@ export default defineConfig(() => ({
     host: "::",
     port: 8080,
   },
-  plugins: [react()],
+  plugins: [
+    react(),
+    // Installable PWA: web manifest + service worker (Workbox). The SW is only
+    // generated for production builds (not `vite dev`), precaches the static app
+    // shell and falls back to index.html for SPA deep links, and runtime-caches
+    // images. API/SSE traffic lives on a different origin and is never intercepted,
+    // so authenticated data is always fetched live.
+    VitePWA({
+      registerType: "autoUpdate",
+      injectRegister: "auto",
+      includeAssets: ["favicon.ico", "favicon.svg", "robots.txt", "apple-touch-icon-180x180.png"],
+      manifest: {
+        name: "BikeConciergerie",
+        short_name: "BikeConcierge",
+        description:
+          "Conciergerie vélo : trouvez et réservez un stationnement sécurisé chez nos commerçants partenaires.",
+        lang: "fr",
+        dir: "ltr",
+        theme_color: "#16a34a",
+        background_color: "#ffffff",
+        display: "standalone",
+        orientation: "portrait",
+        scope: "/",
+        start_url: "/",
+        categories: ["travel", "lifestyle", "utilities"],
+        icons: [
+          { src: "pwa-192x192.png", sizes: "192x192", type: "image/png" },
+          { src: "pwa-512x512.png", sizes: "512x512", type: "image/png" },
+          {
+            src: "maskable-icon-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable",
+          },
+        ],
+      },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
+        // SPA deep links resolve to the cached app shell when offline…
+        navigateFallback: "/index.html",
+        // …except API and SSE routes, which must always hit the network.
+        navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//],
+        // mapbox-gl is large; allow it into the precache.
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            // Concierge photos (same-origin /uploads or a remote CDN) — serve fast
+            // from cache and refresh in the background.
+            urlPattern: ({ request }) => request.destination === "image",
+            handler: "StaleWhileRevalidate",
+            options: {
+              cacheName: "images",
+              expiration: { maxEntries: 120, maxAgeSeconds: 30 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
+      },
+      // No service worker in `vite dev`; it only ships in the production build.
+      devOptions: { enabled: false },
+    }),
+  ],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
