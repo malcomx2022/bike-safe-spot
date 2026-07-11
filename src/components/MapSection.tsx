@@ -20,7 +20,8 @@ import { useConcierges } from "@/hooks/useConcierges";
 import { useAvailabilities, type AvailabilityWindow } from "@/hooks/useAvailabilities";
 import { assetUrl } from "@/lib/api";
 import { useGeocode, geocodingEnabled } from "@/hooks/useGeocode";
-import { haversineKm, formatDistance, type LatLng } from "@/lib/geo";
+import { formatDistance, type LatLng } from "@/lib/geo";
+import { filterAndSortConcierges } from "@/lib/discovery";
 import ConciergeDetail from "./ConciergeDetail";
 import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search, CalendarClock } from "lucide-react";
 
@@ -84,40 +85,18 @@ const MapSection = ({ userType }: MapSectionProps) => {
   };
 
   // Filter + sort, computing distance when a reference point is known.
-  const baseResults = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const price = maxPrice ? Number(maxPrice) : undefined;
-    const cap = minCapacity ? Number(minCapacity) : undefined;
-
-    const list = concierges
-      .filter((c) => {
-        if (q && !`${c.name} ${c.city} ${c.address}`.toLowerCase().includes(q)) return false;
-        if (price !== undefined && Number(c.hourly_rate) > price) return false;
-        if (cap !== undefined && Number(c.capacity) < cap) return false;
-        if (selectedAmenities.length && !selectedAmenities.every((a) => (c.amenities || []).includes(a)))
-          return false;
-        return true;
-      })
-      .map((c) => ({
-        c,
-        distance:
-          userLocation && c.latitude != null && c.longitude != null
-            ? haversineKm(userLocation, { lat: Number(c.latitude), lng: Number(c.longitude) })
-            : undefined,
-      }));
-
-    list.sort((x, y) => {
-      if (sort === "price_asc") return Number(x.c.hourly_rate) - Number(y.c.hourly_rate);
-      if (sort === "price_desc") return Number(y.c.hourly_rate) - Number(x.c.hourly_rate);
-      if (sort === "distance") {
-        if (x.distance == null) return 1;
-        if (y.distance == null) return -1;
-        return x.distance - y.distance;
-      }
-      return 0;
-    });
-    return list;
-  }, [concierges, search, maxPrice, minCapacity, selectedAmenities, sort, userLocation]);
+  const baseResults = useMemo(
+    () =>
+      filterAndSortConcierges(concierges, {
+        search,
+        maxPrice: maxPrice ? Number(maxPrice) : undefined,
+        minCapacity: minCapacity ? Number(minCapacity) : undefined,
+        amenities: selectedAmenities,
+        sort,
+        userLocation,
+      }),
+    [concierges, search, maxPrice, minCapacity, selectedAmenities, sort, userLocation],
+  );
 
   // Live availability for the current candidates over the chosen window (SSE-backed).
   const baseIds = useMemo(() => baseResults.map((r) => r.c.id), [baseResults]);

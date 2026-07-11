@@ -129,6 +129,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             size="icon"
             className="absolute right-4 top-4"
             onClick={onClose}
+            aria-label="Fermer"
           >
             <X className="h-4 w-4" />
           </Button>
