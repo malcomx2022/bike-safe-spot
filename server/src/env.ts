@@ -89,7 +89,40 @@ export const env = {
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? '',
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY ?? '',
   vapidSubject: process.env.VAPID_SUBJECT ?? 'mailto:support@bikeconciergerie.com',
+  // SameSite policy for the refresh-token cookie. 'lax' works for same-site and dev; set
+  // 'none' when the frontend and API are on different sites (cookie then also Secure).
+  refreshCookieSameSite: ((process.env.REFRESH_COOKIE_SAMESITE ?? 'lax').toLowerCase() as
+    | 'lax'
+    | 'strict'
+    | 'none'),
 };
+
+/**
+ * Fail fast in production on weak/default JWT secrets (anti-forgery hardening). A short or
+ * placeholder secret lets an attacker mint valid tokens (spoofing / privilege escalation).
+ * A no-op outside production. Exported for testing.
+ */
+export function assertProductionSecrets(cfg: {
+  nodeEnv: string;
+  jwtAccessSecret: string;
+  jwtRefreshSecret: string;
+}): void {
+  if (cfg.nodeEnv !== 'production') return;
+  const weak = /^(change-?me|secret|dev|test|placeholder)/i;
+  for (const [name, value] of [
+    ['JWT_ACCESS_SECRET', cfg.jwtAccessSecret],
+    ['JWT_REFRESH_SECRET', cfg.jwtRefreshSecret],
+  ] as const) {
+    if (value.length < 32 || weak.test(value)) {
+      throw new Error(`${name} is too weak for production: use a random secret of at least 32 characters.`);
+    }
+  }
+  if (cfg.jwtAccessSecret === cfg.jwtRefreshSecret) {
+    throw new Error('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ.');
+  }
+}
+
+assertProductionSecrets(env);
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
 export const stripeEnabled = () => Boolean(env.stripeSecretKey);

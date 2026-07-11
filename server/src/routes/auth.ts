@@ -27,6 +27,7 @@ import { storeRecoveryCodes, verifyMfaCode } from '../auth/mfa.js';
 import { primaryRole } from '../auth/roles.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
+import { setRefreshCookie, clearRefreshCookie, readRefreshToken } from '../auth/cookies.js';
 import { env } from '../env.js';
 import { sendEmail, passwordResetEmailHtml, emailVerificationEmailHtml } from '../email.js';
 import { serializeProfile } from '../serializers.js';
@@ -64,8 +65,10 @@ const loginSchema = z.object({
   code: z.string().optional(),
 });
 
+// The refresh token normally arrives in the httpOnly cookie; the body field is an
+// optional fallback for non-browser API clients.
 const refreshSchema = z.object({
-  refreshToken: z.string().min(1),
+  refreshToken: z.string().min(1).optional(),
 });
 
 const changePasswordSchema = z.object({
@@ -141,7 +144,9 @@ router.post(
     // Send the email-verification link (best-effort; signup still succeeds if it fails).
     await sendVerificationEmail(user.id, user.email, fullName);
 
-    res.status(201).json(await buildAuthResponse(user.id, user.email, assignedRole, req.ip));
+    const payload = await buildAuthResponse(user.id, user.email, assignedRole, req.ip);
+    setRefreshCookie(res, payload.refreshToken);
+    res.status(201).json(payload);
   }),
 );
 
@@ -195,7 +200,9 @@ router.post(
       });
     }
     const role = primaryRole(user.roles);
-    res.json(await buildAuthResponse(user.id, user.email, role, req.ip));
+    const payload = await buildAuthResponse(user.id, user.email, role, req.ip);
+    setRefreshCookie(res, payload.refreshToken);
+    res.json(payload);
   }),
 );
 
@@ -204,8 +211,11 @@ router.post(
   '/refresh',
   validateBody(refreshSchema),
   asyncHandler(async (req, res) => {
-    const { refreshToken } = req.body as z.infer<typeof refreshSchema>;
-    const { userId, token: newRefreshToken } = await rotateRefreshToken(refreshToken, req.ip);
+    const presented = readRefreshToken(req);
+    if (!presented) {
+      throw new ApiError(401, 'Refresh token manquant');
+    }
+    const { userId, token: newRefreshToken } = await rotateRefreshToken(presented, req.ip);
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: { roles: true },
@@ -216,6 +226,7 @@ router.post(
     const role = primaryRole(user.roles);
     const accessToken = signAccessToken({ sub: user.id, email: user.email, role });
     const profile = await prisma.profile.findUnique({ where: { id: user.id } });
+    setRefreshCookie(res, newRefreshToken);
     res.json({
       accessToken,
       refreshToken: newRefreshToken,
@@ -225,12 +236,14 @@ router.post(
   }),
 );
 
-// POST /api/auth/logout — revokes the presented refresh token (best-effort).
+// POST /api/auth/logout — revokes the presented refresh token and clears the cookie.
 router.post(
   '/logout',
   validateBody(refreshSchema),
   asyncHandler(async (req, res) => {
-    await revokeRefreshToken((req.body as z.infer<typeof refreshSchema>).refreshToken);
+    const presented = readRefreshToken(req);
+    if (presented) await revokeRefreshToken(presented);
+    clearRefreshCookie(res);
     res.status(204).end();
   }),
 );
@@ -260,7 +273,9 @@ router.post(
     await revokeAllForUser(user.id);
 
     // Issue a fresh session for the caller so they stay logged in on this device.
-    res.json(await buildAuthResponse(user.id, user.email, primaryRole(user.roles), req.ip));
+    const payload = await buildAuthResponse(user.id, user.email, primaryRole(user.roles), req.ip);
+    setRefreshCookie(res, payload.refreshToken);
+    res.json(payload);
   }),
 );
 

@@ -157,12 +157,19 @@ created_at, updated_at`
 
 Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) :
 
-1. `POST /api/auth/signup` ou `/login` → renvoie `{ accessToken, refreshToken, user, profile }`.
-2. Le front stocke les tokens dans `localStorage` (`bsc_access_token`, `bsc_refresh_token`).
+1. `POST /api/auth/signup` ou `/login` → renvoie `{ accessToken, user, profile }` **et pose
+   le refresh token dans un cookie `httpOnly`** (`bsc_refresh`, `SameSite`, `Secure` en prod,
+   `Path=/api/auth`). Le refresh **n'est jamais exposé au JavaScript** (mitige le vol de
+   session par XSS).
+2. Le front ne conserve **que l'access token** (`bsc_access_token` en `localStorage`) ; les
+   requêtes partent avec `credentials: 'include'` pour que le cookie accompagne `/auth/refresh`.
 3. Chaque requête authentifiée envoie `Authorization: Bearer <accessToken>`.
-4. Sur `401`, le client tente **une fois** `POST /api/auth/refresh` avec le refresh
-   token, puis rejoue la requête. Échec → purge des tokens.
+4. Sur `401`, le client tente **une fois** `POST /api/auth/refresh` (**cookie**, sans corps),
+   puis rejoue la requête. Échec → purge de l'access token.
 5. `GET /api/auth/me` restaure la session au chargement de l'app.
+
+> Côté serveur, `readRefreshToken` accepte le cookie **ou** le corps (repli pour les clients
+> non-navigateur/tests) ; `/refresh` **fait tourner** le cookie, `/logout` le **révoque et l'efface**.
 
 - Access token court (`JWT_ACCESS_TTL`, défaut 15 min), refresh long (`JWT_REFRESH_TTL`, 30 j).
 - Mots de passe : bcrypt (10 rounds).
@@ -608,6 +615,16 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
 - **En-têtes de sécurité** : `helmet` (HSTS, `X-Content-Type-Options`, `X-Frame-Options`,
   etc.) ; `Cross-Origin-Resource-Policy: cross-origin` pour laisser le front charger les
   images `/uploads`. `trust proxy` activé (IP client via `X-Forwarded-*`).
+- **Content-Security-Policy** (front, `<meta>` dans `index.html`) : `default-src 'self'`,
+  `script-src 'self'` (+ Stripe) — **bloque l'exécution de script injecté/inline** (vecteur
+  XSS principal) — `object-src 'none'`, `base-uri 'self'` ; `connect-src` inclut l'origine
+  API (injectée au build via `%VITE_API_URL%`), Mapbox et Stripe. Durcir `connect-src` au
+  niveau du CDN/hébergeur en prod si souhaité.
+- **Session anti-XSS** : refresh token en **cookie `httpOnly`** (jamais en `localStorage`) ;
+  seul l'access token court reste accessible au JS (voir §5).
+- **Secrets JWT** : en production, l'app **refuse de démarrer** si `JWT_ACCESS_SECRET`/
+  `JWT_REFRESH_SECRET` sont courts (<32), de type placeholder, ou identiques
+  (`assertProductionSecrets`, `env.ts`) — anti-forge de tokens.
 - **Rate limiting** (`express-rate-limit`, par IP) : un plafond global sur `/api` et un
   plafond plus strict sur `/api/auth` (login/signup). Configurable
   (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX`) ; désactivé sous

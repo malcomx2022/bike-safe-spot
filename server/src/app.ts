@@ -1,6 +1,7 @@
 import './types.js';
 import express from 'express';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { env } from './env.js';
 import { prisma } from './prisma.js';
@@ -45,6 +46,7 @@ export function createApp() {
   app.post('/api/payments/webhook', ...stripeWebhookHandler);
 
   app.use(express.json());
+  app.use(cookieParser()); // parses the httpOnly refresh-token cookie
   app.use('/api', globalLimiter);
 
   // Serve uploaded images from local disk (self-hosted object storage).

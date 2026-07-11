@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
+    <!-- Content Security Policy: blocks injected/inline script execution (the primary XSS
+         vector) while allowing the app's third parties (Stripe, Mapbox). connect-src is
+         injected with the API origin at build time via %VITE_API_URL% (unknown tokens are
+         ignored by the browser, so it never breaks). Tighten connect-src at the CDN/host
+         with your exact API origin in production if desired. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' http://localhost:4000 https://*.mapbox.com https://api.stripe.com %VITE_API_URL%; worker-src 'self' blob:; frame-src https://js.stripe.com https://hooks.stripe.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    />
+
     <!-- PWA: installable app on mobile and desktop -->
     <meta name="theme-color" content="#16a34a" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
