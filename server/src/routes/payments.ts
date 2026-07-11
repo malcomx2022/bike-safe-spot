@@ -11,6 +11,7 @@ import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
 import { recordLedger, ownerReversalAccount } from '../ledger.js';
 import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
+import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { emitAvailabilityChanged } from '../events.js';
 
@@ -71,6 +72,19 @@ async function sendReceiptEmail(reservation: any) {
   }
 }
 
+/** Pushes the payment confirmation to the cyclist's devices (best-effort, opt-out aware). */
+async function sendReceiptPush(reservation: any) {
+  if (!(await isNotificationEnabled(reservation.cyclistId, 'payment_receipt', 'push'))) return;
+  const money = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: env.stripeCurrency.toUpperCase() }).format(
+    Number(reservation.totalAmount),
+  );
+  await sendPushToUser(reservation.cyclistId, {
+    title: 'Paiement confirmé',
+    body: `Votre réservation à ${reservation.concierge.name} est confirmée (${money}).`,
+    url: '/reservations',
+  });
+}
+
 async function settleReservation(reservationId: string) {
   const reservation = await prisma.reservation.findUnique({
     where: { id: reservationId },
@@ -129,9 +143,10 @@ async function settleReservation(reservationId: string) {
     return r;
   });
 
-  // Only email on the transition to paid, not on repeated (idempotent) calls.
+  // Only notify on the transition to paid, not on repeated (idempotent) calls.
   if (!alreadyPaid) {
     await sendReceiptEmail(reservation);
+    await sendReceiptPush(reservation);
   }
   return result;
 }

@@ -64,6 +64,51 @@ describe('web push subscriptions', () => {
   });
 });
 
+describe('payment confirmation pushes the cyclist', () => {
+  async function bookAndPay(conciergeId: string, cyclistToken: string) {
+    const w = soon(100);
+    const created = await api()
+      .post('/api/reservations')
+      .set(auth(cyclistToken))
+      .send({ concierge_id: conciergeId, start_date: w.start, end_date: w.end });
+    await api().post(`/api/payments/${created.body.id}/confirm`).set(auth(cyclistToken));
+    return created.body.id;
+  }
+
+  it('pushes a confirmation to the cyclist on payment', async () => {
+    const { concierge } = await createApprovedConcierge(3);
+    const cyclist = await signup('cyclist');
+    await api()
+      .post('/api/push/subscribe')
+      .set(auth(cyclist.token))
+      .send({ endpoint: `https://push.example.com/sub/pay-${cyclist.userId}`, keys: { p256dh: 'k', auth: 'a' } });
+
+    const before = sentPush.filter((p) => p.userId === cyclist.userId).length;
+    await bookAndPay(concierge.id, cyclist.token);
+    const mine = sentPush.filter((p) => p.userId === cyclist.userId);
+    expect(mine.length).toBe(before + 1);
+    expect(mine.at(-1)!.payload.title).toBe('Paiement confirmé');
+    expect(mine.at(-1)!.payload.url).toBe('/reservations');
+  });
+
+  it('does not push the confirmation when the cyclist opted out of push payment_receipt', async () => {
+    const { concierge } = await createApprovedConcierge(3);
+    const cyclist = await signup('cyclist');
+    await api()
+      .post('/api/push/subscribe')
+      .set(auth(cyclist.token))
+      .send({ endpoint: `https://push.example.com/sub/pay-optout-${cyclist.userId}`, keys: { p256dh: 'k', auth: 'a' } });
+    await api()
+      .patch('/api/profiles/me/push-notifications')
+      .set(auth(cyclist.token))
+      .send({ payment_receipt: false });
+
+    const before = sentPush.filter((p) => p.userId === cyclist.userId).length;
+    await bookAndPay(concierge.id, cyclist.token);
+    expect(sentPush.filter((p) => p.userId === cyclist.userId).length).toBe(before);
+  });
+});
+
 describe('owner alert also pushes on new reservation', () => {
   it('pushes the concierge owner when a reservation is created', async () => {
     const { concierge, owner } = await createApprovedConcierge(3);
