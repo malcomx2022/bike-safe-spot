@@ -30,7 +30,7 @@ import pushRoutes from './routes/push.js';
 export function createApp() {
   const app = express();
 
-  app.set('trust proxy', 1); // behind a reverse proxy: use X-Forwarded-* for client IP
+  app.set('trust proxy', env.trustProxy); // reverse-proxy hops to trust for X-Forwarded-* (TRUST_PROXY)
   // Security headers. Allow uploaded images to be embedded by the frontend (other origin).
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(requestContext);

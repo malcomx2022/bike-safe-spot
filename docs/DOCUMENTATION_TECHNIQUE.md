@@ -506,13 +506,19 @@ PORT, CORS_ORIGIN, ADMIN_SIGNUP_CODE, DEFAULT_COMMISSION_RATE` (+ seed :
 `SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD`).
 
 Rate limiting : `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX` (global), `AUTH_RATE_LIMIT_MAX`
-(auth) — désactivé sous `NODE_ENV=test`. Métriques : `METRICS_TOKEN` (vide = `/metrics`
-ouvert ; sinon Bearer requis).
+(auth) — désactivé sous `NODE_ENV=test`. Avec `REDIS_URL`, les compteurs sont stockés dans
+Redis (`rate-limit-redis`) donc le plafond par IP tient sur toute la flotte ; sans Redis,
+chaque instance compte en mémoire (limite effective = max × nombre d'instances). `TRUST_PROXY`
+(déf. 1) fixe le nombre de sauts de proxy inverse à qui faire confiance pour l'IP client
+(`X-Forwarded-For`) — une valeur trop permissive laisse usurper l'IP et contourner le
+rate-limit. Métriques : `METRICS_TOKEN` (vide = `/metrics` ouvert ; sinon Bearer requis).
 
 Verrouillage de compte : `AUTH_MAX_FAILED_ATTEMPTS` (déf. 5), `AUTH_LOCK_DURATION_MS`
 (déf. 15 min). Réinitialisation de mot de passe : `PASSWORD_RESET_TTL_MS` (déf. 1 h ; le
 lien pointe vers `APP_URL/reset-password`). Vérification d'email :
 `EMAIL_VERIFICATION_TTL_MS` (déf. 24 h ; le lien pointe vers `APP_URL/verify-email`).
+`EMAIL_RESEND_COOLDOWN_MS` (déf. 60 s) impose un délai minimal entre deux emails de
+réinitialisation / vérification pour un même compte (anti-flooding de boîte mail).
 
 Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 `STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CURRENCY`.
@@ -614,7 +620,8 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
 
 - **En-têtes de sécurité** : `helmet` (HSTS, `X-Content-Type-Options`, `X-Frame-Options`,
   etc.) ; `Cross-Origin-Resource-Policy: cross-origin` pour laisser le front charger les
-  images `/uploads`. `trust proxy` activé (IP client via `X-Forwarded-*`).
+  images `/uploads`. `trust proxy` **configurable** via `TRUST_PROXY` (déf. 1 saut) — fixe
+  l'IP client de confiance issue de `X-Forwarded-*` sur laquelle repose le rate-limit.
 - **Content-Security-Policy** (front, `<meta>` dans `index.html`) : `default-src 'self'`,
   `script-src 'self'` (+ Stripe) — **bloque l'exécution de script injecté/inline** (vecteur
   XSS principal) — `object-src 'none'`, `base-uri 'self'` ; `connect-src` inclut l'origine
@@ -632,10 +639,15 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
 - **Emails anti-injection** : toute donnée utilisateur (noms, nom de conciergerie)
   interpolée dans le HTML des emails est **échappée** (`escapeHtml`, `email.ts`) — empêche
   l'injection HTML / le phishing via ces champs.
+- **Anti-flooding de boîte mail** : `forgot-password` et `resend-verification` respectent un
+  délai minimal (`EMAIL_RESEND_COOLDOWN_MS`, déf. 60 s) entre deux envois pour un même
+  compte — au-delà, la requête ne génère pas de nouvel email (les endpoints renvoient
+  toujours une réponse générique, sans révéler le throttling).
 - **Rate limiting** (`express-rate-limit`, par IP) : un plafond global sur `/api` et un
   plafond plus strict sur `/api/auth` (login/signup). Configurable
   (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX`) ; désactivé sous
-  `NODE_ENV=test`. Le webhook Stripe est exclu du rate limiting.
+  `NODE_ENV=test`. **Distribué via Redis** (`rate-limit-redis`) quand `REDIS_URL` est défini,
+  sinon compteurs en mémoire par instance. Le webhook Stripe est exclu du rate limiting.
 - **Traçabilité** : middleware `requestContext` — `x-request-id` (entrant ou généré,
   renvoyé au client) + un **log** par requête (méthode, chemin, statut, durée) via le
   logger structuré ci-dessous.

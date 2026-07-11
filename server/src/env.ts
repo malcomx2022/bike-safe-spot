@@ -9,6 +9,20 @@ function required(name: string): string {
   return value;
 }
 
+/**
+ * Parses the TRUST_PROXY env into the value Express `trust proxy` expects. Unset defaults to
+ * 1 (a single reverse proxy). 'true'/'false' toggle trusting all/none; a bare number is a hop
+ * count; anything else (an IP or comma-separated subnet list) is passed through verbatim.
+ */
+export function parseTrustProxy(raw: string | undefined): boolean | number | string {
+  if (raw === undefined || raw.trim() === '') return 1;
+  const value = raw.trim();
+  if (value.toLowerCase() === 'true') return true;
+  if (value.toLowerCase() === 'false') return false;
+  if (/^\d+$/.test(value)) return Number(value);
+  return value;
+}
+
 export const env = {
   databaseUrl: required('DATABASE_URL'),
   jwtAccessSecret: required('JWT_ACCESS_SECRET'),
@@ -18,6 +32,12 @@ export const env = {
   port: Number(process.env.PORT ?? 4000),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:8080',
   nodeEnv: process.env.NODE_ENV ?? 'development',
+  // Express `trust proxy` setting — how many reverse-proxy hops to trust for the client
+  // IP (X-Forwarded-For). This drives per-IP rate limiting, so a wrong value lets an
+  // attacker spoof their IP (D — DoS). Defaults to 1 hop (single proxy). Values:
+  // 'false'/'0' = don't trust (use the socket IP), 'true' = trust all (unsafe unless
+  // fully internal), a number = hop count, or a comma-list of trusted IPs/subnets.
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   // Optional bearer token guarding GET /metrics. Empty = open (scrape from a trusted net).
   metricsToken: process.env.METRICS_TOKEN ?? '',
   // Rate limiting (per IP). Disabled automatically under NODE_ENV=test.
@@ -32,6 +52,10 @@ export const env = {
   passwordResetTtlMs: Number(process.env.PASSWORD_RESET_TTL_MS ?? 60 * 60 * 1000),
   // Validity window of an emailed email-verification link (default 24 hours).
   emailVerificationTtlMs: Number(process.env.EMAIL_VERIFICATION_TTL_MS ?? 24 * 60 * 60 * 1000),
+  // Minimum delay between two password-reset / email-verification emails for the same
+  // account (default 60s). Throttles mailbox flooding via repeated forgot-password /
+  // resend-verification requests (D — DoS / email bombing).
+  emailResendCooldownMs: Number(process.env.EMAIL_RESEND_COOLDOWN_MS ?? 60 * 1000),
   adminSignupCode: process.env.ADMIN_SIGNUP_CODE ?? '',
   // Public admin self-registration is DISABLED by default in production (admins should be
   // provisioned out-of-band). Non-production defaults to enabled for dev/test convenience.
