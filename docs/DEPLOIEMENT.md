@@ -1,0 +1,504 @@
+# Guide de déploiement — BikeConciergerie
+
+Ce guide décrit deux scénarios :
+
+1. **Développement local sous Windows** (poste de dev).
+2. **Production sur un VPS Linux** (Ubuntu/Debian) derrière Nginx + HTTPS.
+
+L'application se compose de **deux parties** dans ce dépôt :
+
+- **Frontend** (racine `/`) : React + Vite + TypeScript. Build statique servi tel quel.
+- **Backend** (`server/`) : API Express + Prisma + PostgreSQL, auth JWT maison.
+
+> Références de variables d'environnement : `./.env.example` (frontend) et
+> `./server/.env.example` (backend, abondamment commenté). Ce guide ne remplace pas ces
+> fichiers — il explique **comment** les renseigner selon l'environnement.
+
+---
+
+## 0. Prérequis communs
+
+| Outil | Version | Rôle |
+|-------|---------|------|
+| **Node.js** | **20 LTS** (aligné sur la CI) | Frontend + backend |
+| **npm** | fourni avec Node | Gestion des paquets (ne pas utiliser bun/yarn) |
+| **PostgreSQL** | **16** | Base de données |
+| **Git** | récent | Récupération du code |
+| Docker (optionnel) | récent | Lancer PostgreSQL en conteneur |
+
+> **npm uniquement.** Le dépôt a historiquement contenu deux lockfiles ; utiliser `npm`
+> (`package-lock.json`). `sharp` (traitement d'images) télécharge des binaires précompilés —
+> aucune compilation native n'est nécessaire sous Windows comme sous Linux x64.
+
+---
+
+## 1. Développement local sous Windows
+
+Objectif : lancer l'API sur `http://localhost:4000` et le frontend sur
+`http://localhost:8080`.
+
+Toutes les commandes ci-dessous sont données pour **PowerShell**.
+
+### 1.1 Installer les outils
+
+1. **Node 20** — le plus simple : [nvm-windows](https://github.com/coreybutler/nvm-windows).
+   ```powershell
+   nvm install 20
+   nvm use 20
+   node -v   # doit afficher v20.x
+   ```
+   (Ou l'installateur MSI depuis nodejs.org — choisir la ligne 20 LTS.)
+
+2. **Git** — installateur depuis git-scm.com.
+
+3. **PostgreSQL 16** — deux options :
+   - **Option A (recommandée) : Docker Desktop.** Installer Docker Desktop for Windows
+     (backend WSL2). La base tourne alors en conteneur, isolée et jetable.
+   - **Option B : PostgreSQL natif.** Installateur EDB depuis postgresql.org (crée un service
+     Windows). Retenir le mot de passe du superutilisateur `postgres`.
+
+### 1.2 Récupérer le code
+
+```powershell
+git clone https://github.com/malcomx2022/bike-safe-spot.git
+cd bike-safe-spot
+```
+
+### 1.3 Base de données
+
+**Option A — Docker (depuis `server/`) :**
+```powershell
+cd server
+docker compose up -d      # PostgreSQL 16 sur le port 5432 (user/pwd/db = postgres/postgres/bikeconciergerie)
+docker compose ps         # vérifier que le conteneur est "healthy"/up
+```
+Le `docker-compose.yml` fourni crée un volume persistant `bike_pg_data`.
+
+**Option B — PostgreSQL natif :** créer la base et l'utilisateur (via *pgAdmin* ou *psql*) :
+```sql
+CREATE DATABASE bikeconciergerie;
+-- L'utilisateur "postgres" existe déjà ; adapter la chaîne DATABASE_URL à votre mot de passe.
+```
+
+### 1.4 Configurer et lancer le backend
+
+```powershell
+cd server            # si ce n'est pas déjà le cas
+npm install
+Copy-Item .env.example .env
+```
+
+Éditer `server\.env` (Bloc-notes/VS Code). Pour du dev local, l'essentiel :
+
+```ini
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/bikeconciergerie?schema=public"
+JWT_ACCESS_SECRET="<32+ caractères aléatoires>"
+JWT_REFRESH_SECRET="<32+ caractères aléatoires, DIFFÉRENT du précédent>"
+PORT=4000
+CORS_ORIGIN="http://localhost:8080"
+ADMIN_SIGNUP_CODE="un-code-secret-pour-creer-un-admin"
+# Le reste (Stripe, Resend, Web Push, S3, Redis, OTEL…) peut rester vide :
+# l'app tourne en "mode mock" (paiements simulés, emails journalisés, etc.).
+```
+
+Générer des secrets robustes sous Windows (sans OpenSSL) :
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+(Exécuter deux fois, coller dans `JWT_ACCESS_SECRET` puis `JWT_REFRESH_SECRET`.)
+
+Préparer Prisma, semer et démarrer :
+```powershell
+npm run prisma:generate     # génère le client Prisma
+npm run prisma:migrate      # applique les migrations versionnées (prisma migrate dev)
+npm run seed                # crée le compte admin + le taux de commission
+npm run dev                 # API sur http://localhost:4000
+```
+
+Vérifier : ouvrir `http://localhost:4000/api/health` → `{ "status": "ok", ... }`.
+
+> Compte admin par défaut du seed : `admin@bikeconciergerie.com` / `ChangeMe123!`
+> (personnalisable via `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` avant `npm run seed`).
+
+### 1.5 Configurer et lancer le frontend
+
+Dans un **second** terminal, à la **racine** du dépôt :
+
+```powershell
+npm install
+Copy-Item .env.example .env
+```
+
+Éditer `.env` (racine) :
+```ini
+VITE_API_URL="http://localhost:4000/api"
+VITE_MAPBOX_TOKEN=""   # optionnel : un token pk.… active la carte + l'autocomplétion d'adresse
+```
+
+Lancer :
+```powershell
+npm run dev            # http://localhost:8080
+```
+
+Ouvrir `http://localhost:8080`, se connecter avec le compte admin seedé.
+
+### 1.6 Tâches de dev utiles
+
+```powershell
+# Frontend (racine)
+npx tsc --noEmit       # typecheck
+npm run lint           # eslint
+npm test               # tests unitaires (Vitest)
+
+# Backend (server/)
+npx tsc --noEmit
+npm test               # tests d'intégration (nécessite PostgreSQL up)
+npm run prisma:studio  # explorateur de base (http://localhost:5555)
+```
+
+### 1.7 Pièges Windows fréquents
+
+- **Ports déjà pris** (4000/8080/5432) : fermer l'appli qui les occupe, ou changer `PORT` /
+  `server.port`. Repérer un port : `netstat -ano | findstr :4000`.
+- **PowerShell bloque les scripts** : si `npm`/`npx` refuse de s'exécuter, autoriser les
+  scripts signés : `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+- **Après modification de `schema.prisma`** : relancer `npm run prisma:migrate` (crée une
+  migration + régénère le client). Ne pas utiliser `db push` (le schéma est versionné).
+- **Docker Desktop non démarré** : `docker compose up -d` échoue tant que Docker Desktop
+  n'est pas lancé.
+- **CRLF/LF** : Git peut convertir les fins de ligne ; cela n'affecte pas l'exécution.
+
+---
+
+## 2. Production sur un VPS Linux (Ubuntu/Debian)
+
+Architecture cible :
+
+```
+                        ┌──────────────────────── VPS ────────────────────────┐
+   Internet  ──HTTPS──▶ │  Nginx (443, TLS Let's Encrypt)                      │
+                        │    ├─ /            → fichiers statiques (dist/)      │
+                        │    ├─ /api         → proxy vers Node (127.0.0.1:4000)│
+                        │    └─ /uploads     → proxy vers Node (driver local)  │
+                        │                                                      │
+                        │  Node API (PM2/systemd, 127.0.0.1:4000)              │
+                        │  PostgreSQL 16 (127.0.0.1:5432)                      │
+                        │  Redis (optionnel, 127.0.0.1:6379)                   │
+                        └──────────────────────────────────────────────────────┘
+```
+
+On suppose un domaine `exemple.com` pointant (A/AAAA) vers l'IP du VPS.
+
+### 2.1 Préparer le serveur
+
+```bash
+# En root ou via sudo
+adduser deploy && usermod -aG sudo deploy      # utilisateur non-root pour l'app
+apt update && apt upgrade -y
+
+# Pare-feu : n'ouvrir que SSH + HTTP/HTTPS
+ufw allow OpenSSH
+ufw allow 'Nginx Full'
+ufw enable
+```
+
+> **Ne jamais exposer PostgreSQL (5432) ni Redis (6379) sur Internet.** Ils écoutent en
+> local (`127.0.0.1`) et ne sont pas ouverts dans le pare-feu.
+
+### 2.2 Installer les dépendances
+
+```bash
+# Node 20 (dépôt NodeSource)
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
+
+# PostgreSQL 16, Nginx, Certbot, Git
+sudo apt install -y postgresql postgresql-contrib nginx certbot python3-certbot-nginx git
+
+# Gestionnaire de process
+sudo npm install -g pm2
+
+# (Optionnel) Redis, requis seulement pour un déploiement MULTI-instances
+sudo apt install -y redis-server
+```
+
+### 2.3 Base de données
+
+```bash
+sudo -u postgres psql <<'SQL'
+CREATE DATABASE bikeconciergerie;
+CREATE USER bikeapp WITH ENCRYPTED PASSWORD 'un-mot-de-passe-fort';
+GRANT ALL PRIVILEGES ON DATABASE bikeconciergerie TO bikeapp;
+SQL
+```
+
+> Sous PostgreSQL 16, accorder aussi les droits sur le schéma `public` si besoin :
+> `sudo -u postgres psql -d bikeconciergerie -c "GRANT ALL ON SCHEMA public TO bikeapp;"`
+
+### 2.4 Récupérer le code
+
+```bash
+sudo mkdir -p /opt/bikeconciergerie && sudo chown deploy: /opt/bikeconciergerie
+su - deploy
+git clone https://github.com/malcomx2022/bike-safe-spot.git /opt/bikeconciergerie
+cd /opt/bikeconciergerie
+```
+
+### 2.5 Backend : configuration de production
+
+```bash
+cd /opt/bikeconciergerie/server
+npm ci
+cp .env.example .env
+```
+
+Éditer `server/.env` pour la **production** (points essentiels) :
+
+```ini
+DATABASE_URL="postgresql://bikeapp:un-mot-de-passe-fort@localhost:5432/bikeconciergerie?schema=public"
+NODE_ENV="production"
+
+# Secrets forts et DISTINCTS — en production l'app REFUSE de démarrer si un secret fait
+# moins de 32 caractères, ressemble à un placeholder, ou est identique à l'autre.
+JWT_ACCESS_SECRET="<openssl rand -hex 32>"
+JWT_REFRESH_SECRET="<openssl rand -hex 32 — différent>"
+
+PORT=4000
+CORS_ORIGIN="https://exemple.com"
+APP_URL="https://exemple.com"
+
+# Cookie de refresh : 'lax' si front et API sont sur le MÊME site (cas Nginx ci-dessous).
+# 'none' seulement si le front est servi depuis un autre domaine (le cookie devient Secure).
+REFRESH_COOKIE_SAMESITE="lax"
+
+# Derrière UN reverse proxy (Nginx) : 1 saut de confiance pour l'IP client (rate-limit).
+TRUST_PROXY=1
+
+# Inscription admin : rester DÉSACTIVÉE en prod (provisionner via le seed). Ne pas activer
+# ADMIN_SIGNUP_ENABLED sauf besoin explicite.
+ADMIN_SIGNUP_CODE="<code secret si un jour ADMIN_SIGNUP_ENABLED=true>"
+
+# Stockage des photos : 'local' (disque, monter un volume persistant) ou 's3' (S3/MinIO,
+# recommandé si plusieurs instances). Voir .env.example pour les clés S3_*.
+STORAGE_DRIVER="local"
+UPLOAD_DIR="/opt/bikeconciergerie/server/uploads"
+
+# Générer une clé une fois : `openssl rand -hex 32`
+```
+
+Renseigner ensuite selon les intégrations réelles (toutes optionnelles — vides = mode mock) :
+Stripe (`STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`), emails Resend
+(`RESEND_API_KEY`, `EMAIL_FROM`), Web Push (`VAPID_*` via `npx web-push generate-vapid-keys`),
+et, pour du **multi-instances**, `REDIS_URL="redis://127.0.0.1:6379"` (fan-out SSE + rate-limit
+distribué + tickets SSE partagés).
+
+Construire, migrer, semer, démarrer :
+
+```bash
+npx prisma generate
+npx prisma migrate deploy        # applique les migrations (JAMAIS migrate dev en prod)
+npm run seed                     # une seule fois : compte admin + taux de commission
+npm run build                    # compile TypeScript → dist/
+
+# Lancer sous PM2
+pm2 start dist/index.js --name bikeconciergerie-api
+pm2 save
+pm2 startup                      # suivre l'instruction affichée pour le démarrage au boot
+```
+
+> Personnaliser le compte admin de prod : exporter `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`
+> **avant** `npm run seed`, puis changer le mot de passe à la première connexion.
+
+Vérifier : `curl http://127.0.0.1:4000/api/health` et `curl http://127.0.0.1:4000/api/ready`
+(ce dernier teste la connexion à la base).
+
+### 2.6 Frontend : build statique
+
+Le frontend lit `VITE_API_URL` **au moment du build** — il doit pointer vers l'API publique.
+
+```bash
+cd /opt/bikeconciergerie
+npm ci
+cp .env.example .env
+```
+
+Éditer `.env` (racine) :
+```ini
+VITE_API_URL="https://exemple.com/api"
+VITE_MAPBOX_TOKEN="pk.votre_token_public_mapbox"   # optionnel mais recommandé (carte + adresses)
+```
+
+```bash
+npm run build       # produit dist/ (statique, PWA incluse)
+```
+
+Les fichiers à servir sont dans `/opt/bikeconciergerie/dist`.
+
+### 2.7 Nginx : reverse proxy + statique
+
+Créer `/etc/nginx/sites-available/bikeconciergerie` :
+
+```nginx
+server {
+    listen 80;
+    server_name exemple.com www.exemple.com;
+
+    root /opt/bikeconciergerie/dist;
+    index index.html;
+
+    # Frontend SPA : router côté client → repli sur index.html
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # API
+    location /api/ {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Flux temps réel SSE (approbations, disponibilités) : NE PAS bufferiser, pas de timeout
+    location /api/concierges/ {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection '';
+        proxy_buffering off;          # indispensable pour Server-Sent Events
+        proxy_cache off;
+        proxy_read_timeout 3600s;     # connexions SSE longue durée
+    }
+
+    # Photos uploadées (driver de stockage "local"). Inutile si STORAGE_DRIVER=s3.
+    location /uploads/ {
+        proxy_pass http://127.0.0.1:4000;
+        proxy_set_header Host $host;
+    }
+
+    client_max_body_size 10m;         # marge au-dessus d'UPLOAD_MAX_BYTES (déf. 5 Mo)
+}
+```
+
+Activer et recharger :
+```bash
+sudo ln -s /etc/nginx/sites-available/bikeconciergerie /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+### 2.8 HTTPS (Let's Encrypt)
+
+```bash
+sudo certbot --nginx -d exemple.com -d www.exemple.com
+```
+
+Certbot configure le bloc `listen 443 ssl`, la redirection 80→443, et le renouvellement
+automatique. Vérifier : `sudo certbot renew --dry-run`.
+
+> Après passage en HTTPS, s'assurer que `CORS_ORIGIN` et `APP_URL` (backend) et `VITE_API_URL`
+> (frontend, au build) utilisent bien `https://`. Rebuild du frontend si `VITE_API_URL` change.
+
+### 2.9 Alternative à PM2 : service systemd
+
+Si vous préférez systemd à PM2, créer `/etc/systemd/system/bikeconciergerie.service` :
+
+```ini
+[Unit]
+Description=BikeConciergerie API
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=deploy
+WorkingDirectory=/opt/bikeconciergerie/server
+EnvironmentFile=/opt/bikeconciergerie/server/.env
+ExecStart=/usr/bin/node dist/index.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now bikeconciergerie
+sudo systemctl status bikeconciergerie
+```
+
+### 2.10 Mise à jour / redéploiement
+
+```bash
+cd /opt/bikeconciergerie
+git pull origin main
+
+# Backend
+cd server
+npm ci
+npx prisma migrate deploy       # applique les nouvelles migrations
+npm run build
+pm2 reload bikeconciergerie-api # (ou: sudo systemctl restart bikeconciergerie)
+
+# Frontend
+cd /opt/bikeconciergerie
+npm ci
+npm run build                   # regénère dist/ (Nginx sert automatiquement le nouveau contenu)
+```
+
+### 2.11 Sauvegardes & supervision
+
+- **Sauvegarde base** (cron quotidien) :
+  ```bash
+  pg_dump -U bikeapp -h 127.0.0.1 bikeconciergerie | gzip > /var/backups/bike-$(date +\%F).sql.gz
+  ```
+- **Photos** (driver local) : sauvegarder `server/uploads/` (ou utiliser S3 versionné).
+- **Logs** : `pm2 logs bikeconciergerie-api` (ou `journalctl -u bikeconciergerie -f`).
+- **Santé** : `GET /api/health` (liveness) et `GET /api/ready` (teste la base) — à brancher sur
+  un moniteur externe.
+- **Métriques** : `GET /metrics` (Prometheus). Protéger via `METRICS_TOKEN` et/ou ne scraper
+  que depuis un réseau de confiance (l'endpoint est hors `/api`, sans CORS ni rate-limit).
+- **Traces** (optionnel) : renseigner `OTEL_EXPORTER_OTLP_ENDPOINT` vers un collecteur OTLP.
+
+---
+
+## 3. Checklist de sécurité production
+
+Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
+
+- [ ] `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` forts (≥ 32 car.) et **distincts** — l'app
+      refuse de démarrer sinon.
+- [ ] `NODE_ENV=production`.
+- [ ] `ADMIN_SIGNUP_ENABLED` **non activé** (admins provisionnés via le seed) ; mot de passe
+      admin par défaut **changé**.
+- [ ] `TRUST_PROXY=1` (un seul reverse proxy) — pour un rate-limit par IP fiable.
+- [ ] HTTPS actif (Certbot) ; `CORS_ORIGIN`, `APP_URL`, `VITE_API_URL` en `https://`.
+- [ ] `REFRESH_COOKIE_SAMESITE` cohérent (`lax` même site / `none` cross-site).
+- [ ] PostgreSQL et Redis en écoute **locale uniquement**, hors pare-feu.
+- [ ] Fichier `.env` **non committé** (déjà dans `.gitignore`) et lisible par le seul user `deploy`.
+- [ ] Sauvegardes base + uploads planifiées et testées.
+- [ ] `METRICS_TOKEN` défini si `/metrics` est accessible hors réseau de confiance.
+- [ ] Pour du **multi-instances** : `REDIS_URL` configuré (SSE + rate-limit + tickets partagés)
+      et `STORAGE_DRIVER=s3` (photos partagées entre répliques).
+
+---
+
+## 4. Résumé des commandes
+
+| Étape | Frontend (racine) | Backend (`server/`) |
+|-------|-------------------|---------------------|
+| Install | `npm install` / `npm ci` | `npm install` / `npm ci` |
+| Config | `cp .env.example .env` | `cp .env.example .env` |
+| DB (dev) | — | `docker compose up -d` |
+| Prisma | — | `npm run prisma:generate` puis `prisma:migrate` (dev) / `prisma:deploy` (prod) |
+| Seed | — | `npm run seed` |
+| Dev | `npm run dev` (8080) | `npm run dev` (4000) |
+| Build prod | `npm run build` → `dist/` | `npm run build` → `dist/` |
+| Start prod | servi par Nginx | `pm2 start dist/index.js` / systemd |
+
+Voir aussi `CLAUDE.md`, `docs/DOCUMENTATION_TECHNIQUE.md` (architecture, référence API) et
+`docs/THREAT_MODEL.md` (sécurité).
