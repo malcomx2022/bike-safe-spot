@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '@/lib/api';
+
+// The push service worker only exists in production builds (vite-plugin-pwa doesn't
+// register one in `vite dev`), and push requires a secure context.
+function browserSupportsPush(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+  );
+}
+
+/** Converts a base64url VAPID key to the Uint8Array the PushManager expects. */
+function urlBase64ToUint8Array(base64: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
+  const normalized = (base64 + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(normalized);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+type PushStatus = 'loading' | 'unsupported' | 'unavailable' | 'blocked' | 'off' | 'on';
+
+/**
+ * Manages the current device's Web Push subscription for reservation reminders.
+ * `unsupported` = browser lacks the APIs; `unavailable` = server has no VAPID key or no
+ * service worker is registered (e.g. dev build); `blocked` = permission denied.
+ */
+export function usePushNotifications() {
+  const [status, setStatus] = useState<PushStatus>('loading');
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!browserSupportsPush()) {
+      setStatus('unsupported');
+      return;
+    }
+    // Push needs both a server VAPID key and a registered service worker.
+    const [{ key }, registration] = await Promise.all([
+      api.getPushPublicKey().catch(() => ({ key: '' })),
+      navigator.serviceWorker.getRegistration(),
+    ]);
+    if (!key || !registration) {
+      setStatus('unavailable');
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      setStatus('blocked');
+      return;
+    }
+    const existing = await registration.pushManager.getSubscription();
+    setStatus(existing ? 'on' : 'off');
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const enable = useCallback(async () => {
+    setBusy(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setStatus(permission === 'denied' ? 'blocked' : 'off');
+        return;
+      }
+      const [{ key }, registration] = await Promise.all([
+        api.getPushPublicKey(),
+        navigator.serviceWorker.ready,
+      ]);
+      if (!key) {
+        setStatus('unavailable');
+        return;
+      }
+      const sub = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(key),
+      });
+      const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
+      await api.subscribePush({ endpoint: json.endpoint, keys: json.keys });
+      setStatus('on');
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const disable = useCallback(async () => {
+    setBusy(true);
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const sub = await registration.pushManager.getSubscription();
+      if (sub) {
+        await api.unsubscribePush(sub.endpoint).catch(() => undefined);
+        await sub.unsubscribe().catch(() => undefined);
+      }
+      setStatus('off');
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  return { status, busy, enable, disable };
+}

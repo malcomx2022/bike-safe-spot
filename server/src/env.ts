@@ -84,6 +84,11 @@ export const env = {
   // readable. Defaults: json in production, pretty otherwise; silent under test.
   logLevel: process.env.LOG_LEVEL ?? 'info',
   logFormat: process.env.LOG_FORMAT ?? '',
+  // Web Push (VAPID). Leave the keys empty to disable push (no-op). Generate a keypair
+  // with `npx web-push generate-vapid-keys`. VAPID_SUBJECT is a mailto: or https: contact.
+  vapidPublicKey: process.env.VAPID_PUBLIC_KEY ?? '',
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY ?? '',
+  vapidSubject: process.env.VAPID_SUBJECT ?? 'mailto:support@bikeconciergerie.com',
 };
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
@@ -97,3 +102,6 @@ export const redisEnabled = () => Boolean(env.redisUrl);
 
 /** True when an OTLP endpoint is configured; otherwise tracing is a no-op. */
 export const tracingEnabled = () => Boolean(env.otelExporterEndpoint);
+
+/** True when VAPID keys are configured; otherwise Web Push is a no-op. */
+export const pushEnabled = () => Boolean(env.vapidPublicKey && env.vapidPrivateKey);

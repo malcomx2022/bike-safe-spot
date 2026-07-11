@@ -55,8 +55,26 @@ model User {
   capacityChanges CapacityAuditLog[]  @relation("ChangedBy")
   capacityBlocks  CapacityBlock[]     @relation("BlockCreatedBy")
   auditLogs       AuditLog[]          @relation("AuditActor")
+  pushSubscriptions PushSubscription[]
 
   @@map("users")
+}
+
+/// Web Push subscription for a user's device/browser (VAPID). One row per browser
+/// endpoint; a user may have several (phone, laptop…). Pruned automatically when the
+/// push service reports the endpoint gone (404/410).
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }
 
 /// Append-only journal of sensitive admin actions (concierge approval/rejection,
