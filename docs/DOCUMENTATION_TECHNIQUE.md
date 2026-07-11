@@ -359,6 +359,11 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
 | POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus (manuel/cron) → `{ sent }` |
 
+### Owner
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/owner/stats?months=` | owner/admin | KPIs + séries mensuelles **scopés au propriétaire** (revenu net, GMV, reversé, en attente, réservations par statut, prochaines arrivées, revenu par conciergerie) |
+
 ### Uploads
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|

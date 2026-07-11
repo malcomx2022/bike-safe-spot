@@ -14,6 +14,7 @@ import type {
   ReviewDTO,
   ValidationCodeDTO,
   AdminUserDTO,
+  OwnerStats,
 } from '@/lib/apiTypes';
 
 const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:4000/api';
@@ -587,6 +588,10 @@ export const api = {
       top_concierges: { concierge_id: string; name: string; revenue: number }[];
       totals: { gmv: number; commission: number; owner_net: number; paid_out: number; refunded_count: number };
     }>(`/admin/reports?months=${months}`);
+  },
+  /** Time-series KPIs + breakdowns for the owner dashboard (scoped to the owner). */
+  ownerStats(months = 6) {
+    return request<OwnerStats>(`/owner/stats?months=${months}`);
   },
   setUserRole(userId: string, role: 'cyclist' | 'owner' | 'admin') {
     return request<AdminUserDTO>(`/admin/users/${userId}/role`, { method: 'PATCH', body: { role } });

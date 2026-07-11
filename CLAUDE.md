@@ -87,8 +87,8 @@ server/
   prisma/seed.ts
   src/
     index.ts            # app Express + montage des routes
-    routes/             # auth, profiles, concierges, reservations, payments,
-                        # validation, reviews, commissions, payouts, disputes, settings, admin, uploads
+    routes/             # auth, profiles, concierges, reservations, payments, validation, reviews,
+                        # commissions, payouts, disputes, settings, admin, owner (stats), uploads, push
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
     middleware/         # authenticate, authorize, validate, error
