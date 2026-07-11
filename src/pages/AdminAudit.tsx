@@ -46,6 +46,16 @@ const ACTION_LABELS: Record<string, { label: string; variant: 'default' | 'secon
   'concierge.capacity_change': { label: 'Capacité modifiée', variant: 'outline' },
   'block.create': { label: 'Créneau bloqué', variant: 'secondary' },
   'block.delete': { label: 'Blocage retiré', variant: 'outline' },
+  'auth.signup': { label: 'Inscription', variant: 'secondary' },
+  'auth.login': { label: 'Connexion', variant: 'default' },
+  'auth.login_failed': { label: 'Échec de connexion', variant: 'destructive' },
+  'auth.account_locked': { label: 'Compte verrouillé', variant: 'destructive' },
+  'auth.logout': { label: 'Déconnexion', variant: 'outline' },
+  'auth.password_change': { label: 'Mot de passe changé', variant: 'secondary' },
+  'auth.password_reset_requested': { label: 'Réinit. demandée', variant: 'outline' },
+  'auth.password_reset_completed': { label: 'Réinit. effectuée', variant: 'secondary' },
+  'auth.mfa_enabled': { label: '2FA activée', variant: 'default' },
+  'auth.mfa_disabled': { label: '2FA désactivée', variant: 'destructive' },
 };
 
 const PAGE_SIZE = 100;

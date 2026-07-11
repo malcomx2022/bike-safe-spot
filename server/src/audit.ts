@@ -18,12 +18,23 @@ export type AuditAction =
   | 'concierge.delete'
   | 'concierge.capacity_change'
   | 'block.create'
-  | 'block.delete';
+  | 'block.delete'
+  // Authentication / account-security events (R — non-repudiation):
+  | 'auth.signup'
+  | 'auth.login'
+  | 'auth.login_failed'
+  | 'auth.account_locked'
+  | 'auth.logout'
+  | 'auth.password_change'
+  | 'auth.password_reset_requested'
+  | 'auth.password_reset_completed'
+  | 'auth.mfa_enabled'
+  | 'auth.mfa_disabled';
 
 export interface AuditInput {
   actorId?: string | null;
   action: AuditAction;
-  targetType: 'concierge' | 'user' | 'dispute' | 'payout' | 'block';
+  targetType: 'concierge' | 'user' | 'dispute' | 'payout' | 'block' | 'auth';
   targetId?: string | null;
   metadata?: Prisma.InputJsonValue;
   ip?: string | null;
