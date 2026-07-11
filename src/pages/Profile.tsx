@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError, tokenStore, type NotificationPrefs } from "@/lib/api";
+import PushNotificationsCard from "@/components/PushNotificationsCard";
 import { passwordSchema, PASSWORD_HINT } from "@/lib/password";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
@@ -309,6 +310,8 @@ export default function Profile() {
             </p>
           </CardContent>
         </Card>
+
+        <PushNotificationsCard />
 
         <Card>
           <CardHeader>

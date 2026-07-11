@@ -47,6 +47,8 @@ export default defineConfig(() => ({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
+        // Adds Web Push (push + notificationclick) handlers to the generated SW.
+        importScripts: ["/push-listener.js"],
         // SPA deep links resolve to the cached app shell when offline…
         navigateFallback: "/index.html",
         // …except API and SSE routes, which must always hit the network.

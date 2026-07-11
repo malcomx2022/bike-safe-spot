@@ -1,6 +1,7 @@
 import { prisma } from './prisma.js';
 import { env } from './env.js';
 import { sendEmail, reservationReminderEmailHtml } from './email.js';
+import { sendPushToUser } from './push.js';
 import { isNotificationEnabled } from './notifications.js';
 
 function fmtDate(d: Date): string {
@@ -51,6 +52,13 @@ export async function sendDueReminders(now: Date = new Date()): Promise<number> 
         }),
       });
     }
+
+    // Also push to the cyclist's registered devices (no-op if none / push disabled).
+    await sendPushToUser(r.cyclistId, {
+      title: 'Rappel de réservation',
+      body: `Votre réservation à ${r.concierge.name} commence le ${fmtDate(r.startDate)}.`,
+      url: '/reservations',
+    });
     sent += 1;
   }
   return sent;

@@ -259,6 +259,18 @@ export const api = {
     return request<NotificationPrefs>('/profiles/me/notifications', { method: 'PATCH', body: input });
   },
 
+  // ---- Web Push ----
+  /** VAPID public key; empty string when push is disabled server-side. */
+  getPushPublicKey() {
+    return request<{ key: string }>('/push/public-key', { auth: false });
+  },
+  subscribePush(subscription: { endpoint: string; keys: { p256dh: string; auth: string } }) {
+    return request<{ ok: true }>('/push/subscribe', { method: 'POST', body: subscription });
+  },
+  unsubscribePush(endpoint: string) {
+    return request<{ ok: true }>('/push/unsubscribe', { method: 'POST', body: { endpoint } });
+  },
+
   // ---- Concierges ----
   listConcierges(params?: { city?: string }) {
     const q = params?.city ? `?city=${encodeURIComponent(params.city)}` : '';

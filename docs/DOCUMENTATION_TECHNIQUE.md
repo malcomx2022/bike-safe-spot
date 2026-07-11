@@ -76,6 +76,10 @@ replaced_by, created_by_ip, created_at`
 `id, user_id, type (reservation_reminder|new_reservation|payment_receipt), enabled
 (déf. true), created_at, updated_at`, `unique(user_id, type)` — ligne absente = activé
 
+**push_subscriptions** — abonnements Web Push (VAPID), un par navigateur/appareil
+`id, user_id, endpoint (unique), p256dh, auth, created_at` — pruné automatiquement
+quand le service de push signale l'endpoint disparu (404/410)
+
 **profiles** — profil public/perso, clé = `users.id`
 `id, email, full_name, phone, stripe_account_id (compte Connect owner),
 payouts_enabled (cache Connect, MAJ par webhook), created_at, updated_at`
@@ -356,6 +360,13 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | POST | `/uploads/images` | owner/admin | Envoi multipart (`files`, jusqu'à 8) ; renvoie `{ urls: [...] }` |
 | GET | `/uploads/:file` | public | Sert le fichier statique depuis le disque (driver `local` uniquement) |
 
+### Web Push
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/push/public-key` | public | Clé publique VAPID (`{ key }` ; vide si push désactivé côté serveur) |
+| POST | `/push/subscribe` | token | Enregistre/rafraîchit l'abonnement de cet appareil (`{ endpoint, keys: { p256dh, auth } }`) |
+| POST | `/push/unsubscribe` | token | Supprime l'abonnement de cet appareil (`{ endpoint }`) |
+
 L'envoi passe par `multer` en **mémoire** (noms UUID, filtre MIME `image/jpeg|png|webp|gif`,
 taille par fichier plafonnée à `UPLOAD_MAX_BYTES`, déf. 5 Mo), puis le buffer est confié
 à une couche de stockage abstraite (`server/src/storage.ts`, `putImage`) pilotée par
@@ -494,6 +505,15 @@ alerte owner) respectent les **préférences de notification** de l'utilisateur
 (`notifications.ts`, table `notification_preferences`) ; les emails de **sécurité**
 (vérification, réinitialisation de mot de passe) ne sont jamais filtrés.
 
+**Notifications push (Web Push / VAPID)** — le **rappel de réservation** est aussi envoyé
+en **notification push** sur les appareils du cycliste (`push.ts`, `web-push`), en plus de
+l'email et en respectant la même préférence `reservation_reminder`. Opt-in : sans
+`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`, l'envoi est un no-op (capturé en test). Les
+abonnements (`push_subscriptions`, un par appareil) sont créés depuis le profil via
+`PushManager.subscribe` (clé publique servie par `/push/public-key`) ; le **service worker**
+(`public/push-listener.js`, importé dans le SW Workbox) affiche la notification et ouvre
+`/reservations` au clic. Les endpoints signalés disparus (404/410) sont supprimés à l'envoi.
+
 Uploads : `UPLOAD_MAX_BYTES` (taille max par image, déf. 5 Mo) et `STORAGE_DRIVER`
 (`local` par défaut, ou `s3`). Driver `local` : `UPLOAD_DIR` (dossier de stockage/serve,
 déf. `server/uploads` ; monter un volume persistant en prod). Driver `s3` : `S3_BUCKET`,
@@ -509,6 +529,10 @@ Rappels de réservation : `REMINDER_INTERVAL_MS` (> 0 active le scheduler in-pro
 envoie les rappels dus ; 0/absent = désactivé, envoi manuel via `/admin/reminders/run` ou
 cron externe) et `REMINDER_LEAD_HOURS` (déf. 24 : délai avant le début où le rappel est
 envoyé). Le rappel est envoyé une seule fois (`reservation.reminder_sent_at`).
+
+Notifications push (optionnel) : `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (vides = push
+désactivé), `VAPID_SUBJECT` (contact `mailto:`/`https:`). Générer la paire une fois avec
+`npx web-push generate-vapid-keys`.
 
 Temps réel multi-instances (optionnel) : `REDIS_URL` (vide = bus SSE en mémoire, mono-instance ;
 défini = pub/sub Redis partagé entre répliques) et `REDIS_AVAILABILITY_CHANNEL`

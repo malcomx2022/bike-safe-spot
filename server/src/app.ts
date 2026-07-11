@@ -22,6 +22,7 @@ import disputeRoutes from './routes/disputes.js';
 import settingsRoutes from './routes/settings.js';
 import adminRoutes from './routes/admin.js';
 import uploadRoutes from './routes/uploads.js';
+import pushRoutes from './routes/push.js';
 
 /** Builds the Express app (without listening) so it can be imported by tests. */
 export function createApp() {
@@ -77,6 +78,7 @@ export function createApp() {
   app.use('/api/commission-settings', settingsRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/uploads', uploadRoutes);
+  app.use('/api/push', pushRoutes);
 
   app.use((_req, res) => res.status(404).json({ error: 'Route introuvable' }));
   app.use(errorHandler);

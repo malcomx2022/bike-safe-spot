@@ -17,6 +17,8 @@ Il y a donc deux applications dans ce dépôt :
   Icônes/manifest dans `public/` (`pwa-*.png`, `maskable-icon-*.png`, `apple-touch-icon-*.png`).
   Invite d'installation « Installer l'app » : `hooks/usePwaInstall.tsx` + `components/InstallAppPrompt.tsx`
   (prompt natif Chromium / instructions iOS ; montée dans `App.tsx`).
+  Notifications push : `hooks/usePushNotifications.tsx` + `components/PushNotificationsCard.tsx` (Profil) ;
+  handler SW dans `public/push-listener.js` (importé dans le SW Workbox via `vite.config.ts`).
 - **`server/`** : API backend Express + Prisma + PostgreSQL, auth JWT maison.
 
 > ⚠️ Il n'y a plus de Supabase. N'ajoute pas `@supabase/supabase-js` ni d'appel
@@ -93,8 +95,9 @@ server/
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
     audit.ts            # journal des actions sensibles admin (table audit_logs)
     email.ts            # emails transactionnels (Resend/mock) + builders HTML
-    reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run)
+    reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run ; email + push)
     notifications.ts    # préférences de notification (opt-out par user/type, respectées à l'envoi)
+    push.ts             # Web Push (VAPID, web-push) : sendPushToUser (opt-in VAPID_*), routes/push (subscribe/unsubscribe)
     metrics.ts          # métriques Prometheus (/metrics) + middleware de timing
     logger.ts           # logs structurés JSON (corrélés aux traces trace_id/span_id ; LOG_LEVEL/LOG_FORMAT)
     tracing.ts          # traçage distribué OpenTelemetry (opt-in OTEL_EXPORTER_OTLP_ENDPOINT ; HTTP+Express)

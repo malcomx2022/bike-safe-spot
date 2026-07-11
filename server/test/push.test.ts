@@ -1,0 +1,114 @@
+import { describe, it, expect } from 'vitest';
+import { api, auth, signup, createApprovedConcierge } from './helpers.js';
+import { prisma } from '../src/prisma.js';
+import { sentPush } from '../src/push.js';
+import { sendDueReminders } from '../src/reminders.js';
+
+const SUB = {
+  endpoint: 'https://push.example.com/sub/abc',
+  keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
+};
+
+function soon(hoursFromNow: number, durationH = 2) {
+  const start = new Date(Date.now() + hoursFromNow * 3_600_000);
+  const end = new Date(start.getTime() + durationH * 3_600_000);
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+describe('web push subscriptions', () => {
+  it('exposes the (possibly empty) VAPID public key without auth', async () => {
+    const res = await api().get('/api/push/public-key');
+    expect(res.status).toBe(200);
+    expect(typeof res.body.key).toBe('string');
+  });
+
+  it('requires auth to subscribe', async () => {
+    const res = await api().post('/api/push/subscribe').send(SUB);
+    expect(res.status).toBe(401);
+  });
+
+  it('stores, upserts and removes a subscription for the user', async () => {
+    const cyclist = await signup('cyclist');
+    const endpoint = `https://push.example.com/sub/${cyclist.userId}`;
+    const sub = { endpoint, keys: { p256dh: 'k1', auth: 'a1' } };
+
+    const created = await api().post('/api/push/subscribe').set(auth(cyclist.token)).send(sub);
+    expect(created.status).toBe(201);
+    let row = await prisma.pushSubscription.findUnique({ where: { endpoint } });
+    expect(row?.userId).toBe(cyclist.userId);
+    expect(row?.p256dh).toBe('k1');
+
+    // Re-subscribing the same endpoint upserts (no duplicate, keys refreshed).
+    await api()
+      .post('/api/push/subscribe')
+      .set(auth(cyclist.token))
+      .send({ endpoint, keys: { p256dh: 'k2', auth: 'a2' } });
+    const all = await prisma.pushSubscription.findMany({ where: { endpoint } });
+    expect(all).toHaveLength(1);
+    expect(all[0].p256dh).toBe('k2');
+
+    const removed = await api().post('/api/push/unsubscribe').set(auth(cyclist.token)).send({ endpoint });
+    expect(removed.status).toBe(200);
+    row = await prisma.pushSubscription.findUnique({ where: { endpoint } });
+    expect(row).toBeNull();
+  });
+
+  it('rejects a malformed subscription', async () => {
+    const cyclist = await signup('cyclist');
+    const res = await api()
+      .post('/api/push/subscribe')
+      .set(auth(cyclist.token))
+      .send({ endpoint: 'not-a-url', keys: {} });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('reservation reminder also pushes', () => {
+  it('sends a push to the cyclist for a due reservation', async () => {
+    const { concierge } = await createApprovedConcierge(3);
+    const cyclist = await signup('cyclist');
+    const endpoint = `https://push.example.com/sub/reminder-${cyclist.userId}`;
+    await api()
+      .post('/api/push/subscribe')
+      .set(auth(cyclist.token))
+      .send({ endpoint, keys: { p256dh: 'k', auth: 'a' } });
+
+    const w = soon(2); // within the 24h lead window
+    await api()
+      .post('/api/reservations')
+      .set(auth(cyclist.token))
+      .send({ concierge_id: concierge.id, start_date: w.start, end_date: w.end });
+
+    const before = sentPush.filter((p) => p.userId === cyclist.userId).length;
+    await sendDueReminders();
+    const mine = sentPush.filter((p) => p.userId === cyclist.userId);
+    expect(mine.length).toBe(before + 1);
+    expect(mine.at(-1)!.payload.title).toMatch(/[Rr]appel/);
+    expect(mine.at(-1)!.payload.url).toBe('/reservations');
+  });
+
+  it('does not push when the cyclist opted out of reservation reminders', async () => {
+    const { concierge } = await createApprovedConcierge(3);
+    const cyclist = await signup('cyclist');
+    const endpoint = `https://push.example.com/sub/optout-${cyclist.userId}`;
+    await api()
+      .post('/api/push/subscribe')
+      .set(auth(cyclist.token))
+      .send({ endpoint, keys: { p256dh: 'k', auth: 'a' } });
+    await api()
+      .patch('/api/profiles/me/notifications')
+      .set(auth(cyclist.token))
+      .send({ reservation_reminder: false });
+
+    const w = soon(2);
+    await api()
+      .post('/api/reservations')
+      .set(auth(cyclist.token))
+      .send({ concierge_id: concierge.id, start_date: w.start, end_date: w.end });
+
+    const before = sentPush.filter((p) => p.userId === cyclist.userId).length;
+    await sendDueReminders();
+    const after = sentPush.filter((p) => p.userId === cyclist.userId).length;
+    expect(after).toBe(before);
+  });
+});
