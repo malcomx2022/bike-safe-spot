@@ -505,14 +505,16 @@ alerte owner) respectent les **préférences de notification** de l'utilisateur
 (`notifications.ts`, table `notification_preferences`) ; les emails de **sécurité**
 (vérification, réinitialisation de mot de passe) ne sont jamais filtrés.
 
-**Notifications push (Web Push / VAPID)** — le **rappel de réservation** est aussi envoyé
-en **notification push** sur les appareils du cycliste (`push.ts`, `web-push`), en plus de
-l'email et en respectant la même préférence `reservation_reminder`. Opt-in : sans
-`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`, l'envoi est un no-op (capturé en test). Les
-abonnements (`push_subscriptions`, un par appareil) sont créés depuis le profil via
-`PushManager.subscribe` (clé publique servie par `/push/public-key`) ; le **service worker**
-(`public/push-listener.js`, importé dans le SW Workbox) affiche la notification et ouvre
-`/reservations` au clic. Les endpoints signalés disparus (404/410) sont supprimés à l'envoi.
+**Notifications push (Web Push / VAPID)** — deux événements déclenchent une **notification
+push** (`push.ts`, `web-push`), en plus de l'email et en respectant la préférence
+correspondante : le **rappel de réservation** au cycliste (`reservation_reminder`, ouvre
+`/reservations`) et l'**alerte owner sur nouvelle réservation** (`new_reservation`, ouvre
+`/owner`). Opt-in : sans `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`, l'envoi est un no-op
+(capturé en test). Les abonnements (`push_subscriptions`, un par appareil) sont créés
+depuis le profil via `PushManager.subscribe` (clé publique servie par `/push/public-key`) ;
+le **service worker** (`public/push-listener.js`, importé dans le SW Workbox) affiche la
+notification et ouvre la page utile au clic. Les endpoints signalés disparus (404/410)
+sont supprimés à l'envoi.
 
 Uploads : `UPLOAD_MAX_BYTES` (taille max par image, déf. 5 Mo) et `STORAGE_DRIVER`
 (`local` par défaut, ou `s3`). Driver `local` : `UPLOAD_DIR` (dossier de stockage/serve,

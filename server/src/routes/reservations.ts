@@ -11,6 +11,7 @@ import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
 import { recordLedger, ownerReversalAccount } from '../ledger.js';
 import { sendEmail, newReservationOwnerEmailHtml } from '../email.js';
+import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { env } from '../env.js';
 
@@ -182,20 +183,28 @@ router.post(
     emitAvailabilityChanged(concierge.id);
 
     // Best-effort owner alert: notify the concierge owner of the new reservation
-    // (unless they opted out).
-    const ownerProfile = await prisma.profile.findUnique({ where: { id: concierge.ownerId } });
-    if (ownerProfile?.email && (await isNotificationEnabled(concierge.ownerId, 'new_reservation'))) {
-      await sendEmail({
-        to: ownerProfile.email,
-        subject: `Nouvelle réservation — ${concierge.name}`,
-        html: newReservationOwnerEmailHtml({
-          ownerName: ownerProfile.fullName ?? '',
-          conciergeName: concierge.name,
-          cyclistName: reservation!.cyclist?.profile?.fullName ?? '',
-          start: fmtDate(start),
-          end: fmtDate(end),
-          total: fmtMoney(total),
-        }),
+    // (unless they opted out) — by email and by push, on their registered devices.
+    if (await isNotificationEnabled(concierge.ownerId, 'new_reservation')) {
+      const cyclistName = reservation!.cyclist?.profile?.fullName ?? 'Un cycliste';
+      const ownerProfile = await prisma.profile.findUnique({ where: { id: concierge.ownerId } });
+      if (ownerProfile?.email) {
+        await sendEmail({
+          to: ownerProfile.email,
+          subject: `Nouvelle réservation — ${concierge.name}`,
+          html: newReservationOwnerEmailHtml({
+            ownerName: ownerProfile.fullName ?? '',
+            conciergeName: concierge.name,
+            cyclistName,
+            start: fmtDate(start),
+            end: fmtDate(end),
+            total: fmtMoney(total),
+          }),
+        });
+      }
+      await sendPushToUser(concierge.ownerId, {
+        title: 'Nouvelle réservation',
+        body: `${cyclistName} a réservé ${concierge.name} (${fmtMoney(total)}).`,
+        url: '/owner',
       });
     }
 
