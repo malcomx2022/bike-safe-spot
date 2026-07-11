@@ -41,6 +41,7 @@
     "pdfkit": "^0.19.1",
     "prom-client": "^15.1.3",
     "rate-limit-redis": "^4.3.1",
+    "sharp": "^0.35.3",
     "stripe": "^22.3.0",
     "web-push": "^3.6.7",
     "zod": "^3.23.8"
