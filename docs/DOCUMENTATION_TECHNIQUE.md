@@ -390,9 +390,12 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | POST | `/push/unsubscribe` | token | Supprime l'abonnement de cet appareil (`{ endpoint }`) |
 
 L'envoi passe par `multer` en **mémoire** (noms UUID, filtre MIME `image/jpeg|png|webp|gif`,
-taille par fichier plafonnée à `UPLOAD_MAX_BYTES`, déf. 5 Mo), puis le buffer est confié
-à une couche de stockage abstraite (`server/src/storage.ts`, `putImage`) pilotée par
-`STORAGE_DRIVER` :
+taille par fichier plafonnée à `UPLOAD_MAX_BYTES`, déf. 5 Mo). Chaque image est ensuite
+**décodée et ré-encodée** côté serveur (`server/src/images.ts`, `reencodeImage`, via `sharp`)
+avant stockage : cela rejette les non-images / polyglotes, **supprime les métadonnées**
+(EXIF/GPS) et **fait confiance au format réel** détecté (et non au MIME déclaré ; les SVG sont
+refusés). Le buffer propre est confié à une couche de stockage abstraite
+(`server/src/storage.ts`, `putImage`) pilotée par `STORAGE_DRIVER` :
 
 - **`local`** (défaut) : écriture sous `UPLOAD_DIR` (déf. `server/uploads`, ignoré par git),
   servie en statique via `express.static` ; renvoie un chemin relatif `/uploads/<uuid>.<ext>`.
@@ -655,6 +658,10 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   défaut (provisionner les admins hors-bande, ex. via le seed) ; opt-in par
   `ADMIN_SIGNUP_ENABLED=true`, et le **code secret** (`ADMIN_SIGNUP_CODE`) reste requis
   quand elle est activée. Le rôle n'est jamais dérivé de données client.
+- **Images ré-encodées** : chaque image uploadée est décodée puis **ré-encodée** côté serveur
+  (`images.ts`, `sharp`) avant stockage — rejette les non-images/polyglotes, supprime les
+  métadonnées (EXIF/GPS) et refuse les SVG (vecteur XSS). Le format stocké est celui détecté
+  dans les octets, jamais le MIME déclaré par le client (T — tampering).
 - **Emails anti-injection** : toute donnée utilisateur (noms, nom de conciergerie)
   interpolée dans le HTML des emails est **échappée** (`escapeHtml`, `email.ts`) — empêche
   l'injection HTML / le phishing via ces champs.

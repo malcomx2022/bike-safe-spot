@@ -5,6 +5,7 @@ import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { putImage } from '../storage.js';
+import { reencodeImage } from '../images.js';
 
 const router = Router();
 
@@ -45,7 +46,14 @@ router.post(
   asyncHandler(async (req, res) => {
     const files = (req.files as Express.Multer.File[] | undefined) ?? [];
     if (files.length === 0) throw new ApiError(400, 'Aucun fichier reçu');
-    const urls = await Promise.all(files.map((f) => putImage(f.buffer, f.mimetype)));
+    // Re-encode every image server-side before storing: this rejects non-images/polyglots,
+    // strips metadata, and trusts the real format over the client-declared MIME type.
+    const urls = await Promise.all(
+      files.map(async (f) => {
+        const clean = await reencodeImage(f.buffer);
+        return putImage(clean.buffer, clean.mimetype);
+      }),
+    );
     res.status(201).json({ urls });
   }),
 );
