@@ -40,6 +40,10 @@ export const env = {
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   // Optional bearer token guarding GET /metrics. Empty = open (scrape from a trusted net).
   metricsToken: process.env.METRICS_TOKEN ?? '',
+  // Lifetime of a single-use SSE connection ticket (default 30s). EventSource can't send an
+  // Authorization header, so the client swaps its access token for a short-lived opaque
+  // ticket (passed in the stream URL) instead of leaking the full JWT in query strings/logs.
+  streamTicketTtlMs: Number(process.env.STREAM_TICKET_TTL_MS ?? 30 * 1000),
   // Rate limiting (per IP). Disabled automatically under NODE_ENV=test.
   rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 600),

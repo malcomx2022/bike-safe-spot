@@ -7,7 +7,7 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeConcierge, serializeBlock } from '../serializers.js';
 import { getAvailability } from '../availability.js';
-import { verifyAccessToken } from '../auth/tokens.js';
+import { issueStreamTicket, consumeStreamTicket } from '../auth/streamTickets.js';
 import type { ApprovalEvent } from '../events.js';
 import {
   emitAvailabilityChanged,
@@ -143,18 +143,28 @@ router.get(
   }),
 );
 
-// GET /api/concierges/approvals/stream?access_token=… — live concierge approval changes.
-// EventSource can't set an Authorization header, so the access token is passed as a query
-// param. Admins receive every change; owners receive only their own concierges'.
+// POST /api/concierges/approvals/ticket — exchanges the caller's access token (sent in the
+// Authorization header) for a single-use, short-lived ticket to open the SSE stream below.
+// Avoids putting the real JWT in the stream URL (query strings leak into logs/history).
+router.post(
+  '/approvals/ticket',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const ticket = await issueStreamTicket({ id: req.user!.id, role: req.user!.role });
+    res.json({ ticket });
+  }),
+);
+
+// GET /api/concierges/approvals/stream?ticket=… — live concierge approval changes.
+// EventSource can't set an Authorization header, so a single-use ticket (obtained from the
+// endpoint above) is passed as a query param instead of the access token. Admins receive
+// every change; owners receive only their own concierges'.
 router.get(
   '/approvals/stream',
   asyncHandler(async (req, res) => {
-    const token = typeof req.query.access_token === 'string' ? req.query.access_token : '';
-    let viewer: { id: string; role: string };
-    try {
-      const payload = verifyAccessToken(token);
-      viewer = { id: payload.sub, role: payload.role };
-    } catch {
+    const ticket = typeof req.query.ticket === 'string' ? req.query.ticket : '';
+    const viewer = await consumeStreamTicket(ticket);
+    if (!viewer) {
       throw new ApiError(401, 'Session invalide ou expirée');
     }
 
