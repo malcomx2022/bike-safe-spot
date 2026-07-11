@@ -644,6 +644,10 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   éphémère à usage unique** (`POST /concierges/approvals/ticket` → `?ticket=…`) plutôt qu'un
   access token en query — évite la divulgation du JWT via logs, historique et `Referer`
   (`streamTickets.ts`).
+- **Plafond de connexions SSE** (`sse.ts`, `SSE_MAX_CONNECTIONS_PER_CLIENT`, déf. 5) : borne
+  le nombre de flux ouverts simultanément par client (par utilisateur pour le flux
+  d'approbations, par IP pour les flux de disponibilité publics). Au-delà, `429`. Empêche un
+  client d'ouvrir des milliers de connexions longue durée et d'épuiser sockets/mémoire (D).
 - **Secrets JWT** : en production, l'app **refuse de démarrer** si `JWT_ACCESS_SECRET`/
   `JWT_REFRESH_SECRET` sont courts (<32), de type placeholder, ou identiques
   (`assertProductionSecrets`, `env.ts`) — anti-forge de tokens.

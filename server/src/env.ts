@@ -44,6 +44,11 @@ export const env = {
   // Authorization header, so the client swaps its access token for a short-lived opaque
   // ticket (passed in the stream URL) instead of leaking the full JWT in query strings/logs.
   streamTicketTtlMs: Number(process.env.STREAM_TICKET_TTL_MS ?? 30 * 1000),
+  // Max simultaneous SSE stream connections a single client may hold (per user for the
+  // authenticated approvals stream, per IP for the public availability streams). SSE
+  // connections are long-lived; a cap stops one client from opening thousands and
+  // exhausting the server's sockets/memory (D — DoS). Default 5.
+  sseMaxConnectionsPerClient: Number(process.env.SSE_MAX_CONNECTIONS_PER_CLIENT ?? 5),
   // Rate limiting (per IP). Disabled automatically under NODE_ENV=test.
   rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 600),
