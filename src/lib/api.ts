@@ -313,12 +313,16 @@ export const api = {
     return `${API_URL}/concierges/availability/stream`;
   },
   /**
-   * URL of the SSE stream pushing concierge approval changes. Auth travels as a query
-   * param because EventSource can't set headers; admins get all changes, owners their own.
+   * Exchanges the access token for a single-use ticket to open the approvals SSE stream.
+   * EventSource can't set an Authorization header, so we pass this short-lived ticket in the
+   * URL instead of the real JWT (which would leak into logs/history).
    */
-  approvalsStreamUrl() {
-    const token = tokenStore.access ?? '';
-    return `${API_URL}/concierges/approvals/stream?access_token=${encodeURIComponent(token)}`;
+  approvalsStreamTicket() {
+    return request<{ ticket: string }>(`/concierges/approvals/ticket`, { method: 'POST' });
+  },
+  /** URL of the approvals SSE stream for a ticket obtained from {@link approvalsStreamTicket}. */
+  approvalsStreamUrl(ticket: string) {
+    return `${API_URL}/concierges/approvals/stream?ticket=${encodeURIComponent(ticket)}`;
   },
   listBlocks(conciergeId: string) {
     return request<BlockDTO[]>(`/concierges/${conciergeId}/blocks`);

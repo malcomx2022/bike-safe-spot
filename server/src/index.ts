@@ -4,6 +4,7 @@ import { prisma } from './prisma.js';
 import { startTracing, stopTracing } from './tracing.js';
 import { initAvailabilityBus, closeAvailabilityBus } from './events.js';
 import { closeRateLimitStore } from './middleware/rateLimit.js';
+import { closeStreamTicketStore } from './auth/streamTickets.js';
 import { startPayoutScheduler, startReminderScheduler } from './scheduler.js';
 
 // Start OpenTelemetry before importing the app, so HTTP/Express are instrumented as
@@ -28,6 +29,7 @@ function shutdown(signal: string): void {
   server.close(async () => {
     await closeAvailabilityBus().catch(() => undefined);
     await closeRateLimitStore().catch(() => undefined);
+    await closeStreamTicketStore().catch(() => undefined);
     await stopTracing().catch(() => undefined);
     await prisma.$disconnect().catch(() => undefined);
     process.exit(0);

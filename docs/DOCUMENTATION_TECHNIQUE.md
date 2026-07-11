@@ -280,7 +280,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/concierges/:id/availability` | public | Disponibilité pour un créneau (`?start=&end=`) |
 | GET | `/concierges/:id/availability/stream` | public | Flux **SSE** poussant les changements de dispo d'**une** conciergerie |
 | GET | `/concierges/availability/stream` | public | Flux **SSE global** : chaque event `changed` porte `{ concierge_id }` (une seule connexion pour surveiller toute une liste) |
-| GET | `/concierges/approvals/stream?access_token=` | token (query) | Flux **SSE** des changements d'approbation : event `changed` avec `{ concierge_id, owner_id, approval_status }`. Admin = tout ; owner = ses conciergeries |
+| POST | `/concierges/approvals/ticket` | authentifié | Échange l'access token (en-tête `Authorization`) contre un **ticket** SSE à usage unique et courte durée (`{ ticket }`) |
+| GET | `/concierges/approvals/stream?ticket=` | ticket (query) | Flux **SSE** des changements d'approbation : event `changed` avec `{ concierge_id, owner_id, approval_status }`. Admin = tout ; owner = ses conciergeries. Auth par ticket éphémère (pas de JWT dans l'URL) |
 | GET/POST/DELETE | `/concierges/:id/blocks[/:blockId]` | owner(own)/admin | Blocages de créneaux (maintenance/fermeture) |
 
 ### Réservations
@@ -483,10 +484,13 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
 - **Approbations (2ᵉ topic)** — le même bus porte les changements d'**approbation de
   conciergerie** (`emitApprovalChanged`/`onApprovalChanged`, émis à la création, à
   l'approbation et au rejet dans `concierges.ts`). Le flux `GET /concierges/approvals/stream`
-  (auth par `access_token` en query, `EventSource` ne pouvant pas poser d'en-tête) **filtre
-  côté serveur** : un admin reçoit tout, un owner uniquement ses conciergeries. Front :
-  `useApprovalStream` rafraîchit la file admin (`AdminConcierges`) et les badges de statut
-  owner (`OwnerConcierges`) en direct.
+  **filtre côté serveur** : un admin reçoit tout, un owner uniquement ses conciergeries.
+  `EventSource` ne pouvant pas poser d'en-tête `Authorization`, l'auth passe par un **ticket
+  éphémère à usage unique** : le client appelle d'abord `POST /concierges/approvals/ticket`
+  (authentifié) pour obtenir un ticket, puis ouvre le flux avec `?ticket=…` (`streamTickets.ts`
+  — TTL `STREAM_TICKET_TTL_MS`, mémoire ou Redis en multi-instances). Le JWT réel n'apparaît
+  ainsi jamais dans une URL/log. Front : `useApprovalStream` rafraîchit la file admin
+  (`AdminConcierges`) et les badges de statut owner (`OwnerConcierges`) en direct.
 - **Multi-instances (Redis pub/sub)** — sans `REDIS_URL`, le bus est un simple
   `EventEmitter` en mémoire (une seule instance). Avec `REDIS_URL`, `emitAvailabilityChanged`
   émet **toujours** localement (livraison immédiate, indépendante de l'état de Redis) **et**
@@ -629,6 +633,10 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   niveau du CDN/hébergeur en prod si souhaité.
 - **Session anti-XSS** : refresh token en **cookie `httpOnly`** (jamais en `localStorage`) ;
   seul l'access token court reste accessible au JS (voir §5).
+- **Auth SSE sans JWT dans l'URL** : le flux d'approbations s'authentifie via un **ticket
+  éphémère à usage unique** (`POST /concierges/approvals/ticket` → `?ticket=…`) plutôt qu'un
+  access token en query — évite la divulgation du JWT via logs, historique et `Referer`
+  (`streamTickets.ts`).
 - **Secrets JWT** : en production, l'app **refuse de démarrer** si `JWT_ACCESS_SECRET`/
   `JWT_REFRESH_SECRET` sont courts (<32), de type placeholder, ou identiques
   (`assertProductionSecrets`, `env.ts`) — anti-forge de tokens.

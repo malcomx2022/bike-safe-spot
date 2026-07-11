@@ -19,14 +19,30 @@ export function useApprovalStream(onChange: (event: ApprovalEvent) => void, enab
 
   useEffect(() => {
     if (!enabled) return;
-    const es = new EventSource(api.approvalsStreamUrl());
-    es.addEventListener('changed', (ev) => {
-      try {
-        cb.current(JSON.parse((ev as MessageEvent).data) as ApprovalEvent);
-      } catch {
-        /* ignore malformed event */
-      }
-    });
-    return () => es.close();
+    let es: EventSource | null = null;
+    let cancelled = false;
+
+    // Fetch a single-use ticket (authenticated request), then open the stream with it.
+    api
+      .approvalsStreamTicket()
+      .then(({ ticket }) => {
+        if (cancelled) return;
+        es = new EventSource(api.approvalsStreamUrl(ticket));
+        es.addEventListener('changed', (ev) => {
+          try {
+            cb.current(JSON.parse((ev as MessageEvent).data) as ApprovalEvent);
+          } catch {
+            /* ignore malformed event */
+          }
+        });
+      })
+      .catch(() => {
+        /* not authenticated / transient — the stream simply stays closed */
+      });
+
+    return () => {
+      cancelled = true;
+      es?.close();
+    };
   }, [enabled]);
 }
