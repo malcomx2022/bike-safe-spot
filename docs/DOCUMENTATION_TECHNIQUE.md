@@ -601,3 +601,11 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   origine et **ne sont jamais interceptés** : les données authentifiées sont toujours
   récupérées en direct. Le SW n'est généré **qu'en build de prod** (`vite dev` non impacté) ;
   les tests e2e Playwright, qui tournent sur `vite preview`, restent verts avec le SW actif.
+- **Invite d'installation personnalisée** (`src/hooks/usePwaInstall.tsx`,
+  `src/components/InstallAppPrompt.tsx`, montée globalement dans `App.tsx`) : une bannière
+  discrète « Installer l'app ». Sur **Chromium** (Android/desktop) elle capture l'événement
+  `beforeinstallprompt` et déclenche le **prompt natif** à la demande ; sur **iOS Safari**
+  (pas d'événement) elle ouvre une **boîte d'instructions** (Partager → « Sur l'écran
+  d'accueil »). Masquée si l'app est déjà installée (`display-mode: standalone` /
+  `navigator.standalone`), après une installation réussie (`appinstalled`), ou si
+  l'utilisateur la referme (mémorisé en `localStorage`).

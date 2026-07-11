@@ -15,6 +15,8 @@ Il y a donc deux applications dans ce dépôt :
   Workbox). Le SW n'existe **qu'en build de prod** (`vite dev` sans SW). L'API/SSE (autre
   origine) n'est jamais interceptée — pas de mise en cache des données authentifiées.
   Icônes/manifest dans `public/` (`pwa-*.png`, `maskable-icon-*.png`, `apple-touch-icon-*.png`).
+  Invite d'installation « Installer l'app » : `hooks/usePwaInstall.tsx` + `components/InstallAppPrompt.tsx`
+  (prompt natif Chromium / instructions iOS ; montée dans `App.tsx`).
 - **`server/`** : API backend Express + Prisma + PostgreSQL, auth JWT maison.
 
 > ⚠️ Il n'y a plus de Supabase. N'ajoute pas `@supabase/supabase-js` ni d'appel

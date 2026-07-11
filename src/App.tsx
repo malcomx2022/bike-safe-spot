@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
 import VerificationBanner from "@/components/VerificationBanner";
+import InstallAppPrompt from "@/components/InstallAppPrompt";
 import Index from "./pages/Index"; // eager: landing page (first paint)
 
 // Route pages are lazy-loaded so heavy dependencies (recharts, stripe, …) are
@@ -55,6 +56,7 @@ const App = () => (
         <Sonner />
         <BrowserRouter>
           <VerificationBanner />
+          <InstallAppPrompt />
           <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<Index />} />
