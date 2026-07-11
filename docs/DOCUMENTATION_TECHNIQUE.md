@@ -72,9 +72,11 @@ replaced_by, created_by_ip, created_at`
 **email_verification_tokens** — jetons de vérification d'email à usage unique
 `id, user_id, token_hash (SHA-256, unique), expires_at, used_at, created_at`
 
-**notification_preferences** — opt-out par utilisateur pour les emails non critiques
-`id, user_id, type (reservation_reminder|new_reservation|payment_receipt), enabled
-(déf. true), created_at, updated_at`, `unique(user_id, type)` — ligne absente = activé
+**notification_preferences** — opt-out par utilisateur pour les notifications non critiques,
+**par canal** (email/push, contrôlés indépendamment)
+`id, user_id, type (reservation_reminder|new_reservation|payment_receipt),
+channel (email|push, déf. email), enabled (déf. true), created_at, updated_at`,
+`unique(user_id, type, channel)` — ligne absente = activé
 
 **push_subscriptions** — abonnements Web Push (VAPID), un par navigateur/appareil
 `id, user_id, endpoint (unique), p256dh, auth, created_at` — pruné automatiquement
@@ -250,8 +252,10 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 |---------|-------|------|-------------|
 | GET | `/profiles/:id` | self/admin | Profil |
 | PATCH | `/profiles/me` | token | Mise à jour de son profil |
-| GET | `/profiles/me/notifications` | token | Préférences de notification (effectives) |
-| PATCH | `/profiles/me/notifications` | token | Active/désactive un ou plusieurs types |
+| GET | `/profiles/me/notifications` | token | Préférences **email** (effectives, par type) |
+| PATCH | `/profiles/me/notifications` | token | Active/désactive un ou plusieurs types (canal email) |
+| GET | `/profiles/me/push-notifications` | token | Préférences **push** (effectives, par type) |
+| PATCH | `/profiles/me/push-notifications` | token | Active/désactive un ou plusieurs types (canal push) |
 
 ### Conciergeries
 | Méthode | Route | Auth | Description |
@@ -502,8 +506,11 @@ paiement + reçu PDF, réinitialisation de mot de passe, résolution de litige, 
 propriétaire à chaque nouvelle réservation**, et **rappel de réservation à venir** au
 cycliste (voir `reminders.ts`). Les emails **non critiques** (reçu de paiement, rappel,
 alerte owner) respectent les **préférences de notification** de l'utilisateur
-(`notifications.ts`, table `notification_preferences`) ; les emails de **sécurité**
-(vérification, réinitialisation de mot de passe) ne sont jamais filtrés.
+(`notifications.ts`, table `notification_preferences`, **canal `email`**) ; les emails de
+**sécurité** (vérification, réinitialisation de mot de passe) ne sont jamais filtrés. Les
+préférences sont **par canal** : email et push se règlent indépendamment par type
+(`isNotificationEnabled(userId, type, channel)`, `GET`/`PATCH /profiles/me/push-notifications`
+pour le canal push).
 
 **Notifications push (Web Push / VAPID)** — deux événements déclenchent une **notification
 push** (`push.ts`, `web-push`), en plus de l'email et en respectant la préférence

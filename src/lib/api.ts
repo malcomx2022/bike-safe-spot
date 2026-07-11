@@ -258,6 +258,13 @@ export const api = {
   updateNotificationPrefs(input: Partial<NotificationPrefs>) {
     return request<NotificationPrefs>('/profiles/me/notifications', { method: 'PATCH', body: input });
   },
+  /** Per-type PUSH notification preferences (independent from email). */
+  getPushNotificationPrefs() {
+    return request<NotificationPrefs>('/profiles/me/push-notifications');
+  },
+  updatePushNotificationPrefs(input: Partial<NotificationPrefs>) {
+    return request<NotificationPrefs>('/profiles/me/push-notifications', { method: 'PATCH', body: input });
+  },
 
   // ---- Web Push ----
   /** VAPID public key; empty string when push is disabled server-side. */

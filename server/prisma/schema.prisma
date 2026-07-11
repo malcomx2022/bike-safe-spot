@@ -158,13 +158,16 @@ model NotificationPreference {
   id        String   @id @default(uuid()) @db.Uuid
   userId    String   @map("user_id") @db.Uuid
   type      String
+  // Delivery channel this preference applies to: 'email' or 'push'. Lets a user opt out
+  // of, say, payment-receipt push while keeping the email (and vice-versa).
+  channel   String   @default("email")
   enabled   Boolean  @default(true)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, type])
+  @@unique([userId, type, channel])
   @@map("notification_preferences")
 }
 

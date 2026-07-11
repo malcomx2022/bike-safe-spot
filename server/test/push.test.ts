@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { api, auth, signup, createApprovedConcierge } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { sentPush } from '../src/push.js';
+import { sentEmails } from '../src/email.js';
 import { sendDueReminders } from '../src/reminders.js';
 
 const SUB = {
@@ -96,7 +97,7 @@ describe('owner alert also pushes on new reservation', () => {
       .set(auth(owner.token))
       .send({ endpoint, keys: { p256dh: 'k', auth: 'a' } });
     await api()
-      .patch('/api/profiles/me/notifications')
+      .patch('/api/profiles/me/push-notifications')
       .set(auth(owner.token))
       .send({ new_reservation: false });
 
@@ -137,7 +138,7 @@ describe('reservation reminder also pushes', () => {
     expect(mine.at(-1)!.payload.url).toBe('/reservations');
   });
 
-  it('does not push when the cyclist opted out of reservation reminders', async () => {
+  it('does not push when the cyclist opted out of push reminders', async () => {
     const { concierge } = await createApprovedConcierge(3);
     const cyclist = await signup('cyclist');
     const endpoint = `https://push.example.com/sub/optout-${cyclist.userId}`;
@@ -146,7 +147,7 @@ describe('reservation reminder also pushes', () => {
       .set(auth(cyclist.token))
       .send({ endpoint, keys: { p256dh: 'k', auth: 'a' } });
     await api()
-      .patch('/api/profiles/me/notifications')
+      .patch('/api/profiles/me/push-notifications')
       .set(auth(cyclist.token))
       .send({ reservation_reminder: false });
 
@@ -160,5 +161,56 @@ describe('reservation reminder also pushes', () => {
     await sendDueReminders();
     const after = sentPush.filter((p) => p.userId === cyclist.userId).length;
     expect(after).toBe(before);
+  });
+});
+
+describe('email and push preferences are independent channels', () => {
+  it('push and email preferences do not affect each other', async () => {
+    const user = await signup('cyclist');
+    // Default: both channels report all types enabled.
+    const email0 = await api().get('/api/profiles/me/notifications').set(auth(user.token));
+    const push0 = await api().get('/api/profiles/me/push-notifications').set(auth(user.token));
+    expect(email0.body).toEqual({ reservation_reminder: true, new_reservation: true, payment_receipt: true });
+    expect(push0.body).toEqual({ reservation_reminder: true, new_reservation: true, payment_receipt: true });
+
+    // Disable push for reservation_reminder only.
+    await api()
+      .patch('/api/profiles/me/push-notifications')
+      .set(auth(user.token))
+      .send({ reservation_reminder: false });
+
+    const email1 = await api().get('/api/profiles/me/notifications').set(auth(user.token));
+    const push1 = await api().get('/api/profiles/me/push-notifications').set(auth(user.token));
+    // Email preference is untouched; push reflects the change.
+    expect(email1.body.reservation_reminder).toBe(true);
+    expect(push1.body.reservation_reminder).toBe(false);
+  });
+
+  it('a push reminder still fires when the email channel is off (and vice-versa)', async () => {
+    const { concierge } = await createApprovedConcierge(3);
+    const cyclist = await signup('cyclist');
+    const endpoint = `https://push.example.com/sub/split-${cyclist.userId}`;
+    await api()
+      .post('/api/push/subscribe')
+      .set(auth(cyclist.token))
+      .send({ endpoint, keys: { p256dh: 'k', auth: 'a' } });
+    // Turn OFF email reminders, leave push ON.
+    await api()
+      .patch('/api/profiles/me/notifications')
+      .set(auth(cyclist.token))
+      .send({ reservation_reminder: false });
+
+    const w = soon(2);
+    await api()
+      .post('/api/reservations')
+      .set(auth(cyclist.token))
+      .send({ concierge_id: concierge.id, start_date: w.start, end_date: w.end });
+
+    const beforeEmail = sentEmails.filter((m) => m.to === cyclist.email && m.subject.startsWith('Rappel')).length;
+    const beforePush = sentPush.filter((p) => p.userId === cyclist.userId).length;
+    await sendDueReminders();
+    // Email suppressed, push delivered.
+    expect(sentEmails.filter((m) => m.to === cyclist.email && m.subject.startsWith('Rappel')).length).toBe(beforeEmail);
+    expect(sentPush.filter((p) => p.userId === cyclist.userId).length).toBe(beforePush + 1);
   });
 });
