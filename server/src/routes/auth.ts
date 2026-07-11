@@ -35,6 +35,7 @@ import { serializeProfile } from '../serializers.js';
 /** Creates a verification token for the user and emails the confirmation link (best-effort). */
 async function sendVerificationEmail(userId: string, email: string, fullName: string | null): Promise<void> {
   const rawToken = await createEmailVerificationToken(userId);
+  if (!rawToken) return; // throttled: a verification email was sent very recently
   const verifyUrl = `${env.appUrl}/verify-email?token=${encodeURIComponent(rawToken)}`;
   await sendEmail({
     to: email,
@@ -294,16 +295,19 @@ router.post(
     const user = await prisma.user.findUnique({ where: { email }, include: { profile: true } });
     if (user) {
       const rawToken = await createPasswordResetToken(user.id);
-      const resetUrl = `${env.appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
-      await sendEmail({
-        to: user.email,
-        subject: 'Réinitialisation de votre mot de passe BikeConciergerie',
-        html: passwordResetEmailHtml({
-          customerName: user.profile?.fullName ?? '',
-          resetUrl,
-          expiresInMinutes: Math.round(env.passwordResetTtlMs / 60000),
-        }),
-      });
+      if (rawToken) {
+        // rawToken is null when throttled (a reset link was emailed very recently).
+        const resetUrl = `${env.appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+        await sendEmail({
+          to: user.email,
+          subject: 'Réinitialisation de votre mot de passe BikeConciergerie',
+          html: passwordResetEmailHtml({
+            customerName: user.profile?.fullName ?? '',
+            resetUrl,
+            expiresInMinutes: Math.round(env.passwordResetTtlMs / 60000),
+          }),
+        });
+      }
     }
     res.json({ message: 'Si un compte existe pour cet email, un lien de réinitialisation a été envoyé.' });
   }),
