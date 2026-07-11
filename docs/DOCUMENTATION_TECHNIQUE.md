@@ -512,11 +512,13 @@ préférences sont **par canal** : email et push se règlent indépendamment par
 (`isNotificationEnabled(userId, type, channel)`, `GET`/`PATCH /profiles/me/push-notifications`
 pour le canal push).
 
-**Notifications push (Web Push / VAPID)** — deux événements déclenchent une **notification
-push** (`push.ts`, `web-push`), en plus de l'email et en respectant la préférence
-correspondante : le **rappel de réservation** au cycliste (`reservation_reminder`, ouvre
-`/reservations`) et l'**alerte owner sur nouvelle réservation** (`new_reservation`, ouvre
-`/owner`). Opt-in : sans `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`, l'envoi est un no-op
+**Notifications push (Web Push / VAPID)** — trois événements déclenchent une **notification
+push** (`push.ts`, `web-push`), en plus de l'email et en respectant la préférence push du
+type : le **rappel de réservation** au cycliste (`reservation_reminder`, ouvre
+`/reservations`), l'**alerte owner sur nouvelle réservation** (`new_reservation`, ouvre
+`/owner`) et la **confirmation de paiement** au cycliste (`payment_receipt`, ouvre
+`/reservations`, au règlement dans `settleReservation`). Opt-in : sans
+`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`, l'envoi est un no-op
 (capturé en test). Les abonnements (`push_subscriptions`, un par appareil) sont créés
 depuis le profil via `PushManager.subscribe` (clé publique servie par `/push/public-key`) ;
 le **service worker** (`public/push-listener.js`, importé dans le SW Workbox) affiche la
