@@ -44,6 +44,23 @@ export default defineConfig(() => ({
             purpose: "maskable",
           },
         ],
+        // Long-press / right-click the installed app icon to jump straight to a task.
+        shortcuts: [
+          {
+            name: "Mes réservations",
+            short_name: "Réservations",
+            description: "Voir mes réservations",
+            url: "/reservations",
+            icons: [{ src: "shortcut-reservations-96.png", sizes: "96x96", type: "image/png" }],
+          },
+          {
+            name: "Rechercher une conciergerie",
+            short_name: "Rechercher",
+            description: "Trouver un stationnement sécurisé",
+            url: "/",
+            icons: [{ src: "shortcut-search-96.png", sizes: "96x96", type: "image/png" }],
+          },
+        ],
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],

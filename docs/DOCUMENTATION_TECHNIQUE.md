@@ -644,3 +644,7 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   d'accueil »). Masquée si l'app est déjà installée (`display-mode: standalone` /
   `navigator.standalone`), après une installation réussie (`appinstalled`), ou si
   l'utilisateur la referme (mémorisé en `localStorage`).
+- **App shortcuts** (manifest `shortcuts`, `vite.config.ts`) : raccourcis au menu
+  long-press (mobile) / clic-droit (desktop) de l'icône installée — **« Mes réservations »**
+  (`/reservations`) et **« Rechercher »** (`/`), chacun avec une icône dédiée 96×96
+  (`public/shortcut-*.png`).
