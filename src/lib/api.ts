@@ -31,7 +31,6 @@ export function assetUrl(pathOrUrl: string): string {
 }
 
 const ACCESS_KEY = 'bsc_access_token';
-const REFRESH_KEY = 'bsc_refresh_token';
 
 export interface AuthUser {
   id: string;
@@ -74,35 +73,33 @@ export class ApiError extends Error {
   }
 }
 
+// The refresh token lives in an httpOnly, SameSite cookie set by the API — it is never
+// exposed to JavaScript (mitigates XSS session theft). Only the short-lived access token
+// is held here; requests send credentials so the cookie rides along to /auth/refresh.
 export const tokenStore = {
   get access() {
     return localStorage.getItem(ACCESS_KEY);
   },
-  get refresh() {
-    return localStorage.getItem(REFRESH_KEY);
-  },
-  set(access: string, refresh: string) {
+  set(access: string) {
     localStorage.setItem(ACCESS_KEY, access);
-    localStorage.setItem(REFRESH_KEY, refresh);
   },
   clear() {
     localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
   },
 };
 
 async function refreshTokens(): Promise<boolean> {
-  const refresh = tokenStore.refresh;
-  if (!refresh) return false;
   try {
+    // The refresh token travels in the httpOnly cookie, not the body.
     const res = await fetch(`${API_URL}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: refresh }),
+      credentials: 'include',
+      body: '{}',
     });
     if (!res.ok) return false;
     const data = (await res.json()) as AuthResponse;
-    tokenStore.set(data.accessToken, data.refreshToken);
+    tokenStore.set(data.accessToken);
     return true;
   } catch {
     return false;
@@ -125,10 +122,12 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers,
+    // Send cookies (the httpOnly refresh cookie) so token refresh works cross-origin.
+    credentials: 'include',
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-  if (res.status === 401 && auth && !opts._retried && tokenStore.refresh) {
+  if (res.status === 401 && auth && !opts._retried) {
     if (await refreshTokens()) {
       return request<T>(path, { ...opts, _retried: true });
     }
@@ -208,11 +207,9 @@ export const api = {
       body: { currentPassword, newPassword },
     });
   },
-  /** Revoke the stored refresh token server-side (best-effort). */
+  /** Revoke the refresh token (httpOnly cookie) server-side and clear it (best-effort). */
   logout() {
-    const refreshToken = tokenStore.refresh;
-    if (!refreshToken) return Promise.resolve();
-    return request<void>('/auth/logout', { method: 'POST', body: { refreshToken }, auth: false }).catch(
+    return request<void>('/auth/logout', { method: 'POST', body: {}, auth: false }).catch(
       () => undefined,
     );
   },

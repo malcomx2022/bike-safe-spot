@@ -157,7 +157,7 @@ export default function Profile() {
     try {
       const res = await api.changePassword(currentPassword, newPassword);
       // The server revoked all sessions and returned a fresh one — persist it.
-      tokenStore.set(res.accessToken, res.refreshToken);
+      tokenStore.set(res.accessToken);
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");

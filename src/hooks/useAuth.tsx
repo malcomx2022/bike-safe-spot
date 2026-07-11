@@ -51,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = async (email: string, password: string, code?: string) => {
     try {
       const res = await api.login(email, password, code);
-      tokenStore.set(res.accessToken, res.refreshToken);
+      tokenStore.set(res.accessToken);
       setUser(res.user);
       setProfile(res.profile);
       toast({ title: 'Connexion réussie', description: 'Bienvenue !' });
@@ -70,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signUp = async (email: string, password: string, fullName: string, role: Role, adminCode?: string) => {
     try {
       const res = await api.signup({ email, password, fullName, role, adminCode });
-      tokenStore.set(res.accessToken, res.refreshToken);
+      tokenStore.set(res.accessToken);
       setUser(res.user);
       setProfile(res.profile);
       toast({ title: 'Inscription réussie', description: 'Votre compte a été créé avec succès' });

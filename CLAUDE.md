@@ -142,6 +142,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `mfa_recovery_codes` hachés). Voir `server/src/auth/totp.ts` (RFC 6238 maison) et
   `mfa.ts`. `login` exige un `code` quand activée. Ne jamais logguer le secret TOTP.
 - JWT courts + refresh. Aucun secret committé (`.env` ignoré, `.env.example` fourni).
+- **Refresh token = cookie `httpOnly`** (`bsc_refresh`, `Path=/api/auth`), jamais en
+  `localStorage`/JS — anti-vol de session par XSS. Le front ne garde que l'access token et
+  envoie `credentials: 'include'`. Ne remets pas le refresh en `localStorage`. CSP stricte
+  dans `index.html` (script-src 'self' + Stripe). En prod, secrets JWT forts imposés
+  (`assertProductionSecrets`).
 - **Journal d'audit** : toute nouvelle action sensible (admin **ou** owner) doit appeler
   `recordAudit` (`server/src/audit.ts`) — table append-only `audit_logs`, best-effort (ne
   casse jamais l'action). Actions owner déjà tracées : create/update/delete conciergerie,
