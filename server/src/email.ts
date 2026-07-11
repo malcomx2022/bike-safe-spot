@@ -16,6 +16,19 @@ export interface SendEmailInput {
 export const sentEmails: SendEmailInput[] = [];
 
 /**
+ * Escapes HTML metacharacters before interpolating user-controlled text (names, concierge
+ * titles…) into email HTML — prevents HTML/link injection and phishing via those fields.
+ */
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
  * Sends a transactional email via Resend when RESEND_API_KEY is configured;
  * otherwise logs the email (mock mode) so local dev works without a provider.
  * Best-effort: failures are logged, never thrown to the caller.
@@ -71,7 +84,7 @@ export function passwordResetEmailHtml(params: {
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
       <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
       <p style="color:#6b7280;margin-top:0">Réinitialisation du mot de passe</p>
-      <p>Bonjour ${params.customerName || ''},</p>
+      <p>Bonjour ${escapeHtml(params.customerName || '')},</p>
       <p>Vous avez demandé à réinitialiser votre mot de passe. Cliquez sur le bouton
         ci-dessous pour en choisir un nouveau. Ce lien expire dans
         ${params.expiresInMinutes} minutes.</p>
@@ -99,9 +112,9 @@ export function newReservationOwnerEmailHtml(params: {
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
       <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
       <p style="color:#6b7280;margin-top:0">Nouvelle réservation</p>
-      <p>Bonjour ${params.ownerName || ''},</p>
-      <p>Une nouvelle réservation vient d'être créée pour <strong>${params.conciergeName}</strong>
-        par ${params.cyclistName || 'un cycliste'}.</p>
+      <p>Bonjour ${escapeHtml(params.ownerName || '')},</p>
+      <p>Une nouvelle réservation vient d'être créée pour <strong>${escapeHtml(params.conciergeName)}</strong>
+        par ${escapeHtml(params.cyclistName || 'un cycliste')}.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0">
         <tr><td style="padding:6px 0;color:#6b7280">Début</td><td style="text-align:right">${params.start}</td></tr>
         <tr><td style="padding:6px 0;color:#6b7280">Fin</td><td style="text-align:right">${params.end}</td></tr>
@@ -122,8 +135,8 @@ export function reservationReminderEmailHtml(params: {
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
       <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
       <p style="color:#6b7280;margin-top:0">Rappel de réservation</p>
-      <p>Bonjour ${params.customerName || ''},</p>
-      <p>Petit rappel : votre réservation à <strong>${params.conciergeName}</strong> approche.</p>
+      <p>Bonjour ${escapeHtml(params.customerName || '')},</p>
+      <p>Petit rappel : votre réservation à <strong>${escapeHtml(params.conciergeName)}</strong> approche.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0">
         <tr><td style="padding:6px 0;color:#6b7280">Début</td><td style="text-align:right">${params.start}</td></tr>
         <tr><td style="padding:6px 0;color:#6b7280">Fin</td><td style="text-align:right">${params.end}</td></tr>
@@ -142,7 +155,7 @@ export function emailVerificationEmailHtml(params: {
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
       <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
       <p style="color:#6b7280;margin-top:0">Confirmez votre adresse email</p>
-      <p>Bonjour ${params.customerName || ''},</p>
+      <p>Bonjour ${escapeHtml(params.customerName || '')},</p>
       <p>Bienvenue ! Confirmez votre adresse email en cliquant sur le bouton ci-dessous.
         Ce lien expire dans ${params.expiresInHours} heures.</p>
       <p style="margin:24px 0">
@@ -168,8 +181,8 @@ export function receiptEmailHtml(params: {
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
       <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
       <p style="color:#6b7280;margin-top:0">Confirmation de paiement</p>
-      <p>Bonjour ${params.customerName || ''},</p>
-      <p>Votre réservation à <strong>${params.conciergeName}</strong> est confirmée et payée.</p>
+      <p>Bonjour ${escapeHtml(params.customerName || '')},</p>
+      <p>Votre réservation à <strong>${escapeHtml(params.conciergeName)}</strong> est confirmée et payée.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0">
         <tr><td style="padding:6px 0;color:#6b7280">Début</td><td style="text-align:right">${params.start}</td></tr>
         <tr><td style="padding:6px 0;color:#6b7280">Fin</td><td style="text-align:right">${params.end}</td></tr>
