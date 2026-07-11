@@ -8,6 +8,7 @@ import { validateBody } from '../middleware/validate.js';
 import { serializeConcierge, serializeBlock } from '../serializers.js';
 import { getAvailability } from '../availability.js';
 import { issueStreamTicket, consumeStreamTicket } from '../auth/streamTickets.js';
+import { acquireSseSlot, releaseSseSlot } from '../sse.js';
 import type { ApprovalEvent } from '../events.js';
 import {
   emitAvailabilityChanged,
@@ -124,7 +125,11 @@ router.get(
 // concierges over a single connection (avoids the per-host connection limit).
 router.get(
   '/availability/stream',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const slotKey = `ip:${req.ip}`;
+    if (!acquireSseSlot(slotKey)) {
+      throw new ApiError(429, 'Trop de connexions simultanées');
+    }
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -138,6 +143,7 @@ router.get(
     res.req.on('close', () => {
       clearInterval(heartbeat);
       unsubscribe();
+      releaseSseSlot(slotKey);
       res.end();
     });
   }),
@@ -168,6 +174,10 @@ router.get(
       throw new ApiError(401, 'Session invalide ou expirée');
     }
 
+    const slotKey = `user:${viewer.id}`;
+    if (!acquireSseSlot(slotKey)) {
+      throw new ApiError(429, 'Trop de connexions simultanées');
+    }
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -184,6 +194,7 @@ router.get(
     res.req.on('close', () => {
       clearInterval(heartbeat);
       unsubscribe();
+      releaseSseSlot(slotKey);
       res.end();
     });
   }),
@@ -232,6 +243,10 @@ router.get(
     });
     if (!exists) throw new ApiError(404, 'Conciergerie introuvable');
 
+    const slotKey = `ip:${req.ip}`;
+    if (!acquireSseSlot(slotKey)) {
+      throw new ApiError(429, 'Trop de connexions simultanées');
+    }
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -244,6 +259,7 @@ router.get(
     req.on('close', () => {
       clearInterval(heartbeat);
       unsubscribe();
+      releaseSseSlot(slotKey);
       res.end();
     });
   }),
