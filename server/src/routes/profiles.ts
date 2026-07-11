@@ -19,19 +19,38 @@ router.get(
   }),
 );
 
-// PATCH /api/profiles/me/notifications — toggle one or more preferences
+// PATCH /api/profiles/me/notifications — toggle one or more email preferences
+const prefsSchema = z.object({
+  reservation_reminder: z.boolean().optional(),
+  new_reservation: z.boolean().optional(),
+  payment_receipt: z.boolean().optional(),
+});
+
 router.patch(
   '/me/notifications',
   authenticate,
-  validateBody(
-    z.object({
-      reservation_reminder: z.boolean().optional(),
-      new_reservation: z.boolean().optional(),
-      payment_receipt: z.boolean().optional(),
-    }),
-  ),
+  validateBody(prefsSchema),
   asyncHandler(async (req, res) => {
     res.json(await setPreferences(req.user!.id, req.body));
+  }),
+);
+
+// GET /api/profiles/me/push-notifications — per-type push preferences (independent of email)
+router.get(
+  '/me/push-notifications',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.json(await getPreferences(req.user!.id, 'push'));
+  }),
+);
+
+// PATCH /api/profiles/me/push-notifications — toggle one or more push preferences
+router.patch(
+  '/me/push-notifications',
+  authenticate,
+  validateBody(prefsSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await setPreferences(req.user!.id, req.body, 'push'));
   }),
 );
 

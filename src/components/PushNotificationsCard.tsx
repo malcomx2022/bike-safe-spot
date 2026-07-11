@@ -1,18 +1,38 @@
+import { useEffect, useState } from 'react';
 import { BellRing } from 'lucide-react';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useToast } from '@/hooks/use-toast';
+import { api, type NotificationPrefs } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
+
+// Per-type push toggles, shown once push is enabled on the device.
+const PUSH_TYPES: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
+  { key: 'reservation_reminder', label: 'Rappels de réservation', hint: 'Avant le début de vos réservations.' },
+  { key: 'new_reservation', label: 'Nouvelles réservations', hint: 'Quand un client réserve votre conciergerie (propriétaire).' },
+  { key: 'payment_receipt', label: 'Confirmations de paiement', hint: 'Après un paiement validé.' },
+];
 
 /**
- * Lets the signed-in user enable/disable Web Push reservation reminders on the current
- * device. Adapts its copy to the environment (unsupported browser, push disabled
- * server-side, permission blocked).
+ * Lets the signed-in user enable/disable Web Push on the current device and, once
+ * enabled, fine-tune which reminder types push per type (independent of email). Adapts
+ * its copy to the environment (unsupported browser, push disabled server-side, blocked).
  */
 export default function PushNotificationsCard() {
   const { status, busy, enable, disable } = usePushNotifications();
   const { toast } = useToast();
+  const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
+
+  // Load per-type push preferences once push is active on this device.
+  useEffect(() => {
+    if (status !== 'on') {
+      setPrefs(null);
+      return;
+    }
+    api.getPushNotificationPrefs().then(setPrefs).catch(() => setPrefs(null));
+  }, [status]);
 
   const onToggle = async (value: boolean) => {
     try {
@@ -27,6 +47,18 @@ export default function PushNotificationsCard() {
     }
   };
 
+  const onTogglePref = async (key: keyof NotificationPrefs, value: boolean) => {
+    const previous = prefs;
+    setPrefs((p) => (p ? { ...p, [key]: value } : p)); // optimistic
+    try {
+      const updated = await api.updatePushNotificationPrefs({ [key]: value });
+      setPrefs(updated);
+    } catch {
+      setPrefs(previous);
+      toast({ variant: 'destructive', title: 'Erreur', description: 'Préférence non enregistrée.' });
+    }
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -38,9 +70,9 @@ export default function PushNotificationsCard() {
       <CardContent className="space-y-3">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="font-medium">Rappels de réservation sur cet appareil</p>
+            <p className="font-medium">Notifications sur cet appareil</p>
             <p className="text-xs text-muted-foreground">
-              Recevez une notification avant le début de vos réservations, même l'application fermée.
+              Recevez des notifications (rappels, paiements…), même l'application fermée.
             </p>
           </div>
           {(status === 'on' || status === 'off') && (
@@ -54,14 +86,37 @@ export default function PushNotificationsCard() {
         </div>
 
         {status === 'loading' && <p className="text-sm text-muted-foreground">Chargement…</p>}
+
         {status === 'on' && (
-          <p className="text-xs text-muted-foreground">
-            Activées sur cet appareil.{' '}
+          <div className="space-y-3 border-t pt-3">
+            <p className="text-xs text-muted-foreground">
+              Activées sur cet appareil. Choisissez les notifications à recevoir :
+            </p>
+            {!prefs ? (
+              <p className="text-sm text-muted-foreground">Chargement…</p>
+            ) : (
+              PUSH_TYPES.map(({ key, label, hint }) => (
+                <div key={key} className="flex items-start justify-between gap-4">
+                  <div>
+                    <Label htmlFor={`push-${key}`} className="font-medium">
+                      {label}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">{hint}</p>
+                  </div>
+                  <Switch
+                    id={`push-${key}`}
+                    checked={prefs[key]}
+                    onCheckedChange={(v) => onTogglePref(key, v)}
+                  />
+                </div>
+              ))
+            )}
             <Button variant="link" className="h-auto p-0 text-xs" disabled={busy} onClick={() => onToggle(false)}>
-              Désactiver
+              Désactiver sur cet appareil
             </Button>
-          </p>
+          </div>
         )}
+
         {status === 'off' && (
           <Button size="sm" disabled={busy} onClick={() => onToggle(true)}>
             {busy ? 'Activation…' : 'Activer les notifications'}

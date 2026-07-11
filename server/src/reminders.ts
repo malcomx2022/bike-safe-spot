@@ -36,11 +36,15 @@ export async function sendDueReminders(now: Date = new Date()): Promise<number> 
     });
     if (claim.count === 0) continue;
 
-    // Respect the cyclist's opt-out (the reservation is still marked handled above).
-    if (!(await isNotificationEnabled(r.cyclistId, 'reservation_reminder'))) continue;
+    // Respect the cyclist's per-channel opt-out (the reservation is still marked handled).
+    const [emailOn, pushOn] = await Promise.all([
+      isNotificationEnabled(r.cyclistId, 'reservation_reminder', 'email'),
+      isNotificationEnabled(r.cyclistId, 'reservation_reminder', 'push'),
+    ]);
+    if (!emailOn && !pushOn) continue;
 
     const email = r.cyclist?.profile?.email;
-    if (email) {
+    if (email && emailOn) {
       await sendEmail({
         to: email,
         subject: `Rappel — votre réservation à ${r.concierge.name}`,
@@ -53,12 +57,14 @@ export async function sendDueReminders(now: Date = new Date()): Promise<number> 
       });
     }
 
-    // Also push to the cyclist's registered devices (no-op if none / push disabled).
-    await sendPushToUser(r.cyclistId, {
-      title: 'Rappel de réservation',
-      body: `Votre réservation à ${r.concierge.name} commence le ${fmtDate(r.startDate)}.`,
-      url: '/reservations',
-    });
+    // Push to the cyclist's registered devices (no-op if none / push disabled).
+    if (pushOn) {
+      await sendPushToUser(r.cyclistId, {
+        title: 'Rappel de réservation',
+        body: `Votre réservation à ${r.concierge.name} commence le ${fmtDate(r.startDate)}.`,
+        url: '/reservations',
+      });
+    }
     sent += 1;
   }
   return sent;
