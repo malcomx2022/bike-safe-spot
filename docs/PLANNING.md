@@ -67,10 +67,9 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Garde de capacité | `available_capacity ≤ capacity` (PATCH capacité + PATCH conciergerie) | ✅ |
 | UI de réservation | Formulaire début/fin fonctionnel + affichage dispo live + blocage si complet | ✅ |
 | Temps réel (SSE) | Stream `GET /concierges/:id/availability/stream` ; la modale se met à jour sans rechargement (`server/src/events.ts`) | ✅ |
-| Multi-instance (Redis pub/sub) | Le bus SSE est adossé à **Redis** quand `REDIS_URL` est défini : un changement de disponibilité sur une réplica atteint les clients SSE connectés à **toutes** les répliques (repli `EventEmitter` en mémoire mono-instance sans `REDIS_URL`) | ✅ |
+| Multi-instance (Redis pub/sub) | Le bus SSE est adossé à **Redis** quand `REDIS_URL` est défini : un changement (disponibilité **ou approbation**) sur une réplica atteint les clients SSE connectés à **toutes** les répliques (repli `EventEmitter` en mémoire mono-instance sans `REDIS_URL`) | ✅ |
+| Temps réel — approbations | Stream `GET /concierges/approvals/stream` (auth par `access_token` en query, EventSource ne pouvant pas poser d'en-tête) : la **file d'attente admin** (`/admin/concierges`) et le **statut côté owner** (`/owner/concierges`) se mettent à jour en direct à la soumission/approbation/rejet. Filtré serveur : l'admin voit tout, l'owner uniquement ses conciergeries | ✅ |
 | Blocage de créneaux | Blocages datés (maintenance/fermeture) côté owner : table `capacity_blocks`, endpoints CRUD, UI `CapacityBlocks` | ✅ |
-
-> Reste possible : étendre le SSE aux **approbations** admin.
 
 > Note : plutôt qu'un compteur `available_capacity` décrémenté à chaque réservation
 > (fragile, dépendant des transitions de statut), la disponibilité est calculée par

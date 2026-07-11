@@ -273,6 +273,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/concierges/:id/availability` | public | Disponibilité pour un créneau (`?start=&end=`) |
 | GET | `/concierges/:id/availability/stream` | public | Flux **SSE** poussant les changements de dispo d'**une** conciergerie |
 | GET | `/concierges/availability/stream` | public | Flux **SSE global** : chaque event `changed` porte `{ concierge_id }` (une seule connexion pour surveiller toute une liste) |
+| GET | `/concierges/approvals/stream?access_token=` | token (query) | Flux **SSE** des changements d'approbation : event `changed` avec `{ concierge_id, owner_id, approval_status }`. Admin = tout ; owner = ses conciergeries |
 | GET/POST/DELETE | `/concierges/:id/blocks[/:blockId]` | owner(own)/admin | Blocages de créneaux (maintenance/fermeture) |
 
 ### Réservations
@@ -467,6 +468,13 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   s'abonne au canal global via **une seule** connexion pour rafraîchir la dispo de toute
   la liste — ouvrir un flux par conciergerie saturerait la limite de connexions par hôte
   du navigateur.
+- **Approbations (2ᵉ topic)** — le même bus porte les changements d'**approbation de
+  conciergerie** (`emitApprovalChanged`/`onApprovalChanged`, émis à la création, à
+  l'approbation et au rejet dans `concierges.ts`). Le flux `GET /concierges/approvals/stream`
+  (auth par `access_token` en query, `EventSource` ne pouvant pas poser d'en-tête) **filtre
+  côté serveur** : un admin reçoit tout, un owner uniquement ses conciergeries. Front :
+  `useApprovalStream` rafraîchit la file admin (`AdminConcierges`) et les badges de statut
+  owner (`OwnerConcierges`) en direct.
 - **Multi-instances (Redis pub/sub)** — sans `REDIS_URL`, le bus est un simple
   `EventEmitter` en mémoire (une seule instance). Avec `REDIS_URL`, `emitAvailabilityChanged`
   émet **toujours** localement (livraison immédiate, indépendante de l'état de Redis) **et**

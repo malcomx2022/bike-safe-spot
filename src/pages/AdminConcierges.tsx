@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useApprovalStream } from '@/hooks/useApprovalStream';
 import { useAuth } from '@/hooks/useAuth';
 import { Navigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
@@ -47,6 +48,12 @@ export default function AdminConcierges() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, userRole]);
+
+  // Live-refresh the queue when any concierge's approval status changes (new submission,
+  // approval/rejection from another admin session).
+  useApprovalStream(() => {
+    fetchPendingConcierges();
+  }, Boolean(user) && userRole === 'admin');
 
   const fetchPendingConcierges = async () => {
     try {

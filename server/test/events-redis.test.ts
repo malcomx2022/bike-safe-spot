@@ -70,20 +70,64 @@ describe('availability bus over Redis (multi-instance)', () => {
     expect(publisher.published).toHaveLength(1);
     const [ch, payload] = publisher.published[0];
     expect(ch).toBe(env.redisAvailabilityChannel);
-    const origin = JSON.parse(payload).origin as string;
-    expect(JSON.parse(payload).id).toBe('local-1');
+    const env0 = JSON.parse(payload);
+    const origin = env0.origin as string;
+    expect(env0.topic).toBe('availability');
+    expect(env0.data).toBe('local-1');
 
     // A message from ANOTHER instance is mirrored onto the local bus.
-    subscriber.fire('message', env.redisAvailabilityChannel, JSON.stringify({ id: 'remote-1', origin: 'other-node' }));
+    subscriber.fire(
+      'message',
+      env.redisAvailabilityChannel,
+      JSON.stringify({ topic: 'availability', data: 'remote-1', origin: 'other-node' }),
+    );
     expect(seen).toEqual(['local-1', 'remote-1']);
 
     // Our own publication looping back through Redis is suppressed (no double delivery).
-    subscriber.fire('message', env.redisAvailabilityChannel, JSON.stringify({ id: 'local-1', origin }));
+    subscriber.fire(
+      'message',
+      env.redisAvailabilityChannel,
+      JSON.stringify({ topic: 'availability', data: 'local-1', origin }),
+    );
     expect(seen).toEqual(['local-1', 'remote-1']);
 
     // Malformed payloads are ignored, not thrown.
     subscriber.fire('message', env.redisAvailabilityChannel, 'not-json');
     expect(seen).toEqual(['local-1', 'remote-1']);
+
+    off();
+  });
+
+  it('carries approval events over the same channel, filtered by topic and origin', async () => {
+    const { initAvailabilityBus, emitApprovalChanged, onApprovalChanged } = await import('../src/events.js');
+    await initAvailabilityBus();
+    const [publisher, subscriber] = instances;
+
+    const seen: string[] = [];
+    const off = onApprovalChanged((e) => seen.push(`${e.concierge_id}:${e.approval_status}`));
+
+    // Local approval change: emitted locally + published with topic 'approval'.
+    publisher.published.length = 0;
+    emitApprovalChanged({ concierge_id: 'c1', owner_id: 'o1', approval_status: 'approved' });
+    expect(seen).toEqual(['c1:approved']);
+    const envlp = JSON.parse(publisher.published.at(-1)![1]);
+    expect(envlp.topic).toBe('approval');
+    expect(envlp.data.concierge_id).toBe('c1');
+    const origin = envlp.origin as string;
+
+    // Remote approval mirrored; own loopback suppressed; availability topic ignored here.
+    subscriber.fire(
+      'message',
+      env.redisAvailabilityChannel,
+      JSON.stringify({ topic: 'approval', data: { concierge_id: 'c2', owner_id: 'o2', approval_status: 'rejected' }, origin: 'other' }),
+    );
+    subscriber.fire(
+      'message',
+      env.redisAvailabilityChannel,
+      JSON.stringify({ topic: 'approval', data: { concierge_id: 'c1', owner_id: 'o1', approval_status: 'approved' }, origin }),
+    );
+    subscriber.fire('message', env.redisAvailabilityChannel, JSON.stringify({ topic: 'availability', data: 'x', origin: 'other' }));
+    expect(seen).toEqual(['c1:approved', 'c2:rejected']);
 
     off();
   });

@@ -7,7 +7,15 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeConcierge, serializeBlock } from '../serializers.js';
 import { getAvailability } from '../availability.js';
-import { emitAvailabilityChanged, onAvailabilityChanged, onAnyAvailabilityChanged } from '../events.js';
+import { verifyAccessToken } from '../auth/tokens.js';
+import type { ApprovalEvent } from '../events.js';
+import {
+  emitAvailabilityChanged,
+  onAvailabilityChanged,
+  onAnyAvailabilityChanged,
+  emitApprovalChanged,
+  onApprovalChanged,
+} from '../events.js';
 import { recordAudit } from '../audit.js';
 
 const router = Router();
@@ -126,6 +134,42 @@ router.get(
     const send = (conciergeId: string) =>
       res.write(`event: changed\ndata: ${JSON.stringify({ concierge_id: conciergeId })}\n\n`);
     const unsubscribe = onAnyAvailabilityChanged(send);
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), 25000);
+    res.req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+      res.end();
+    });
+  }),
+);
+
+// GET /api/concierges/approvals/stream?access_token=… — live concierge approval changes.
+// EventSource can't set an Authorization header, so the access token is passed as a query
+// param. Admins receive every change; owners receive only their own concierges'.
+router.get(
+  '/approvals/stream',
+  asyncHandler(async (req, res) => {
+    const token = typeof req.query.access_token === 'string' ? req.query.access_token : '';
+    let viewer: { id: string; role: string };
+    try {
+      const payload = verifyAccessToken(token);
+      viewer = { id: payload.sub, role: payload.role };
+    } catch {
+      throw new ApiError(401, 'Session invalide ou expirée');
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    res.write('event: ready\ndata: {}\n\n');
+
+    const send = (event: ApprovalEvent) => {
+      // Owners only see their own concierges; admins see everything.
+      if (viewer.role !== 'admin' && event.owner_id !== viewer.id) return;
+      res.write(`event: changed\ndata: ${JSON.stringify(event)}\n\n`);
+    };
+    const unsubscribe = onApprovalChanged(send);
     const heartbeat = setInterval(() => res.write(': ping\n\n'), 25000);
     res.req.on('close', () => {
       clearInterval(heartbeat);
@@ -298,6 +342,12 @@ router.post(
       metadata: { name: concierge.name, city: concierge.city },
       ip: req.ip,
     });
+    // New concierge enters the admin approval queue.
+    emitApprovalChanged({
+      concierge_id: concierge.id,
+      owner_id: concierge.ownerId,
+      approval_status: 'pending',
+    });
     res.status(201).json(serializeConcierge(concierge));
   }),
 );
@@ -386,6 +436,11 @@ router.post(
       metadata: { name: concierge.name },
       ip: req.ip,
     });
+    emitApprovalChanged({
+      concierge_id: concierge.id,
+      owner_id: concierge.ownerId,
+      approval_status: 'approved',
+    });
     res.json(serializeConcierge(concierge));
   }),
 );
@@ -413,6 +468,11 @@ router.post(
       targetId: concierge.id,
       metadata: { name: concierge.name, reason: req.body.reason ?? null },
       ip: req.ip,
+    });
+    emitApprovalChanged({
+      concierge_id: concierge.id,
+      owner_id: concierge.ownerId,
+      approval_status: 'rejected',
     });
     res.json(serializeConcierge(concierge));
   }),
