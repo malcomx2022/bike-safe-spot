@@ -122,6 +122,8 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Tests backend | Vitest + supertest (auth, RBAC, prix serveur, commission/idempotence, anti-surbooking, reçu) — `server/test/` | ✅ |
 | CI GitHub Actions | Frontend (typecheck + build), backend (Postgres + prisma + typecheck + tests) et **e2e Playwright** sur chaque PR — `.github/workflows/ci.yml` | ✅ |
 | Tests e2e front | Playwright (`e2e/`) : auth, découverte (recherche/tri/géoloc/filtres), anti-surbooking + paiement mock — intégrés à la CI (Postgres + API + preview) | ✅ |
+| Tests unitaires front | **Vitest + jsdom + Testing Library** (`src/**/*.test.ts[x]`, `npm test`) : logique pure (géo/Haversine, filtres+tri découverte extraits dans `src/lib/discovery.ts`, `assetUrl`, politique mot de passe) + hook `usePwaInstall`. Lancés dans le job frontend de la CI | ✅ |
+| Accessibilité | Passe a11y : `aria-label` sur les boutons icône (fermeture de modale, menu mobile + `aria-expanded`), toutes les images portent un `alt` | ✅ |
 | Lint en CI | `npm run lint` (ESLint) dans le job frontend ; `no-explicit-any` en warning | ✅ |
 | Migrations Prisma versionnées | Migration initiale `prisma/migrations/` ; CI applique `prisma migrate deploy` (au lieu de `db push`) | ✅ |
 | Durcissement infra (app) | **helmet** (en-têtes de sécurité), **rate limiting** par IP (global + auth), **request-id + logs JSON**, **arrêt gracieux** (SIGTERM/SIGINT), endpoints **`/health`** (liveness) et **`/ready`** (DB), **code-splitting** front (routes en `React.lazy` + Map/mapbox lazy) | ✅ |

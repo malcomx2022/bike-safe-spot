@@ -1,0 +1,74 @@
+import { describe, it, expect } from 'vitest';
+import { filterAndSortConcierges, type ConciergeLike } from './discovery';
+
+const C = (over: Partial<ConciergeLike> & { id: string }): ConciergeLike => ({
+  name: 'Parc',
+  city: 'Lyon',
+  address: '1 rue',
+  hourly_rate: 3,
+  capacity: 5,
+  amenities: [],
+  latitude: null,
+  longitude: null,
+  ...over,
+});
+
+const ids = (r: { c: ConciergeLike }[]) => r.map((x) => x.c.id);
+
+describe('filterAndSortConcierges', () => {
+  const data = [
+    C({ id: 'a', name: 'Vélo Centre', city: 'Lyon', hourly_rate: 2, capacity: 10, amenities: ['couvert'] }),
+    C({ id: 'b', name: 'Garage Nord', city: 'Paris', hourly_rate: 5, capacity: 2, amenities: ['couvert', 'vidéo'] }),
+    C({ id: 'c', name: 'Abri Sud', city: 'Lyon', hourly_rate: 3, capacity: 4, amenities: [] }),
+  ];
+
+  it('filters by case-insensitive text over name/city/address', () => {
+    expect(ids(filterAndSortConcierges(data, { search: 'lyon' })).sort()).toEqual(['a', 'c']);
+    expect(ids(filterAndSortConcierges(data, { search: 'GARAGE' }))).toEqual(['b']);
+  });
+
+  it('filters by max hourly price', () => {
+    expect(ids(filterAndSortConcierges(data, { maxPrice: 3 })).sort()).toEqual(['a', 'c']);
+  });
+
+  it('filters by minimum capacity', () => {
+    expect(ids(filterAndSortConcierges(data, { minCapacity: 5 }))).toEqual(['a']);
+  });
+
+  it('requires ALL selected amenities', () => {
+    expect(ids(filterAndSortConcierges(data, { amenities: ['couvert'] })).sort()).toEqual(['a', 'b']);
+    expect(ids(filterAndSortConcierges(data, { amenities: ['couvert', 'vidéo'] }))).toEqual(['b']);
+  });
+
+  it('sorts by price ascending and descending', () => {
+    expect(ids(filterAndSortConcierges(data, { sort: 'price_asc' }))).toEqual(['a', 'c', 'b']);
+    expect(ids(filterAndSortConcierges(data, { sort: 'price_desc' }))).toEqual(['b', 'c', 'a']);
+  });
+
+  it('sorts by distance and pushes un-geolocated items last', () => {
+    const geo = [
+      C({ id: 'far', latitude: 48.85, longitude: 2.35 }), // Paris
+      C({ id: 'near', latitude: 45.76, longitude: 4.84 }), // Lyon
+      C({ id: 'none' }), // no coordinates
+    ];
+    const result = filterAndSortConcierges(geo, { sort: 'distance', userLocation: { lat: 45.75, lng: 4.85 } });
+    expect(ids(result)).toEqual(['near', 'far', 'none']);
+    expect(result[0].distance).toBeGreaterThanOrEqual(0);
+    expect(result[2].distance).toBeUndefined();
+  });
+
+  it('keeps a stable order among un-geolocated items under distance sort', () => {
+    const geo = [
+      C({ id: 'n1' }),
+      C({ id: 'here', latitude: 45.75, longitude: 4.85 }),
+      C({ id: 'n2' }),
+    ];
+    const result = filterAndSortConcierges(geo, { sort: 'distance', userLocation: { lat: 45.75, lng: 4.85 } });
+    // Geolocated first; the two null-distance items keep their input order (n1 before n2).
+    expect(ids(result)).toEqual(['here', 'n1', 'n2']);
+  });
+
+  it('returns all items unfiltered when no filters are given', () => {
+    expect(filterAndSortConcierges(data, {})).toHaveLength(3);
+  });
+});

@@ -27,7 +27,7 @@ stationnement sécurisé de vélos. Elle a été migrée d'une architecture Supa
 | Backend | Node.js, Express 4, Prisma 5, zod |
 | Auth | JWT (jsonwebtoken), bcryptjs |
 | Base de données | PostgreSQL 16 |
-| Outillage | tsx, ESLint, Docker Compose |
+| Outillage | tsx, ESLint, Docker Compose, Vitest (unit front + back), Playwright (e2e) |
 
 ## 3. Organisation du dépôt
 
