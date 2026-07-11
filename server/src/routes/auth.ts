@@ -118,6 +118,11 @@ router.post(
     // self-service marketplace role (as in the original app).
     let assignedRole: Role = 'cyclist';
     if (role === 'admin') {
+      // Admin self-registration is disabled in production by default (provision admins
+      // out-of-band). Even when enabled it still requires the server-side secret code.
+      if (!env.adminSignupEnabled) {
+        throw new ApiError(403, "L'inscription administrateur est désactivée");
+      }
       if (!env.adminSignupCode || adminCode !== env.adminSignupCode) {
         throw new ApiError(403, 'Code administrateur invalide');
       }

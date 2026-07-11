@@ -117,7 +117,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).
 - **Rôle admin** : jamais auto-attribué depuis le client. `admin` exige
-  `ADMIN_SIGNUP_CODE` (variable serveur).
+  `ADMIN_SIGNUP_CODE` (variable serveur) **et** est **désactivé en production** par défaut
+  (`ADMIN_SIGNUP_ENABLED`, opt-in). Provisionner les admins hors-bande (seed).
+- **Emails** : toute donnée utilisateur interpolée dans le HTML d'un email doit passer par
+  `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing.
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
   → (check-out) `completed` ; `cancelled` possible depuis `pending`.
 

@@ -625,6 +625,13 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
 - **Secrets JWT** : en production, l'app **refuse de démarrer** si `JWT_ACCESS_SECRET`/
   `JWT_REFRESH_SECRET` sont courts (<32), de type placeholder, ou identiques
   (`assertProductionSecrets`, `env.ts`) — anti-forge de tokens.
+- **Inscription admin** : l'auto-inscription `admin` est **désactivée en production** par
+  défaut (provisionner les admins hors-bande, ex. via le seed) ; opt-in par
+  `ADMIN_SIGNUP_ENABLED=true`, et le **code secret** (`ADMIN_SIGNUP_CODE`) reste requis
+  quand elle est activée. Le rôle n'est jamais dérivé de données client.
+- **Emails anti-injection** : toute donnée utilisateur (noms, nom de conciergerie)
+  interpolée dans le HTML des emails est **échappée** (`escapeHtml`, `email.ts`) — empêche
+  l'injection HTML / le phishing via ces champs.
 - **Rate limiting** (`express-rate-limit`, par IP) : un plafond global sur `/api` et un
   plafond plus strict sur `/api/auth` (login/signup). Configurable
   (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX`) ; désactivé sous
