@@ -28,6 +28,7 @@ const OwnerConcierges = lazy(() => import("./pages/OwnerConcierges"));
 const OwnerConciergeForm = lazy(() => import("./pages/OwnerConciergeForm"));
 const OwnerConciergeDetail = lazy(() => import("./pages/OwnerConciergeDetail"));
 const OwnerDashboard = lazy(() => import("./pages/OwnerDashboard"));
+const OwnerStats = lazy(() => import("./pages/OwnerStats"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers"));
 const AdminDisputes = lazy(() => import("./pages/AdminDisputes"));
@@ -78,6 +79,7 @@ const App = () => (
           <Route path="/admin/ledger" element={<AdminLedger />} />
           <Route path="/admin/audit" element={<AdminAudit />} />
             <Route path="/owner" element={<OwnerDashboard />} />
+            <Route path="/owner/stats" element={<OwnerStats />} />
             <Route path="/owner/commissions" element={<OwnerCommissions />} />
             <Route path="/owner/validation" element={<OwnerValidation />} />
             <Route path="/owner/concierges" element={<OwnerConcierges />} />

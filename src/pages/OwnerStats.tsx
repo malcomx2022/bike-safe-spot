@@ -1,0 +1,242 @@
+import { useEffect, useState, useCallback } from 'react';
+import { Navigate } from 'react-router-dom';
+import Navigation from '@/components/Navigation';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
+import { api } from '@/lib/api';
+import type { OwnerStats } from '@/lib/apiTypes';
+import { Loader2, TrendingUp, Wallet, Banknote, CalendarClock, Store } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from 'recharts';
+
+const eur = (n: number) => `${Number(n).toFixed(2)} €`;
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: 'En attente',
+  confirmed: 'Confirmée',
+  in_progress: 'En cours',
+  completed: 'Terminée',
+  cancelled: 'Annulée',
+};
+
+const fmtDate = (iso: string) =>
+  new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+
+export default function OwnerStats() {
+  const { user, userRole, loading: authLoading } = useAuth();
+  const { toast } = useToast();
+  const [stats, setStats] = useState<OwnerStats | null>(null);
+  const [months, setMonths] = useState(6);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(
+    async (m: number) => {
+      setLoading(true);
+      try {
+        setStats(await api.ownerStats(m));
+      } catch {
+        toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de charger les statistiques' });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [toast],
+  );
+
+  useEffect(() => {
+    if (user && userRole === 'owner') load(months);
+  }, [user, userRole, months, load]);
+
+  if (authLoading || (loading && !stats && userRole === 'owner')) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    );
+  }
+  if (!user || userRole !== 'owner') return <Navigate to="/" replace />;
+  if (!stats) return null;
+
+  const monthLabels = stats.monthly.map((m) => ({ ...m, label: m.month.slice(2) })); // YY-MM
+  const statusBars = Object.entries(stats.reservations_by_status).map(([status, count]) => ({
+    status: STATUS_LABELS[status] ?? status,
+    count,
+  }));
+
+  const kpis = [
+    { label: 'Revenu net', value: eur(stats.totals.net_earned), icon: Wallet, color: 'text-bike-green' },
+    { label: 'Volume (GMV)', value: eur(stats.totals.gmv), icon: TrendingUp, color: 'text-bike-blue' },
+    { label: 'Déjà reversé', value: eur(stats.totals.paid_out), icon: Banknote, color: 'text-primary' },
+    { label: 'En attente de versement', value: eur(stats.totals.pending_payout), icon: Banknote, color: 'text-bike-orange' },
+    { label: 'Conciergeries', value: String(stats.totals.concierges), icon: Store, color: 'text-muted-foreground' },
+    { label: 'Réservations à venir', value: String(stats.upcoming_count), icon: CalendarClock, color: 'text-bike-blue' },
+  ];
+
+  return (
+    <div className="min-h-screen bg-background">
+      <Navigation userType="owner" />
+      <div className="container mx-auto px-4 py-8">
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-4xl font-bold mb-2">Statistiques</h1>
+            <p className="text-muted-foreground">Revenus et activité de vos conciergeries</p>
+          </div>
+          <Select value={String(months)} onValueChange={(v) => setMonths(Number(v))}>
+            <SelectTrigger className="w-44" aria-label="Période">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="3">3 derniers mois</SelectItem>
+              <SelectItem value="6">6 derniers mois</SelectItem>
+              <SelectItem value="12">12 derniers mois</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* KPI tiles */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
+          {kpis.map((k) => (
+            <Card key={k.label}>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">{k.label}</CardTitle>
+                <k.icon className={`h-4 w-4 ${k.color}`} />
+              </CardHeader>
+              <CardContent>
+                <div className="text-xl font-bold">{k.value}</div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Net revenue over time */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Revenu net par mois</CardTitle>
+              <CardDescription>Ce que vous avez gagné, commission déduite</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ResponsiveContainer width="100%" height={280}>
+                <LineChart data={monthLabels}>
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                  <XAxis dataKey="label" fontSize={12} />
+                  <YAxis fontSize={12} />
+                  <Tooltip formatter={(v: number) => eur(v)} />
+                  <Line type="monotone" dataKey="revenue" name="Revenu net" stroke="#16a34a" strokeWidth={2} dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </CardContent>
+          </Card>
+
+          {/* Reservations over time */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Réservations par mois</CardTitle>
+              <CardDescription>Volume d'activité</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={monthLabels}>
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                  <XAxis dataKey="label" fontSize={12} />
+                  <YAxis allowDecimals={false} fontSize={12} />
+                  <Tooltip />
+                  <Bar dataKey="reservations" name="Réservations" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </CardContent>
+          </Card>
+
+          {/* Reservations by status */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Réservations par statut</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {statusBars.length === 0 ? (
+                <p className="text-muted-foreground text-sm py-8 text-center">Aucune réservation.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={280}>
+                  <BarChart data={statusBars}>
+                    <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+                    <XAxis dataKey="status" fontSize={12} />
+                    <YAxis allowDecimals={false} fontSize={12} />
+                    <Tooltip />
+                    <Bar dataKey="count" name="Réservations" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Upcoming + per-concierge revenue */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Prochaines réservations</CardTitle>
+              <CardDescription>Les 5 arrivées à venir</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {stats.next_reservations.length === 0 ? (
+                <p className="text-muted-foreground text-sm py-8 text-center">Aucune réservation à venir.</p>
+              ) : (
+                <div className="space-y-3">
+                  {stats.next_reservations.map((r, i) => (
+                    <div key={i} className="flex items-center justify-between gap-3">
+                      <div>
+                        <span className="font-medium">{r.concierge_name || 'Conciergerie'}</span>
+                        <p className="text-xs text-muted-foreground">{fmtDate(r.start_date)}</p>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {STATUS_LABELS[r.status] ?? r.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Revenue per concierge */}
+          {stats.per_concierge.length > 0 && (
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Revenu par conciergerie</CardTitle>
+                <CardDescription>Volume payé, par établissement</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-3">
+                  {stats.per_concierge.map((c, i) => (
+                    <div key={c.concierge_id} className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <span className="text-muted-foreground w-5 text-sm">{i + 1}.</span>
+                        <span className="font-medium">{c.name || 'Conciergerie'}</span>
+                      </div>
+                      <span className="font-semibold text-bike-green">{eur(c.revenue)}</span>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

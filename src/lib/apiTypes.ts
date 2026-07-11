@@ -168,3 +168,25 @@ export interface AdminStatsDTO {
   revenue: number;
   commission: number;
 }
+
+export interface OwnerStats {
+  months: number;
+  monthly: { month: string; revenue: number; reservations: number }[];
+  reservations_by_status: Record<string, number>;
+  per_concierge: { concierge_id: string; name: string; revenue: number }[];
+  upcoming_count: number;
+  next_reservations: {
+    concierge_id: string;
+    concierge_name: string;
+    start_date: string;
+    status: string;
+  }[];
+  totals: {
+    concierges: number;
+    reservations_total: number;
+    gmv: number;
+    net_earned: number;
+    paid_out: number;
+    pending_payout: number;
+  };
+}
