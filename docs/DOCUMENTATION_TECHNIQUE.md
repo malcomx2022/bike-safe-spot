@@ -131,12 +131,16 @@ amount (signé), owner_id?, reservation_id?, payout_id?, reference, description,
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
 
-**audit_logs** — journal append-only des actions sensibles (admin **et** owner)
-`id, actor_id (SetNull), action, target_type (concierge|user|dispute|payout|block),
+**audit_logs** — journal append-only des actions sensibles (admin, owner **et** auth)
+`id, actor_id (SetNull), action, target_type (concierge|user|dispute|payout|block|auth),
 target_id, metadata (JSON), ip, created_at` — actions admin :
 `concierge.approve|reject`, `user.role_change`, `dispute.resolve|reject`,
 `payout.run|process|retry|cancel` ; actions owner : `concierge.create|update|delete`,
-`concierge.capacity_change`, `block.create|delete`
+`concierge.capacity_change`, `block.create|delete` ; **événements d'authentification**
+(`target_type=auth`) : `auth.signup`, `auth.login`, `auth.login_failed`
+(metadata `reason`: bad_password|unknown_email|locked|mfa_invalid), `auth.account_locked`,
+`auth.logout`, `auth.password_change`, `auth.password_reset_requested|completed`,
+`auth.mfa_enabled|disabled`
 
 **capacity_blocks** — blocages datés (maintenance/fermeture) réservant des places
 `id, concierge_id, start_date, end_date, spots, reason, created_by, created_at`
@@ -614,9 +618,12 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   les sessions.
 - **Réinitialisation par email** (« mot de passe oublié ») : jeton à usage unique haché,
   réponse anti-énumération (toujours `200`), révocation des sessions au reset.
-- **Journal d'audit admin** (`audit_logs`, append-only) : trace l'acteur, la cible, les
+- **Journal d'audit** (`audit_logs`, append-only) : trace l'acteur, la cible, les
   métadonnées et l'IP de chaque action sensible (approbation/rejet de conciergerie,
-  changement de rôle, résolution/rejet de litige, opérations de reversement).
+  changement de rôle, résolution/rejet de litige, opérations de reversement) **et de chaque
+  événement d'authentification** (connexion réussie/échouée, verrouillage de compte,
+  déconnexion, changement/réinitialisation de mot de passe, activation/désactivation 2FA) —
+  non-répudiation (R). Consultable et filtrable par un admin via `GET /admin/audit-logs`.
 - **Double authentification (TOTP)** opt-in avec codes de secours à usage unique ; le
   `login` exige un second facteur quand elle est activée.
 

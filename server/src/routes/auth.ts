@@ -4,7 +4,7 @@ import type { Role } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
-import { signAccessToken } from '../auth/tokens.js';
+import { signAccessToken, verifyRefreshToken } from '../auth/tokens.js';
 import { passwordSchema } from '../auth/passwordPolicy.js';
 import {
   issueRefreshToken,
@@ -31,6 +31,7 @@ import { setRefreshCookie, clearRefreshCookie, readRefreshToken } from '../auth/
 import { env } from '../env.js';
 import { sendEmail, passwordResetEmailHtml, emailVerificationEmailHtml } from '../email.js';
 import { serializeProfile } from '../serializers.js';
+import { recordAudit } from '../audit.js';
 
 /** Creates a verification token for the user and emails the confirmation link (best-effort). */
 async function sendVerificationEmail(userId: string, email: string, fullName: string | null): Promise<void> {
@@ -150,6 +151,15 @@ router.post(
     // Send the email-verification link (best-effort; signup still succeeds if it fails).
     await sendVerificationEmail(user.id, user.email, fullName);
 
+    await recordAudit({
+      actorId: user.id,
+      action: 'auth.signup',
+      targetType: 'auth',
+      targetId: user.id,
+      metadata: { role: assignedRole },
+      ip: req.ip,
+    });
+
     const payload = await buildAuthResponse(user.id, user.email, assignedRole, req.ip);
     setRefreshCookie(res, payload.refreshToken);
     res.status(201).json(payload);
@@ -169,19 +179,46 @@ router.post(
 
     // Account lockout: block while a lock window is active (before touching the hash).
     if (user?.lockedUntil && user.lockedUntil > new Date()) {
+      await recordAudit({
+        actorId: user.id,
+        action: 'auth.login_failed',
+        targetType: 'auth',
+        targetId: user.id,
+        metadata: { email, reason: 'locked' },
+        ip: req.ip,
+      });
       throw new ApiError(423, 'Compte temporairement verrouillé suite à trop de tentatives. Réessayez plus tard.');
     }
 
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       // Count the failure and lock the account once the threshold is reached.
+      let locked = false;
       if (user) {
         const attempts = user.failedLoginAttempts + 1;
-        const shouldLock = attempts >= env.authMaxFailedAttempts;
+        locked = attempts >= env.authMaxFailedAttempts;
         await prisma.user.update({
           where: { id: user.id },
-          data: shouldLock
+          data: locked
             ? { failedLoginAttempts: 0, lockedUntil: new Date(Date.now() + env.authLockDurationMs) }
             : { failedLoginAttempts: attempts },
+        });
+      }
+      await recordAudit({
+        actorId: user?.id ?? null,
+        action: 'auth.login_failed',
+        targetType: 'auth',
+        targetId: user?.id ?? null,
+        metadata: { email, reason: user ? 'bad_password' : 'unknown_email' },
+        ip: req.ip,
+      });
+      if (locked && user) {
+        await recordAudit({
+          actorId: user.id,
+          action: 'auth.account_locked',
+          targetType: 'auth',
+          targetId: user.id,
+          metadata: { email },
+          ip: req.ip,
         });
       }
       throw new ApiError(401, 'Email ou mot de passe incorrect');
@@ -194,6 +231,14 @@ router.post(
         return res.status(401).json({ error: 'Code de vérification requis', mfa_required: true });
       }
       if (!(await verifyMfaCode(user, code))) {
+        await recordAudit({
+          actorId: user.id,
+          action: 'auth.login_failed',
+          targetType: 'auth',
+          targetId: user.id,
+          metadata: { email, reason: 'mfa_invalid' },
+          ip: req.ip,
+        });
         return res.status(401).json({ error: 'Code de vérification invalide', mfa_required: true });
       }
     }
@@ -206,6 +251,14 @@ router.post(
       });
     }
     const role = primaryRole(user.roles);
+    await recordAudit({
+      actorId: user.id,
+      action: 'auth.login',
+      targetType: 'auth',
+      targetId: user.id,
+      metadata: { mfa: user.totpEnabled },
+      ip: req.ip,
+    });
     const payload = await buildAuthResponse(user.id, user.email, role, req.ip);
     setRefreshCookie(res, payload.refreshToken);
     res.json(payload);
@@ -248,7 +301,19 @@ router.post(
   validateBody(refreshSchema),
   asyncHandler(async (req, res) => {
     const presented = readRefreshToken(req);
-    if (presented) await revokeRefreshToken(presented);
+    if (presented) {
+      // Identify the session owner (best-effort) before revoking, for the audit trail.
+      let userId: string | null = null;
+      try {
+        userId = verifyRefreshToken(presented).sub;
+      } catch {
+        /* invalid/expired token — nothing to audit */
+      }
+      await revokeRefreshToken(presented);
+      if (userId) {
+        await recordAudit({ actorId: userId, action: 'auth.logout', targetType: 'auth', targetId: userId, ip: req.ip });
+      }
+    }
     clearRefreshCookie(res);
     res.status(204).end();
   }),
@@ -278,6 +343,14 @@ router.post(
     // Invalidate all sessions: existing refresh tokens can no longer be rotated.
     await revokeAllForUser(user.id);
 
+    await recordAudit({
+      actorId: user.id,
+      action: 'auth.password_change',
+      targetType: 'auth',
+      targetId: user.id,
+      ip: req.ip,
+    });
+
     // Issue a fresh session for the caller so they stay logged in on this device.
     const payload = await buildAuthResponse(user.id, user.email, primaryRole(user.roles), req.ip);
     setRefreshCookie(res, payload.refreshToken);
@@ -295,6 +368,14 @@ router.post(
     const user = await prisma.user.findUnique({ where: { email }, include: { profile: true } });
     if (user) {
       const rawToken = await createPasswordResetToken(user.id);
+      await recordAudit({
+        actorId: user.id,
+        action: 'auth.password_reset_requested',
+        targetType: 'auth',
+        targetId: user.id,
+        metadata: { throttled: rawToken === null },
+        ip: req.ip,
+      });
       if (rawToken) {
         // rawToken is null when throttled (a reset link was emailed very recently).
         const resetUrl = `${env.appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
@@ -332,6 +413,13 @@ router.post(
     await consumePasswordResetTokens(userId);
     // Invalidate every existing session — a reset should log out other devices.
     await revokeAllForUser(userId);
+    await recordAudit({
+      actorId: userId,
+      action: 'auth.password_reset_completed',
+      targetType: 'auth',
+      targetId: userId,
+      ip: req.ip,
+    });
     res.json({ message: 'Mot de passe réinitialisé. Vous pouvez maintenant vous connecter.' });
   }),
 );
@@ -401,6 +489,7 @@ router.post(
     const recoveryCodes = generateRecoveryCodes();
     await prisma.user.update({ where: { id: user.id }, data: { totpEnabled: true } });
     await storeRecoveryCodes(user.id, recoveryCodes);
+    await recordAudit({ actorId: user.id, action: 'auth.mfa_enabled', targetType: 'auth', targetId: user.id, ip: req.ip });
     res.json({ enabled: true, recovery_codes: recoveryCodes });
   }),
 );
@@ -421,6 +510,7 @@ router.post(
       prisma.user.update({ where: { id: user.id }, data: { totpEnabled: false, totpSecret: null } }),
       prisma.mfaRecoveryCode.deleteMany({ where: { userId: user.id } }),
     ]);
+    await recordAudit({ actorId: user.id, action: 'auth.mfa_disabled', targetType: 'auth', targetId: user.id, ip: req.ip });
     res.json({ enabled: false });
   }),
 );
