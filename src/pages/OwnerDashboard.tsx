@@ -4,16 +4,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { Building2, CalendarCheck, Euro, Star } from "lucide-react";
 
 export default function OwnerDashboard() {
-  const { user } = useAuth();
+  const { user, userRole, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [stats, setStats] = useState({ concierges: 0, reservations: 0, revenue: 0, pending: 0 });
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || userRole !== 'owner') return;
     (async () => {
       const concierges = await api.listMyConcierges();
       if (concierges.length === 0) { setStats((s) => ({ ...s, concierges: 0 })); return; }
@@ -23,7 +23,12 @@ export default function OwnerDashboard() {
       const pending = res.filter((r) => r.status === "pending").length;
       setStats({ concierges: concierges.length, reservations: res.length, revenue, pending });
     })();
-  }, [user]);
+  }, [user, userRole]);
+
+  if (authLoading) {
+    return <div className="min-h-screen flex items-center justify-center"><div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" /></div>;
+  }
+  if (!user || userRole !== 'owner') return <Navigate to="/" replace />;
 
   const cards = [
     { label: "Mes conciergeries", value: stats.concierges, icon: Building2, path: "/owner/concierges" },
