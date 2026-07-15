@@ -7,11 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/useAuth";
+import { Navigate } from "react-router-dom";
 import { Users, Search } from "lucide-react";
 import type { AdminUserDTO } from '@/lib/apiTypes';
 
 export default function AdminUsers() {
   const { toast } = useToast();
+  const { user, userRole, loading: authLoading } = useAuth();
   const [users, setUsers] = useState<AdminUserDTO[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -23,7 +26,9 @@ export default function AdminUsers() {
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (user && userRole === 'admin') load();
+  }, [user, userRole]);
 
   const updateRole = async (userId: string, newRole: string) => {
     try {
