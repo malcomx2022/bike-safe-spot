@@ -31,7 +31,7 @@ const Navigation = ({ userType }: NavigationProps) => {
   // 'cyclist' (and any unknown value) map to the standard 'user' navigation,
   // which is what the menuItems/labels maps are keyed on.
   const navType: 'user' | 'owner' | 'admin' =
-    userType === 'owner' || userType === 'admin' ? userType : 'user';
+    userType === 'owner' ? 'owner' : userType === 'admin' ? 'admin' : 'user';
 
   const menuItems = {
     user: [
