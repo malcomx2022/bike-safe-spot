@@ -77,7 +77,7 @@ export function usePushNotifications() {
       }
       const sub = await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(key),
+        applicationServerKey: urlBase64ToUint8Array(key) as BufferSource,
       });
       const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
       await api.subscribePush({ endpoint: json.endpoint, keys: json.keys });
