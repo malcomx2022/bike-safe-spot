@@ -3,14 +3,17 @@ import Navigation from "@/components/Navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
 import { Users, Building2, CalendarCheck, Euro, ShieldCheck } from "lucide-react";
 
 export default function AdminDashboard() {
+  const { user, userRole, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [stats, setStats] = useState({ users: 0, concierges: 0, pending: 0, reservations: 0, revenue: 0, commission: 0 });
 
   useEffect(() => {
+    if (!user || userRole !== 'admin') return;
     (async () => {
       const s = await api.adminStats();
       setStats({
@@ -22,7 +25,12 @@ export default function AdminDashboard() {
         commission: s.commission || 0,
       });
     })();
-  }, []);
+  }, [user, userRole]);
+
+  if (authLoading) {
+    return <div className="min-h-screen flex items-center justify-center"><div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" /></div>;
+  }
+  if (!user || userRole !== 'admin') return <Navigate to="/" replace />;
 
   const cards = [
     { label: "Utilisateurs", value: stats.users, icon: Users, color: "text-bike-blue", path: "/admin/users" },
