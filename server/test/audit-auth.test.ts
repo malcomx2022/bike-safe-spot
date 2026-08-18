@@ -24,7 +24,7 @@ describe('R1 — authentication events are audited', () => {
     const email = uniqueEmail('audit');
     const signupRes = await api()
       .post('/api/auth/signup')
-      .send({ email, password: TEST_PASSWORD, fullName: 'Audit User', role: 'cyclist' });
+      .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Audit User', role: 'cyclist' });
     expect(signupRes.status).toBe(201);
     const userId = signupRes.body.user.id as string;
 
@@ -63,7 +63,7 @@ describe('R1 — authentication events are audited', () => {
     const email = uniqueEmail('lock');
     const s = await api()
       .post('/api/auth/signup')
-      .send({ email, password: TEST_PASSWORD, fullName: 'Lock User', role: 'cyclist' });
+      .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Lock User', role: 'cyclist' });
     const userId = s.body.user.id as string;
 
     // Hammer wrong passwords until the account locks (default threshold = 5).

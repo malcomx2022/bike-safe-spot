@@ -176,7 +176,15 @@ export function saveBlob(blob: Blob, filename: string): void {
 
 export const api = {
   // ---- Auth ----
-  signup(input: { email: string; password: string; fullName: string; role?: string; adminCode?: string }) {
+  signup(input: {
+    email: string;
+    password: string;
+    fullName: string;
+    role?: string;
+    adminCode?: string;
+    /** Explicit GDPR consent to the terms + privacy policy; the API rejects anything but true. */
+    acceptTerms: boolean;
+  }) {
     return request<AuthResponse>('/auth/signup', { method: 'POST', body: input, auth: false });
   },
   login(email: string, password: string, code?: string) {

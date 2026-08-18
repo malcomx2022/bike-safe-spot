@@ -12,7 +12,7 @@ function verifyTokenFor(email: string): string | null {
 async function signupRaw(email: string) {
   return api()
     .post('/api/auth/signup')
-    .send({ email, password: TEST_PASSWORD, fullName: 'Verify User', role: 'cyclist' });
+    .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Verify User', role: 'cyclist' });
 }
 
 describe('email verification', () => {

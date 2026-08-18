@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Checkbox } from '@/components/ui/checkbox';
 import { z } from 'zod';
 import { passwordSchema, PASSWORD_HINT } from '@/lib/password';
 
@@ -21,6 +22,9 @@ const signupSchema = z.object({
   confirmPassword: z.string(),
   role: z.enum(['cyclist', 'owner'], {
     required_error: 'Veuillez sélectionner un type de compte',
+  }),
+  acceptTerms: z.literal(true, {
+    errorMap: () => ({ message: 'Vous devez accepter les CGU et la politique de confidentialité' }),
   }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Les mots de passe ne correspondent pas",
@@ -46,6 +50,7 @@ const Auth = () => {
   const [signupPassword, setSignupPassword] = useState('');
   const [signupConfirmPassword, setSignupConfirmPassword] = useState('');
   const [signupRole, setSignupRole] = useState<'cyclist' | 'owner'>('cyclist');
+  const [signupAcceptTerms, setSignupAcceptTerms] = useState(false);
 
   // Redirect if already logged in
   useEffect(() => {
@@ -105,13 +110,15 @@ const Auth = () => {
         password: signupPassword,
         confirmPassword: signupConfirmPassword,
         role: signupRole,
+        acceptTerms: signupAcceptTerms,
       });
 
       const { error } = await signUp(
         validated.email,
         validated.password,
         validated.fullName,
-        validated.role
+        validated.role,
+        validated.acceptTerms,
       );
 
       if (!error) {
@@ -291,6 +298,29 @@ const Auth = () => {
                   />
                   {errors.confirmPassword && (
                     <p className="text-sm text-destructive">{errors.confirmPassword}</p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      id="signup-terms"
+                      checked={signupAcceptTerms}
+                      onCheckedChange={(checked) => setSignupAcceptTerms(checked === true)}
+                    />
+                    <Label htmlFor="signup-terms" className="text-sm font-normal leading-snug">
+                      J&apos;accepte les{' '}
+                      <Link to="/cgu" target="_blank" className="underline">
+                        conditions générales d&apos;utilisation
+                      </Link>{' '}
+                      et la{' '}
+                      <Link to="/confidentialite" target="_blank" className="underline">
+                        politique de confidentialité
+                      </Link>
+                      .
+                    </Label>
+                  </div>
+                  {errors.acceptTerms && (
+                    <p className="text-sm text-destructive">{errors.acceptTerms}</p>
                   )}
                 </div>
                 <Button type="submit" className="w-full" disabled={loading}>

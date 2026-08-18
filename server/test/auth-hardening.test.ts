@@ -3,7 +3,7 @@ import { api, signup, auth, uniqueEmail, TEST_PASSWORD } from './helpers.js';
 import { env } from '../src/env.js';
 
 async function signupRaw(email: string, password: string) {
-  return api().post('/api/auth/signup').send({ email, password, fullName: 'Policy Test', role: 'cyclist' });
+  return api().post('/api/auth/signup').send({ acceptTerms: true, email, password, fullName: 'Policy Test', role: 'cyclist' });
 }
 
 describe('password policy', () => {
@@ -54,7 +54,7 @@ describe('refresh token rotation', () => {
     const email = uniqueEmail('rot');
     const signupRes = await api()
       .post('/api/auth/signup')
-      .send({ email, password: TEST_PASSWORD, fullName: 'Rot', role: 'cyclist' });
+      .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Rot', role: 'cyclist' });
     const original = signupRes.body.refreshToken as string;
 
     const first = await api().post('/api/auth/refresh').send({ refreshToken: original });
@@ -75,7 +75,7 @@ describe('refresh token rotation', () => {
     const email = uniqueEmail('logout');
     const signupRes = await api()
       .post('/api/auth/signup')
-      .send({ email, password: TEST_PASSWORD, fullName: 'Logout', role: 'cyclist' });
+      .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Logout', role: 'cyclist' });
     const rt = signupRes.body.refreshToken as string;
 
     const logout = await api().post('/api/auth/logout').send({ refreshToken: rt });
@@ -91,7 +91,7 @@ describe('change password', () => {
     const email = uniqueEmail('cp');
     const signupRes = await api()
       .post('/api/auth/signup')
-      .send({ email, password: TEST_PASSWORD, fullName: 'CP', role: 'cyclist' });
+      .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'CP', role: 'cyclist' });
     const token = signupRes.body.accessToken as string;
     const oldRefresh = signupRes.body.refreshToken as string;
 

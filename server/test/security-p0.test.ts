@@ -53,7 +53,7 @@ describe('E1 — admin self-registration guard', () => {
     env.adminSignupEnabled = true;
     const res = await api()
       .post('/api/auth/signup')
-      .send({ email: uniqueEmail('adm'), password: TEST_PASSWORD, fullName: 'Adm', role: 'admin', adminCode: ADMIN_CODE });
+      .send({ acceptTerms: true, email: uniqueEmail('adm'), password: TEST_PASSWORD, fullName: 'Adm', role: 'admin', adminCode: ADMIN_CODE });
     expect(res.status).toBe(201);
   });
 
@@ -61,7 +61,7 @@ describe('E1 — admin self-registration guard', () => {
     env.adminSignupEnabled = false;
     const res = await api()
       .post('/api/auth/signup')
-      .send({ email: uniqueEmail('adm'), password: TEST_PASSWORD, fullName: 'Adm', role: 'admin', adminCode: ADMIN_CODE });
+      .send({ acceptTerms: true, email: uniqueEmail('adm'), password: TEST_PASSWORD, fullName: 'Adm', role: 'admin', adminCode: ADMIN_CODE });
     expect(res.status).toBe(403);
     expect(res.body.error).toMatch(/désactivée/i);
   });
@@ -70,7 +70,7 @@ describe('E1 — admin self-registration guard', () => {
     env.adminSignupEnabled = true;
     const res = await api()
       .post('/api/auth/signup')
-      .send({ email: uniqueEmail('adm'), password: TEST_PASSWORD, fullName: 'Adm', role: 'admin', adminCode: 'nope' });
+      .send({ acceptTerms: true, email: uniqueEmail('adm'), password: TEST_PASSWORD, fullName: 'Adm', role: 'admin', adminCode: 'nope' });
     expect(res.status).toBe(403);
     expect(res.body.error).toMatch(/invalide/i);
   });
@@ -79,7 +79,7 @@ describe('E1 — admin self-registration guard', () => {
     // A plain cyclist signup ignores any client-sent role escalation attempt.
     const res = await api()
       .post('/api/auth/signup')
-      .send({ email: uniqueEmail('cyc'), password: TEST_PASSWORD, fullName: 'Cyc', role: 'cyclist' });
+      .send({ acceptTerms: true, email: uniqueEmail('cyc'), password: TEST_PASSWORD, fullName: 'Cyc', role: 'cyclist' });
     expect(res.status).toBe(201);
     expect(res.body.user.role).toBe('cyclist');
   });

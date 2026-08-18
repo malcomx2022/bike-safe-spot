@@ -81,7 +81,11 @@ par la plateforme (validé côté serveur).
 ### 4.1 Inscription & connexion
 1. Le visiteur choisit un type de compte (Cycliste / Propriétaire) et s'inscrit. Le mot
    de passe doit respecter une **politique** (≥ 8 caractères, avec minuscule, majuscule
-   et chiffre).
+   et chiffre). L'inscription exige l'**acceptation explicite des CGU et de la politique
+   de confidentialité** (case à cocher, non pré-cochée) : le serveur refuse toute
+   inscription sans ce consentement et en conserve la **date** et la **version** acceptée
+   (preuve RGPD). Les deux textes sont consultables sans compte sur `/cgu` et
+   `/confidentialite`.
 2. À l'inscription, un profil est créé et le rôle attribué. Une session (JWT) est ouverte.
    Un **email de confirmation** est envoyé ; l'utilisateur peut confirmer son adresse via
    le lien (statut visible dans son profil, avec possibilité de **renvoyer** le lien). Tant
@@ -218,6 +222,7 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
 |-------|-------|------|
 | `/` | Accueil (carte + liste) | public/cyclist |
 | `/auth`, `/auth/admin` | Connexion / inscription | public |
+| `/cgu`, `/confidentialite` | Conditions générales / politique de confidentialité | public |
 | `/reservations` | Mes réservations | cyclist |
 | `/reservation/:id/qr` | QR / PIN de check-in | cyclist |
 | `/reservation/:id/review` | Laisser un avis | cyclist |

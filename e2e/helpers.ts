@@ -27,7 +27,14 @@ export interface Account {
 
 export async function signup(role: 'cyclist' | 'owner' | 'admin', extra: Record<string, unknown> = {}): Promise<Account> {
   const email = uniqueEmail(role);
-  const r = await post('/auth/signup', { email, password: TEST_PASSWORD, fullName: 'E2E User', role, ...extra });
+  const r = await post('/auth/signup', {
+    email,
+    password: TEST_PASSWORD,
+    fullName: 'E2E User',
+    role,
+    acceptTerms: true,
+    ...extra,
+  });
   return { email, token: r.accessToken, id: r.user?.id };
 }
 

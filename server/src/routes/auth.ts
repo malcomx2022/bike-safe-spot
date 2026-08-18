@@ -51,6 +51,13 @@ async function sendVerificationEmail(userId: string, email: string, fullName: st
 
 const router = Router();
 
+/**
+ * Version of the terms of service / privacy policy currently in force. Bump it
+ * whenever the legal pages change so new consents are recorded against the new
+ * text (existing users keep the version they actually accepted).
+ */
+export const TERMS_VERSION = '2026-08-18';
+
 const signupSchema = z.object({
   email: z.string().email('Email invalide'),
   password: passwordSchema,
@@ -58,6 +65,13 @@ const signupSchema = z.object({
   // Public signup only allows cyclist/owner. Admin requires an out-of-band code.
   role: z.enum(['cyclist', 'owner', 'admin']).default('cyclist'),
   adminCode: z.string().optional(),
+  // GDPR: consent must be an explicit opt-in. The server records *its own* version
+  // and timestamp — the client never supplies them.
+  acceptTerms: z.literal(true, {
+    errorMap: () => ({
+      message: 'Vous devez accepter les CGU et la politique de confidentialité',
+    }),
+  }),
 });
 
 const loginSchema = z.object({
@@ -143,6 +157,8 @@ router.post(
       data: {
         email,
         passwordHash,
+        termsAcceptedAt: new Date(),
+        termsVersion: TERMS_VERSION,
         profile: { create: { email, fullName } },
         roles: { create: { role: assignedRole } },
       },
@@ -156,7 +172,7 @@ router.post(
       action: 'auth.signup',
       targetType: 'auth',
       targetId: user.id,
-      metadata: { role: assignedRole },
+      metadata: { role: assignedRole, terms_version: TERMS_VERSION },
       ip: req.ip,
     });
 

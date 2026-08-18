@@ -6,7 +6,7 @@ import { generateTotp } from '../src/auth/totp.js';
 async function enableMfa(email: string) {
   const signupRes = await api()
     .post('/api/auth/signup')
-    .send({ email, password: TEST_PASSWORD, fullName: 'MFA User', role: 'cyclist' });
+    .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'MFA User', role: 'cyclist' });
   const token = signupRes.body.accessToken as string;
 
   const setup = await api().post('/api/auth/mfa/setup').set(auth(token));

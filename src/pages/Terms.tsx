@@ -1,0 +1,152 @@
+import { Link } from 'react-router-dom';
+
+/**
+ * Conditions générales d'utilisation. Le texte est un socle à faire valider
+ * juridiquement : les mentions entre crochets doivent être complétées par
+ * l'éditeur avant mise en production. La version affichée doit rester alignée
+ * avec `TERMS_VERSION` (server/src/routes/auth.ts), qui horodate les consentements.
+ */
+const Terms = () => (
+  <div className="min-h-screen bg-background py-10 px-4">
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <h1 className="text-3xl font-bold">Conditions générales d'utilisation</h1>
+        <p className="text-sm text-muted-foreground">Version du 18 août 2026</p>
+      </div>
+
+      <div className="space-y-6 text-sm leading-relaxed">
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">1. Objet</h2>
+          <p>
+            Les présentes conditions régissent l'utilisation de la plateforme BikeConciergerie,
+            qui met en relation des cyclistes cherchant un stationnement sécurisé avec des
+            propriétaires de conciergeries à vélo. La plateforme fournit un service
+            d'intermédiation : elle n'exploite pas elle-même les emplacements.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">2. Éditeur</h2>
+          <p>
+            Le service est édité par [raison sociale], [forme juridique] au capital de [montant],
+            immatriculée sous le numéro [SIRET/RCS], dont le siège est situé [adresse].
+            Directeur de la publication : [nom]. Contact : [email de contact].
+            Hébergeur : [nom et adresse de l'hébergeur].
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">3. Compte utilisateur</h2>
+          <p>
+            L'inscription est réservée aux personnes majeures. Vous vous engagez à fournir des
+            informations exactes et à préserver la confidentialité de vos identifiants. Vous êtes
+            responsable des actions effectuées depuis votre compte. La double authentification
+            est disponible depuis votre profil et vous pouvez à tout moment modifier votre mot
+            de passe ou fermer votre session sur l'ensemble de vos appareils.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">4. Rôles</h2>
+          <p>
+            Un compte est <strong>cycliste</strong> (réservation d'emplacements) ou{' '}
+            <strong>propriétaire</strong> (mise à disposition d'emplacements). Les comptes
+            propriétaires publient des conciergeries qui font l'objet d'une validation par
+            l'équipe avant leur mise en ligne. Le rôle administrateur est réservé à l'exploitant
+            de la plateforme.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">5. Réservations et prix</h2>
+          <p>
+            Le prix d'une réservation est calculé par la plateforme à partir des tarifs publiés
+            par le propriétaire (horaire, journalier, hebdomadaire ou mensuel) et de la durée
+            demandée. Le montant affiché avant paiement fait foi. Une réservation n'est confirmée
+            qu'après paiement ; la disponibilité est vérifiée au moment de la validation et une
+            demande peut être refusée si l'emplacement n'est plus disponible.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">6. Paiement et commission</h2>
+          <p>
+            Les paiements sont traités par notre prestataire de paiement. La plateforme prélève
+            une commission sur chaque réservation payée ; le solde est reversé au propriétaire
+            selon le calendrier de reversement en vigueur. Un reçu est mis à disposition dans
+            votre espace après chaque paiement.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">7. Annulation et remboursement</h2>
+          <p>
+            Chaque conciergerie définit un délai d'annulation gratuite et, au-delà, des frais
+            d'annulation exprimés en pourcentage du montant réglé. Ces conditions sont affichées
+            avant la réservation. En cas de litige, une réclamation peut être ouverte depuis
+            votre espace ; l'équipe arbitre et peut décider d'un remboursement total ou partiel.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">8. Obligations des utilisateurs</h2>
+          <p>
+            Le cycliste respecte les règles d'accès de la conciergerie, les horaires réservés et
+            présente son justificatif de réservation à l'arrivée. Le propriétaire garantit
+            l'exactitude des informations publiées, la disponibilité effective des emplacements
+            annoncés et le respect de la réglementation applicable à son établissement. Tout
+            usage frauduleux peut entraîner la suspension du compte.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">9. Responsabilité</h2>
+          <p>
+            La plateforme est responsable du bon fonctionnement du service d'intermédiation. La
+            garde matérielle des vélos relève de la conciergerie qui les accueille, dans les
+            conditions qu'elle publie. [Préciser ici le régime d'assurance retenu.]
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">10. Données personnelles</h2>
+          <p>
+            Le traitement de vos données est décrit dans la{' '}
+            <Link to="/confidentialite" className="underline">
+              politique de confidentialité
+            </Link>
+            , qui fait partie intégrante des présentes conditions.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">11. Évolution des conditions</h2>
+          <p>
+            Les présentes conditions peuvent évoluer. La version acceptée lors de votre
+            inscription est conservée et horodatée. En cas de modification substantielle, votre
+            accord sur la nouvelle version vous sera demandé.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold">12. Droit applicable</h2>
+          <p>
+            Les présentes conditions sont soumises au droit [pays applicable]. À défaut de
+            résolution amiable, tout litige relève des juridictions compétentes de [ville].
+          </p>
+        </section>
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        Ce texte est un socle rédactionnel : il doit être complété et validé par un conseil
+        juridique avant l'ouverture du service au public.
+      </p>
+
+      <Link to="/" className="inline-block text-sm underline">
+        Retour à l'accueil
+      </Link>
+    </div>
+  </div>
+);
+
+export default Terms;
