@@ -605,6 +605,13 @@ export const api = {
   setUserRole(userId: string, role: 'cyclist' | 'owner' | 'admin') {
     return request<AdminUserDTO>(`/admin/users/${userId}/role`, { method: 'PATCH', body: { role } });
   },
+  /** Suspends (is_active=false) or reactivates an account; suspension kills its sessions. */
+  setUserActive(userId: string, isActive: boolean, reason?: string) {
+    return request<{ id: string; is_active: boolean }>(`/admin/users/${userId}/status`, {
+      method: 'PATCH',
+      body: { is_active: isActive, reason },
+    });
+  },
   /** General ledger (grand-livre): journal entries + account balances + reconciliation. */
   adminLedger(params: { type?: string; account?: string; limit?: number; offset?: number } = {}) {
     const q = new URLSearchParams();

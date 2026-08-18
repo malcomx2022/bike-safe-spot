@@ -158,6 +158,7 @@ export interface ValidationCodeDTO {
 
 export interface AdminUserDTO extends ProfileDTO {
   role: string;
+  is_active: boolean;
 }
 
 export interface AdminStatsDTO {

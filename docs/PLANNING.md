@@ -176,7 +176,7 @@ Ils ont été supprimés : ce document est la source unique de l'avancement, et
 | # | Sujet | Pourquoi | Effort | Priorité |
 |---|-------|----------|--------|----------|
 | ~~R1~~ | ~~**Consentement CGU / RGPD à l'inscription**~~ — ✅ livré le 2026-08-18 : case à cocher non pré-cochée, `acceptTerms` requis par l'API, horodatage + version (`users.terms_accepted_at` / `terms_version`, `TERMS_VERSION`), pages publiques `/cgu` et `/confidentialite` | — | S | ✅ Fait |
-| R2 | **Suspension de compte (admin)** : `users.is_active`, blocage à la connexion + révocation des sessions, bouton dans `/admin/users`, entrée d'audit | L'admin ne peut aujourd'hui que changer le rôle : aucun moyen de bloquer un compte abusif | S | Haute |
+| ~~R2~~ | ~~**Suspension de compte (admin)**~~ — ✅ livré le 2026-08-18 : `users.is_active`, refus immédiat côté `authenticate` (pas d'attente d'expiration du token), login/refresh 403, sessions révoquées, bouton dans `/admin/users`, audit `user.suspend` / `user.reactivate` | — | S | ✅ Fait |
 | R3 | **Export RGPD & suppression de compte** (droit d'accès / à l'effacement) : export JSON des données de l'utilisateur, suppression avec anonymisation des écritures comptables | Corollaire de R1 ; l'anonymisation doit préserver le grand-livre | M | Haute |
 | R4 | **Agenda propriétaire + export `.ics`** : vue calendrier des réservations et blocages, flux iCal par conciergerie | Demandé au cadrage (E6) ; aujourd'hui seules des listes existent | M | Moyenne |
 | R5 | **Auth téléphone / OTP** : inscription et connexion par SMS | Post-MVP, dépend d'un fournisseur SMS payant | M | Basse |
@@ -189,7 +189,7 @@ Effort : S ≈ 1 jour · M ≈ 2–3 jours.
 
 | Sprint | Fenêtre | Contenu | Livrable |
 |--------|---------|---------|----------|
-| S1 — Conformité | 2026-08-19 → 2026-08-22 | ~~R1 (consentement CGU/RGPD)~~ ✅ fait, puis R2 (suspension de compte) | R1 livré (migration `terms_consent`, 2 tests back + 1 e2e) ; reste R2 : connexion refusée si compte suspendu |
+| S1 — Conformité | ✅ terminé le 2026-08-18 | R1 (consentement CGU/RGPD) + R2 (suspension de compte) | R1 : migration `terms_consent`, 2 tests back + 1 e2e. R2 : migration `user_suspension`, 4 tests back |
 | S2 — Droits utilisateurs | 2026-08-25 → 2026-08-28 | R3 (export + suppression de compte avec anonymisation) | Endpoints `/profiles/me/export` et `DELETE /profiles/me`, test de non-régression du grand-livre |
 | S3 — Confort owner | 2026-09-01 → 2026-09-04 | R4 (agenda + `.ics`) | Page `/owner/agenda` + flux iCal signé, test de rendu du calendrier |
 | Backlog | — | R5 (OTP SMS) | À arbitrer selon le fournisseur SMS retenu |

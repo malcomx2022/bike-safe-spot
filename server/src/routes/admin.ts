@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { Role } from '@prisma/client';
 import { prisma } from '../prisma.js';
-import { asyncHandler } from '../http.js';
+import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
@@ -10,6 +10,7 @@ import { primaryRole } from '../auth/roles.js';
 import { serializeProfile, serializeLedgerEntry, serializeAuditLog } from '../serializers.js';
 import { summarizeLedger } from '../ledger.js';
 import { recordAudit } from '../audit.js';
+import { revokeAllForUser } from '../auth/refreshTokens.js';
 import { sendDueReminders } from '../reminders.js';
 import { toCsv } from '../csv.js';
 
@@ -206,6 +207,7 @@ router.get(
         id: u.id,
         email: u.email,
         role: primaryRole(u.roles),
+        is_active: u.isActive,
         created_at: u.createdAt.toISOString(),
       })),
     );
@@ -233,6 +235,44 @@ router.patch(
       ip: req.ip,
     });
     res.json({ id: req.params.id, role });
+  }),
+);
+
+// PATCH /api/admin/users/:id/status — suspend or reactivate an account.
+// Suspending also revokes every refresh token so open sessions die with the next
+// rotation; the access token itself is rejected immediately by `authenticate`.
+router.patch(
+  '/users/:id/status',
+  validateBody(z.object({ is_active: z.boolean(), reason: z.string().max(500).optional() })),
+  asyncHandler(async (req, res) => {
+    const { is_active: isActive, reason } = req.body as { is_active: boolean; reason?: string };
+    const target = req.params.id;
+
+    // An admin locking themselves out would need another admin to undo it.
+    if (target === req.user!.id) {
+      throw new ApiError(400, 'Vous ne pouvez pas suspendre votre propre compte');
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: target }, select: { id: true } });
+    if (!user) {
+      throw new ApiError(404, 'Utilisateur introuvable');
+    }
+
+    await prisma.user.update({ where: { id: target }, data: { isActive } });
+    if (!isActive) {
+      await revokeAllForUser(target);
+    }
+
+    await recordAudit({
+      actorId: req.user!.id,
+      action: isActive ? 'user.reactivate' : 'user.suspend',
+      targetType: 'user',
+      targetId: target,
+      metadata: reason ? { reason } : {},
+      ip: req.ip,
+    });
+
+    res.json({ id: target, is_active: isActive });
   }),
 );
 

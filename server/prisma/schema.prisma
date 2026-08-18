@@ -37,6 +37,9 @@ model User {
   // which version of them. Null only for accounts created before this was required.
   termsAcceptedAt     DateTime? @map("terms_accepted_at")
   termsVersion        String?   @map("terms_version")
+  // Admin moderation: a suspended account can neither log in, refresh, nor use an
+  // access token it obtained before the suspension (checked in `authenticate`).
+  isActive            Boolean   @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 

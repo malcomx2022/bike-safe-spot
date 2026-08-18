@@ -244,6 +244,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 ### Auth
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
+| PATCH | `/admin/users/:id/status` | admin | Suspend (`is_active: false`) ou réactive un compte ; la suspension révoque les sessions et bloque login/refresh/access token (403). `reason` optionnelle, tracée à l'audit |
 | POST | `/auth/signup` | public | Inscription (`role` cyclist/owner ; admin exige `adminCode`) ; politique de mot de passe ; **`acceptTerms: true` obligatoire** — le serveur horodate le consentement (`users.terms_accepted_at`) et enregistre sa propre version des CGU (`users.terms_version`, constante `TERMS_VERSION`) |
 | POST | `/auth/login` | public | Connexion ; verrouillage après N échecs (`423`) ; `code` 2FA requis si activée (`401 { mfa_required }`) |
 | POST | `/auth/refresh` | public | Rotation du refresh token (usage unique ; réutilisation ⇒ révocation) |
