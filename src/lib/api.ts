@@ -332,6 +332,10 @@ export const api = {
   approvalsStreamUrl(ticket: string) {
     return `${API_URL}/concierges/approvals/stream?ticket=${encodeURIComponent(ticket)}`;
   },
+  /** Subscribable iCal URL for one concierge (owner/admin only). */
+  conciergeCalendarUrl(conciergeId: string) {
+    return request<{ url: string }>(`/concierges/${conciergeId}/calendar-url`);
+  },
   listBlocks(conciergeId: string) {
     return request<BlockDTO[]>(`/concierges/${conciergeId}/blocks`);
   },

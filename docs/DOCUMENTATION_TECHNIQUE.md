@@ -244,6 +244,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 ### Auth
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
+| GET | `/concierges/:id/calendar-url` | owner(sien)/admin | URL d'abonnement iCal (jeton HMAC dérivé de `JWT_ACCESS_SECRET`) |
+| GET | `/concierges/:id/calendar.ics?token=` | jeton | Flux iCalendar des créneaux réservés et bloqués. Public par nécessité (les agendas ne posent pas d'en-tête) : **aucune donnée personnelle** n'y figure |
 | GET | `/profiles/me/export` | authentifié | Export RGPD (art. 15/20) : compte, profil, réservations, avis, litiges, conciergeries, commissions, reversements ; aucun secret |
 | DELETE | `/profiles/me` | authentifié | Suppression RGPD (art. 17) : exige le mot de passe, refuse (409) si une réservation est en cours, **anonymise** le compte (`deleted_at`) et révoque les sessions |
 | PATCH | `/admin/users/:id/status` | admin | Suspend (`is_active: false`) ou réactive un compte ; la suspension révoque les sessions et bloque login/refresh/access token (403). `reason` optionnelle, tracée à l'audit |

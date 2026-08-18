@@ -237,6 +237,7 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
 | `/payments`, `/receipt/:id` | Paiements et reçus | cyclist |
 | `/profile` | Profil | tous |
 | `/owner` | Tableau de bord propriétaire | owner |
+| `/owner/agenda` | Agenda (réservations + blocages, abonnement iCal) | owner |
 | `/owner/concierges`, `/owner/concierge/new`, `/owner/concierge/:id` | Gestion conciergeries | owner |
 | `/owner/validation` | Check-in / check-out | owner |
 | `/owner/commissions` | Revenus | owner |
