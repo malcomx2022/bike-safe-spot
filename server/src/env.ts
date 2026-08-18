@@ -69,8 +69,10 @@ export const env = {
   // Public admin self-registration is DISABLED by default in production (admins should be
   // provisioned out-of-band). Non-production defaults to enabled for dev/test convenience.
   // Set ADMIN_SIGNUP_ENABLED=true to explicitly allow it in production (code still required).
+  // `||` (not `??`) : ADMIN_SIGNUP_ENABLED="" (valeur livrée par .env.example) doit compter
+  // comme non renseigné et retomber sur le défaut par environnement, pas désactiver le dev.
   adminSignupEnabled:
-    (process.env.ADMIN_SIGNUP_ENABLED ??
+    (process.env.ADMIN_SIGNUP_ENABLED ||
       ((process.env.NODE_ENV ?? 'development') !== 'production' ? 'true' : 'false')) === 'true',
   defaultCommissionRate: Number(process.env.DEFAULT_COMMISSION_RATE ?? 0.15),
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',
