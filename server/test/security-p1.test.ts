@@ -34,7 +34,7 @@ describe('D2 — password-reset email throttling', () => {
 
   it('sends only one reset email within the cooldown, another after it', async () => {
     const email = uniqueEmail('reset');
-    await api().post('/api/auth/signup').send({ email, password: TEST_PASSWORD, fullName: 'Reset User', role: 'cyclist' });
+    await api().post('/api/auth/signup').send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Reset User', role: 'cyclist' });
 
     env.emailResendCooldownMs = 60_000;
     await api().post('/api/auth/forgot-password').send({ email });
@@ -48,7 +48,7 @@ describe('D2 — password-reset email throttling', () => {
 
   it('still returns a generic 200 when throttled (no enumeration signal)', async () => {
     const email = uniqueEmail('reset');
-    await api().post('/api/auth/signup').send({ email, password: TEST_PASSWORD, fullName: 'Reset User', role: 'cyclist' });
+    await api().post('/api/auth/signup').send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Reset User', role: 'cyclist' });
     env.emailResendCooldownMs = 60_000;
     await api().post('/api/auth/forgot-password').send({ email });
     const res = await api().post('/api/auth/forgot-password').send({ email });

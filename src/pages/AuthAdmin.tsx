@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Checkbox } from '@/components/ui/checkbox';
 import { ShieldCheckIcon } from '@heroicons/react/24/outline';
 import { z } from 'zod';
 
@@ -15,6 +16,9 @@ const adminSignupSchema = z.object({
   password: z.string().min(8, 'Le mot de passe doit contenir au moins 8 caractères'),
   confirmPassword: z.string(),
   adminCode: z.string().min(8, 'Code admin requis'),
+  acceptTerms: z.literal(true, {
+    errorMap: () => ({ message: 'Vous devez accepter les CGU et la politique de confidentialité' }),
+  }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Les mots de passe ne correspondent pas",
   path: ["confirmPassword"],
@@ -31,6 +35,7 @@ const AuthAdmin = () => {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [adminCode, setAdminCode] = useState('');
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -50,6 +55,7 @@ const AuthAdmin = () => {
         password,
         confirmPassword,
         adminCode,
+        acceptTerms,
       });
 
       // The admin code is now validated server-side (see server /api/auth/signup).
@@ -58,7 +64,8 @@ const AuthAdmin = () => {
         validated.password,
         validated.fullName,
         'admin',
-        validated.adminCode
+        validated.acceptTerms,
+        validated.adminCode,
       );
 
       if (!error) {

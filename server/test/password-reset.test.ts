@@ -13,7 +13,7 @@ function resetTokenFor(email: string): string | null {
 async function createUser(email: string) {
   return api()
     .post('/api/auth/signup')
-    .send({ email, password: TEST_PASSWORD, fullName: 'Reset User', role: 'cyclist' });
+    .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Reset User', role: 'cyclist' });
 }
 
 describe('password reset (forgot password)', () => {

@@ -119,6 +119,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Rôle admin** : jamais auto-attribué depuis le client. `admin` exige
   `ADMIN_SIGNUP_CODE` (variable serveur) **et** est **désactivé en production** par défaut
   (`ADMIN_SIGNUP_ENABLED`, opt-in). Provisionner les admins hors-bande (seed).
+- **Consentement RGPD** : `/auth/signup` exige `acceptTerms: true` (case non pré-cochée côté
+  UI). Le serveur horodate lui-même le consentement (`users.terms_accepted_at`) et y associe
+  sa constante `TERMS_VERSION` (`server/src/routes/auth.ts`) — le client ne choisit jamais la
+  version. Bumper `TERMS_VERSION` à chaque modification de `src/pages/Terms.tsx` /
+  `src/pages/Privacy.tsx`.
 - **Emails** : toute donnée utilisateur interpolée dans le HTML d'un email doit passer par
   `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing.
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`

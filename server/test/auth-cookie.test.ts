@@ -12,7 +12,7 @@ describe('refresh token httpOnly cookie (S1)', () => {
   it('sets an httpOnly refresh cookie on signup and never leaks it to JS storage', async () => {
     const res = await request(app)
       .post('/api/auth/signup')
-      .send({ email: uniqueEmail('cookie'), password: TEST_PASSWORD, fullName: 'Cookie', role: 'cyclist' });
+      .send({ acceptTerms: true, email: uniqueEmail('cookie'), password: TEST_PASSWORD, fullName: 'Cookie', role: 'cyclist' });
     expect(res.status).toBe(201);
 
     const cookie = setCookie(res).find((c) => c.startsWith('bsc_refresh='));
@@ -27,7 +27,7 @@ describe('refresh token httpOnly cookie (S1)', () => {
     const agent = request.agent(app); // persists cookies like a browser
     const signup = await agent
       .post('/api/auth/signup')
-      .send({ email: uniqueEmail('cookie'), password: TEST_PASSWORD, fullName: 'Cookie', role: 'cyclist' });
+      .send({ acceptTerms: true, email: uniqueEmail('cookie'), password: TEST_PASSWORD, fullName: 'Cookie', role: 'cyclist' });
     expect(signup.status).toBe(201);
 
     // Body is empty — the refresh token comes from the cookie the agent stored.
@@ -47,7 +47,7 @@ describe('refresh token httpOnly cookie (S1)', () => {
     const agent = request.agent(app);
     await agent
       .post('/api/auth/signup')
-      .send({ email: uniqueEmail('cookie'), password: TEST_PASSWORD, fullName: 'Cookie', role: 'cyclist' });
+      .send({ acceptTerms: true, email: uniqueEmail('cookie'), password: TEST_PASSWORD, fullName: 'Cookie', role: 'cyclist' });
     const logout = await agent.post('/api/auth/logout').send({});
     expect(logout.status).toBe(204);
     // The Set-Cookie clears bsc_refresh (empty value / expiry in the past).

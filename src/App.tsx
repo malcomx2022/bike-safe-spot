@@ -16,6 +16,8 @@ const AuthAdmin = lazy(() => import("./pages/AuthAdmin"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const VerifyEmail = lazy(() => import("./pages/VerifyEmail"));
+const Terms = lazy(() => import("./pages/Terms"));
+const Privacy = lazy(() => import("./pages/Privacy"));
 const Reservations = lazy(() => import("./pages/Reservations"));
 const ReservationQRCode = lazy(() => import("./pages/ReservationQRCode"));
 const ReviewPage = lazy(() => import("./pages/ReviewPage"));
@@ -66,6 +68,8 @@ const App = () => (
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route path="/cgu" element={<Terms />} />
+            <Route path="/confidentialite" element={<Privacy />} />
             <Route path="/reservations" element={<Reservations />} />
             <Route path="/reservation/:id/qr" element={<ReservationQRCode />} />
             <Route path="/reservation/:reservationId/review" element={<ReviewPage />} />

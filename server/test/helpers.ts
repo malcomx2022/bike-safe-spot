@@ -21,7 +21,7 @@ export async function signup(role: Role, extra: Record<string, unknown> = {}): P
   const email = uniqueEmail(role);
   const res = await api()
     .post('/api/auth/signup')
-    .send({ email, password: TEST_PASSWORD, fullName: 'Test User', role, ...extra });
+    .send({ email, password: TEST_PASSWORD, fullName: 'Test User', role, acceptTerms: true, ...extra });
   return { email, token: res.body.accessToken, userId: res.body.user?.id };
 }
 

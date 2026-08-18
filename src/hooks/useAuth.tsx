@@ -14,6 +14,7 @@ interface AuthContextType {
     password: string,
     fullName: string,
     role: Role,
+    acceptTerms: boolean,
     adminCode?: string,
   ) => Promise<{ error: unknown }>;
   signOut: () => Promise<void>;
@@ -67,9 +68,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signUp = async (email: string, password: string, fullName: string, role: Role, adminCode?: string) => {
+  const signUp = async (
+    email: string,
+    password: string,
+    fullName: string,
+    role: Role,
+    acceptTerms: boolean,
+    adminCode?: string,
+  ) => {
     try {
-      const res = await api.signup({ email, password, fullName, role, adminCode });
+      const res = await api.signup({ email, password, fullName, role, adminCode, acceptTerms });
       tokenStore.set(res.accessToken);
       setUser(res.user);
       setProfile(res.profile);
