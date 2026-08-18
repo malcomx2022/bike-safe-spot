@@ -1,6 +1,6 @@
 # Planning & feuille de route — BikeConciergerie
 
-Dernière mise à jour : 2026-07-09
+Dernière mise à jour : 2026-08-18
 
 Ce document décrit l'état d'avancement et la feuille de route priorisée. Il fait
 suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`).
@@ -145,8 +145,54 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## Prochaine action recommandée
+## État au 2026-08-18 — point de contrôle
 
-**Démarrer P1 (Stripe)** : brancher les Payment Intents et le webhook dans
-`server/src/routes/payments.ts`, en conservant l'écriture de commission côté serveur
-et en ajoutant l'idempotence. Ensuite reçus PDF + emails.
+Vérifié sur le dépôt à ce jour (branche `main`, dernier CI vert) :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npx tsc --noEmit` (front) | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm run lint` | ✅ 0 warning |
+| `npm test` (Vitest front) | ✅ 26 tests / 5 fichiers |
+| `npm audit` front + back | ✅ 0 vulnérabilité |
+| CI GitHub Actions | ✅ verte sur `main` |
+| Tests d'intégration back | ⚠️ non rejouables sans Docker local (couverts en CI) |
+
+Toutes les phases P0 → P5 et le chantier transverse PT sont livrés (voir tableaux
+ci-dessus), y compris le check-out avec surcoût de dépassement
+(`server/src/routes/validation.ts`, statut `in_progress` → `completed`).
+
+Les anciens fichiers racine `USER_STORIES_STATUS.md` et `ROLES_PERMISSIONS.md`
+dataient d'avant la migration Supabase → PostgreSQL et décrivaient un état faux
+(« paiement 0 % », « upload photos manquant », « capacité temps réel manquante »).
+Ils ont été supprimés : ce document est la source unique de l'avancement, et
+`DOCUMENTATION_FONCTIONNELLE.md` celle des rôles et permissions.
+
+---
+
+## Reste à faire
+
+| # | Sujet | Pourquoi | Effort | Priorité |
+|---|-------|----------|--------|----------|
+| R1 | **Consentement CGU / RGPD à l'inscription** : case à cocher + horodatage du consentement (`users.terms_accepted_at`, version des CGU), pages `/cgu` et `/confidentialite` | Obligation légale avant mise en production dans l'UE ; aucune trace de consentement aujourd'hui | S | 🔴 Bloquant prod |
+| R2 | **Suspension de compte (admin)** : `users.is_active`, blocage à la connexion + révocation des sessions, bouton dans `/admin/users`, entrée d'audit | L'admin ne peut aujourd'hui que changer le rôle : aucun moyen de bloquer un compte abusif | S | Haute |
+| R3 | **Export RGPD & suppression de compte** (droit d'accès / à l'effacement) : export JSON des données de l'utilisateur, suppression avec anonymisation des écritures comptables | Corollaire de R1 ; l'anonymisation doit préserver le grand-livre | M | Haute |
+| R4 | **Agenda propriétaire + export `.ics`** : vue calendrier des réservations et blocages, flux iCal par conciergerie | Demandé au cadrage (E6) ; aujourd'hui seules des listes existent | M | Moyenne |
+| R5 | **Auth téléphone / OTP** : inscription et connexion par SMS | Post-MVP, dépend d'un fournisseur SMS payant | M | Basse |
+
+Effort : S ≈ 1 jour · M ≈ 2–3 jours.
+
+---
+
+## Planning des corrections restantes
+
+| Sprint | Fenêtre | Contenu | Livrable |
+|--------|---------|---------|----------|
+| S1 — Conformité | 2026-08-19 → 2026-08-22 | R1 (consentement CGU/RGPD) puis R2 (suspension de compte) | Migration Prisma + tests back (consentement requis, connexion refusée si compte suspendu) + e2e inscription |
+| S2 — Droits utilisateurs | 2026-08-25 → 2026-08-28 | R3 (export + suppression de compte avec anonymisation) | Endpoints `/profiles/me/export` et `DELETE /profiles/me`, test de non-régression du grand-livre |
+| S3 — Confort owner | 2026-09-01 → 2026-09-04 | R4 (agenda + `.ics`) | Page `/owner/agenda` + flux iCal signé, test de rendu du calendrier |
+| Backlog | — | R5 (OTP SMS) | À arbitrer selon le fournisseur SMS retenu |
+
+Règle de travail inchangée : une branche et une PR par sujet, CI verte avant merge
+(typecheck front + back, tests unitaires, tests d'intégration, e2e Playwright).
