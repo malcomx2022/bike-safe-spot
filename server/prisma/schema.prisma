@@ -40,6 +40,9 @@ model User {
   // Admin moderation: a suspended account can neither log in, refresh, nor use an
   // access token it obtained before the suspension (checked in `authenticate`).
   isActive            Boolean   @default(true) @map("is_active")
+  // GDPR erasure: the row survives because accounting records reference it,
+  // but every identifying field has been scrubbed (see src/gdpr.ts).
+  deletedAt           DateTime? @map("deleted_at")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 

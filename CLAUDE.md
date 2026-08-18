@@ -128,6 +128,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   chaque requête — la suspension coupe l'accès immédiatement, sans attendre l'expiration
   de l'access token ; `login` et `refresh` renvoient 403 et les refresh tokens sont
   révoqués. Un admin ne peut pas se suspendre lui-même.
+- **Droits RGPD** : `GET /profiles/me/export` (accès/portabilité) ne doit **jamais** inclure
+  de secret (hash, secret TOTP, jetons). `DELETE /profiles/me` **anonymise** (`server/src/gdpr.ts`)
+  au lieu de supprimer : les lignes comptables référencent l'utilisateur et doivent survivre.
+  Toute nouvelle table contenant des données personnelles doit être ajoutée aux deux fonctions.
 - **Emails** : toute donnée utilisateur interpolée dans le HTML d'un email doit passer par
   `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing.
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`

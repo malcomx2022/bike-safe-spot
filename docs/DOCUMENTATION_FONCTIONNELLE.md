@@ -93,8 +93,13 @@ par la plateforme (validé côté serveur).
    Un **email de confirmation** est envoyé ; l'utilisateur peut confirmer son adresse via
    le lien (statut visible dans son profil, avec possibilité de **renvoyer** le lien). Tant
    que l'email n'est pas confirmé, une **bannière** non-bloquante le rappelle en haut de l'app.
-3. L'accès administrateur passe par une page dédiée nécessitant un code.
-4. Après plusieurs échecs de connexion, le compte est **temporairement verrouillé** pour
+3. Depuis son profil, tout utilisateur peut **exporter ses données** (fichier JSON) et
+   **supprimer son compte** : la suppression exige le mot de passe, est refusée tant
+   qu'une réservation est en cours, efface les informations personnelles et conserve les
+   pièces comptables obligatoires sous forme anonymisée (les conciergeries d'un
+   propriétaire supprimé sont désactivées).
+4. L'accès administrateur passe par une page dédiée nécessitant un code.
+5. Après plusieurs échecs de connexion, le compte est **temporairement verrouillé** pour
    contrer les attaques par force brute.
 5. Depuis son profil, l'utilisateur peut **changer son mot de passe** ; cela déconnecte
    ses autres appareils. La déconnexion révoque la session côté serveur.

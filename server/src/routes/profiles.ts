@@ -7,6 +7,10 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeProfile } from '../serializers.js';
 import { getPreferences, setPreferences } from '../notifications.js';
+import { verifyPassword } from '../auth/password.js';
+import { clearRefreshCookie } from '../auth/cookies.js';
+import { recordAudit } from '../audit.js';
+import { exportUserData, anonymizeUser, AccountDeletionBlocked } from '../gdpr.js';
 
 const router = Router();
 
@@ -84,6 +88,57 @@ router.patch(
     if (req.body.phone !== undefined) data.phone = req.body.phone;
     const profile = await prisma.profile.update({ where: { id: req.user!.id }, data });
     res.json(serializeProfile(profile));
+  }),
+);
+
+// GET /api/profiles/me/export — GDPR right of access / portability (art. 15 & 20).
+// Returns every record tied to the account as a downloadable JSON file; secrets
+// (password hash, TOTP secret, tokens) are never included.
+router.get(
+  '/me/export',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const data = await exportUserData(req.user!.id);
+    if (!data) {
+      throw new ApiError(404, 'Utilisateur introuvable');
+    }
+    res.setHeader('Content-Disposition', 'attachment; filename="mes-donnees-bikeconciergerie.json"');
+    res.json(data);
+  }),
+);
+
+// DELETE /api/profiles/me — GDPR right to erasure (art. 17).
+// Requires the current password, refuses while reservations are still running, and
+// anonymises rather than deletes so accounting records stay auditable.
+router.delete(
+  '/me',
+  authenticate,
+  validateBody(z.object({ password: z.string().min(1, 'Mot de passe requis') })),
+  asyncHandler(async (req, res) => {
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
+    if (!user || !(await verifyPassword(req.body.password, user.passwordHash))) {
+      throw new ApiError(401, 'Mot de passe incorrect');
+    }
+
+    try {
+      await anonymizeUser(user.id);
+    } catch (err) {
+      if (err instanceof AccountDeletionBlocked) {
+        throw new ApiError(409, err.message);
+      }
+      throw err;
+    }
+
+    await recordAudit({
+      actorId: user.id,
+      action: 'user.delete',
+      targetType: 'user',
+      targetId: user.id,
+      ip: req.ip,
+    });
+
+    clearRefreshCookie(res);
+    res.status(204).end();
   }),
 );
 
