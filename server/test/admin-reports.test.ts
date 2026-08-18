@@ -12,7 +12,10 @@ describe('admin reports (KPIs)', () => {
     const { concierge, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(500));
-    await bookAndPay(concierge.id, cyclist.token, window(501));
+    // Deliberately long (20 days at the daily rate) so this concierge outranks the
+    // fixtures of previous runs: on a dev database every test concierge ends up with
+    // the same 8 EUR, and a tie makes the top-5 assertion below pick arbitrarily.
+    await bookAndPay(concierge.id, cyclist.token, window(501, 10, 480));
     // A payout so the disbursement series is exercised.
     await api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: true });
 
