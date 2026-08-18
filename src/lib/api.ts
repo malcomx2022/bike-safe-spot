@@ -605,6 +605,14 @@ export const api = {
   setUserRole(userId: string, role: 'cyclist' | 'owner' | 'admin') {
     return request<AdminUserDTO>(`/admin/users/${userId}/role`, { method: 'PATCH', body: { role } });
   },
+  /** GDPR export (art. 15/20): every record tied to the account, as JSON. */
+  exportMyData() {
+    return request<Record<string, unknown>>('/profiles/me/export');
+  },
+  /** GDPR erasure (art. 17): anonymises the account; the current password is required. */
+  deleteMyAccount(password: string) {
+    return request<void>('/profiles/me', { method: 'DELETE', body: { password } });
+  },
   /** Suspends (is_active=false) or reactivates an account; suspension kills its sessions. */
   setUserActive(userId: string, isActive: boolean, reason?: string) {
     return request<{ id: string; is_active: boolean }>(`/admin/users/${userId}/status`, {

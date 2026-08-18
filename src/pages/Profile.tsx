@@ -22,6 +22,53 @@ const NOTIF_LABELS: { key: keyof NotificationPrefs; label: string; hint: string 
 export default function Profile() {
   const { user, profile, userRole, signOut } = useAuth();
   const { toast } = useToast();
+
+  const [gdprBusy, setGdprBusy] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+
+  const downloadMyData = async () => {
+    setGdprBusy(true);
+    try {
+      const data = await api.exportMyData();
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "mes-donnees-bikeconciergerie.json";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Export impossible",
+        description: error instanceof ApiError ? error.message : "Une erreur est survenue",
+      });
+    } finally {
+      setGdprBusy(false);
+    }
+  };
+
+  const deleteMyAccount = async () => {
+    if (!window.confirm("Supprimer définitivement votre compte ? Cette action est irréversible.")) {
+      return;
+    }
+    setGdprBusy(true);
+    try {
+      await api.deleteMyAccount(deletePassword);
+      toast({ title: "Compte supprimé", description: "Vos données personnelles ont été effacées." });
+      await signOut();
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Suppression impossible",
+        description: error instanceof ApiError ? error.message : "Une erreur est survenue",
+      });
+    } finally {
+      setGdprBusy(false);
+      setDeletePassword("");
+    }
+  };
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
@@ -394,6 +441,46 @@ export default function Profile() {
                 </Button>
               </div>
             )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Mes données personnelles</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                Téléchargez l'ensemble des données que nous conservons sur vous (compte,
+                réservations, avis, litiges, facturation) au format JSON.
+              </p>
+              <Button variant="outline" onClick={downloadMyData} disabled={gdprBusy}>
+                {gdprBusy ? "Préparation…" : "Télécharger mes données"}
+              </Button>
+            </div>
+
+            <div className="space-y-2 rounded-md border border-destructive/40 p-4">
+              <p className="font-medium text-destructive">Supprimer mon compte</p>
+              <p className="text-sm text-muted-foreground">
+                Vos informations personnelles sont effacées définitivement. Les pièces
+                comptables obligatoires (paiements, commissions) sont conservées sous forme
+                anonymisée. La suppression est impossible tant qu'une réservation est en cours.
+              </p>
+              <Label htmlFor="delete-password">Confirmez avec votre mot de passe</Label>
+              <Input
+                id="delete-password"
+                type="password"
+                value={deletePassword}
+                onChange={(e) => setDeletePassword(e.target.value)}
+              />
+              <Button
+                variant="destructive"
+                disabled={gdprBusy || deletePassword.length === 0}
+                onClick={deleteMyAccount}
+              >
+                Supprimer définitivement mon compte
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>

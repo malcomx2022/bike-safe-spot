@@ -1,0 +1,139 @@
+import { randomUUID } from 'node:crypto';
+import { prisma } from './prisma.js';
+import { hashPassword } from './auth/password.js';
+import { revokeAllForUser } from './auth/refreshTokens.js';
+
+/** Reservation statuses that must be settled before an account can be erased. */
+const OPEN_RESERVATION_STATUSES = ['pending', 'confirmed', 'in_progress'];
+
+/**
+ * Everything we hold about one user, for the GDPR right of access (art. 15) and
+ * portability (art. 20). Secrets are deliberately excluded: password hash, TOTP
+ * secret, recovery codes and raw tokens are never part of an export.
+ */
+export async function exportUserData(userId: string) {
+  const [user, profile, reservations, reviews, disputes, concierges, commissions, payouts, pushSubs] =
+    await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          createdAt: true,
+          emailVerifiedAt: true,
+          totpEnabled: true,
+          isActive: true,
+          termsAcceptedAt: true,
+          termsVersion: true,
+          roles: { select: { role: true, createdAt: true } },
+          notificationPrefs: { select: { type: true, channel: true, enabled: true } },
+        },
+      }),
+      prisma.profile.findUnique({ where: { id: userId } }),
+      prisma.reservation.findMany({
+        where: { cyclistId: userId },
+        orderBy: { createdAt: 'desc' },
+        include: { concierge: { select: { name: true, address: true, city: true } } },
+      }),
+      prisma.review.findMany({ where: { cyclistId: userId }, orderBy: { createdAt: 'desc' } }),
+      prisma.dispute.findMany({ where: { cyclistId: userId }, orderBy: { createdAt: 'desc' } }),
+      prisma.conciergeService.findMany({ where: { ownerId: userId } }),
+      prisma.commission.findMany({ where: { ownerId: userId }, orderBy: { createdAt: 'desc' } }),
+      prisma.payout.findMany({ where: { ownerId: userId }, orderBy: { createdAt: 'desc' } }),
+      prisma.pushSubscription.findMany({ where: { userId }, select: { createdAt: true } }),
+    ]);
+
+  if (!user) return null;
+
+  return {
+    exported_at: new Date().toISOString(),
+    account: {
+      id: user.id,
+      email: user.email,
+      created_at: user.createdAt,
+      email_verified_at: user.emailVerifiedAt,
+      mfa_enabled: user.totpEnabled,
+      is_active: user.isActive,
+      terms_accepted_at: user.termsAcceptedAt,
+      terms_version: user.termsVersion,
+      roles: user.roles,
+      notification_preferences: user.notificationPrefs,
+      // Endpoints are omitted on purpose: they are device push credentials.
+      push_devices: pushSubs.length,
+    },
+    profile,
+    reservations,
+    reviews,
+    disputes,
+    concierges,
+    commissions,
+    payouts,
+  };
+}
+
+export class AccountDeletionBlocked extends Error {}
+
+/**
+ * Right to erasure (art. 17) reconciled with the legal duty to keep accounting
+ * records: the rows that carry money (reservations, commissions, payouts, ledger)
+ * stay, but everything identifying is scrubbed and the account is neutralised.
+ * The user row itself is kept because those records reference it.
+ */
+export async function anonymizeUser(userId: string): Promise<void> {
+  const openReservations = await prisma.reservation.count({
+    where: { cyclistId: userId, status: { in: OPEN_RESERVATION_STATUSES } },
+  });
+  if (openReservations > 0) {
+    throw new AccountDeletionBlocked(
+      'Vous avez des réservations en cours. Terminez-les ou annulez-les avant de supprimer votre compte.',
+    );
+  }
+
+  const ownedOpen = await prisma.reservation.count({
+    where: { concierge: { ownerId: userId }, status: { in: OPEN_RESERVATION_STATUSES } },
+  });
+  if (ownedOpen > 0) {
+    throw new AccountDeletionBlocked(
+      'Des réservations sont en cours dans vos conciergeries. Attendez leur fin avant de supprimer votre compte.',
+    );
+  }
+
+  // An unusable random password: the row must stay referenceable, never usable.
+  const deadPassword = await hashPassword(`${randomUUID()}${randomUUID()}Aa1`);
+
+  await prisma.$transaction([
+    prisma.pushSubscription.deleteMany({ where: { userId } }),
+    prisma.notificationPreference.deleteMany({ where: { userId } }),
+    prisma.mfaRecoveryCode.deleteMany({ where: { userId } }),
+    prisma.passwordResetToken.deleteMany({ where: { userId } }),
+    prisma.emailVerificationToken.deleteMany({ where: { userId } }),
+    // Reviews carry free text written by the user: unlink rather than keep it attributed.
+    prisma.review.deleteMany({ where: { cyclistId: userId } }),
+    // Owner listings must stop being bookable.
+    prisma.conciergeService.updateMany({ where: { ownerId: userId }, data: { isActive: false } }),
+    prisma.profile.update({
+      where: { id: userId },
+      data: {
+        email: `deleted-${userId}@anonymized.invalid`,
+        fullName: 'Compte supprimé',
+        phone: null,
+        stripeAccountId: null,
+        payoutsEnabled: false,
+      },
+    }),
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        email: `deleted-${userId}@anonymized.invalid`,
+        passwordHash: deadPassword,
+        isActive: false,
+        totpEnabled: false,
+        totpSecret: null,
+        emailVerifiedAt: null,
+        deletedAt: new Date(),
+      },
+    }),
+  ]);
+
+  await revokeAllForUser(userId);
+}

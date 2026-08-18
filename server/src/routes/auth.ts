@@ -250,7 +250,10 @@ router.post(
         metadata: { email, reason: 'suspended' },
         ip: req.ip,
       });
-      throw new ApiError(403, 'Compte suspendu. Contactez le support.');
+      throw new ApiError(
+        403,
+        user.deletedAt ? 'Ce compte a été supprimé.' : 'Compte suspendu. Contactez le support.',
+      );
     }
 
     // Second factor: if MFA is enabled, a valid TOTP / recovery code is required.
