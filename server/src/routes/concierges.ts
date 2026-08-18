@@ -18,6 +18,7 @@ import {
   onApprovalChanged,
 } from '../events.js';
 import { recordAudit } from '../audit.js';
+import { buildCalendar, calendarToken, verifyCalendarToken } from '../ical.js';
 
 const router = Router();
 
@@ -271,6 +272,67 @@ const blockInput = z.object({
   spots: z.number().int().min(1).default(1),
   reason: z.string().max(200).optional(),
 });
+
+// GET /api/concierges/:id/calendar-url — owner(own)/admin: the subscribable iCal URL.
+router.get(
+  '/:id/calendar-url',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const token = calendarToken(req.params.id);
+    // Built from the request so no extra config is needed; `trust proxy` already
+    // makes protocol/host correct behind the reverse proxy in production.
+    const base = `${req.protocol}://${req.get('host')}`;
+    res.json({ url: `${base}/api/concierges/${req.params.id}/calendar.ics?token=${token}` });
+  }),
+);
+
+// GET /api/concierges/:id/calendar.ics?token= — iCal feed of booked and blocked slots.
+// Public by design: calendar clients cannot send an Authorization header, so the
+// URL carries an HMAC token. The feed says *when* a slot is taken, never *who*.
+router.get(
+  '/:id/calendar.ics',
+  asyncHandler(async (req, res) => {
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    if (!verifyCalendarToken(req.params.id, token)) {
+      throw new ApiError(401, 'Lien de calendrier invalide');
+    }
+    const concierge = await prisma.conciergeService.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, name: true },
+    });
+    if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
+
+    const [reservations, blocks] = await Promise.all([
+      prisma.reservation.findMany({
+        where: { conciergeId: concierge.id, status: { in: ['pending', 'confirmed', 'in_progress'] } },
+        orderBy: { startDate: 'asc' },
+      }),
+      prisma.capacityBlock.findMany({ where: { conciergeId: concierge.id }, orderBy: { startDate: 'asc' } }),
+    ]);
+
+    const events = [
+      ...reservations.map((r) => ({
+        uid: `reservation-${r.id}`,
+        start: r.startDate,
+        end: r.endDate,
+        summary: `Réservation (${r.status})`,
+        description: `Réservation ${r.id}`,
+      })),
+      ...blocks.map((b) => ({
+        uid: `block-${b.id}`,
+        start: b.startDate,
+        end: b.endDate,
+        summary: `Blocage — ${b.spots} place(s)`,
+        description: b.reason ?? undefined,
+      })),
+    ];
+
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${concierge.id}.ics"`);
+    res.send(buildCalendar(`BikeConciergerie — ${concierge.name}`, events));
+  }),
+);
 
 // GET /api/concierges/:id/blocks — owner(own)/admin
 router.get(
