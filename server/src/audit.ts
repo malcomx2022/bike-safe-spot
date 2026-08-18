@@ -6,6 +6,8 @@ export type AuditAction =
   | 'concierge.approve'
   | 'concierge.reject'
   | 'user.role_change'
+  | 'user.suspend'
+  | 'user.reactivate'
   | 'dispute.resolve'
   | 'dispute.reject'
   | 'payout.run'

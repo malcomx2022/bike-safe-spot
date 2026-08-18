@@ -30,6 +30,20 @@ export default function AdminUsers() {
     if (user && userRole === 'admin') load();
   }, [user, userRole]);
 
+  const toggleActive = async (target: AdminUserDTO) => {
+    const suspending = target.is_active;
+    if (suspending && !window.confirm(`Suspendre le compte ${target.email} ? Ses sessions seront fermées.`)) {
+      return;
+    }
+    try {
+      await api.setUserActive(target.id, !target.is_active);
+      toast({ title: suspending ? "Compte suspendu" : "Compte réactivé" });
+      load();
+    } catch (error) {
+      toast({ variant: "destructive", title: "Erreur", description: (error as Error).message });
+    }
+  };
+
   const updateRole = async (userId: string, newRole: string) => {
     try {
       await api.setUserRole(userId, newRole as 'cyclist' | 'owner' | 'admin');
@@ -72,6 +86,9 @@ export default function AdminUsers() {
                   <div>
                     <p className="font-semibold">{u.full_name || "—"}</p>
                     <p className="text-sm text-muted-foreground">{u.email}</p>
+                    {!u.is_active && (
+                      <Badge variant="destructive" className="mt-1">Suspendu</Badge>
+                    )}
                   </div>
                   <div className="flex items-center gap-3">
                     <Badge variant="outline">{u.role}</Badge>
@@ -83,6 +100,15 @@ export default function AdminUsers() {
                         <SelectItem value="admin">Administrateur</SelectItem>
                       </SelectContent>
                     </Select>
+                    <Button
+                      variant={u.is_active ? "destructive" : "outline"}
+                      size="sm"
+                      disabled={u.id === user.id}
+                      title={u.id === user.id ? "Vous ne pouvez pas suspendre votre propre compte" : undefined}
+                      onClick={() => toggleActive(u)}
+                    >
+                      {u.is_active ? "Suspendre" : "Réactiver"}
+                    </Button>
                   </div>
                 </CardContent>
               </Card>

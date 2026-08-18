@@ -124,6 +124,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   sa constante `TERMS_VERSION` (`server/src/routes/auth.ts`) — le client ne choisit jamais la
   version. Bumper `TERMS_VERSION` à chaque modification de `src/pages/Terms.tsx` /
   `src/pages/Privacy.tsx`.
+- **Suspension de compte** : `users.is_active` (admin). `authenticate` vérifie l'état à
+  chaque requête — la suspension coupe l'accès immédiatement, sans attendre l'expiration
+  de l'access token ; `login` et `refresh` renvoient 403 et les refresh tokens sont
+  révoqués. Un admin ne peut pas se suspendre lui-même.
 - **Emails** : toute donnée utilisateur interpolée dans le HTML d'un email doit passer par
   `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing.
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`

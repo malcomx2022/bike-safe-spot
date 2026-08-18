@@ -64,7 +64,10 @@ par la plateforme (validé côté serveur).
 - **Approbation / rejet** des nouvelles conciergeries (avec motif).
 - **Tableau de bord** : nombre d'utilisateurs, de conciergeries, réservations, volume
   payé, commissions.
-- **Gestion des utilisateurs** et de leurs rôles.
+- **Gestion des utilisateurs** et de leurs rôles, avec **suspension / réactivation** de
+  compte : un compte suspendu ne peut plus se connecter ni utiliser une session ouverte
+  (effet immédiat), ses données sont conservées et l'action est tracée au journal d'audit.
+  Un administrateur ne peut pas suspendre son propre compte.
 - Configuration du **barème de commission** : taux (%) + **frais fixe** par réservation ;
   chaque modification crée une **nouvelle version** (l'historique des taux est conservé).
 - **Reversements** aux propriétaires : marquage payé unitaire ou groupé, historique.
