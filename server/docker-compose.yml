@@ -8,7 +8,9 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: bikeconciergerie
     ports:
-      - "5432:5432"
+      # DB_PORT lets you move the host port when 5432 is already taken (e.g. a
+      # native PostgreSQL install). Keep DATABASE_URL in sync.
+      - "${DB_PORT:-5432}:5432"
     volumes:
       - bike_pg_data:/var/lib/postgresql/data
 

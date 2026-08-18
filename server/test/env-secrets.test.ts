@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { assertProductionSecrets } from '../src/env.js';
 
 const strongA = 'a'.repeat(40);
@@ -34,5 +34,38 @@ describe('assertProductionSecrets (S2)', () => {
     expect(() =>
       assertProductionSecrets({ nodeEnv: 'production', jwtAccessSecret: strongA, jwtRefreshSecret: strongB }),
     ).not.toThrow();
+  });
+});
+
+describe('adminSignupEnabled parsing', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  const load = async (nodeEnv: string) => {
+    vi.stubEnv('NODE_ENV', nodeEnv);
+    // Importing env.js runs assertProductionSecrets at module load — give it valid secrets
+    // so the production cases exercise the flag, not the secret guard.
+    vi.stubEnv('JWT_ACCESS_SECRET', strongA);
+    vi.stubEnv('JWT_REFRESH_SECRET', strongB);
+    vi.resetModules();
+    return (await import('../src/env.js')).env.adminSignupEnabled;
+  };
+
+  // .env.example ships ADMIN_SIGNUP_ENABLED="" — an empty value must read as "not set"
+  // and fall back to the per-environment default, not silently disable dev/test signup.
+  it('treats an empty value as unset', async () => {
+    vi.stubEnv('ADMIN_SIGNUP_ENABLED', '');
+    expect(await load('development')).toBe(true);
+    expect(await load('production')).toBe(false);
+  });
+
+  it('honours an explicit value over the default', async () => {
+    vi.stubEnv('ADMIN_SIGNUP_ENABLED', 'true');
+    expect(await load('production')).toBe(true);
+
+    vi.stubEnv('ADMIN_SIGNUP_ENABLED', 'false');
+    expect(await load('development')).toBe(false);
   });
 });

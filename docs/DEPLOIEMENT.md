@@ -74,6 +74,14 @@ docker compose ps         # vérifier que le conteneur est "healthy"/up
 ```
 Le `docker-compose.yml` fourni crée un volume persistant `bike_pg_data`.
 
+> **Port 5432 déjà pris ?** (installation PostgreSQL native, autre projet) — définir `DB_PORT`
+> dans `server/.env` (lu automatiquement par `docker compose`) avant `docker compose up -d`,
+> puis reporter le même port dans `DATABASE_URL` :
+> ```dotenv
+> DB_PORT=5435
+> DATABASE_URL="postgresql://postgres:postgres@localhost:5435/bikeconciergerie?schema=public"
+> ```
+
 **Option B — PostgreSQL natif :** créer la base et l'utilisateur (via *pgAdmin* ou *psql*) :
 ```sql
 CREATE DATABASE bikeconciergerie;
@@ -159,7 +167,7 @@ npm run prisma:studio  # explorateur de base (http://localhost:5555)
 ### 1.7 Pièges Windows fréquents
 
 - **Ports déjà pris** (4000/8080/5432) : fermer l'appli qui les occupe, ou changer `PORT` /
-  `server.port`. Repérer un port : `netstat -ano | findstr :4000`.
+  `server.port` / `DB_PORT` (voir § 1.3). Repérer un port : `netstat -ano | findstr :4000`.
 - **PowerShell bloque les scripts** : si `npm`/`npx` refuse de s'exécuter, autoriser les
   scripts signés : `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - **Après modification de `schema.prisma`** : relancer `npm run prisma:migrate` (crée une

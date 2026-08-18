@@ -15,6 +15,10 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['github']] : [['list']],
   use: {
     baseURL: process.env.E2E_BASE_URL || 'http://localhost:8080',
+    // Les specs mélangent des instants UTC (API) et des `datetime-local` (UI, heure locale).
+    // Sans fuseau fixe, elles ne passent qu'en UTC — ce que fait la CI, mais pas les machines
+    // de dev. Épingler UTC rend les runs locaux identiques à la CI.
+    timezoneId: 'UTC',
     headless: true,
     launchOptions: {
       args: ['--no-sandbox', '--headless=new'],
