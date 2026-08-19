@@ -19,25 +19,51 @@ const router = Router();
 router.use(authenticate, requireRole('admin'));
 
 // GET /api/admin/stats — dashboard aggregates
+//
+// Les définitions monétaires sont celles de /admin/reports, pour que les deux
+// écrans admin ne puissent pas afficher deux chiffres pour la même métrique :
+//   revenue    = GMV, dérivé des commissions (part plateforme + part owner)
+//   commission = recette plateforme, commissions remboursées exclues
+// Tout est agrégé en base : ces compteurs ne doivent jamais charger de lignes.
 router.get(
   '/stats',
   asyncHandler(async (_req, res) => {
-    const [users, concierges, pending, paidReservations, commissionAgg] = await Promise.all([
+    const [
+      users,
+      concierges,
+      pendingConcierges,
+      reservationsCount,
+      gmvAgg,
+      activeCommissionAgg,
+      openDisputes,
+      pendingPayouts,
+    ] = await Promise.all([
       prisma.user.count(),
       prisma.conciergeService.count(),
       prisma.conciergeService.count({ where: { approvalStatus: 'pending' } }),
-      prisma.reservation.findMany({ where: { paymentStatus: 'paid' }, select: { totalAmount: true } }),
-      prisma.commission.aggregate({ _sum: { platformAmount: true } }),
+      prisma.reservation.count(),
+      prisma.commission.aggregate({ _sum: { platformAmount: true, ownerPayoutAmount: true } }),
+      prisma.commission.aggregate({
+        where: { status: { not: 'refunded' } },
+        _sum: { platformAmount: true },
+      }),
+      prisma.dispute.count({ where: { status: 'open' } }),
+      prisma.payout.count({ where: { status: { in: ['pending', 'failed'] } } }),
     ]);
-    const reservationsCount = await prisma.reservation.count();
-    const revenue = paidReservations.reduce((s, r) => s + Number(r.totalAmount), 0);
+
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const gmv =
+      Number(gmvAgg._sum.platformAmount ?? 0) + Number(gmvAgg._sum.ownerPayoutAmount ?? 0);
+
     res.json({
       users,
       concierges,
-      pending,
+      pending: pendingConcierges,
       reservations: reservationsCount,
-      revenue: Math.round(revenue * 100) / 100,
-      commission: Math.round(Number(commissionAgg._sum.platformAmount ?? 0) * 100) / 100,
+      revenue: round2(gmv),
+      commission: round2(Number(activeCommissionAgg._sum.platformAmount ?? 0)),
+      open_disputes: openDisputes,
+      pending_payouts: pendingPayouts,
     });
   }),
 );
