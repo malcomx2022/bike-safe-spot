@@ -251,6 +251,9 @@ model ConciergeService {
   approvedAt        DateTime? @map("approved_at")
   approvedById      String?  @map("approved_by") @db.Uuid
   rejectionReason   String?  @map("rejection_reason")
+  /// Secret du flux iCal, propre à cette conciergerie : le régénérer révoque le
+  /// lien d'agenda partagé sans toucher aux sessions des utilisateurs.
+  calendarSecret    String   @default(uuid()) @map("calendar_secret") @db.Uuid
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 

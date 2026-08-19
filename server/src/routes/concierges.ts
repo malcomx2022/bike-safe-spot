@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
@@ -278,12 +279,37 @@ router.get(
   '/:id/calendar-url',
   authenticate,
   asyncHandler(async (req, res) => {
-    await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
-    const token = calendarToken(req.params.id);
+    const concierge = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const token = calendarToken(concierge.id, concierge.calendarSecret);
     // Built from the request so no extra config is needed; `trust proxy` already
     // makes protocol/host correct behind the reverse proxy in production.
     const base = `${req.protocol}://${req.get('host')}`;
     res.json({ url: `${base}/api/concierges/${req.params.id}/calendar.ics?token=${token}` });
+  }),
+);
+
+// POST /api/concierges/:id/calendar-url/regenerate — owner(own)/admin: rotates the
+// concierge's calendar secret, which immediately invalidates every previously
+// shared feed URL for that concierge, and nothing else.
+router.post(
+  '/:id/calendar-url/regenerate',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    const concierge = await prisma.conciergeService.update({
+      where: { id: existing.id },
+      data: { calendarSecret: randomUUID() },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.calendar_secret.rotate',
+      targetType: 'concierge',
+      targetId: concierge.id,
+      ip: req.ip,
+    });
+    const base = `${req.protocol}://${req.get('host')}`;
+    const token = calendarToken(concierge.id, concierge.calendarSecret);
+    res.json({ url: `${base}/api/concierges/${concierge.id}/calendar.ics?token=${token}` });
   }),
 );
 
@@ -294,14 +320,15 @@ router.get(
   '/:id/calendar.ics',
   asyncHandler(async (req, res) => {
     const token = typeof req.query.token === 'string' ? req.query.token : '';
-    if (!verifyCalendarToken(req.params.id, token)) {
-      throw new ApiError(401, 'Lien de calendrier invalide');
-    }
     const concierge = await prisma.conciergeService.findUnique({
       where: { id: req.params.id },
-      select: { id: true, name: true },
+      select: { id: true, name: true, calendarSecret: true },
     });
-    if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
+    // Même réponse qu'un jeton invalide quand la conciergerie n'existe pas :
+    // ce point d'entrée est public, il n'a pas à révéler l'existence d'un id.
+    if (!concierge || !verifyCalendarToken(concierge.id, concierge.calendarSecret, token)) {
+      throw new ApiError(401, 'Lien de calendrier invalide');
+    }
 
     const [reservations, blocks] = await Promise.all([
       prisma.reservation.findMany({

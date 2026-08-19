@@ -101,6 +101,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const scope = typeof req.query.scope === 'string' ? req.query.scope : 'mine';
     const status = typeof req.query.status === 'string' ? req.query.status.split(',') : undefined;
+    const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
 
     let where: Prisma.ReservationWhereInput;
     if (scope === 'admin') {
@@ -115,6 +116,10 @@ router.get(
       where = { cyclistId: req.user!.id };
     }
     if (status) where = { ...where, status: { in: status } };
+    // Filtre optionnel par conciergerie. Il s'ajoute au scope, qui reste seul
+    // garant des droits : un cycliste ne voit toujours que ses réservations, un
+    // propriétaire que celles de ses conciergeries.
+    if (conciergeId) where = { ...where, conciergeId };
 
     const reservations = await prisma.reservation.findMany({
       where,

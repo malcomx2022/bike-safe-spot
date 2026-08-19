@@ -2,6 +2,35 @@ import { describe, it, expect } from 'vitest';
 import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
 
 describe('reservations', () => {
+  it('filters by concierge without widening what a scope may see', async () => {
+    const a = await createApprovedConcierge(3);
+    const b = await createApprovedConcierge(3);
+    const cyclist = await signup('cyclist');
+    const first = await api()
+      .post('/api/reservations')
+      .set(auth(cyclist.token))
+      .send({ concierge_id: a.concierge.id, ...window(900) });
+    await api()
+      .post('/api/reservations')
+      .set(auth(cyclist.token))
+      .send({ concierge_id: b.concierge.id, ...window(901) });
+
+    const mine = await api()
+      .get('/api/reservations')
+      .query({ scope: 'mine', concierge_id: a.concierge.id })
+      .set(auth(cyclist.token));
+    expect(mine.body.map((r: any) => r.id)).toEqual([first.body.id]);
+
+    // Un propriétaire qui demande la conciergerie d'un autre n'obtient rien :
+    // le filtre s'ajoute au scope, il ne le remplace pas.
+    const poaching = await api()
+      .get('/api/reservations')
+      .query({ scope: 'owner', concierge_id: b.concierge.id })
+      .set(auth(a.owner.token));
+    expect(poaching.status).toBe(200);
+    expect(poaching.body).toHaveLength(0);
+  });
+
   it('computes the price server-side and ignores a client-supplied amount', async () => {
     const { concierge } = await createApprovedConcierge(2);
     const cyclist = await signup('cyclist');
