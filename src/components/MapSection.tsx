@@ -25,11 +25,9 @@ import { filterAndSortConcierges } from "@/lib/discovery";
 import ConciergeDetail from "./ConciergeDetail";
 import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search, CalendarClock } from "lucide-react";
 
-interface MapSectionProps {
-  userType: 'user' | 'owner' | 'admin';
-}
-
-const MapSection = ({ userType }: MapSectionProps) => {
+// Section de découverte publique : elle n'est montée que pour les cyclistes et
+// les visiteurs (owners et admins sont redirigés vers leur espace).
+const MapSection = () => {
   const { concierges, loading } = useConcierges();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -150,15 +148,9 @@ const MapSection = ({ userType }: MapSectionProps) => {
     <section className="py-12 bg-gradient-to-b from-background to-secondary/20">
       <div className="container mx-auto px-4">
         <div className="mb-8">
-          <h2 className="text-3xl font-bold mb-2">
-            {userType === 'user' ? 'Conciergeries disponibles' :
-             userType === 'owner' ? 'Gérer mes conciergeries' :
-             'Vue d\'ensemble'}
-          </h2>
+          <h2 className="text-3xl font-bold mb-2">Conciergeries disponibles</h2>
           <p className="text-muted-foreground">
-            {userType === 'user' ? 'Trouvez l\'emplacement parfait pour votre vélo' :
-             userType === 'owner' ? 'Optimisez vos espaces' :
-             'Administration du réseau'}
+            Trouvez l'emplacement parfait pour votre vélo
           </p>
         </div>
 
@@ -429,28 +421,26 @@ const MapSection = ({ userType }: MapSectionProps) => {
                     )}
                   </div>
 
-                  {userType === 'user' && (
-                    <Button
-                      className="w-full mt-4"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (!user) {
-                          navigate('/auth');
-                        } else {
-                          setSelectedConcierge(concierge.id);
-                        }
-                      }}
-                    >
-                      Réserver
-                    </Button>
-                  )}
+                  <Button
+                    className="w-full mt-4"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!user) {
+                        navigate('/auth');
+                      } else {
+                        setSelectedConcierge(concierge.id);
+                      }
+                    }}
+                  >
+                    Réserver
+                  </Button>
                 </CardContent>
               </Card>
             ))}
           </div>
         </div>
 
-        {selectedConciergeData && userType === 'user' && (
+        {selectedConciergeData && (
           <ConciergeDetail
             concierge={selectedConciergeData}
             onClose={() => setSelectedConcierge(null)}

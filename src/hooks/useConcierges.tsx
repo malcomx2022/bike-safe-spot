@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 
@@ -24,30 +25,29 @@ export interface Concierge {
   owner_id: string;
 }
 
+// Requête partagée via react-query : plusieurs composants de la page d'accueil
+// consomment la même liste sans déclencher plusieurs appels réseau.
 export function useConcierges() {
-  const [concierges, setConcierges] = useState<Concierge[]>([]);
-  const [loading, setLoading] = useState(true);
   const { toast } = useToast();
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ['concierges'],
+    queryFn: async () => (await api.listConcierges()) as Concierge[],
+    staleTime: 60_000,
+  });
 
   useEffect(() => {
-    fetchConcierges();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const fetchConcierges = async () => {
-    try {
-      const data = await api.listConcierges();
-      setConcierges(data as Concierge[]);
-    } catch (error) {
+    if (isError) {
       toast({
         variant: 'destructive',
         title: 'Erreur',
         description: 'Impossible de charger les conciergeries',
       });
-    } finally {
-      setLoading(false);
     }
-  };
+  }, [isError, toast]);
 
-  return { concierges, loading, refetch: fetchConcierges };
+  return {
+    concierges: data ?? [],
+    loading: isPending,
+    refetch,
+  };
 }

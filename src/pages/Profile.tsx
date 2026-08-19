@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import Navigation from "@/components/Navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,8 +21,14 @@ const NOTIF_LABELS: { key: keyof NotificationPrefs; label: string; hint: string 
 ];
 
 export default function Profile() {
-  const { user, profile, userRole, signOut } = useAuth();
+  const { user, profile, userRole, loading: authLoading, signOut } = useAuth();
   const { toast } = useToast();
+  const navigate = useNavigate();
+
+  // Page privée : sans session il n'y a rien à afficher.
+  useEffect(() => {
+    if (!authLoading && !user) navigate('/auth');
+  }, [user, authLoading, navigate]);
 
   const [gdprBusy, setGdprBusy] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");

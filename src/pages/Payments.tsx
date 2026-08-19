@@ -21,7 +21,7 @@ interface StripeSession {
 }
 
 export default function Payments() {
-  const { user, userRole } = useAuth();
+  const { user, userRole, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const [items, setItems] = useState<ReservationDTO[]>([]);
@@ -45,6 +45,11 @@ export default function Payments() {
     load();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
+
+  // Page privée : sans session il n'y a rien à afficher.
+  useEffect(() => {
+    if (!authLoading && !user) navigate('/auth');
+  }, [user, authLoading, navigate]);
 
   const handlePay = async (r: ReservationDTO) => {
     setPayingId(r.id);
