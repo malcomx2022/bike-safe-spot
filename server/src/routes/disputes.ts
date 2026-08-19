@@ -59,7 +59,10 @@ router.post(
   }),
 );
 
-// GET /api/disputes?scope=mine|admin&status= — cyclist sees own, admin sees all
+// GET /api/disputes?scope=mine|owner|admin&status=
+//   mine  — the cyclist's own disputes
+//   owner — disputes filed against the signed-in owner's concierges (read-only)
+//   admin — everything
 router.get(
   '/',
   authenticate,
@@ -70,6 +73,14 @@ router.get(
     if (scope === 'admin') {
       if (req.user!.role !== 'admin') throw new ApiError(403, 'Accès refusé');
       if (status) where.status = status;
+    } else if (scope === 'owner') {
+      if (req.user!.role !== 'owner' && req.user!.role !== 'admin') {
+        throw new ApiError(403, 'Accès refusé');
+      }
+      where = {
+        reservation: { concierge: { ownerId: req.user!.id } },
+        ...(status ? { status } : {}),
+      };
     } else {
       where = { cyclistId: req.user!.id, ...(status ? { status } : {}) };
     }
@@ -78,7 +89,14 @@ router.get(
       include: disputeInclude,
       orderBy: { createdAt: 'desc' },
     });
-    res.json(disputes.map(serializeDispute));
+    const serialized = disputes.map(serializeDispute);
+    if (scope === 'owner' && req.user!.role !== 'admin') {
+      // Un propriétaire consulte le litige, pas l'identité du plaignant : ses
+      // coordonnées ne sont pas nécessaires ici (elles restent accessibles via
+      // la réservation concernée).
+      for (const d of serialized) delete d.cyclist_profile;
+    }
+    res.json(serialized);
   }),
 );
 

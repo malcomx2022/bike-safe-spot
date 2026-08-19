@@ -533,7 +533,7 @@ export const api = {
   },
 
   // ---- Disputes (litiges) ----
-  listDisputes(scope: 'mine' | 'admin' = 'mine', status?: string) {
+  listDisputes(scope: 'mine' | 'owner' | 'admin' = 'mine', status?: string) {
     const q = new URLSearchParams({ scope });
     if (status) q.set('status', status);
     return request<DisputeDTO[]>(`/disputes?${q.toString()}`);
