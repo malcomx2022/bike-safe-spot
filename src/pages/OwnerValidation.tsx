@@ -9,34 +9,38 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Loader2, Key, QrCode, CheckCircle, LogOut, Clock } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
+import { formatMoney } from '@/lib/money';
+import type { ReservationDTO } from '@/lib/apiTypes';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
-interface ActiveReservation {
-  id: string;
-  cyclist_id: string;
-  start_date: string;
-  end_date: string;
-  total_amount: number;
-  profiles: {
-    full_name: string;
-    email: string;
-  };
-  concierge_services: {
-    name: string;
-    hourly_rate: number;
-  };
+/**
+ * Surcoût de dépassement, avec la formule exacte du serveur
+ * (server/src/routes/validation.ts) : dès la fin dépassée, toute heure entamée
+ * est due. Toute divergence ici ferait cliquer le propriétaire sur un montant
+ * qui n'est pas celui qui sera facturé.
+ */
+function overtime(endDate: string, hourlyRate: number) {
+  const ms = Date.now() - new Date(endDate).getTime();
+  if (ms <= 0) return null;
+  const minutes = Math.floor(ms / 60_000);
+  const billedHours = Math.ceil(ms / 3_600_000);
+  return { minutes, billedHours, surcharge: Math.round(billedHours * hourlyRate * 100) / 100 };
 }
 
 export default function OwnerValidation() {
   const { user, userRole, loading: authLoading } = useAuth();
-  const { validateByPin, validateByQR, checkOut, loading } = useValidation();
+  const { validateByPin, validateByQR, checkOut } = useValidation();
   const [pinInput, setPinInput] = useState('');
   const [qrInput, setQrInput] = useState('');
   const [validating, setValidating] = useState(false);
-  const [activeReservations, setActiveReservations] = useState<ActiveReservation[]>([]);
+  const [activeReservations, setActiveReservations] = useState<ReservationDTO[]>([]);
   const [loadingReservations, setLoadingReservations] = useState(true);
+  const [reservationsError, setReservationsError] = useState<string | null>(null);
+  // Un identifiant par ligne : sans cela, un check-out mettait toutes les
+  // lignes de la liste en état « en cours ».
+  const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
 
   useEffect(() => {
     if (user && userRole === 'owner') {
@@ -48,22 +52,23 @@ export default function OwnerValidation() {
   const fetchActiveReservations = async () => {
     if (!user) return;
     
+    setReservationsError(null);
     try {
-      // Get active reservations (confirmed or pending, not completed or cancelled)
-      const reservations = await api.listReservations({
-        scope: 'owner',
-        status: 'confirmed,pending',
-      });
-
-      setActiveReservations(reservations as unknown as ActiveReservation[] || []);
+      // Seules les réservations `in_progress` ont un vélo effectivement déposé :
+      // ce sont les seules que le serveur accepte de clôturer. `pending` n'est
+      // même pas payée, et `confirmed` n'a pas encore fait l'objet d'un check-in.
+      const reservations = await api.listReservations({ scope: 'owner', status: 'in_progress' });
+      setActiveReservations(reservations ?? []);
     } catch (error) {
-      console.error('Error fetching active reservations:', error);
+      setReservationsError(
+        error instanceof ApiError ? error.message : 'Impossible de charger les réservations en cours.',
+      );
     } finally {
       setLoadingReservations(false);
     }
   };
 
-  if (authLoading || loading) {
+  if (authLoading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <Loader2 className="w-8 h-8 animate-spin" />
@@ -83,6 +88,7 @@ export default function OwnerValidation() {
     try {
       await validateByPin(pinInput);
       setPinInput('');
+      await fetchActiveReservations();
     } finally {
       setValidating(false);
     }
@@ -103,23 +109,13 @@ export default function OwnerValidation() {
   };
 
   const handleCheckOut = async (reservationId: string) => {
-    setValidating(true);
+    setCheckingOutId(reservationId);
     try {
       await checkOut(reservationId);
       await fetchActiveReservations();
     } finally {
-      setValidating(false);
+      setCheckingOutId(null);
     }
-  };
-
-  const calculateOvertime = (endDate: string) => {
-    const now = new Date();
-    const end = new Date(endDate);
-    if (now <= end) return null;
-    
-    const overtimeMs = now.getTime() - end.getTime();
-    const overtimeMinutes = Math.floor(overtimeMs / (1000 * 60));
-    return overtimeMinutes;
   };
 
   return (
@@ -127,7 +123,7 @@ export default function OwnerValidation() {
       <Navigation userType="owner" />
       <div className="container mx-auto px-4 py-8 max-w-2xl">
         <div className="mb-8 text-center">
-          <h1 className="text-4xl font-bold mb-2">Valider une Réservation</h1>
+          <h1 className="text-4xl font-bold mb-2">Valider une réservation</h1>
           <p className="text-muted-foreground">
             Scannez le QR code ou entrez le code PIN du cycliste
           </p>
@@ -238,6 +234,7 @@ export default function OwnerValidation() {
             <p>• Scannez le QR code avec votre appareil ou entrez le code PIN manuellement</p>
             <p>• Une fois validé, le cycliste pourra accéder à votre conciergerie</p>
             <p>• Chaque code ne peut être utilisé qu'une seule fois</p>
+            <p>• Une réservation non payée ne peut pas être validée</p>
           </CardContent>
         </Card>
 
@@ -246,10 +243,10 @@ export default function OwnerValidation() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <LogOut className="w-5 h-5" />
-              Réservations actives - Check-out
+              Vélos déposés — check-out
             </CardTitle>
             <CardDescription>
-              Gérez les départs et calculez les surcoûts éventuels
+              Les réservations en cours, prêtes à être clôturées
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -257,35 +254,43 @@ export default function OwnerValidation() {
               <div className="flex justify-center py-8">
                 <Loader2 className="w-6 h-6 animate-spin" />
               </div>
+            ) : reservationsError ? (
+              <div className="text-center py-8 space-y-4">
+                <p className="text-muted-foreground">{reservationsError}</p>
+                <Button variant="outline" onClick={fetchActiveReservations}>
+                  Réessayer
+                </Button>
+              </div>
             ) : activeReservations.length === 0 ? (
               <p className="text-center text-muted-foreground py-8">
-                Aucune réservation active
+                Aucun vélo actuellement déposé
               </p>
             ) : (
               <div className="space-y-4">
                 {activeReservations.map((reservation) => {
-                  const overtime = calculateOvertime(reservation.end_date);
-                  const isOvertime = overtime && overtime > 15;
-                  
+                  const hourlyRate = Number(reservation.concierge_services?.hourly_rate ?? 0);
+                  const late = overtime(reservation.end_date, hourlyRate);
+                  const busy = checkingOutId === reservation.id;
+
                   return (
                     <div 
                       key={reservation.id}
                       className="border rounded-lg p-4 space-y-3"
                     >
-                      <div className="flex justify-between items-start">
+                      <div className="flex justify-between items-start gap-3">
                         <div className="space-y-1">
                           <p className="font-medium">
-                            {reservation.profiles.full_name}
+                            {reservation.profiles?.full_name ?? 'Cycliste'}
                           </p>
                           <p className="text-sm text-muted-foreground">
-                            {reservation.concierge_services.name}
+                            {reservation.concierge_services?.name ?? 'Conciergerie'}
                           </p>
                         </div>
-                        {isOvertime && (
+                        {late && (
                           <div className="flex items-center gap-1 text-destructive text-sm">
                             <Clock className="w-4 h-4" />
                             <span className="font-medium">
-                              +{Math.floor(overtime / 60)}h{overtime % 60}min
+                              +{Math.floor(late.minutes / 60)}h{String(late.minutes % 60).padStart(2, '0')}
                             </span>
                           </div>
                         )}
@@ -306,24 +311,29 @@ export default function OwnerValidation() {
                         </div>
                       </div>
 
-                      {isOvertime && (
+                      {late && (
                         <div className="bg-destructive/10 border border-destructive/20 rounded-md p-3">
                           <p className="text-sm font-medium text-destructive">
-                            Dépassement d'horaire détecté
+                            Dépassement d'horaire
                           </p>
                           <p className="text-xs text-muted-foreground mt-1">
-                            Surcoût estimé: {(Math.ceil(overtime / 60) * Number(reservation.concierge_services.hourly_rate)).toFixed(2)}€
+                            Toute heure entamée est due : {late.billedHours} h ×{' '}
+                            {formatMoney(hourlyRate)} = <strong>{formatMoney(late.surcharge)}</strong>.
+                          </p>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Ce surcoût s'ajoute au montant de la réservation et reste à percevoir
+                            auprès du cycliste.
                           </p>
                         </div>
                       )}
 
                       <Button
                         onClick={() => handleCheckOut(reservation.id)}
-                        disabled={validating}
+                        disabled={busy}
                         className="w-full"
-                        variant={isOvertime ? "destructive" : "default"}
+                        variant={late ? "destructive" : "default"}
                       >
-                        {validating ? (
+                        {busy ? (
                           <>
                             <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                             Check-out...
