@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { describe, it, expect, afterAll } from 'vitest';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -8,6 +8,11 @@ async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_
 }
 
 describe('commission versioning & fixed fee', () => {
+  // This file deliberately changes global platform state: put it back afterwards.
+  afterAll(async () => {
+    await pinCommissionRate();
+  });
+
   it('creates a new active version and applies rate + fixed fee to new commissions', async () => {
     const { concierge, owner, admin } = await createApprovedConcierge(2);
 

@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { describe, it, expect, beforeAll } from 'vitest';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -13,6 +13,11 @@ async function ownerCommission(ownerToken: string, reservationId: string) {
 }
 
 describe('disputes (litiges)', () => {
+  // Amounts below assume 15% / no fixed fee; another file may have changed it.
+  beforeAll(async () => {
+    await pinCommissionRate();
+  });
+
   it('lets a cyclist open a dispute on their paid reservation', async () => {
     const { concierge } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
