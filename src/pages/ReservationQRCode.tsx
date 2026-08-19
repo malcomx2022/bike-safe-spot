@@ -6,7 +6,14 @@ import { useValidation } from '@/hooks/useValidation';
 import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Loader2, QrCode, Key, CheckCircle } from 'lucide-react';
+import { Loader2, QrCode, Key, CheckCircle, CreditCard } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import {
+  paymentStatusClass,
+  paymentStatusLabel,
+  reservationStatusClass,
+  reservationStatusLabel,
+} from '@/lib/reservationStatus';
 import QRCode from 'qrcode';
 import type { ValidationCodeDTO } from '@/lib/apiTypes';
 
@@ -65,6 +72,10 @@ export default function ReservationQRCode() {
     return <Navigate to="/reservations" replace />;
   }
 
+  // Le serveur refuse le check-in d'une réservation impayée : n'affichons pas
+  // un code de dépôt qui ne pourrait pas être validé.
+  const isPaid = reservation.payment_status === 'paid';
+
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="user" />
@@ -79,13 +90,26 @@ export default function ReservationQRCode() {
 
         <Card>
           <CardHeader className="text-center">
-            <CardTitle className="text-2xl">Votre Code de Validation</CardTitle>
+            <CardTitle className="text-2xl">Votre code de validation</CardTitle>
             <CardDescription>
-              Présentez ce QR code ou communiquez le code PIN au propriétaire
+              {isPaid
+                ? 'Présentez ce QR code ou communiquez le code PIN au propriétaire'
+                : 'Réglez votre réservation pour obtenir votre code de dépôt'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            {validationCode?.is_validated ? (
+            {!isPaid ? (
+              <div className="text-center py-8 space-y-4">
+                <CreditCard className="w-16 h-16 text-muted-foreground mx-auto" />
+                <div>
+                  <h3 className="text-xl font-semibold mb-2">Réservation à régler</h3>
+                  <p className="text-muted-foreground">
+                    Le code de dépôt est délivré une fois la réservation payée.
+                  </p>
+                </div>
+                <Button onClick={() => navigate('/payments')}>Payer ma réservation</Button>
+              </div>
+            ) : validationCode?.is_validated ? (
               <div className="text-center py-8">
                 <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
                 <h3 className="text-xl font-semibold mb-2">Réservation validée</h3>
@@ -148,7 +172,17 @@ export default function ReservationQRCode() {
                 <p className="text-muted-foreground">Montant</p>
                 <p className="font-medium text-right">{Number(reservation.total_amount).toFixed(2)} €</p>
                 <p className="text-muted-foreground">Statut</p>
-                <p className="font-medium text-right capitalize">{reservation.status}</p>
+                <div className="flex justify-end">
+                  <Badge variant="outline" className={reservationStatusClass(reservation.status)}>
+                    {reservationStatusLabel(reservation.status)}
+                  </Badge>
+                </div>
+                <p className="text-muted-foreground">Paiement</p>
+                <div className="flex justify-end">
+                  <Badge variant="outline" className={paymentStatusClass(reservation.payment_status)}>
+                    {paymentStatusLabel(reservation.payment_status)}
+                  </Badge>
+                </div>
               </div>
             </div>
           </CardContent>

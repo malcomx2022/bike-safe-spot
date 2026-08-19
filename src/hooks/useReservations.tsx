@@ -1,20 +1,13 @@
 import { useState, useEffect } from 'react';
 import { api, ApiError } from '@/lib/api';
+import type { ReservationDTO } from '@/lib/apiTypes';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 
-export interface Reservation {
-  id: string;
-  cyclist_id: string;
-  concierge_id: string;
-  start_date: string;
-  end_date: string;
-  total_amount: number;
-  status: string;
-  payment_status: string;
-  special_requests: string | null;
-  created_at: string;
-}
+// Le contrat d'API est décrit une seule fois dans apiTypes : la réponse porte
+// notamment `concierge_services` (nom, adresse, politique d'annulation), qu'un
+// type local redéclaré ici masquerait aux consommateurs.
+export type Reservation = ReservationDTO;
 
 export function useReservations() {
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -33,7 +26,7 @@ export function useReservations() {
     if (!user) return;
     try {
       const data = await api.listReservations({ scope: 'mine' });
-      setReservations(data as Reservation[]);
+      setReservations(data);
     } catch (error) {
       toast({
         variant: 'destructive',

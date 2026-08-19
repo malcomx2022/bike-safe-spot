@@ -41,6 +41,14 @@ async function validateAndConsume(field: 'pinCode' | 'qrCode', value: string, us
   if (code.reservation.concierge.ownerId !== userId && role !== 'admin') {
     throw new ApiError(403, 'Cette réservation ne concerne pas votre conciergerie');
   }
+  if (code.reservation.status === 'cancelled') {
+    throw new ApiError(409, 'Cette réservation a été annulée');
+  }
+  // Le code de validation est créé dès la réservation, donc avant le paiement :
+  // sans ce contrôle, un dépôt pourrait être validé sur une réservation impayée.
+  if (code.reservation.paymentStatus !== 'paid') {
+    throw new ApiError(409, "Cette réservation n'est pas payée");
+  }
   const updated = await prisma.$transaction(async (tx) => {
     const v = await tx.validationCode.update({
       where: { id: code.id },
