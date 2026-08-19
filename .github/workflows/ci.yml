@@ -71,6 +71,8 @@ jobs:
   e2e:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
+    # Normal duration is ~2 min; without a cap, a hung download can pin the job for hours.
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -121,8 +123,20 @@ jobs:
       # --- Frontend: install, build, serve ---
       - name: Install frontend deps
         run: npm ci
+      - name: Cache Playwright browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      # No `--with-deps`: that runs apt-get, which is what actually hung here — 19 min
+      # stuck on the Azure Ubuntu mirrors, twice. The ubuntu-latest runner already ships
+      # the shared libraries headless Chromium needs, so the browser binary is all we
+      # fetch. If a library is ever missing, Playwright fails at launch with the exact
+      # package name and `--with-deps` can come back for that one run.
       - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
       - name: Build frontend
         run: npm run build
       - name: Serve frontend
