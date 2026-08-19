@@ -627,8 +627,12 @@ export const api = {
   ownerStats(months = 6) {
     return request<OwnerStats>(`/owner/stats?months=${months}`);
   },
+  /** Remplace le rôle d'un compte. Le serveur refuse de changer celui de l'appelant. */
   setUserRole(userId: string, role: 'cyclist' | 'owner' | 'admin') {
-    return request<AdminUserDTO>(`/admin/users/${userId}/role`, { method: 'PATCH', body: { role } });
+    return request<{ id: string; role: string }>(`/admin/users/${userId}/role`, {
+      method: 'PATCH',
+      body: { role },
+    });
   },
   /** GDPR export (art. 15/20): every record tied to the account, as JSON. */
   exportMyData() {
