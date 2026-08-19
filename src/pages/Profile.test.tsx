@@ -1,0 +1,90 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import Profile from './Profile';
+
+const authState = {
+  user: { id: 'u1', email: 'c@example.com', role: 'cyclist', email_verified: true, mfa_enabled: false },
+  profile: { id: 'u1', email: 'c@example.com', full_name: 'Jean Test', phone: '' },
+  userRole: 'cyclist',
+  loading: false,
+  signOut: vi.fn(),
+};
+
+const mfaEnable = vi.fn();
+
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => authState }));
+vi.mock('@/hooks/usePushNotifications', () => ({
+  usePushNotifications: () => ({ status: 'unsupported', busy: false, enable: vi.fn(), disable: vi.fn() }),
+}));
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+  return {
+    ...actual,
+    tokenStore: { set: vi.fn(), access: null },
+    api: {
+      getNotificationPrefs: async () => ({ reservation_reminder: true, new_reservation: true, payment_receipt: true }),
+      updateNotificationPrefs: vi.fn(),
+      getProfile: async () => authState.profile,
+      updateMyProfile: vi.fn(),
+      mfaSetup: async () => ({ secret: 'SECRET123', otpauth_url: 'otpauth://totp/test' }),
+      mfaEnable: (...args: unknown[]) => mfaEnable(...args),
+      mfaDisable: vi.fn(),
+      exportMyData: vi.fn(),
+      deleteMyAccount: vi.fn(),
+      resendVerification: vi.fn(),
+    },
+  };
+});
+vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,AAA' } }));
+
+const renderProfile = () =>
+  render(
+    <MemoryRouter>
+      <Profile />
+    </MemoryRouter>,
+  );
+
+describe('Profile', () => {
+  it('shows the role in French rather than the API value', async () => {
+    renderProfile();
+    expect(await screen.findByText('Cycliste')).toBeInTheDocument();
+    expect(screen.queryByText('cyclist')).not.toBeInTheDocument();
+  });
+
+  it('hides the owner-only notification preference from a cyclist', async () => {
+    renderProfile();
+    expect(await screen.findByText('Reçu de paiement')).toBeInTheDocument();
+    expect(screen.getByText('Rappel de réservation')).toBeInTheDocument();
+    // Cette notification n'est envoyée qu'au propriétaire de la conciergerie.
+    expect(screen.queryByText('Nouvelle réservation')).not.toBeInTheDocument();
+  });
+
+  it('displays the 2FA recovery codes after activation instead of hiding them', async () => {
+    mfaEnable.mockResolvedValue({ recovery_codes: ['AAAA-1111', 'BBBB-2222'] });
+    const user = userEvent.setup();
+    renderProfile();
+
+    await user.click(await screen.findByRole('button', { name: 'Activer la 2FA' }));
+    await user.type(await screen.findByPlaceholderText('Code à 6 chiffres'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Activer' }));
+
+    // Les codes ne sont renvoyés qu'une fois par l'API : ils doivent être visibles.
+    expect(await screen.findByText('AAAA-1111')).toBeInTheDocument();
+    expect(screen.getByText('BBBB-2222')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Télécharger' })).toBeInTheDocument();
+
+    // On ne bascule sur « 2FA activée » qu'après confirmation explicite.
+    await user.click(screen.getByRole('button', { name: "J'ai noté mes codes" }));
+    expect(await screen.findByText('Activée')).toBeInTheDocument();
+    expect(screen.queryByText('AAAA-1111')).not.toBeInTheDocument();
+  });
+
+  it('labels every field of the information card', async () => {
+    renderProfile();
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nom complet')).toBeInTheDocument();
+    expect(screen.getByLabelText('Téléphone')).toBeInTheDocument();
+  });
+});

@@ -7,17 +7,36 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { api, ApiError, tokenStore, type NotificationPrefs } from "@/lib/api";
 import PushNotificationsCard from "@/components/PushNotificationsCard";
 import { passwordSchema, PASSWORD_HINT } from "@/lib/password";
 import { useAuth } from "@/hooks/useAuth";
+import { roleLabel, receivesOwnerNotifications } from "@/lib/roles";
 import { useToast } from "@/hooks/use-toast";
 import QRCode from "qrcode";
 
-const NOTIF_LABELS: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
+// `ownerOnly` : le serveur n'envoie cette notification qu'au propriétaire de la
+// conciergerie réservée — l'interrupteur n'aurait aucun effet pour un cycliste.
+const NOTIF_LABELS: { key: keyof NotificationPrefs; label: string; hint: string; ownerOnly?: boolean }[] = [
   { key: "payment_receipt", label: "Reçu de paiement", hint: "Confirmation et reçu PDF après un paiement." },
   { key: "reservation_reminder", label: "Rappel de réservation", hint: "Rappel avant le début d'une réservation." },
-  { key: "new_reservation", label: "Nouvelle réservation (propriétaire)", hint: "Alerte à chaque réservation de vos conciergeries." },
+  {
+    key: "new_reservation",
+    label: "Nouvelle réservation",
+    hint: "Alerte à chaque réservation de vos conciergeries.",
+    ownerOnly: true,
+  },
 ];
 
 export default function Profile() {
@@ -30,11 +49,12 @@ export default function Profile() {
     if (!authLoading && !user) navigate('/auth');
   }, [user, authLoading, navigate]);
 
-  const [gdprBusy, setGdprBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
 
   const downloadMyData = async () => {
-    setGdprBusy(true);
+    setExporting(true);
     try {
       const data = await api.exportMyData();
       const url = URL.createObjectURL(
@@ -43,7 +63,11 @@ export default function Profile() {
       const link = document.createElement("a");
       link.href = url;
       link.download = "mes-donnees-bikeconciergerie.json";
+      // Le lien doit être dans le document et l'URL révoquée après le clic :
+      // certains navigateurs ignorent un lien détaché ou une URL déjà libérée.
+      document.body.appendChild(link);
       link.click();
+      link.remove();
       URL.revokeObjectURL(url);
     } catch (error) {
       toast({
@@ -52,15 +76,12 @@ export default function Profile() {
         description: error instanceof ApiError ? error.message : "Une erreur est survenue",
       });
     } finally {
-      setGdprBusy(false);
+      setExporting(false);
     }
   };
 
   const deleteMyAccount = async () => {
-    if (!window.confirm("Supprimer définitivement votre compte ? Cette action est irréversible.")) {
-      return;
-    }
-    setGdprBusy(true);
+    setDeleting(true);
     try {
       await api.deleteMyAccount(deletePassword);
       toast({ title: "Compte supprimé", description: "Vos données personnelles ont été effacées." });
@@ -72,7 +93,7 @@ export default function Profile() {
         description: error instanceof ApiError ? error.message : "Une erreur est survenue",
       });
     } finally {
-      setGdprBusy(false);
+      setDeleting(false);
       setDeletePassword("");
     }
   };
@@ -121,9 +142,12 @@ export default function Profile() {
     setMfaBusy(true);
     try {
       const { recovery_codes } = await api.mfaEnable(mfaCode.trim());
+      // `mfaEnabled` n'est pas positionné ici : le rendu le teste avant
+      // `recoveryCodes`, et l'activer masquerait les codes de secours, que
+      // l'API ne redonne jamais. Il l'est une fois l'utilisateur ayant
+      // confirmé les avoir notés (« J'ai noté mes codes »).
       setRecoveryCodes(recovery_codes);
       setMfaSetup(null);
-      setMfaEnabled(true);
       setMfaCode("");
       toast({ title: "2FA activée", description: "Conservez vos codes de secours en lieu sûr." });
     } catch (error) {
@@ -131,6 +155,46 @@ export default function Profile() {
     } finally {
       setMfaBusy(false);
     }
+  };
+
+  const copyRecoveryCodes = async () => {
+    if (!recoveryCodes) return;
+    try {
+      await navigator.clipboard.writeText(recoveryCodes.join("\n"));
+      toast({ title: "Codes copiés" });
+    } catch {
+      toast({
+        variant: "destructive",
+        title: "Copie impossible",
+        description: "Copiez les codes manuellement ou téléchargez-les.",
+      });
+    }
+  };
+
+  const downloadRecoveryCodes = () => {
+    if (!recoveryCodes) return;
+    const content = [
+      "Codes de secours BikeConciergerie",
+      `Compte : ${user?.email ?? ""}`,
+      "",
+      "Chaque code n'est utilisable qu'une fois, en remplacement du code de l'application.",
+      "",
+      ...recoveryCodes,
+      "",
+    ].join("\n");
+    const url = URL.createObjectURL(new Blob([content], { type: "text/plain" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "codes-secours-bikeconciergerie.txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const acknowledgeRecoveryCodes = () => {
+    setRecoveryCodes(null);
+    setMfaEnabled(true);
   };
 
   const disableMfa = async () => {
@@ -185,9 +249,19 @@ export default function Profile() {
 
   const save = async () => {
     if (!user) return;
+    // Le serveur exige 2 caractères minimum et renvoie le message zod brut,
+    // en anglais : on valide ici pour afficher une erreur compréhensible.
+    if (fullName.trim().length < 2) {
+      toast({
+        variant: "destructive",
+        title: "Nom invalide",
+        description: "Votre nom complet doit contenir au moins 2 caractères.",
+      });
+      return;
+    }
     setSaving(true);
     try {
-      await api.updateMyProfile({ full_name: fullName, phone });
+      await api.updateMyProfile({ full_name: fullName.trim(), phone });
       toast({ title: "Profil mis à jour" });
     } catch (error) {
       const message = error instanceof ApiError ? error.message : "Une erreur est survenue";
@@ -249,8 +323,11 @@ export default function Profile() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div>
-              <Label>Email</Label>
-              <Input value={user?.email || ""} disabled />
+              <Label htmlFor="profile-email">Email</Label>
+              <Input id="profile-email" value={user?.email || ""} disabled />
+              <p className="text-xs text-muted-foreground mt-1">
+                L'adresse email ne peut pas être modifiée ici : contactez le support.
+              </p>
               <div className="mt-2">
                 {user?.email_verified ? (
                   <Badge variant="outline" className="bg-bike-green/10 text-bike-green border-bike-green/20">
@@ -269,20 +346,26 @@ export default function Profile() {
               </div>
             </div>
             <div>
-              <Label>Rôle</Label>
-              <div className="mt-1"><Badge>{userRole}</Badge></div>
+              <Label id="profile-role-label">Rôle</Label>
+              <div className="mt-1" aria-labelledby="profile-role-label">
+                <Badge>{roleLabel(userRole)}</Badge>
+              </div>
             </div>
             <div>
-              <Label>Nom complet</Label>
-              <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
+              <Label htmlFor="profile-name">Nom complet</Label>
+              <Input id="profile-name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
             </div>
             <div>
-              <Label>Téléphone</Label>
-              <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+33 6 12 34 56 78" />
+              <Label htmlFor="profile-phone">Téléphone</Label>
+              <Input
+                id="profile-phone"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+33 6 12 34 56 78"
+              />
             </div>
-            <div className="flex gap-2">
+            <div>
               <Button onClick={save} disabled={saving}>{saving ? "Sauvegarde…" : "Enregistrer"}</Button>
-              <Button variant="outline" onClick={signOut}>Se déconnecter</Button>
             </div>
           </CardContent>
         </Card>
@@ -343,7 +426,9 @@ export default function Profile() {
             {!notifPrefs ? (
               <p className="text-sm text-muted-foreground">Chargement…</p>
             ) : (
-              NOTIF_LABELS.map(({ key, label, hint }) => (
+              NOTIF_LABELS.filter(
+                ({ ownerOnly }) => !ownerOnly || receivesOwnerNotifications(userRole),
+              ).map(({ key, label, hint }) => (
                 <div key={key} className="flex items-start justify-between gap-4">
                   <div>
                     <Label htmlFor={`notif-${key}`} className="font-medium">
@@ -372,7 +457,33 @@ export default function Profile() {
             <CardTitle>Double authentification (2FA)</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {mfaEnabled ? (
+            {/* Ordre significatif : les codes de secours priment sur l'état
+                « activée ». L'API ne les renvoie qu'une fois, à l'activation. */}
+            {recoveryCodes ? (
+              <div className="space-y-3">
+                <p className="text-sm font-medium text-bike-green">
+                  2FA activée. Conservez vos codes de secours :
+                </p>
+                <div className="grid grid-cols-2 gap-2 font-mono text-sm bg-secondary/50 rounded-lg p-3">
+                  {recoveryCodes.map((c) => (
+                    <span key={c}>{c}</span>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Chaque code n'est utilisable qu'une fois, en remplacement du code de
+                  l'application. Ils ne seront plus affichés ensuite.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={copyRecoveryCodes}>
+                    Copier
+                  </Button>
+                  <Button variant="outline" onClick={downloadRecoveryCodes}>
+                    Télécharger
+                  </Button>
+                  <Button onClick={acknowledgeRecoveryCodes}>J'ai noté mes codes</Button>
+                </div>
+              </div>
+            ) : mfaEnabled ? (
               <>
                 <div className="flex items-center gap-2">
                   <Badge variant="outline" className="bg-bike-green/10 text-bike-green border-bike-green/20">
@@ -392,27 +503,29 @@ export default function Profile() {
                       value={disableCode}
                       onChange={(e) => setDisableCode(e.target.value)}
                     />
-                    <Button variant="destructive" onClick={disableMfa} disabled={mfaBusy || !disableCode.trim()}>
-                      Désactiver
-                    </Button>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="destructive" disabled={mfaBusy || !disableCode.trim()}>
+                          Désactiver
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Désactiver la double authentification ?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Votre compte ne sera plus protégé que par votre mot de passe, et vos
+                            codes de secours actuels seront invalidés.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Conserver la 2FA</AlertDialogCancel>
+                          <AlertDialogAction onClick={disableMfa}>Désactiver</AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </div>
                 </div>
               </>
-            ) : recoveryCodes ? (
-              <div className="space-y-3">
-                <p className="text-sm font-medium text-bike-green">2FA activée. Conservez vos codes de secours :</p>
-                <div className="grid grid-cols-2 gap-2 font-mono text-sm bg-secondary/50 rounded-lg p-3">
-                  {recoveryCodes.map((c) => (
-                    <span key={c}>{c}</span>
-                  ))}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Chaque code n'est utilisable qu'une fois, en remplacement du code de l'application.
-                </p>
-                <Button variant="outline" onClick={() => setRecoveryCodes(null)}>
-                  J'ai noté mes codes
-                </Button>
-              </div>
             ) : mfaSetup ? (
               <div className="space-y-3">
                 <p className="text-sm">
@@ -461,8 +574,8 @@ export default function Profile() {
                 Téléchargez l'ensemble des données que nous conservons sur vous (compte,
                 réservations, avis, litiges, facturation) au format JSON.
               </p>
-              <Button variant="outline" onClick={downloadMyData} disabled={gdprBusy}>
-                {gdprBusy ? "Préparation…" : "Télécharger mes données"}
+              <Button variant="outline" onClick={downloadMyData} disabled={exporting}>
+                {exporting ? "Préparation…" : "Télécharger mes données"}
               </Button>
             </div>
 
@@ -480,13 +593,29 @@ export default function Profile() {
                 value={deletePassword}
                 onChange={(e) => setDeletePassword(e.target.value)}
               />
-              <Button
-                variant="destructive"
-                disabled={gdprBusy || deletePassword.length === 0}
-                onClick={deleteMyAccount}
-              >
-                Supprimer définitivement mon compte
-              </Button>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="destructive" disabled={deleting || deletePassword.length === 0}>
+                    {deleting ? "Suppression…" : "Supprimer définitivement mon compte"}
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Supprimer définitivement votre compte ?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Cette action est irréversible. Vos informations personnelles sont
+                      effacées ; les pièces comptables obligatoires sont conservées sous
+                      forme anonymisée.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Conserver mon compte</AlertDialogCancel>
+                    <AlertDialogAction onClick={deleteMyAccount}>
+                      Supprimer mon compte
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             </div>
           </CardContent>
         </Card>

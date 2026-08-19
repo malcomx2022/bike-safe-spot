@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { BellRing } from 'lucide-react';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
+import { useAuth } from '@/hooks/useAuth';
+import { receivesOwnerNotifications } from '@/lib/roles';
 import { useToast } from '@/hooks/use-toast';
 import { api, type NotificationPrefs } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,9 +11,16 @@ import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 
 // Per-type push toggles, shown once push is enabled on the device.
-const PUSH_TYPES: { key: keyof NotificationPrefs; label: string; hint: string }[] = [
+// `ownerOnly` : notification envoyée au seul propriétaire de la conciergerie,
+// donc sans effet — et sans raison d'être affichée — pour un cycliste.
+const PUSH_TYPES: { key: keyof NotificationPrefs; label: string; hint: string; ownerOnly?: boolean }[] = [
   { key: 'reservation_reminder', label: 'Rappels de réservation', hint: 'Avant le début de vos réservations.' },
-  { key: 'new_reservation', label: 'Nouvelles réservations', hint: 'Quand un client réserve votre conciergerie (propriétaire).' },
+  {
+    key: 'new_reservation',
+    label: 'Nouvelles réservations',
+    hint: 'Quand un client réserve votre conciergerie.',
+    ownerOnly: true,
+  },
   { key: 'payment_receipt', label: 'Confirmations de paiement', hint: 'Après un paiement validé.' },
 ];
 
@@ -22,6 +31,7 @@ const PUSH_TYPES: { key: keyof NotificationPrefs; label: string; hint: string }[
  */
 export default function PushNotificationsCard() {
   const { status, busy, enable, disable } = usePushNotifications();
+  const { userRole } = useAuth();
   const { toast } = useToast();
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
 
@@ -95,7 +105,9 @@ export default function PushNotificationsCard() {
             {!prefs ? (
               <p className="text-sm text-muted-foreground">Chargement…</p>
             ) : (
-              PUSH_TYPES.map(({ key, label, hint }) => (
+              PUSH_TYPES.filter(
+                ({ ownerOnly }) => !ownerOnly || receivesOwnerNotifications(userRole),
+              ).map(({ key, label, hint }) => (
                 <div key={key} className="flex items-start justify-between gap-4">
                   <div>
                     <Label htmlFor={`push-${key}`} className="font-medium">
