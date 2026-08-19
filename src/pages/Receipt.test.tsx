@@ -1,0 +1,77 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { ReservationDTO } from '@/lib/apiTypes';
+import { ApiError } from '@/lib/api';
+import Receipt from './Receipt';
+
+const getReservation = vi.fn();
+
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'u1', email: 'c@example.com', role: 'cyclist' }, loading: false, userRole: 'cyclist', signOut: vi.fn() }),
+}));
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+  return { ...actual, api: { getReservation: (...args: unknown[]) => getReservation(...args), downloadReceipt: vi.fn() } };
+});
+
+const reservation = (over: Partial<ReservationDTO> = {}): ReservationDTO =>
+  ({
+    id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+    cyclist_id: 'u1',
+    concierge_id: 'c1',
+    start_date: '2031-01-01T10:00:00.000Z',
+    end_date: '2031-01-01T12:00:00.000Z',
+    total_amount: 4,
+    status: 'confirmed',
+    payment_status: 'paid',
+    payment_intent_id: null,
+    special_requests: null,
+    created_at: '2030-12-01T09:00:00.000Z',
+    updated_at: '2030-12-01T09:00:00.000Z',
+    concierge_services: { id: 'c1', name: 'Conciergerie du Parc', address: '12 rue des Lilas', city: 'Lyon' },
+    ...over,
+  }) as ReservationDTO;
+
+const renderReceipt = () =>
+  render(
+    <MemoryRouter initialEntries={['/receipt/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee']}>
+      <Routes>
+        <Route path="/receipt/:id" element={<Receipt />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+describe('Receipt', () => {
+  // Pas de mockReset ici : chaque test pose sa propre implémentation, et un
+  // reset entre deux tests fait remonter le rejet du test d'erreur comme
+  // échec non géré (vitest 4).
+  it('shows the paid total without any platform commission breakdown', async () => {
+    getReservation.mockResolvedValue(reservation());
+    renderReceipt();
+
+    expect(await screen.findByText('Total payé')).toBeInTheDocument();
+    // La commission réelle n'est pas lisible par un cycliste : elle ne doit pas
+    // être recalculée ni affichée sur son reçu.
+    expect(screen.queryByText(/Commission/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Revers[ée]/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/15\s*%/)).not.toBeInTheDocument();
+  });
+
+  it('refuses to present a receipt for an unpaid reservation', async () => {
+    getReservation.mockResolvedValue(reservation({ payment_status: 'pending', status: 'pending' }));
+    renderReceipt();
+
+    expect(await screen.findByText('Réservation à régler')).toBeInTheDocument();
+    expect(screen.queryByText('Total payé')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Payer ma réservation/ })).toBeInTheDocument();
+  });
+
+  it('surfaces the API error instead of hanging on "Chargement…"', async () => {
+    getReservation.mockImplementation(() => Promise.reject(new ApiError(403, 'Accès refusé')));
+    renderReceipt();
+
+    expect(await screen.findByText('Reçu indisponible')).toBeInTheDocument();
+    expect(screen.getByText('Accès refusé')).toBeInTheDocument();
+  });
+});
