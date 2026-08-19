@@ -336,6 +336,12 @@ export const api = {
   conciergeCalendarUrl(conciergeId: string) {
     return request<{ url: string }>(`/concierges/${conciergeId}/calendar-url`);
   },
+  /** Fait tourner le secret du flux : l'ancien lien partagé cesse de fonctionner. */
+  regenerateConciergeCalendarUrl(conciergeId: string) {
+    return request<{ url: string }>(`/concierges/${conciergeId}/calendar-url/regenerate`, {
+      method: 'POST',
+    });
+  },
   listBlocks(conciergeId: string) {
     return request<BlockDTO[]>(`/concierges/${conciergeId}/blocks`);
   },
@@ -386,10 +392,16 @@ export const api = {
   },
 
   // ---- Reservations ----
-  listReservations(params?: { scope?: 'mine' | 'owner' | 'admin'; status?: string }) {
+  listReservations(params?: {
+    scope?: 'mine' | 'owner' | 'admin';
+    status?: string;
+    /** Restreint au sein du scope ; ne l'élargit jamais. */
+    conciergeId?: string;
+  }) {
     const q = new URLSearchParams();
     if (params?.scope) q.set('scope', params.scope);
     if (params?.status) q.set('status', params.status);
+    if (params?.conciergeId) q.set('concierge_id', params.conciergeId);
     const qs = q.toString();
     return request<ReservationDTO[]>(`/reservations${qs ? `?${qs}` : ''}`);
   },

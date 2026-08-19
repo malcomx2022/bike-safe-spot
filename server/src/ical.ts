@@ -1,19 +1,22 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { env } from './env.js';
 
 /**
  * Calendar clients (Google, Apple, Outlook) subscribe to a plain URL and cannot
  * send an Authorization header, so the feed is authenticated by a token derived
- * from the server secret and the concierge id. Rotating `JWT_ACCESS_SECRET` invalidates
- * every feed at once — the only revocation mechanism, which is enough for a feed
- * that exposes busy slots and nothing else.
+ * from the concierge's own `calendarSecret`. Regenerating that secret revokes the
+ * shared link immediately, for that concierge alone — deriving the token from the
+ * JWT secret instead would have made revocation mean signing every user out.
  */
-export function calendarToken(conciergeId: string): string {
-  return createHmac('sha256', env.jwtAccessSecret).update(`ical:${conciergeId}`).digest('hex');
+export function calendarToken(conciergeId: string, calendarSecret: string): string {
+  return createHmac('sha256', calendarSecret).update(`ical:${conciergeId}`).digest('hex');
 }
 
-export function verifyCalendarToken(conciergeId: string, presented: string): boolean {
-  const expected = Buffer.from(calendarToken(conciergeId));
+export function verifyCalendarToken(
+  conciergeId: string,
+  calendarSecret: string,
+  presented: string,
+): boolean {
+  const expected = Buffer.from(calendarToken(conciergeId, calendarSecret));
   const given = Buffer.from(presented ?? '');
   return expected.length === given.length && timingSafeEqual(expected, given);
 }

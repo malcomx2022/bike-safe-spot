@@ -11,7 +11,9 @@ import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import type { BlockDTO, ConciergeDTO, ReservationDTO } from "@/lib/apiTypes";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, RefreshCw } from "lucide-react";
+import { formatMoney } from "@/lib/money";
+import { reservationStatusLabel } from "@/lib/reservationStatus";
 
 /** An entry shown on the agenda: either a booking or a capacity block. */
 interface AgendaItem {
@@ -21,6 +23,8 @@ interface AgendaItem {
   end: Date;
   label: string;
   detail: string;
+  /** Une réservation terminée reste consultable, mais n'occupe plus le créneau. */
+  past: boolean;
 }
 
 const sameDay = (a: Date, b: Date) =>
@@ -48,37 +52,52 @@ export default function OwnerAgenda() {
   const [icalUrl, setIcalUrl] = useState("");
   const [day, setDay] = useState<Date>(new Date());
   const [loading, setLoading] = useState(true);
+  const [conciergesError, setConciergesError] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
 
+  // Dépendre de l'identifiant, pas de l'objet `user` : une nouvelle référence à
+  // chaque rendu relancerait le chargement en boucle.
+  const userId = user?.id;
   useEffect(() => {
-    if (!user || (userRole !== "owner" && userRole !== "admin")) return;
+    if (!userId || (userRole !== "owner" && userRole !== "admin")) return;
     api
       .listMyConcierges()
       .then((list) => {
         setConcierges(list);
         setSelectedId((current) => current || list[0]?.id || "");
       })
-      .catch(() => setConcierges([]))
+      .catch(() => {
+        // Sans cette distinction, un appel en échec s'affichait comme un compte
+        // sans conciergerie.
+        setConcierges([]);
+        setConciergesError(true);
+      })
       .finally(() => setLoading(false));
-  }, [user, userRole]);
+  }, [userId, userRole]);
 
   useEffect(() => {
     if (!selectedId) return;
     setLoading(true);
     Promise.all([
-      api.listReservations({ scope: "owner" }),
+      api.listReservations({ scope: "owner", conciergeId: selectedId }),
       api.listBlocks(selectedId),
       api.conciergeCalendarUrl(selectedId),
     ])
       .then(([reservations, blocks, calendar]) => {
         const bookings: AgendaItem[] = (reservations as ReservationDTO[])
-          .filter((r) => r.concierge_id === selectedId && r.status !== "cancelled")
+          .filter((r) => r.status !== "cancelled")
           .map((r) => ({
             id: r.id,
             kind: "reservation" as const,
             start: new Date(r.start_date),
             end: new Date(r.end_date),
             label: r.profiles?.full_name || "Réservation",
-            detail: `${r.status} · ${r.total_amount} €`,
+            detail: `${reservationStatusLabel(r.status)} · ${formatMoney(r.total_amount)}`,
+            // `completed` n'occupe plus la capacité (cf. availability.ts) et ne
+            // figure donc pas dans le flux iCal : l'afficher comme un créneau
+            // pris ferait diverger l'agenda de l'application et celui auquel le
+            // propriétaire s'abonne.
+            past: r.status === "completed",
           }));
         const blocked: AgendaItem[] = (blocks as BlockDTO[]).map((b) => ({
           id: b.id,
@@ -87,6 +106,7 @@ export default function OwnerAgenda() {
           end: new Date(b.end_date),
           label: b.reason || "Blocage",
           detail: `${b.spots} place(s) bloquée(s)`,
+          past: false,
         }));
         setItems([...bookings, ...blocked].sort((a, b) => a.start.getTime() - b.start.getTime()));
         setIcalUrl(calendar.url);
@@ -104,6 +124,7 @@ export default function OwnerAgenda() {
   const busyDays = useMemo(() => {
     const days: Date[] = [];
     for (const item of items) {
+      if (item.past) continue;
       const cursor = new Date(item.start.getFullYear(), item.start.getMonth(), item.start.getDate());
       while (cursor < item.end) {
         if (!days.some((d) => sameDay(d, cursor))) days.push(new Date(cursor));
@@ -112,6 +133,27 @@ export default function OwnerAgenda() {
     }
     return days;
   }, [items]);
+
+  const regenerateIcalUrl = async () => {
+    if (!selectedId) return;
+    setRegenerating(true);
+    try {
+      const { url } = await api.regenerateConciergeCalendarUrl(selectedId);
+      setIcalUrl(url);
+      toast({
+        title: "Lien régénéré",
+        description: "L'ancien lien ne fonctionne plus. Réabonnez vos agendas au nouveau.",
+      });
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Régénération impossible",
+        description: error instanceof ApiError ? error.message : "Une erreur est survenue",
+      });
+    } finally {
+      setRegenerating(false);
+    }
+  };
 
   const dayItems = useMemo(() => items.filter((item) => covers(item, day)), [items, day]);
   const upcoming = useMemo(
@@ -130,7 +172,7 @@ export default function OwnerAgenda() {
 
   return (
     <div className="min-h-screen bg-background">
-      <Navigation userType="owner" />
+      <Navigation userType={userRole === "admin" ? "admin" : "owner"} />
       <div className="max-w-6xl mx-auto p-6 space-y-6">
         <div className="flex items-center gap-3">
           <CalendarDays className="w-7 h-7" />
@@ -139,7 +181,11 @@ export default function OwnerAgenda() {
 
         {concierges.length === 0 ? (
           <p className="text-muted-foreground">
-            {loading ? "Chargement…" : "Vous n'avez pas encore de conciergerie."}
+            {loading
+              ? "Chargement…"
+              : conciergesError
+                ? "Impossible de charger vos conciergeries."
+                : "Vous n'avez pas encore de conciergerie."}
           </p>
         ) : (
           <>
@@ -170,7 +216,9 @@ export default function OwnerAgenda() {
                     modifiersClassNames={{ busy: "bg-primary/15 font-semibold rounded-md" }}
                   />
                   <p className="mt-3 text-xs text-muted-foreground">
-                    Les jours grisés comportent au moins une réservation ou un blocage.
+                    Les jours grisés comportent au moins un créneau occupé. Les réservations
+                    terminées restent consultables dans le détail du jour, mais n'occupent plus
+                    le créneau — comme dans le flux exporté ci-dessous.
                   </p>
                 </CardContent>
               </Card>
@@ -190,7 +238,7 @@ export default function OwnerAgenda() {
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium">{item.label}</span>
                           <Badge variant={item.kind === "block" ? "secondary" : "outline"}>
-                            {item.kind === "block" ? "Blocage" : "Réservation"}
+                            {item.kind === "block" ? "Blocage" : item.past ? "Terminée" : "Réservation"}
                           </Badge>
                         </div>
                         <p className="text-sm text-muted-foreground">{timeRange(item)}</p>
@@ -231,7 +279,12 @@ export default function OwnerAgenda() {
                   comme un lien privé.
                 </p>
                 <div className="flex gap-2">
-                  <Input readOnly value={icalUrl} onFocus={(e) => e.currentTarget.select()} />
+                  <Input
+                    readOnly
+                    value={icalUrl}
+                    aria-label="Lien d'abonnement à l'agenda"
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
                   <Button
                     variant="outline"
                     onClick={() => {
@@ -241,6 +294,17 @@ export default function OwnerAgenda() {
                   >
                     Copier
                   </Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button variant="ghost" size="sm" onClick={regenerateIcalUrl} disabled={regenerating}>
+                    <RefreshCw className="w-4 h-4 mr-2" />
+                    {regenerating ? "Régénération…" : "Régénérer le lien"}
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    La régénération invalide immédiatement le lien précédent, pour cette
+                    conciergerie uniquement. Les agendas déjà abonnés cesseront de se mettre à
+                    jour.
+                  </p>
                 </div>
               </CardContent>
             </Card>
