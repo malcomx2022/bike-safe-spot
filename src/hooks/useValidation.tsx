@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { z } from 'zod';
@@ -17,7 +16,6 @@ export interface ValidationCode {
 const pinSchema = z.string().length(4).regex(/^\d{4}$/, { message: 'Le code PIN doit contenir 4 chiffres' });
 
 export function useValidation() {
-  const [loading] = useState(false);
   const { toast } = useToast();
 
   const validateByPin = async (pinCode: string) => {
@@ -96,12 +94,9 @@ export function useValidation() {
   };
 
   return {
-    validationCodes: [] as ValidationCode[],
-    loading,
     validateByPin,
     validateByQR,
     getValidationByReservation,
     checkOut,
-    refetch: async () => {},
   };
 }

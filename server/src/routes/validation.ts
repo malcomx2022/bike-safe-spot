@@ -116,6 +116,19 @@ router.post(
     if (reservation.concierge.ownerId !== req.user!.id && req.user!.role !== 'admin') {
       throw new ApiError(403, 'Accès refusé');
     }
+    // Un check-out ne concerne qu'un vélo effectivement déposé : `in_progress`
+    // n'est atteint que par un check-in, lui-même réservé aux réservations
+    // payées. Sans ce contrôle, un check-out pouvait clôturer une réservation
+    // impayée, ressusciter une annulation, ou être rejoué — chaque appel
+    // ajoutant une nouvelle fois le surcoût au montant total.
+    if (reservation.status !== 'in_progress') {
+      throw new ApiError(
+        409,
+        reservation.status === 'completed'
+          ? 'Cette réservation a déjà fait l\'objet d\'un check-out'
+          : "Cette réservation n'est pas en cours",
+      );
+    }
 
     const now = new Date();
     const endDate = new Date(reservation.endDate);
