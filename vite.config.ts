@@ -3,11 +3,23 @@ import react from "@vitejs/plugin-react-swc";
 import { VitePWA } from "vite-plugin-pwa";
 import path from "path";
 
+// Anti-clickjacking. `frame-ancestors` only works as an HTTP header, so it cannot
+// live in the <meta> CSP of index.html; X-Frame-Options covers older browsers.
+// Production is served by nginx — the same headers are in docs/DEPLOIEMENT.md.
+const securityHeaders = {
+  "Content-Security-Policy": "frame-ancestors 'none'",
+  "X-Frame-Options": "DENY",
+};
+
 // https://vitejs.dev/config/
 export default defineConfig(() => ({
   server: {
     host: "::",
     port: 8080,
+    headers: securityHeaders,
+  },
+  preview: {
+    headers: securityHeaders,
   },
   plugins: [
     react(),
