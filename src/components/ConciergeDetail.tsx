@@ -5,11 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Calendar } from '@/components/ui/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { format } from 'date-fns';
-import { fr } from 'date-fns/locale';
 import { CalendarIcon, MapPin, Clock, Euro, Shield, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Concierge } from '@/hooks/useConcierges';
@@ -193,7 +189,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             </div>
             <div className="p-4 rounded-lg bg-secondary/50">
               <div className="flex items-center gap-2 mb-1">
-                <Calendar className="h-4 w-4 text-bike-green" />
+                <CalendarIcon className="h-4 w-4 text-bike-green" />
                 <span className="text-sm font-medium">Tarif journalier</span>
               </div>
               <p className="text-2xl font-bold text-bike-green">{concierge.daily_rate}€/jour</p>
@@ -201,7 +197,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             {concierge.weekly_rate ? (
               <div className="p-4 rounded-lg bg-secondary/50">
                 <div className="flex items-center gap-2 mb-1">
-                  <Calendar className="h-4 w-4 text-bike-blue" />
+                  <CalendarIcon className="h-4 w-4 text-bike-blue" />
                   <span className="text-sm font-medium">Tarif hebdomadaire</span>
                 </div>
                 <p className="text-2xl font-bold text-bike-blue">{concierge.weekly_rate}€/sem.</p>
@@ -210,7 +206,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             {concierge.monthly_rate ? (
               <div className="p-4 rounded-lg bg-secondary/50">
                 <div className="flex items-center gap-2 mb-1">
-                  <Calendar className="h-4 w-4 text-bike-green" />
+                  <CalendarIcon className="h-4 w-4 text-bike-green" />
                   <span className="text-sm font-medium">Tarif mensuel</span>
                 </div>
                 <p className="text-2xl font-bold text-bike-green">{concierge.monthly_rate}€/mois</p>
