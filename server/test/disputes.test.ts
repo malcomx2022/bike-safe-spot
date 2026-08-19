@@ -13,6 +13,37 @@ async function ownerCommission(ownerToken: string, reservationId: string) {
 }
 
 describe('disputes (litiges)', () => {
+  it('serves an owner the disputes filed against their own concierges, and only those', async () => {
+    const { concierge, owner } = await createApprovedConcierge(5);
+    const otherOwnerSetup = await createApprovedConcierge(5);
+    const cyclist = await signup('cyclist');
+    const rid = await bookAndPay(concierge.id, cyclist.token, window(430));
+    await api()
+      .post('/api/disputes')
+      .set(auth(cyclist.token))
+      .send({ reservation_id: rid, reason: 'Vélo rendu sale' });
+
+    const mine = await api().get('/api/disputes').query({ scope: 'owner' }).set(auth(owner.token));
+    expect(mine.status).toBe(200);
+    expect(mine.body).toHaveLength(1);
+    expect(mine.body[0].reservation_id).toBe(rid);
+    // Le plaignant reste anonyme pour le propriétaire.
+    expect(mine.body[0].cyclist_profile).toBeUndefined();
+
+    // Un autre propriétaire ne voit rien de ce litige.
+    const others = await api()
+      .get('/api/disputes')
+      .query({ scope: 'owner' })
+      .set(auth(otherOwnerSetup.owner.token));
+    expect(others.body.find((d: any) => d.reservation_id === rid)).toBeUndefined();
+  });
+
+  it('denies the owner scope to a cyclist', async () => {
+    const cyclist = await signup('cyclist');
+    const res = await api().get('/api/disputes').query({ scope: 'owner' }).set(auth(cyclist.token));
+    expect(res.status).toBe(403);
+  });
+
   it('lets a cyclist open a dispute on their paid reservation', async () => {
     const { concierge } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  isSettledPayment,
   RESERVATION_STATUS_LABELS,
   PAYMENT_STATUS_LABELS,
   reservationGroup,
@@ -11,7 +12,7 @@ import {
 // payments.ts et validation.ts). Un statut manquant s'afficherait tel quel,
 // en anglais, dans l'interface.
 const SERVER_RESERVATION_STATUSES = ['pending', 'confirmed', 'in_progress', 'completed', 'cancelled'];
-const SERVER_PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunded'];
+const SERVER_PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunded', 'partially_refunded'];
 
 describe('reservationStatus', () => {
   it('covers every reservation status the server can write', () => {
@@ -31,6 +32,13 @@ describe('reservationStatus', () => {
   it('falls back to the raw value for an unknown status rather than crashing', () => {
     expect(reservationStatusLabel('something_new')).toBe('something_new');
     expect(paymentStatusLabel('something_new')).toBe('something_new');
+  });
+
+  it('treats a partially refunded payment as settled, so it stays in the history', () => {
+    expect(isSettledPayment('paid')).toBe(true);
+    expect(isSettledPayment('refunded')).toBe(true);
+    expect(isSettledPayment('partially_refunded')).toBe(true);
+    expect(isSettledPayment('pending')).toBe(false);
   });
 
   it('routes each status to the right tab', () => {

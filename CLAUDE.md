@@ -32,7 +32,8 @@ Il y a donc deux applications dans ce dépôt :
 npm install
 npm run dev        # http://localhost:8080
 npm run build      # build de prod (tsc implicite via vite)
-npx tsc --noEmit   # typecheck
+npm run typecheck  # typecheck (le tsconfig racine est une solution :
+                   # `npx tsc --noEmit` n'y vérifierait rien)
 npm run lint       # eslint
 npm test           # tests unitaires Vitest + jsdom/Testing Library (src/**/*.test.ts[x])
 npm run test:e2e   # tests e2e Playwright (nécessite API + preview lancés ; e2e/)

@@ -12,6 +12,7 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { StripePaymentDialog } from "@/components/StripePaymentDialog";
 import { formatMoney } from "@/lib/money";
+import { isSettledPayment, paymentStatusLabel } from "@/lib/reservationStatus";
 import type { ReservationDTO } from '@/lib/apiTypes';
 
 interface StripeSession {
@@ -99,7 +100,7 @@ export default function Payments() {
   };
 
   const pending = items.filter((r) => r.payment_status === "pending" && r.status !== "cancelled");
-  const settled = items.filter((r) => r.payment_status === "paid" || r.payment_status === "refunded");
+  const settled = items.filter((r) => isSettledPayment(r.payment_status));
 
   return (
     <div className="min-h-screen bg-background">
@@ -153,7 +154,7 @@ export default function Payments() {
           ) : (
             <div className="grid gap-4">
               {settled.map((r) => {
-                const refunded = r.payment_status === "refunded";
+                const refunded = r.payment_status !== "paid";
                 return (
                   <Card key={r.id}>
                     <CardContent className="p-5 flex flex-wrap items-center justify-between gap-4">
@@ -167,7 +168,7 @@ export default function Payments() {
                               réellement remboursé n'est pas porté par la réservation,
                               donc on ne l'invente pas ici. */}
                           {refunded ? (
-                            <Badge variant="destructive">Remboursé</Badge>
+                            <Badge variant="destructive">{paymentStatusLabel(r.payment_status)}</Badge>
                           ) : (
                             <Badge className="bg-bike-green">Payé</Badge>
                           )}
