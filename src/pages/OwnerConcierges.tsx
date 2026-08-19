@@ -7,36 +7,48 @@ import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Plus, MapPin, Users, DollarSign, Edit, Eye, Power } from 'lucide-react';
-import { api, assetUrl } from '@/lib/api';
+import { Loader2, Plus, MapPin, Users, Euro, Edit, Eye, Power, RotateCcw } from 'lucide-react';
+import { api, ApiError, assetUrl } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
-
-interface OwnerConcierge {
-  id: string;
-  name: string;
-  address: string;
-  city: string;
-  capacity: number;
-  hourly_rate: number;
-  daily_rate: number;
-  is_active: boolean;
-  images: string[] | null;
-  amenities: string[] | null;
-}
+import { formatMoney } from '@/lib/money';
+import {
+  CONCIERGE_STATE_HINTS,
+  conciergeState,
+  conciergeStateClass,
+  conciergeStateLabel,
+} from '@/lib/conciergeStatus';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import type { ConciergeDTO } from '@/lib/apiTypes';
 
 export default function OwnerConcierges() {
   const { user, userRole, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [concierges, setConcierges] = useState<OwnerConcierge[]>([]);
+  const [concierges, setConcierges] = useState<ConciergeDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  // Un identifiant par carte : sans cela, agir sur une fiche mettrait toutes
+  // les autres en attente.
+  const [busyId, setBusyId] = useState<string | null>(null);
 
+  // Dépendre de l'identifiant, pas de l'objet `user` : une nouvelle référence à
+  // chaque rendu relancerait le chargement en boucle.
+  const userId = user?.id;
   useEffect(() => {
-    if (user && userRole === 'owner') {
+    if (userId && userRole === 'owner') {
       fetchOwnerConcierges();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, userRole]);
+  }, [userId, userRole]);
 
   // Live-update the status badges when an admin approves/rejects one of my concierges.
   useApprovalStream(() => {
@@ -51,7 +63,8 @@ export default function OwnerConcierges() {
       toast({
         variant: "destructive",
         title: "Erreur",
-        description: "Impossible de charger vos conciergeries",
+        description:
+          error instanceof ApiError ? error.message : "Impossible de charger vos conciergeries",
       });
     } finally {
       setLoading(false);
@@ -59,21 +72,44 @@ export default function OwnerConcierges() {
   };
 
   const toggleActiveStatus = async (conciergeId: string, currentStatus: boolean) => {
+    setBusyId(conciergeId);
     try {
       await api.updateConcierge(conciergeId, { is_active: !currentStatus });
-
       toast({
-        title: "Succès",
-        description: `Conciergerie ${!currentStatus ? 'activée' : 'désactivée'}`,
+        title: !currentStatus ? 'Conciergerie activée' : 'Conciergerie désactivée',
+        description: !currentStatus
+          ? 'Elle réapparaît dans les recherches si elle est validée.'
+          : 'Elle est retirée des recherches ; les réservations en cours ne sont pas annulées.',
       });
-
-      fetchOwnerConcierges();
+      await fetchOwnerConcierges();
     } catch (error) {
       toast({
         variant: "destructive",
         title: "Erreur",
-        description: "Impossible de modifier le statut",
+        description: error instanceof ApiError ? error.message : "Impossible de modifier le statut",
       });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const resubmit = async (conciergeId: string) => {
+    setBusyId(conciergeId);
+    try {
+      await api.resubmitConcierge(conciergeId);
+      toast({
+        title: 'Conciergerie soumise à nouveau',
+        description: 'Notre équipe va la réexaminer.',
+      });
+      await fetchOwnerConcierges();
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Erreur",
+        description: error instanceof ApiError ? error.message : "Impossible de soumettre à nouveau",
+      });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -138,8 +174,8 @@ export default function OwnerConcierges() {
                     </div>
                   )}
                   <div className="absolute top-3 right-3">
-                    <Badge variant={concierge.is_active ? "default" : "secondary"}>
-                      {concierge.is_active ? "Active" : "Inactive"}
+                    <Badge variant="outline" className={conciergeStateClass(concierge)}>
+                      {conciergeStateLabel(concierge)}
                     </Badge>
                   </div>
                 </div>
@@ -157,10 +193,33 @@ export default function OwnerConcierges() {
                       <span>{concierge.capacity} places</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <DollarSign className="w-4 h-4 text-muted-foreground" />
-                      <span>{concierge.hourly_rate}€/h</span>
+                      <Euro className="w-4 h-4 text-muted-foreground" />
+                      <span>{formatMoney(concierge.hourly_rate)}/h</span>
                     </div>
                   </div>
+
+                  <p className="text-xs text-muted-foreground">
+                    {CONCIERGE_STATE_HINTS[conciergeState(concierge)]}
+                  </p>
+
+                  {conciergeState(concierge) === 'rejected' && (
+                    <div className="rounded-md border border-destructive/20 bg-destructive/10 p-3 space-y-2">
+                      <p className="text-sm font-medium text-destructive">Motif du refus</p>
+                      <p className="text-xs text-muted-foreground">
+                        {concierge.rejection_reason || 'Aucun motif précisé.'}
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full"
+                        disabled={busyId === concierge.id}
+                        onClick={() => resubmit(concierge.id)}
+                      >
+                        <RotateCcw className="w-3 h-3 mr-1" />
+                        Soumettre à nouveau
+                      </Button>
+                    </div>
+                  )}
 
                   {concierge.amenities && concierge.amenities.length > 0 && (
                     <div className="flex flex-wrap gap-1">
@@ -196,13 +255,46 @@ export default function OwnerConcierges() {
                       <Edit className="w-3 h-3 mr-1" />
                       Modifier
                     </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => toggleActiveStatus(concierge.id, concierge.is_active)}
-                    >
-                      <Power className="w-3 h-3" />
-                    </Button>
+                    {concierge.is_active ? (
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busyId === concierge.id}
+                            aria-label={`Désactiver ${concierge.name}`}
+                          >
+                            <Power className="w-3 h-3" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Désactiver cette conciergerie ?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              Elle disparaîtra des recherches et ne pourra plus être réservée. Les
+                              réservations déjà enregistrées ne sont pas annulées. Vous pourrez la
+                              réactiver à tout moment.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Conserver en ligne</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => toggleActiveStatus(concierge.id, true)}>
+                              Désactiver
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busyId === concierge.id}
+                        aria-label={`Activer ${concierge.name}`}
+                        onClick={() => toggleActiveStatus(concierge.id, false)}
+                      >
+                        <Power className="w-3 h-3" />
+                      </Button>
+                    )}
                   </div>
                 </CardContent>
               </Card>
