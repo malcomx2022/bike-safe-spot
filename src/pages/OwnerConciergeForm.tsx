@@ -7,25 +7,79 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Loader2, Save, X, ImagePlus, Trash2 } from 'lucide-react';
+import { Loader2, Save, X, ImagePlus, Trash2, MapPin, Search } from 'lucide-react';
 import { api, assetUrl, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
+import { useGeocode, geocodingEnabled } from '@/hooks/useGeocode';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { z } from 'zod';
 
-const conciergeSchema = z.object({
-  name: z.string().min(3, "Le nom doit contenir au moins 3 caractères").max(100),
-  address: z.string().min(5, "L'adresse doit contenir au moins 5 caractères").max(200),
-  city: z.string().min(2, "La ville doit contenir au moins 2 caractères").max(100),
-  postal_code: z.string().regex(/^\d{5}$/, "Code postal invalide (5 chiffres)"),
-  description: z.string().max(1000, "Description trop longue (max 1000 caractères)").optional(),
-  capacity: z.number().min(1, "Capacité minimum: 1").max(100, "Capacité maximum: 100"),
-  hourly_rate: z.number().min(0.5, "Tarif minimum: 0.50€").max(50, "Tarif maximum: 50€"),
-  daily_rate: z.number().min(1, "Tarif minimum: 1€").max(200, "Tarif maximum: 200€"),
-  weekly_rate: z.number().min(0).max(2000).optional(),
-  monthly_rate: z.number().min(0).max(10000).optional(),
-  cancellation_cutoff_hours: z.number().int().min(0).max(720),
-  cancellation_fee_rate_pct: z.number().min(0).max(100),
-});
+const conciergeSchema = z
+  .object({
+    name: z.string().min(3, "Le nom doit contenir au moins 3 caractères").max(100),
+    address: z.string().min(5, "L'adresse doit contenir au moins 5 caractères").max(200),
+    city: z.string().min(2, "La ville doit contenir au moins 2 caractères").max(100),
+    postal_code: z.string().regex(/^\d{5}$/, "Code postal invalide (5 chiffres)"),
+    description: z.string().max(1000, "Description trop longue (max 1000 caractères)").optional(),
+    capacity: z.number().min(1, "Capacité minimum: 1").max(100, "Capacité maximum: 100"),
+    hourly_rate: z.number().min(0.5, "Tarif minimum: 0.50€").max(50, "Tarif maximum: 50€"),
+    daily_rate: z.number().min(1, "Tarif minimum: 1€").max(200, "Tarif maximum: 200€"),
+    weekly_rate: z.number().min(0).max(2000, "Tarif hebdomadaire maximum: 2000€").optional(),
+    monthly_rate: z.number().min(0).max(10000, "Tarif mensuel maximum: 10000€").optional(),
+    cancellation_cutoff_hours: z
+      .number()
+      .int()
+      .min(0)
+      .max(720, "Délai maximum: 720 h (30 jours)"),
+    cancellation_fee_rate_pct: z.number().min(0).max(100, "Les frais ne peuvent pas dépasser 100%"),
+    // La position est indispensable : la découverte se fait par la carte et par
+    // le tri sur la distance. Sans elle, la fiche est introuvable.
+    latitude: z
+      .number({ invalid_type_error: 'Localisez votre adresse pour placer la conciergerie' })
+      .min(-90)
+      .max(90),
+    longitude: z
+      .number({ invalid_type_error: 'Localisez votre adresse pour placer la conciergerie' })
+      .min(-180)
+      .max(180),
+  })
+  // Le prix retenu par le serveur dépend du palier atteint : un palier moins
+  // cher que le précédent ferait baisser la facture quand la durée augmente.
+  .superRefine((v, ctx) => {
+    if (v.daily_rate < v.hourly_rate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['daily_rate'],
+        message: 'Le tarif journalier doit être au moins égal au tarif horaire.',
+      });
+    }
+    if (v.weekly_rate && v.weekly_rate > 0 && v.weekly_rate < v.daily_rate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['weekly_rate'],
+        message: 'Le tarif hebdomadaire doit être au moins égal au tarif journalier.',
+      });
+    }
+    if (v.monthly_rate && v.monthly_rate > 0) {
+      const floor = v.weekly_rate && v.weekly_rate > 0 ? v.weekly_rate : v.daily_rate;
+      if (v.monthly_rate < floor) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['monthly_rate'],
+          message: 'Le tarif mensuel doit être au moins égal au tarif de la période plus courte.',
+        });
+      }
+    }
+  });
 
 const AMENITIES_OPTIONS = [
   "Surveillance 24/7",
@@ -62,21 +116,51 @@ export default function OwnerConciergeForm() {
     monthly_rate: 0,
     cancellation_cutoff_hours: 24,
     cancellation_fee_rate_pct: 0,
-    latitude: 48.8566,
-    longitude: 2.3522,
+    // Volontairement vides : les pré-remplir avec Paris plaçait toutes les
+    // conciergeries créées place du Châtelet, quelle que soit leur adresse.
+    latitude: null as number | null,
+    longitude: null as number | null,
   });
   
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
   const [images, setImages] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [dirty, setDirty] = useState(false);
+  const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
+  const [placeQuery, setPlaceQuery] = useState('');
+  const placeResults = useGeocode(placeQuery);
 
+  // Dépendre de l'identifiant, pas de l'objet `user` : une nouvelle référence à
+  // chaque rendu relancerait le chargement en boucle.
+  const userId = user?.id;
   useEffect(() => {
-    if (id && user) {
+    if (id && userId) {
       fetchConcierge();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, user]);
+  }, [id, userId]);
+
+  // Avertissement natif à la fermeture de l'onglet tant qu'une saisie n'est pas
+  // enregistrée (photos envoyées, équipements cochés, tarifs saisis).
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
+  /** Met à jour un champ et marque le formulaire comme modifié. */
+  const update = (patch: Partial<typeof formData>) => {
+    setFormData((prev) => ({ ...prev, ...patch }));
+    setDirty(true);
+  };
+
+  /** Navigation sortante : demande confirmation si une saisie serait perdue. */
+  const leave = (to: string) => {
+    if (dirty) setLeaveTarget(to);
+    else navigate(to);
+  };
 
   const fetchConcierge = async () => {
     try {
@@ -96,19 +180,22 @@ export default function OwnerConciergeForm() {
           monthly_rate: data.monthly_rate ? Number(data.monthly_rate) : 0,
           cancellation_cutoff_hours: data.cancellation_cutoff_hours ?? 24,
           cancellation_fee_rate_pct: Math.round(Number(data.cancellation_fee_rate ?? 0) * 100),
-          latitude: Number(data.latitude),
-          longitude: Number(data.longitude),
+          // `Number(null)` vaut 0 : une fiche sans coordonnées se retrouvait
+          // enregistrée au large du golfe de Guinée.
+          latitude: data.latitude != null ? Number(data.latitude) : null,
+          longitude: data.longitude != null ? Number(data.longitude) : null,
         });
         setSelectedAmenities(data.amenities || []);
         setImages(data.images || []);
       }
     } catch (error) {
+      // Une coupure passagère ne doit pas éjecter le propriétaire de la page.
       toast({
         variant: "destructive",
         title: "Erreur",
-        description: "Impossible de charger la conciergerie",
+        description:
+          error instanceof ApiError ? error.message : "Impossible de charger la conciergerie",
       });
-      navigate('/owner/concierges');
     } finally {
       setLoadingData(false);
     }
@@ -142,8 +229,8 @@ export default function OwnerConciergeForm() {
         cancellation_fee_rate: validatedData.cancellation_fee_rate_pct / 100,
         amenities: selectedAmenities,
         images,
-        latitude: formData.latitude,
-        longitude: formData.longitude,
+        latitude: validatedData.latitude,
+        longitude: validatedData.longitude,
       };
 
       if (id) {
@@ -154,6 +241,7 @@ export default function OwnerConciergeForm() {
         toast({ title: "Succès", description: "Conciergerie créée avec succès" });
       }
 
+      setDirty(false);
       navigate('/owner/concierges');
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -168,7 +256,10 @@ export default function OwnerConciergeForm() {
         toast({
           variant: "destructive",
           title: "Erreur",
-          description: error.message || "Impossible de sauvegarder la conciergerie",
+          description:
+            error instanceof ApiError
+              ? error.message
+              : "Impossible de sauvegarder la conciergerie",
         });
       }
     } finally {
@@ -177,6 +268,7 @@ export default function OwnerConciergeForm() {
   };
 
   const toggleAmenity = (amenity: string) => {
+    setDirty(true);
     setSelectedAmenities(prev =>
       prev.includes(amenity)
         ? prev.filter(a => a !== amenity)
@@ -196,6 +288,7 @@ export default function OwnerConciergeForm() {
     try {
       const urls = await api.uploadImages(files);
       setImages((prev) => [...prev, ...urls]);
+      setDirty(true);
     } catch (error) {
       toast({
         variant: 'destructive',
@@ -209,6 +302,7 @@ export default function OwnerConciergeForm() {
 
   const removeImage = (url: string) => {
     setImages((prev) => prev.filter((u) => u !== url));
+    setDirty(true);
   };
 
   if (authLoading || loadingData) {
@@ -230,7 +324,7 @@ export default function OwnerConciergeForm() {
         <div className="mb-6">
           <Button
             variant="ghost"
-            onClick={() => navigate('/owner/concierges')}
+            onClick={() => leave('/owner/concierges')}
             className="mb-4"
           >
             ← Retour à mes conciergeries
@@ -255,7 +349,7 @@ export default function OwnerConciergeForm() {
                 <Input
                   id="name"
                   value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  onChange={(e) => update({ name: e.target.value })}
                   placeholder="Ex: Conciergerie Centre-Ville"
                 />
                 {errors.name && <p className="text-sm text-destructive">{errors.name}</p>}
@@ -267,7 +361,7 @@ export default function OwnerConciergeForm() {
                   <Input
                     id="address"
                     value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                    onChange={(e) => update({ address: e.target.value })}
                     placeholder="123 Rue de la République"
                   />
                   {errors.address && <p className="text-sm text-destructive">{errors.address}</p>}
@@ -278,7 +372,7 @@ export default function OwnerConciergeForm() {
                   <Input
                     id="city"
                     value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                    onChange={(e) => update({ city: e.target.value })}
                     placeholder="Paris"
                   />
                   {errors.city && <p className="text-sm text-destructive">{errors.city}</p>}
@@ -290,11 +384,86 @@ export default function OwnerConciergeForm() {
                 <Input
                   id="postal_code"
                   value={formData.postal_code}
-                  onChange={(e) => setFormData({ ...formData, postal_code: e.target.value })}
+                  onChange={(e) => update({ postal_code: e.target.value })}
                   placeholder="75001"
                   maxLength={5}
                 />
                 {errors.postal_code && <p className="text-sm text-destructive">{errors.postal_code}</p>}
+              </div>
+
+              <div className="space-y-3 rounded-md border p-4">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-bike-blue" />
+                  <Label className="font-medium">Position sur la carte *</Label>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Les cyclistes trouvent votre conciergerie par la carte et par la distance :
+                  sans position exacte, elle est introuvable.
+                </p>
+
+                {geocodingEnabled() && (
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input
+                      id="place-search"
+                      aria-label="Localiser l'adresse"
+                      className="pl-9"
+                      placeholder="Localiser l'adresse…"
+                      value={placeQuery}
+                      onChange={(e) => setPlaceQuery(e.target.value)}
+                    />
+                    {placeResults.length > 0 && (
+                      <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md">
+                        {placeResults.map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
+                            onClick={() => {
+                              update({ latitude: r.lat, longitude: r.lng });
+                              setPlaceQuery('');
+                            }}
+                          >
+                            <MapPin className="w-4 h-4 text-bike-blue" />
+                            {r.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="latitude">Latitude *</Label>
+                    <Input
+                      id="latitude"
+                      type="number"
+                      step="any"
+                      value={formData.latitude ?? ''}
+                      onChange={(e) =>
+                        update({ latitude: e.target.value === '' ? null : parseFloat(e.target.value) })
+                      }
+                      placeholder="45.7640"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="longitude">Longitude *</Label>
+                    <Input
+                      id="longitude"
+                      type="number"
+                      step="any"
+                      value={formData.longitude ?? ''}
+                      onChange={(e) =>
+                        update({ longitude: e.target.value === '' ? null : parseFloat(e.target.value) })
+                      }
+                      placeholder="4.8357"
+                    />
+                  </div>
+                </div>
+                {(errors.latitude || errors.longitude) && (
+                  <p className="text-sm text-destructive">{errors.latitude || errors.longitude}</p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -302,7 +471,7 @@ export default function OwnerConciergeForm() {
                 <Textarea
                   id="description"
                   value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  onChange={(e) => update({ description: e.target.value })}
                   placeholder="Décrivez votre espace, les services proposés..."
                   rows={4}
                 />
@@ -325,7 +494,7 @@ export default function OwnerConciergeForm() {
                   min="1"
                   max="100"
                   value={formData.capacity}
-                  onChange={(e) => setFormData({ ...formData, capacity: parseInt(e.target.value) || 0 })}
+                  onChange={(e) => update({ capacity: parseInt(e.target.value) || 0 })}
                 />
                 {errors.capacity && <p className="text-sm text-destructive">{errors.capacity}</p>}
               </div>
@@ -340,7 +509,7 @@ export default function OwnerConciergeForm() {
                     min="0.5"
                     max="50"
                     value={formData.hourly_rate}
-                    onChange={(e) => setFormData({ ...formData, hourly_rate: parseFloat(e.target.value) || 0 })}
+                    onChange={(e) => update({ hourly_rate: parseFloat(e.target.value) || 0 })}
                   />
                   {errors.hourly_rate && <p className="text-sm text-destructive">{errors.hourly_rate}</p>}
                 </div>
@@ -354,7 +523,7 @@ export default function OwnerConciergeForm() {
                     min="1"
                     max="200"
                     value={formData.daily_rate}
-                    onChange={(e) => setFormData({ ...formData, daily_rate: parseFloat(e.target.value) || 0 })}
+                    onChange={(e) => update({ daily_rate: parseFloat(e.target.value) || 0 })}
                   />
                   {errors.daily_rate && <p className="text-sm text-destructive">{errors.daily_rate}</p>}
                 </div>
@@ -369,9 +538,12 @@ export default function OwnerConciergeForm() {
                     step="1"
                     min="0"
                     value={formData.weekly_rate}
-                    onChange={(e) => setFormData({ ...formData, weekly_rate: parseFloat(e.target.value) || 0 })}
+                    onChange={(e) => update({ weekly_rate: parseFloat(e.target.value) || 0 })}
                     placeholder="0 = non proposé"
                   />
+                  {errors.weekly_rate && (
+                    <p className="text-sm text-destructive">{errors.weekly_rate}</p>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="monthly_rate">Tarif mensuel (€) — optionnel</Label>
@@ -381,9 +553,12 @@ export default function OwnerConciergeForm() {
                     step="1"
                     min="0"
                     value={formData.monthly_rate}
-                    onChange={(e) => setFormData({ ...formData, monthly_rate: parseFloat(e.target.value) || 0 })}
+                    onChange={(e) => update({ monthly_rate: parseFloat(e.target.value) || 0 })}
                     placeholder="0 = non proposé"
                   />
+                  {errors.monthly_rate && (
+                    <p className="text-sm text-destructive">{errors.monthly_rate}</p>
+                  )}
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
@@ -409,9 +584,12 @@ export default function OwnerConciergeForm() {
                     max="720"
                     value={formData.cancellation_cutoff_hours}
                     onChange={(e) =>
-                      setFormData({ ...formData, cancellation_cutoff_hours: parseInt(e.target.value) || 0 })
+                      update({ cancellation_cutoff_hours: parseInt(e.target.value) || 0 })
                     }
                   />
+                  {errors.cancellation_cutoff_hours && (
+                    <p className="text-sm text-destructive">{errors.cancellation_cutoff_hours}</p>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="cancellation_fee_rate_pct">Frais d'annulation tardive (% du montant)</Label>
@@ -422,9 +600,12 @@ export default function OwnerConciergeForm() {
                     max="100"
                     value={formData.cancellation_fee_rate_pct}
                     onChange={(e) =>
-                      setFormData({ ...formData, cancellation_fee_rate_pct: parseFloat(e.target.value) || 0 })
+                      update({ cancellation_fee_rate_pct: parseFloat(e.target.value) || 0 })
                     }
                   />
+                  {errors.cancellation_fee_rate_pct && (
+                    <p className="text-sm text-destructive">{errors.cancellation_fee_rate_pct}</p>
+                  )}
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
@@ -544,13 +725,38 @@ export default function OwnerConciergeForm() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => navigate('/owner/concierges')}
+              onClick={() => leave('/owner/concierges')}
             >
               <X className="w-4 h-4 mr-2" />
               Annuler
             </Button>
           </div>
         </form>
+
+        <AlertDialog open={leaveTarget !== null} onOpenChange={(open) => !open && setLeaveTarget(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Quitter sans enregistrer ?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Vos modifications, y compris les photos envoyées et les équipements sélectionnés,
+                seront perdues.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Continuer la saisie</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  const to = leaveTarget!;
+                  setLeaveTarget(null);
+                  setDirty(false);
+                  navigate(to);
+                }}
+              >
+                Quitter sans enregistrer
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </div>
   );
