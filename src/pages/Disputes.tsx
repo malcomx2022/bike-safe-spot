@@ -4,40 +4,50 @@ import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { api, ApiError } from '@/lib/api';
-import { AlertTriangle, Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2, MapPin } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { formatMoney } from '@/lib/money';
+import type { DisputeDTO, ReservationDTO } from '@/lib/apiTypes';
 
-interface Dispute {
-  id: string;
-  reservation_id: string;
-  reason: string;
-  status: 'open' | 'resolved' | 'rejected';
-  resolution: string | null;
-  refund_amount: number | null;
-  created_at: string;
-  resolved_at: string | null;
-}
-
-const STATUS: Record<Dispute['status'], { label: string; variant: 'destructive' | 'default' | 'secondary' }> = {
+const STATUS: Record<string, { label: string; variant: 'destructive' | 'default' | 'secondary' }> = {
   open: { label: 'Ouvert', variant: 'destructive' },
   resolved: { label: 'Résolu', variant: 'default' },
   rejected: { label: 'Rejeté', variant: 'secondary' },
 };
+
+/** Repli si le serveur introduit un statut que cette page ne connaît pas encore. */
+const statusOf = (status: string) => STATUS[status] ?? { label: status, variant: 'secondary' as const };
+
+/** Une réservation ne peut être contestée qu'une fois payée. */
+const DISPUTABLE_PAYMENT_STATUSES = ['paid', 'partially_refunded'];
+
+const reservationLabel = (r: ReservationDTO) =>
+  `${r.concierge_services?.name ?? 'Conciergerie'} — ${format(new Date(r.start_date), 'd MMM yyyy', {
+    locale: fr,
+  })} · ${formatMoney(r.total_amount)}`;
 
 export default function Disputes() {
   const { user, userRole, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [disputes, setDisputes] = useState<Dispute[]>([]);
+  const [disputes, setDisputes] = useState<DisputeDTO[]>([]);
+  const [reservations, setReservations] = useState<ReservationDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [resId, setResId] = useState(searchParams.get('reservation') ?? '');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -49,25 +59,51 @@ export default function Disputes() {
   // Un propriétaire n'est jamais `cyclistId` : le scope « mine » lui renverrait
   // toujours une liste vide. Il consulte les litiges visant ses conciergeries.
   const isOwnerView = userRole === 'owner';
+  const isAdmin = userRole === 'admin';
 
   const load = useCallback(async () => {
+    setLoadError(null);
     try {
       const data = await api.listDisputes(isOwnerView ? 'owner' : 'mine');
-      setDisputes(data as Dispute[]);
-    } catch {
-      toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de charger les litiges' });
+      setDisputes(data);
+      // Le propriétaire ne déclare pas de litige : inutile de charger ses
+      // réservations pour alimenter un formulaire qu'il ne voit pas.
+      if (!isOwnerView) {
+        setReservations(await api.listReservations({ scope: 'mine' }));
+      }
+    } catch (error) {
+      // Sans cette distinction, un échec s'affichait comme « Aucun litige ».
+      setLoadError(
+        error instanceof ApiError ? error.message : 'Impossible de charger les litiges.',
+      );
     } finally {
       setLoading(false);
     }
-  }, [toast, isOwnerView]);
+  }, [isOwnerView]);
 
+  // Dépendre de l'identifiant, pas de l'objet `user`.
+  const userId = user?.id;
   useEffect(() => {
-    if (user) load();
-  }, [user, load]);
+    if (userId) load();
+  }, [userId, load]);
+
+  // Réservations réellement contestables, selon les règles du serveur : payées
+  // (remboursement partiel inclus) et sans litige déjà ouvert.
+  const openDisputeIds = new Set(
+    disputes.filter((d) => d.status === 'open').map((d) => d.reservation_id),
+  );
+  const disputable = reservations.filter(
+    (r) =>
+      DISPUTABLE_PAYMENT_STATUSES.includes(r.payment_status) && !openDisputeIds.has(r.id),
+  );
 
   const submit = async () => {
     if (!resId || reason.trim().length < 5) {
-      toast({ variant: 'destructive', title: 'Champs requis', description: 'Indiquez la réservation et une description (5 caractères min).' });
+      toast({
+        variant: 'destructive',
+        title: 'Champs requis',
+        description: 'Choisissez une réservation et décrivez le problème (5 caractères minimum).',
+      });
       return;
     }
     setSubmitting(true);
@@ -105,7 +141,18 @@ export default function Disputes() {
           <h1 className="text-3xl font-bold">Litiges</h1>
         </div>
 
-        {isOwnerView ? (
+        {isAdmin ? (
+          <Card>
+            <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
+              <p className="text-muted-foreground">
+                La gestion et la résolution des litiges se font depuis l'espace d'administration.
+              </p>
+              <Button variant="outline" onClick={() => navigate('/admin/disputes')}>
+                Ouvrir la gestion des litiges
+              </Button>
+            </CardContent>
+          </Card>
+        ) : isOwnerView ? (
           <p className="text-muted-foreground">
             Les litiges ouverts par vos clients sur vos conciergeries. Leur résolution,
             et l'éventuel remboursement, relèvent de l'équipe BikeConciergerie.
@@ -115,19 +162,38 @@ export default function Disputes() {
           <CardHeader>
             <CardTitle>Déclarer un litige</CardTitle>
             <CardDescription>
-              Contestez une réservation payée. Retrouvez l'identifiant sur la page « Mes réservations ».
+              Contestez une réservation payée. Un administrateur examinera votre demande et
+              décidera d'un éventuel remboursement.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="space-y-1">
-              <Label htmlFor="res-id">Identifiant de la réservation</Label>
-              <Input id="res-id" placeholder="Ex: 1c1726cf-…" value={resId} onChange={(e) => setResId(e.target.value)} />
+              <Label htmlFor="res-id">Réservation concernée</Label>
+              {disputable.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Aucune réservation contestable pour le moment : seule une réservation payée,
+                  sans litige déjà ouvert, peut l'être.
+                </p>
+              ) : (
+                <Select value={resId} onValueChange={setResId}>
+                  <SelectTrigger id="res-id" aria-label="Réservation concernée">
+                    <SelectValue placeholder="Choisir une réservation" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {disputable.map((r) => (
+                      <SelectItem key={r.id} value={r.id}>
+                        {reservationLabel(r)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
             <div className="space-y-1">
               <Label htmlFor="reason">Motif</Label>
               <Textarea id="reason" placeholder="Décrivez le problème…" value={reason} onChange={(e) => setReason(e.target.value)} rows={4} />
             </div>
-            <Button onClick={submit} disabled={submitting}>
+            <Button onClick={submit} disabled={submitting || disputable.length === 0}>
               {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
               Envoyer
             </Button>
@@ -140,17 +206,45 @@ export default function Disputes() {
             {isOwnerView ? 'Litiges sur mes conciergeries' : 'Historique'} ({disputes.length})
           </h2>
           <div className="grid gap-3">
-            {disputes.length === 0 && <p className="text-muted-foreground">Aucun litige.</p>}
+            {loadError ? (
+              <div className="space-y-3">
+                <p className="text-muted-foreground">{loadError}</p>
+                <Button variant="outline" onClick={load}>
+                  Réessayer
+                </Button>
+              </div>
+            ) : (
+              disputes.length === 0 && <p className="text-muted-foreground">Aucun litige.</p>
+            )}
             {disputes.map((d) => {
-              const s = STATUS[d.status];
+              const s = statusOf(d.status);
+              const r = d.reservations;
               return (
                 <Card key={d.id}>
                   <CardContent className="p-4 flex justify-between items-start gap-4">
                     <div className="flex-1">
-                      <p className="text-sm text-muted-foreground">Réservation #{d.reservation_id.slice(0, 8)}</p>
-                      <p className="mt-1">{d.reason}</p>
+                      {/* Le litige portait jusqu'ici un identifiant tronqué et rien
+                          d'autre : un propriétaire ne savait pas quelle conciergerie
+                          était concernée. */}
+                      <p className="font-medium">
+                        {r?.concierge_services?.name ?? `Réservation #${d.reservation_id.slice(0, 8)}`}
+                      </p>
+                      {r?.concierge_services && (
+                        <p className="flex items-center gap-1 text-sm text-muted-foreground">
+                          <MapPin className="w-3 h-3" />
+                          {r.concierge_services.address}, {r.concierge_services.city}
+                        </p>
+                      )}
+                      {r && (
+                        <p className="text-sm text-muted-foreground mt-1">
+                          Du {format(new Date(r.start_date), "d MMM yyyy 'à' HH:mm", { locale: fr })} au{' '}
+                          {format(new Date(r.end_date), "d MMM yyyy 'à' HH:mm", { locale: fr })} ·{' '}
+                          {formatMoney(r.total_amount)}
+                        </p>
+                      )}
+                      <p className="mt-2">{d.reason}</p>
                       <p className="text-xs text-muted-foreground mt-2">
-                        {format(new Date(d.created_at), 'dd MMM yyyy à HH:mm', { locale: fr })}
+                        Déclaré le {format(new Date(d.created_at), "d MMM yyyy 'à' HH:mm", { locale: fr })}
                       </p>
                       {d.status !== 'open' && d.resolution && (
                         <p className="text-sm mt-2">
@@ -159,7 +253,9 @@ export default function Disputes() {
                         </p>
                       )}
                       {d.status === 'resolved' && d.refund_amount != null && d.refund_amount > 0 && (
-                        <p className="text-sm text-bike-green mt-1">Remboursement : {Number(d.refund_amount).toFixed(2)} €</p>
+                        <p className="text-sm text-bike-green mt-1">
+                          Remboursement : {formatMoney(d.refund_amount)}
+                        </p>
                       )}
                     </div>
                     <Badge variant={s.variant}>{s.label}</Badge>
