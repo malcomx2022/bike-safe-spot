@@ -44,5 +44,7 @@ test('anti-overbooking in the booking modal, then mock payment', async ({ page }
   // Pay the pending reservation (mock Stripe) and see it move to paid history.
   await page.goto('/payments');
   await page.getByRole('button', { name: 'Payer' }).first().click();
-  await expect(page.getByText('Payé —')).toBeVisible();
+  // L'historique porte le badge « Payé » et le montant réglé, formaté en euros.
+  await expect(page.getByText('Payé', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/Montant réglé/).first()).toBeVisible();
 });

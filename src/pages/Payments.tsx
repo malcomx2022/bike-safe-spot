@@ -3,14 +3,15 @@ import Navigation from "@/components/Navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { useNavigate } from "react-router-dom";
-import { CreditCard, CheckCircle2, Clock, Receipt } from "lucide-react";
+import { CreditCard, CheckCircle2, Clock, Receipt, CalendarCheck } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { StripePaymentDialog } from "@/components/StripePaymentDialog";
+import { formatMoney } from "@/lib/money";
 import type { ReservationDTO } from '@/lib/apiTypes';
 
 interface StripeSession {
@@ -66,11 +67,12 @@ export default function Payments() {
           reservationId: r.id,
           clientSecret: intent.client_secret!,
           publishableKey: intent.publishable_key!,
-          amountLabel: `${r.total_amount} €`,
+          amountLabel: formatMoney(r.total_amount),
         });
       }
     } catch (error) {
-      toast({ variant: "destructive", title: "Paiement échoué", description: error.message });
+      const message = error instanceof ApiError ? error.message : "Une erreur est survenue";
+      toast({ variant: "destructive", title: "Paiement échoué", description: message });
     } finally {
       setPayingId(null);
     }
@@ -81,8 +83,15 @@ export default function Payments() {
     try {
       await api.confirmPayment(stripeSession.reservationId);
       toast({ title: "Paiement réussi ✅", description: "Votre réservation est confirmée." });
-    } catch (error) {
-      toast({ variant: "destructive", title: "Erreur", description: error.message });
+    } catch {
+      // Stripe a confirmé le paiement : l'argent est débité. Seul l'enregistrement
+      // côté serveur a échoué, et le webhook Stripe le rattrape (settleReservation
+      // est idempotent). Surtout ne pas laisser croire qu'il faut repayer.
+      toast({
+        title: "Paiement pris en compte",
+        description:
+          "Votre paiement a bien été accepté. La confirmation de la réservation peut prendre quelques instants.",
+      });
     } finally {
       setStripeSession(null);
       load();
@@ -120,7 +129,7 @@ export default function Payments() {
                         {format(new Date(r.start_date), "dd MMM yyyy HH:mm", { locale: fr })} →{" "}
                         {format(new Date(r.end_date), "dd MMM yyyy HH:mm", { locale: fr })}
                       </p>
-                      <p className="text-lg font-bold text-bike-blue mt-1">{r.total_amount} €</p>
+                      <p className="text-lg font-bold text-bike-blue mt-1">{formatMoney(r.total_amount)}</p>
                     </div>
                     <Button onClick={() => handlePay(r)} disabled={payingId === r.id}>
                       <CreditCard className="w-4 h-4 mr-2" />
@@ -137,33 +146,52 @@ export default function Payments() {
           <h2 className="text-xl font-semibold mb-3 flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-bike-green" /> Historique ({settled.length})
           </h2>
-          <div className="grid gap-4">
-            {settled.map((r) => {
-              const refunded = r.payment_status === "refunded";
-              return (
-                <Card key={r.id}>
-                  <CardContent className="p-5 flex items-center justify-between gap-4">
-                    <div>
-                      <p className="font-semibold">{r.concierge_services?.name || "Conciergerie"}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {format(new Date(r.start_date), "dd MMM yyyy", { locale: fr })}
-                      </p>
-                      {refunded ? (
-                        <Badge variant="destructive" className="mt-1">Remboursé — {r.total_amount} €</Badge>
-                      ) : (
-                        <Badge className="mt-1 bg-bike-green">Payé — {r.total_amount} €</Badge>
-                      )}
-                    </div>
-                    {!refunded && (
-                      <Button variant="outline" onClick={() => navigate(`/receipt/${r.id}`)}>
-                        <Receipt className="w-4 h-4 mr-2" /> Reçu
-                      </Button>
-                    )}
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
+          {loading ? (
+            <p className="text-muted-foreground">Chargement…</p>
+          ) : settled.length === 0 ? (
+            <Card><CardContent className="p-6 text-muted-foreground">Aucun paiement pour le moment.</CardContent></Card>
+          ) : (
+            <div className="grid gap-4">
+              {settled.map((r) => {
+                const refunded = r.payment_status === "refunded";
+                return (
+                  <Card key={r.id}>
+                    <CardContent className="p-5 flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <p className="font-semibold">{r.concierge_services?.name || "Conciergerie"}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {format(new Date(r.start_date), "dd MMM yyyy", { locale: fr })}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 mt-1">
+                          {/* Une annulation tardive retient des frais : le montant
+                              réellement remboursé n'est pas porté par la réservation,
+                              donc on ne l'invente pas ici. */}
+                          {refunded ? (
+                            <Badge variant="destructive">Remboursé</Badge>
+                          ) : (
+                            <Badge className="bg-bike-green">Payé</Badge>
+                          )}
+                          <span className="text-sm text-muted-foreground">
+                            Montant réglé : {formatMoney(r.total_amount)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="ghost" onClick={() => navigate("/reservations")}>
+                          <CalendarCheck className="w-4 h-4 mr-2" /> Réservation
+                        </Button>
+                        {!refunded && (
+                          <Button variant="outline" onClick={() => navigate(`/receipt/${r.id}`)}>
+                            <Receipt className="w-4 h-4 mr-2" /> Reçu
+                          </Button>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </section>
       </div>
 
