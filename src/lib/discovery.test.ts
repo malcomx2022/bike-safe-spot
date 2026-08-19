@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { filterAndSortConcierges, type ConciergeLike } from './discovery';
+import { filterAndSortConcierges, paginate, type ConciergeLike } from './discovery';
 
 const C = (over: Partial<ConciergeLike> & { id: string }): ConciergeLike => ({
   name: 'Parc',
@@ -70,5 +70,27 @@ describe('filterAndSortConcierges', () => {
 
   it('returns all items unfiltered when no filters are given', () => {
     expect(filterAndSortConcierges(data, {})).toHaveLength(3);
+  });
+});
+
+describe("paginate", () => {
+  const items = Array.from({ length: 25 }, (_, i) => i + 1);
+
+  it("slices the requested page", () => {
+    expect(paginate(items, 1, 10).items).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(paginate(items, 3, 10).items).toEqual([21, 22, 23, 24, 25]);
+    expect(paginate(items, 2, 10).pageCount).toBe(3);
+  });
+
+  it("clamps a page that no longer exists", () => {
+    // A stricter filter shrank the result set while the user sat on page 3.
+    const { items: shown, page } = paginate([1, 2, 3], 3, 10);
+    expect(page).toBe(1);
+    expect(shown).toEqual([1, 2, 3]);
+    expect(paginate(items, 0, 10).page).toBe(1);
+  });
+
+  it("reports one page when there is nothing to show", () => {
+    expect(paginate([], 1, 10)).toEqual({ items: [], page: 1, pageCount: 1 });
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState, lazy, Suspense } from "react";
+import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 // Lazy-loaded: Mapbox GL is the heaviest dependency, kept out of the initial bundle.
@@ -21,7 +21,7 @@ import { useAvailabilities, type AvailabilityWindow } from "@/hooks/useAvailabil
 import { assetUrl } from "@/lib/api";
 import { useGeocode, geocodingEnabled } from "@/hooks/useGeocode";
 import { formatDistance, type LatLng } from "@/lib/geo";
-import { filterAndSortConcierges } from "@/lib/discovery";
+import { filterAndSortConcierges, paginate } from "@/lib/discovery";
 import ConciergeDetail from "./ConciergeDetail";
 import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search, CalendarClock } from "lucide-react";
 
@@ -108,6 +108,17 @@ const MapSection = () => {
     if (!availWindow || !availableOnly || !availability) return baseResults;
     return baseResults.filter((r) => (availability[r.c.id] ?? 0) > 0);
   }, [baseResults, availWindow, availableOnly, availability]);
+
+  // Render the list one page at a time. Filtering, sorting and the map still work
+  // on the whole set — only the DOM is capped, which is what made the page unusable
+  // with a few hundred listings.
+  // ponytail: client-side paging; move the query itself to limit/offset if the
+  // catalogue ever outgrows a single fetch.
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [search, maxPrice, minCapacity, selectedAmenities, sort, userLocation, availableOnly, availStart, availEnd]);
+  const { items: pageResults, page: currentPage, pageCount } = paginate(results, page);
 
   const selectedConciergeData = concierges.find((c) => c.id === selectedConcierge);
 
@@ -343,7 +354,7 @@ const MapSection = () => {
             {results.length === 0 && (
               <p className="text-muted-foreground">Aucune conciergerie ne correspond à votre recherche.</p>
             )}
-            {results.map(({ c: concierge, distance }) => (
+            {pageResults.map(({ c: concierge, distance }) => (
               <Card
                 key={concierge.id}
                 className={`cursor-pointer overflow-hidden transition-all hover:shadow-lg ${
@@ -437,6 +448,33 @@ const MapSection = () => {
                 </CardContent>
               </Card>
             ))}
+
+            {pageCount > 1 && (
+              <nav
+                className="flex items-center justify-between gap-2 pt-2"
+                aria-label="Pagination des résultats"
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(currentPage - 1)}
+                  disabled={currentPage === 1}
+                >
+                  Précédent
+                </Button>
+                <span className="text-sm text-muted-foreground" aria-live="polite">
+                  Page {currentPage} sur {pageCount}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(currentPage + 1)}
+                  disabled={currentPage === pageCount}
+                >
+                  Suivant
+                </Button>
+              </nav>
+            )}
           </div>
         </div>
 

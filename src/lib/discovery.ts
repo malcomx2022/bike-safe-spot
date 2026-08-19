@@ -83,3 +83,18 @@ export function filterAndSortConcierges<T extends ConciergeLike>(
 
   return list;
 }
+
+/** Default number of result cards rendered per page in the discovery list. */
+export const PAGE_SIZE = 12;
+
+/**
+ * Slices results for display. `page` is clamped to the available range so a
+ * shrinking result set (a filter that just got stricter, live availability
+ * arriving) can never leave the caller stranded on an empty page.
+ */
+export function paginate<T>(items: T[], page: number, size = PAGE_SIZE) {
+  const pageCount = Math.max(1, Math.ceil(items.length / size));
+  const current = Math.min(Math.max(1, page), pageCount);
+  const start = (current - 1) * size;
+  return { items: items.slice(start, start + size), page: current, pageCount };
+}
