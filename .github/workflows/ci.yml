@@ -71,6 +71,8 @@ jobs:
   e2e:
     name: E2E (Playwright)
     runs-on: ubuntu-latest
+    # Normal duration is ~2 min; without a cap, a hung download can pin the job for hours.
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -121,8 +123,20 @@ jobs:
       # --- Frontend: install, build, serve ---
       - name: Install frontend deps
         run: npm ci
+      - name: Cache Playwright browser
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      # On a cache hit only the system libraries are missing (they live outside the
+      # cached directory), so install those alone instead of re-downloading the browser.
       - name: Install Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - name: Build frontend
         run: npm run build
       - name: Serve frontend
