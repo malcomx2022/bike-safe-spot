@@ -1,12 +1,19 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { 
-  MapIcon, 
-  UserIcon, 
-  BuildingStorefrontIcon, 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  MapIcon,
+  UserIcon,
+  BuildingStorefrontIcon,
   CogIcon,
   Bars3Icon,
   XMarkIcon,
@@ -16,7 +23,9 @@ import {
   CalendarDaysIcon,
   BookOpenIcon,
   ClipboardDocumentListIcon,
-  ArrowRightOnRectangleIcon
+  ArrowRightOnRectangleIcon,
+  EllipsisHorizontalIcon,
+  ChevronDownIcon,
 } from "@heroicons/react/24/outline";
 
 interface NavigationProps {
@@ -24,113 +33,171 @@ interface NavigationProps {
   userType: 'user' | 'owner' | 'admin' | 'cyclist' | (string & {});
 }
 
+type NavRole = 'user' | 'owner' | 'admin';
+type NavItem = { icon: typeof MapIcon; label: string; id: string; path: string };
+
+// Le menu est volontairement court : au plus 4 entrées principales par rôle,
+// le reste vit dans « Plus ». Toute entrée ajoutée ici doit pointer vers une
+// route déclarée dans src/App.tsx et accessible au rôle concerné.
+const primaryItems: Record<NavRole, NavItem[]> = {
+  user: [
+    { icon: MapIcon, label: "Carte", id: "map", path: "/" },
+    { icon: CalendarDaysIcon, label: "Mes réservations", id: "bookings", path: "/reservations" },
+  ],
+  owner: [
+    { icon: CogIcon, label: "Dashboard", id: "dash", path: "/owner" },
+    { icon: BuildingStorefrontIcon, label: "Mes conciergeries", id: "concierges", path: "/owner/concierges" },
+    { icon: CalendarDaysIcon, label: "Agenda", id: "agenda", path: "/owner/agenda" },
+    { icon: BanknotesIcon, label: "Revenus", id: "earnings", path: "/owner/commissions" },
+  ],
+  admin: [
+    { icon: CogIcon, label: "Dashboard", id: "dash", path: "/admin" },
+    { icon: BuildingStorefrontIcon, label: "Conciergeries", id: "concierges", path: "/admin/concierges" },
+    { icon: UserIcon, label: "Utilisateurs", id: "users", path: "/admin/users" },
+    { icon: ShieldCheckIcon, label: "Litiges", id: "disputes", path: "/admin/disputes" },
+  ],
+};
+
+const secondaryItems: Record<NavRole, NavItem[]> = {
+  user: [
+    { icon: BanknotesIcon, label: "Paiements", id: "payments", path: "/payments" },
+    { icon: ShieldCheckIcon, label: "Litiges", id: "disputes", path: "/disputes" },
+  ],
+  owner: [
+    { icon: ChartBarIcon, label: "Statistiques", id: "stats", path: "/owner/stats" },
+    { icon: ShieldCheckIcon, label: "Validation", id: "validation", path: "/owner/validation" },
+  ],
+  admin: [
+    { icon: BanknotesIcon, label: "Commissions", id: "commissions", path: "/admin/commissions" },
+    { icon: BanknotesIcon, label: "Reversements", id: "payouts", path: "/admin/payouts" },
+    { icon: BookOpenIcon, label: "Grand-livre", id: "ledger", path: "/admin/ledger" },
+    { icon: ChartBarIcon, label: "Reporting", id: "reports", path: "/admin/reports" },
+    { icon: ClipboardDocumentListIcon, label: "Audit", id: "audit", path: "/admin/audit" },
+  ],
+};
+
+const userTypeLabels: Record<NavRole, string> = {
+  user: "Cycliste",
+  owner: "Propriétaire",
+  admin: "Administrateur",
+};
+
 const Navigation = ({ userType }: NavigationProps) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
-  // 'cyclist' (and any unknown value) map to the standard 'user' navigation,
-  // which is what the menuItems/labels maps are keyed on.
-  const navType: 'user' | 'owner' | 'admin' =
+  // 'cyclist' (and any unknown value) map to the standard 'user' navigation.
+  const navType: NavRole =
     userType === 'owner' ? 'owner' : userType === 'admin' ? 'admin' : 'user';
 
-  const menuItems = {
-    user: [
-      { icon: MapIcon, label: "Carte", id: "map", path: "/" },
-      { icon: UserIcon, label: "Mes réservations", id: "bookings", path: "/reservations" },
-      { icon: BanknotesIcon, label: "Paiements", id: "payments", path: "/payments" },
-      { icon: ShieldCheckIcon, label: "Litiges", id: "disputes", path: "/disputes" },
-      { icon: CogIcon, label: "Profil", id: "profile", path: "/profile" },
-    ],
-    owner: [
-      { icon: CogIcon, label: "Dashboard", id: "dash", path: "/owner" },
-      { icon: ChartBarIcon, label: "Statistiques", id: "stats", path: "/owner/stats" },
-      { icon: CalendarDaysIcon, label: "Agenda", id: "agenda", path: "/owner/agenda" },
-      { icon: BuildingStorefrontIcon, label: "Mes conciergeries", id: "concierges", path: "/owner/concierges" },
-      { icon: BanknotesIcon, label: "Revenus", id: "earnings", path: "/owner/commissions" },
-      { icon: ShieldCheckIcon, label: "Validation", id: "validation", path: "/owner/validation" },
-      { icon: UserIcon, label: "Profil", id: "profile", path: "/profile" },
-    ],
-    admin: [
-      { icon: CogIcon, label: "Dashboard", id: "dash", path: "/admin" },
-      { icon: BuildingStorefrontIcon, label: "Conciergeries", id: "concierges", path: "/admin/concierges" },
-      { icon: UserIcon, label: "Utilisateurs", id: "users", path: "/admin/users" },
-      { icon: BanknotesIcon, label: "Commissions", id: "commissions", path: "/admin/commissions" },
-      { icon: BanknotesIcon, label: "Reversements", id: "payouts", path: "/admin/payouts" },
-      { icon: ShieldCheckIcon, label: "Litiges", id: "disputes", path: "/admin/disputes" },
-      { icon: ChartBarIcon, label: "Reporting", id: "reports", path: "/admin/reports" },
-      { icon: BookOpenIcon, label: "Grand-livre", id: "ledger", path: "/admin/ledger" },
-      { icon: ClipboardDocumentListIcon, label: "Audit", id: "audit", path: "/admin/audit" },
-    ]
+  // Un visiteur non connecté ne voit aucune entrée privée : ces pages
+  // redirigent vers /auth et n'ont rien à afficher sans session.
+  const primary = user ? primaryItems[navType] : [];
+  const secondary = user ? secondaryItems[navType] : [];
+
+  const isActive = (path: string) =>
+    path === "/" ? location.pathname === "/" : location.pathname.startsWith(path);
+
+  const go = (path: string) => {
+    navigate(path);
+    setIsMobileMenuOpen(false);
   };
 
-  const userTypeLabels = {
-    user: "Cycliste",
-    owner: "Propriétaire", 
-    admin: "Administrateur"
+  const handleSignOut = () => {
+    signOut();
+    setIsMobileMenuOpen(false);
   };
 
   return (
-    <nav className="bg-white border-b border-border shadow-sm">
+    <nav className="bg-background border-b border-border shadow-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16">
+        <div className="flex justify-between h-16 gap-4">
           {/* Logo */}
-          <div className="flex items-center">
-            <div className="flex-shrink-0 flex items-center">
-              <div className="w-8 h-8 bg-gradient-to-br from-bike-green to-bike-blue rounded-lg flex items-center justify-center">
-                <span className="text-white font-bold text-sm">BC</span>
-              </div>
-              <span className="ml-2 text-xl font-bold text-foreground">BikeConciergerie</span>
+          <button
+            type="button"
+            onClick={() => go("/")}
+            className="flex items-center flex-shrink-0"
+            aria-label="Accueil BikeConciergerie"
+          >
+            <div className="w-8 h-8 bg-gradient-to-br from-bike-green to-bike-blue rounded-lg flex items-center justify-center">
+              <span className="text-white font-bold text-sm">BC</span>
             </div>
-          </div>
+            <span className="ml-2 text-xl font-bold text-foreground hidden sm:inline">
+              BikeConciergerie
+            </span>
+          </button>
 
           {/* Desktop Menu */}
-          <div className="hidden md:flex items-center space-x-4">
-            {menuItems[navType].map((item) => (
-              <Button 
+          <div className="hidden lg:flex items-center gap-1">
+            {primary.map((item) => (
+              <Button
                 key={item.id}
-                variant="ghost" 
+                variant={isActive(item.path) ? "secondary" : "ghost"}
+                aria-current={isActive(item.path) ? "page" : undefined}
                 className="flex items-center space-x-2"
-                onClick={() => navigate(item.path)}
+                onClick={() => go(item.path)}
               >
                 <item.icon className="w-4 h-4" />
                 <span>{item.label}</span>
               </Button>
             ))}
+
+            {secondary.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" className="flex items-center space-x-2">
+                    <EllipsisHorizontalIcon className="w-4 h-4" />
+                    <span>Plus</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {secondary.map((item) => (
+                    <DropdownMenuItem key={item.id} onSelect={() => go(item.path)}>
+                      <item.icon className="w-4 h-4 mr-2" />
+                      {item.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
 
-          {/* User Info & Logout */}
-          <div className="hidden md:flex items-center space-x-4">
+          {/* Compte */}
+          <div className="hidden lg:flex items-center gap-2">
             {user ? (
-              <>
-                <div className="flex items-center space-x-2 text-sm">
-                  <span className="text-muted-foreground">Mode:</span>
-                  <span className="font-medium text-foreground">{userTypeLabels[navType]}</span>
-                </div>
-                <div className="h-6 w-px bg-border"></div>
-                <span className="text-sm text-muted-foreground">{user?.email}</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={signOut}
-                  className="flex items-center space-x-2"
-                >
-                  <ArrowRightOnRectangleIcon className="w-4 h-4" />
-                  <span>Déconnexion</span>
-                </Button>
-              </>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" className="flex items-center gap-2 max-w-[16rem]">
+                    <UserIcon className="w-4 h-4 flex-shrink-0" />
+                    <span className="truncate">{user.email}</span>
+                    <ChevronDownIcon className="w-4 h-4 flex-shrink-0" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuLabel className="font-normal">
+                    <p className="text-xs text-muted-foreground">Connecté en tant que</p>
+                    <p className="font-medium">{userTypeLabels[navType]}</p>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => go("/profile")}>
+                    <CogIcon className="w-4 h-4 mr-2" />
+                    Profil
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={handleSignOut}>
+                    <ArrowRightOnRectangleIcon className="w-4 h-4 mr-2" />
+                    Déconnexion
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : (
               <>
-                <Button
-                  variant="ghost"
-                  onClick={() => navigate('/auth')}
-                >
+                <Button variant="ghost" onClick={() => go("/auth")}>
                   Connexion
                 </Button>
-                <Button
-                  onClick={() => navigate('/auth')}
-                  className="bg-bike-green hover:bg-bike-green/90"
-                >
+                <Button onClick={() => go("/auth")} className="bg-bike-green hover:bg-bike-green/90">
                   Inscription
                 </Button>
               </>
@@ -138,7 +205,7 @@ const Navigation = ({ userType }: NavigationProps) => {
           </div>
 
           {/* Mobile menu button */}
-          <div className="md:hidden flex items-center">
+          <div className="lg:hidden flex items-center">
             <Button
               variant="ghost"
               size="icon"
@@ -158,39 +225,41 @@ const Navigation = ({ userType }: NavigationProps) => {
 
       {/* Mobile Menu */}
       {isMobileMenuOpen && (
-        <div className="md:hidden border-t border-border">
+        <div className="lg:hidden border-t border-border">
           <div className="px-2 pt-2 pb-3 space-y-1">
-            {menuItems[navType].map((item) => (
-              <Button 
+            {[...primary, ...secondary].map((item) => (
+              <Button
                 key={item.id}
-                variant="ghost" 
+                variant={isActive(item.path) ? "secondary" : "ghost"}
+                aria-current={isActive(item.path) ? "page" : undefined}
                 className="w-full justify-start flex items-center space-x-2"
-                onClick={() => {
-                  navigate(item.path);
-                  setIsMobileMenuOpen(false);
-                }}
+                onClick={() => go(item.path)}
               >
                 <item.icon className="w-4 h-4" />
                 <span>{item.label}</span>
               </Button>
             ))}
-            
-            {/* Mobile User Info */}
+
             <div className="pt-4 border-t border-border mt-4">
               {user ? (
                 <>
                   <div className="px-3 pb-2">
-                    <p className="text-sm text-muted-foreground">Mode actuel</p>
+                    <p className="text-sm text-muted-foreground">Connecté en tant que</p>
                     <p className="font-medium">{userTypeLabels[navType]}</p>
-                    <p className="text-sm text-muted-foreground mt-2">{user?.email}</p>
+                    <p className="text-sm text-muted-foreground mt-2 break-all">{user.email}</p>
                   </div>
                   <Button
                     variant="ghost"
+                    className="w-full justify-start"
+                    onClick={() => go("/profile")}
+                  >
+                    <CogIcon className="w-4 h-4 mr-2" />
+                    Profil
+                  </Button>
+                  <Button
+                    variant="ghost"
                     className="w-full justify-start text-destructive"
-                    onClick={() => {
-                      signOut();
-                      setIsMobileMenuOpen(false);
-                    }}
+                    onClick={handleSignOut}
                   >
                     <ArrowRightOnRectangleIcon className="w-4 h-4 mr-2" />
                     Déconnexion
@@ -201,19 +270,13 @@ const Navigation = ({ userType }: NavigationProps) => {
                   <Button
                     variant="ghost"
                     className="w-full justify-start"
-                    onClick={() => {
-                      navigate('/auth');
-                      setIsMobileMenuOpen(false);
-                    }}
+                    onClick={() => go("/auth")}
                   >
                     Connexion
                   </Button>
                   <Button
                     className="w-full bg-bike-green hover:bg-bike-green/90"
-                    onClick={() => {
-                      navigate('/auth');
-                      setIsMobileMenuOpen(false);
-                    }}
+                    onClick={() => go("/auth")}
                   >
                     Inscription
                   </Button>

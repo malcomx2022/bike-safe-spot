@@ -1,9 +1,11 @@
+import { Navigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import Navigation from "@/components/Navigation";
+import Footer from "@/components/Footer";
 import HeroHome from "@/components/home/HeroHome";
 import FeaturesSection from "@/components/home/FeaturesSection";
 import HowItWorksSection from "@/components/home/HowItWorksSection";
-import StatsSection from "@/components/home/StatsSection";
+import NetworkSection from "@/components/home/NetworkSection";
 import MapSection from "@/components/MapSection";
 
 const Index = () => {
@@ -20,21 +22,24 @@ const Index = () => {
     );
   }
 
-  // Déterminer le type d'utilisateur (par défaut 'user' si non connecté)
-  const userType = user 
-    ? (userRole === 'admin' ? 'admin' : userRole === 'owner' ? 'owner' : 'user')
-    : 'user';
+  // Owners et admins ont leur propre espace de travail : la page d'accueil est
+  // la vitrine publique / l'espace de recherche du cycliste.
+  if (user && userRole === 'owner') return <Navigate to="/owner" replace />;
+  if (user && userRole === 'admin') return <Navigate to="/admin" replace />;
 
   return (
-    <div className="min-h-screen bg-background">
-      <Navigation userType={userType} />
-      <HeroHome userType={userType} />
-      <FeaturesSection userType={userType} />
-      <HowItWorksSection userType={userType} />
-      <StatsSection />
-      <div id="map-section">
-        <MapSection userType={userType} />
-      </div>
+    <div className="min-h-screen bg-background flex flex-col">
+      <Navigation userType="user" />
+      <main className="flex-1">
+        <HeroHome />
+        <FeaturesSection />
+        <HowItWorksSection />
+        <NetworkSection />
+        <div id="map-section">
+          <MapSection />
+        </div>
+      </main>
+      <Footer />
     </div>
   );
 };
