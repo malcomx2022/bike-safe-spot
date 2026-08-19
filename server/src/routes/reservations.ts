@@ -24,6 +24,28 @@ function fmtMoney(amount: number): string {
   return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: env.stripeCurrency.toUpperCase() }).format(amount);
 }
 
+/**
+ * Draws a 4-digit PIN that no active (unvalidated) code of this concierge is
+ * already using. After a few attempts it gives up and returns the last draw:
+ * a duplicate is then still possible but astronomically unlikely, and refusing
+ * the booking outright would be a worse outcome than a rare ambiguity.
+ */
+async function pickPinCode(conciergeId: string): Promise<string> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = String(Math.floor(1000 + Math.random() * 9000));
+    const clash = await prisma.validationCode.findFirst({
+      where: {
+        pinCode: candidate,
+        isValidated: false,
+        reservation: { conciergeId },
+      },
+      select: { id: true },
+    });
+    if (!clash) return candidate;
+  }
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
 const router = Router();
 
 const createSchema = z.object({
@@ -146,7 +168,10 @@ router.post(
       weekly: concierge.weeklyRate != null ? Number(concierge.weeklyRate) : null,
       monthly: concierge.monthlyRate != null ? Number(concierge.monthlyRate) : null,
     });
-    const pinCode = String(Math.floor(1000 + Math.random() * 9000));
+    // Keep the PIN unique among this concierge's active codes: check-in resolves a
+    // code within one owner's scope, so a duplicate there would make two bookings
+    // indistinguishable. Bounded retries — 4 digits leave ample room per concierge.
+    const pinCode = await pickPinCode(concierge.id);
 
     // Anti-overbooking: count + create run in a serializable transaction so two
     // concurrent bookings for the last spot cannot both succeed.
