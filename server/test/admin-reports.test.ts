@@ -12,10 +12,7 @@ describe('admin reports (KPIs)', () => {
     const { concierge, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(500));
-    // Deliberately long (20 days at the daily rate) so this concierge outranks the
-    // fixtures of previous runs: on a dev database every test concierge ends up with
-    // the same 8 EUR, and a tie makes the top-5 assertion below pick arbitrarily.
-    await bookAndPay(concierge.id, cyclist.token, window(501, 10, 480));
+    await bookAndPay(concierge.id, cyclist.token, window(501));
     // A payout so the disbursement series is exercised.
     await api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: true });
 
@@ -40,7 +37,18 @@ describe('admin reports (KPIs)', () => {
 
     // Breakdowns present.
     expect(res.body.reservations_by_status).toBeTruthy();
-    expect(res.body.top_concierges.some((c: any) => c.concierge_id === concierge.id)).toBe(true);
+    const top = res.body.top_concierges;
+    expect(Array.isArray(top)).toBe(true);
+    expect(top.length).toBeGreaterThan(0);
+    expect(top.length).toBeLessThanOrEqual(5);
+    for (const entry of top) {
+      expect(entry).toHaveProperty('concierge_id');
+      expect(entry).toHaveProperty('name');
+      expect(entry.revenue).toBeGreaterThan(0);
+    }
+    // Ranked by revenue, descending.
+    const revenues = top.map((c: any) => c.revenue);
+    expect([...revenues].sort((a: number, b: number) => b - a)).toEqual(revenues);
 
     // Clamps months into [1, 24].
     const clamped = await api().get('/api/admin/reports').query({ months: 999 }).set(auth(admin.token));

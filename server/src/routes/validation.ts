@@ -31,10 +31,23 @@ router.get(
 );
 
 async function validateAndConsume(field: 'pinCode' | 'qrCode', value: string, userId: string, role: string) {
-  const code = await prisma.validationCode.findFirst({
-    where: { [field]: value, isValidated: false },
+  // A PIN is only 4 digits, so the same value legitimately exists on several
+  // active reservations across the platform. Looking it up globally would hand
+  // back someone else's booking — the owner presenting a valid code would be
+  // told it is not theirs. Scope the search to the caller's own concierges;
+  // PINs are unique among a concierge's active codes (see routes/reservations).
+  const scope =
+    role === 'admin' ? {} : { reservation: { concierge: { ownerId: userId } } };
+  const matches = await prisma.validationCode.findMany({
+    where: { [field]: value, isValidated: false, ...scope },
     include: { reservation: { include: { concierge: true } } },
+    take: 2,
   });
+  if (matches.length > 1) {
+    // Only reachable for an admin, who is not scoped to one owner.
+    throw new ApiError(409, 'Ce code correspond à plusieurs réservations : utilisez le QR code');
+  }
+  const code = matches[0];
   if (!code) {
     throw new ApiError(404, field === 'pinCode' ? 'Code PIN introuvable ou déjà utilisé' : 'QR code introuvable ou déjà utilisé');
   }
