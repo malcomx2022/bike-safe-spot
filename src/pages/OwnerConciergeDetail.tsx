@@ -6,41 +6,29 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Loader2, Edit, MapPin, Users, DollarSign, Calendar, CheckCircle, Clock, AlertCircle, XCircle } from 'lucide-react';
-import { api } from '@/lib/api';
+import { Loader2, Edit, MapPin, Users, Euro, CheckCircle, Clock, AlertTriangle, RotateCcw, LogIn } from 'lucide-react';
+import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import CapacityManager from '@/components/CapacityManager';
 import CapacityBlocks from '@/components/CapacityBlocks';
+import { formatMoney } from '@/lib/money';
+import { reservationStatusClass, reservationStatusLabel } from '@/lib/reservationStatus';
+import {
+  CONCIERGE_STATE_HINTS,
+  conciergeState,
+  conciergeStateClass,
+  conciergeStateLabel,
+} from '@/lib/conciergeStatus';
+import type { ConciergeDTO, ReservationDTO } from '@/lib/apiTypes';
 
-interface ConciergeDetail {
-  id: string;
-  name: string;
-  address: string;
-  city: string;
-  postal_code: string;
-  description: string | null;
+/** Occupation à l'instant présent, telle que la calcule le serveur. */
+interface Occupancy {
   capacity: number;
-  available_capacity: number;
-  approval_status: string;
-  hourly_rate: number;
-  daily_rate: number;
-  amenities: string[] | null;
-  is_active: boolean;
-}
-
-interface Reservation {
-  id: string;
-  cyclist_id: string;
-  start_date: string;
-  end_date: string;
-  total_amount: number;
-  status: string;
-  payment_status: string;
-  created_at: string;
-  cyclist_email?: string;
-  cyclist_name?: string;
+  booked: number;
+  blocked: number;
+  available: number;
 }
 
 export default function OwnerConciergeDetail() {
@@ -48,45 +36,75 @@ export default function OwnerConciergeDetail() {
   const { user, userRole, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [concierge, setConcierge] = useState<ConciergeDetail | null>(null);
-  const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [concierge, setConcierge] = useState<ConciergeDTO | null>(null);
+  const [reservations, setReservations] = useState<ReservationDTO[]>([]);
+  const [occupancy, setOccupancy] = useState<Occupancy | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [resubmitting, setResubmitting] = useState(false);
 
+  // Dépendre de l'identifiant, pas de l'objet `user` : une nouvelle référence à
+  // chaque rendu relancerait le chargement en boucle.
+  const userId = user?.id;
   useEffect(() => {
-    if (id && user) {
+    if (id && userId) {
       fetchConciergeAndReservations();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, user]);
+  }, [id, userId]);
 
   const fetchConciergeAndReservations = async () => {
+    setError(null);
     try {
-      // Fetch concierge
-      const conciergeData = await api.getConcierge(id!);
+      // Le filtre par conciergerie est appliqué par le serveur : la page n'a pas
+      // à charger toutes les réservations du propriétaire pour en garder une part.
+      const [conciergeData, reservationsData] = await Promise.all([
+        api.getConcierge(id!),
+        api.listReservations({ scope: 'owner', conciergeId: id! }),
+      ]);
       setConcierge(conciergeData);
-
-      // Fetch reservations for this concierge
-      const reservationsData = await api.listReservations({ scope: 'owner' });
-
-      // Enrich with cyclist info from nested profiles
-      const enrichedReservations = (reservationsData || [])
-        .filter((reservation) => reservation.concierge_id === id)
-        .map((reservation) => ({
-          ...reservation,
-          cyclist_email: reservation.profiles?.email || '',
-          cyclist_name: reservation.profiles?.full_name || 'Cycliste',
-        }));
-
-      setReservations(enrichedReservations);
-    } catch (error) {
-      toast({
-        variant: "destructive",
-        title: "Erreur",
-        description: "Impossible de charger les données",
-      });
-      navigate('/owner/concierges');
+      setReservations(reservationsData ?? []);
+      // Occupation réelle, calculée serveur sur l'instant présent.
+      try {
+        const now = new Date();
+        setOccupancy(
+          await api.getAvailability(
+            id!,
+            now.toISOString(),
+            new Date(now.getTime() + 60_000).toISOString(),
+          ),
+        );
+      } catch {
+        setOccupancy(null);
+      }
+    } catch (err) {
+      // Une coupure passagère ne doit pas éjecter le propriétaire de la page.
+      setError(
+        err instanceof ApiError ? err.message : 'Impossible de charger cette conciergerie.',
+      );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const resubmit = async () => {
+    if (!concierge) return;
+    setResubmitting(true);
+    try {
+      await api.resubmitConcierge(concierge.id);
+      toast({
+        title: 'Conciergerie soumise à nouveau',
+        description: 'Notre équipe va la réexaminer.',
+      });
+      await fetchConciergeAndReservations();
+    } catch (err) {
+      toast({
+        variant: 'destructive',
+        title: 'Erreur',
+        description: err instanceof ApiError ? err.message : 'Impossible de soumettre à nouveau',
+      });
+    } finally {
+      setResubmitting(false);
     }
   };
 
@@ -98,62 +116,79 @@ export default function OwnerConciergeDetail() {
     );
   }
 
-  if (!user || userRole !== 'owner' || !concierge) {
+  if (!user || userRole !== 'owner') {
     return <Navigate to="/owner/concierges" replace />;
   }
 
-  const activeReservations = reservations.filter(r => r.status === 'confirmed' || r.status === 'pending');
-  const pastReservations = reservations.filter(r => r.status === 'completed' || r.status === 'cancelled');
+  if (error || !concierge) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navigation userType="owner" />
+        <div className="container mx-auto px-4 py-8 max-w-xl">
+          <Card>
+            <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+              <AlertTriangle className="h-10 w-10 text-muted-foreground mb-4" />
+              <p className="text-muted-foreground mb-6">
+                {error ?? 'Conciergerie introuvable.'}
+              </p>
+              <div className="flex gap-2">
+                <Button onClick={fetchConciergeAndReservations}>Réessayer</Button>
+                <Button variant="outline" onClick={() => navigate('/owner/concierges')}>
+                  Retour à mes conciergeries
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
-  const getStatusBadge = (status: string) => {
-    const config = {
-      pending: { variant: 'default' as const, label: 'En attente' },
-      confirmed: { variant: 'default' as const, label: 'Confirmée' },
-      completed: { variant: 'default' as const, label: 'Terminée' },
-      cancelled: { variant: 'destructive' as const, label: 'Annulée' },
-    };
-    
-    const { variant, label } = config[status as keyof typeof config] || config.pending;
-    return <Badge variant={variant}>{label}</Badge>;
-  };
+  // `in_progress` — un vélo effectivement déposé — n'apparaissait dans aucun
+  // onglet : ni « actives » (confirmed/pending), ni « historique ».
+  const upcomingReservations = reservations.filter(
+    (r) => r.status === 'confirmed' || r.status === 'pending',
+  );
+  const ongoingReservations = reservations.filter((r) => r.status === 'in_progress');
+  const pastReservations = reservations.filter(
+    (r) => r.status === 'completed' || r.status === 'cancelled',
+  );
 
-  const getApprovalBadge = (status: string) => {
-    switch (status) {
-      case 'pending':
-        return <Badge variant="secondary" className="flex items-center gap-1"><Clock className="w-3 h-3" />En attente</Badge>;
-      case 'approved':
-        return <Badge variant="default" className="flex items-center gap-1"><CheckCircle className="w-3 h-3" />Approuvée</Badge>;
-      case 'rejected':
-        return <Badge variant="destructive" className="flex items-center gap-1"><XCircle className="w-3 h-3" />Rejetée</Badge>;
-      default:
-        return null;
-    }
-  };
+  const getStatusBadge = (status: string) => (
+    <Badge variant="outline" className={reservationStatusClass(status)}>
+      {reservationStatusLabel(status)}
+    </Badge>
+  );
 
-  const ReservationCard = ({ reservation }: { reservation: Reservation }) => (
+  const ReservationCard = ({ reservation }: { reservation: ReservationDTO }) => (
     <div className="border rounded-lg p-4">
-      <div className="flex justify-between items-start mb-3">
+      <div className="flex justify-between items-start gap-3 mb-3">
         <div>
-          <p className="font-semibold">{reservation.cyclist_name}</p>
-          <p className="text-sm text-muted-foreground">{reservation.cyclist_email}</p>
+          <p className="font-semibold">{reservation.profiles?.full_name ?? 'Cycliste'}</p>
+          <p className="text-sm text-muted-foreground">{reservation.profiles?.email ?? ''}</p>
         </div>
         {getStatusBadge(reservation.status)}
       </div>
-      
+
+      {/* Heures incluses : le service est facturé à l'heure. */}
       <div className="grid grid-cols-2 gap-3 text-sm mb-3">
         <div>
           <p className="text-muted-foreground">Début</p>
-          <p className="font-medium">{format(new Date(reservation.start_date), 'dd MMM yyyy', { locale: fr })}</p>
+          <p className="font-medium">
+            {format(new Date(reservation.start_date), "d MMM yyyy 'à' HH:mm", { locale: fr })}
+          </p>
         </div>
         <div>
           <p className="text-muted-foreground">Fin</p>
-          <p className="font-medium">{format(new Date(reservation.end_date), 'dd MMM yyyy', { locale: fr })}</p>
+          <p className="font-medium">
+            {format(new Date(reservation.end_date), "d MMM yyyy 'à' HH:mm", { locale: fr })}
+          </p>
         </div>
       </div>
 
       <div className="flex justify-between items-center pt-3 border-t">
         <span className="text-sm text-muted-foreground">Montant</span>
-        <span className="font-semibold text-lg">{Number(reservation.total_amount).toFixed(2)} €</span>
+        <span className="font-semibold text-lg">{formatMoney(reservation.total_amount)}</span>
       </div>
     </div>
   );
@@ -183,9 +218,8 @@ export default function OwnerConciergeDetail() {
                     </CardDescription>
                   </div>
                   <div className="flex gap-2 flex-col items-end">
-                    {getApprovalBadge(concierge.approval_status)}
-                    <Badge variant={concierge.is_active ? "default" : "secondary"}>
-                      {concierge.is_active ? "Active" : "Inactive"}
+                    <Badge variant="outline" className={conciergeStateClass(concierge)}>
+                      {conciergeStateLabel(concierge)}
                     </Badge>
                     <Button
                       size="sm"
@@ -198,6 +232,23 @@ export default function OwnerConciergeDetail() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-6">
+                <p className="text-sm text-muted-foreground">
+                  {CONCIERGE_STATE_HINTS[conciergeState(concierge)]}
+                </p>
+
+                {conciergeState(concierge) === 'rejected' && (
+                  <div className="rounded-md border border-destructive/20 bg-destructive/10 p-4 space-y-3">
+                    <p className="font-medium text-destructive">Motif du refus</p>
+                    <p className="text-sm text-muted-foreground">
+                      {concierge.rejection_reason || 'Aucun motif précisé.'}
+                    </p>
+                    <Button variant="outline" size="sm" disabled={resubmitting} onClick={resubmit}>
+                      <RotateCcw className="w-3 h-3 mr-1" />
+                      {resubmitting ? 'Envoi…' : 'Soumettre à nouveau'}
+                    </Button>
+                  </div>
+                )}
+
                 {concierge.description && (
                   <div>
                     <h3 className="font-semibold mb-2">Description</h3>
@@ -212,13 +263,13 @@ export default function OwnerConciergeDetail() {
                     <p className="text-sm text-muted-foreground">Capacité</p>
                   </div>
                   <div className="text-center p-4 bg-accent rounded-lg">
-                    <DollarSign className="w-6 h-6 mx-auto mb-2 text-muted-foreground" />
-                    <p className="text-2xl font-bold">{concierge.hourly_rate}€</p>
+                    <Euro className="w-6 h-6 mx-auto mb-2 text-muted-foreground" />
+                    <p className="text-2xl font-bold">{formatMoney(concierge.hourly_rate)}</p>
                     <p className="text-sm text-muted-foreground">Par heure</p>
                   </div>
                   <div className="text-center p-4 bg-accent rounded-lg">
-                    <DollarSign className="w-6 h-6 mx-auto mb-2 text-muted-foreground" />
-                    <p className="text-2xl font-bold">{concierge.daily_rate}€</p>
+                    <Euro className="w-6 h-6 mx-auto mb-2 text-muted-foreground" />
+                    <p className="text-2xl font-bold">{formatMoney(concierge.daily_rate)}</p>
                     <p className="text-sm text-muted-foreground">Par jour</p>
                   </div>
                 </div>
@@ -243,11 +294,15 @@ export default function OwnerConciergeDetail() {
                 <CardTitle>Réservations</CardTitle>
               </CardHeader>
               <CardContent>
-                <Tabs defaultValue="active">
-                  <TabsList className="grid w-full grid-cols-2">
-                    <TabsTrigger value="active" className="flex items-center gap-2">
+                <Tabs defaultValue="upcoming">
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="upcoming" className="flex items-center gap-2">
                       <Clock className="w-4 h-4" />
-                      En cours ({activeReservations.length})
+                      À venir ({upcomingReservations.length})
+                    </TabsTrigger>
+                    <TabsTrigger value="ongoing" className="flex items-center gap-2">
+                      <LogIn className="w-4 h-4" />
+                      En cours ({ongoingReservations.length})
                     </TabsTrigger>
                     <TabsTrigger value="past" className="flex items-center gap-2">
                       <CheckCircle className="w-4 h-4" />
@@ -255,13 +310,25 @@ export default function OwnerConciergeDetail() {
                     </TabsTrigger>
                   </TabsList>
 
-                  <TabsContent value="active" className="space-y-3 mt-4">
-                    {activeReservations.length === 0 ? (
+                  <TabsContent value="upcoming" className="space-y-3 mt-4">
+                    {upcomingReservations.length === 0 ? (
                       <p className="text-center text-muted-foreground py-8">
-                        Aucune réservation en cours
+                        Aucune réservation à venir
                       </p>
                     ) : (
-                      activeReservations.map(reservation => (
+                      upcomingReservations.map((reservation) => (
+                        <ReservationCard key={reservation.id} reservation={reservation} />
+                      ))
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="ongoing" className="space-y-3 mt-4">
+                    {ongoingReservations.length === 0 ? (
+                      <p className="text-center text-muted-foreground py-8">
+                        Aucun vélo actuellement déposé
+                      </p>
+                    ) : (
+                      ongoingReservations.map((reservation) => (
                         <ReservationCard key={reservation.id} reservation={reservation} />
                       ))
                     )}
@@ -273,7 +340,7 @@ export default function OwnerConciergeDetail() {
                         Aucun historique
                       </p>
                     ) : (
-                      pastReservations.map(reservation => (
+                      pastReservations.map((reservation) => (
                         <ReservationCard key={reservation.id} reservation={reservation} />
                       ))
                     )}
@@ -306,16 +373,31 @@ export default function OwnerConciergeDetail() {
                   <p className="text-3xl font-bold">{reservations.length}</p>
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground">Réservations actives</p>
-                  <p className="text-3xl font-bold">{activeReservations.length}</p>
+                  <p className="text-sm text-muted-foreground">Réservations à venir</p>
+                  <p className="text-3xl font-bold">{upcomingReservations.length}</p>
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground">Taux d'occupation</p>
-                  <p className="text-3xl font-bold">
-                    {concierge.capacity > 0 
-                      ? Math.round((activeReservations.length / concierge.capacity) * 100)
-                      : 0}%
-                  </p>
+                  {/* Occupation à l'instant présent, calculée par le serveur. Le
+                      calcul précédent divisait un cumul de réservations, toutes
+                      dates confondues, par la capacité : il dépassait 100 %. */}
+                  <p className="text-sm text-muted-foreground">Occupation maintenant</p>
+                  {occupancy && occupancy.capacity > 0 ? (
+                    <>
+                      <p className="text-3xl font-bold">
+                        {Math.round(
+                          ((occupancy.capacity - occupancy.available) / occupancy.capacity) * 100,
+                        )}
+                        %
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {occupancy.booked} réservée{occupancy.booked > 1 ? 's' : ''}
+                        {occupancy.blocked > 0 ? `, ${occupancy.blocked} bloquée${occupancy.blocked > 1 ? 's' : ''}` : ''} sur{' '}
+                        {occupancy.capacity} place{occupancy.capacity > 1 ? 's' : ''}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Indisponible</p>
+                  )}
                 </div>
               </CardContent>
             </Card>
