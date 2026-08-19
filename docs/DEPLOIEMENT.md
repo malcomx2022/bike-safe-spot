@@ -354,6 +354,13 @@ server {
     root /opt/bikeconciergerie/dist;
     index index.html;
 
+    # Anti-clickjacking. `frame-ancestors` n'a d'effet qu'en en-tête HTTP : la CSP
+    # <meta> d'index.html ne peut pas la porter. `always` couvre aussi les réponses
+    # d'erreur. Attention : un `add_header` dans un bloc `location` annulerait ceux-ci,
+    # il faudrait alors les y répéter.
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+    add_header X-Frame-Options "DENY" always;
+
     # Frontend SPA : router côté client → repli sur index.html
     location / {
         try_files $uri $uri/ /index.html;
