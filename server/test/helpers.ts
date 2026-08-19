@@ -50,3 +50,23 @@ export function window(dayOffset: number, startHour = 10, hours = 2) {
   const end = new Date(start.getTime() + hours * 3600_000);
   return { start_date: start.toISOString(), end_date: end.toISOString() };
 }
+
+/**
+ * Pins the platform commission rate for the current file.
+ *
+ * The rate is global platform state: a file that changes it (see refunds.test.ts,
+ * which exercises versioning) silently changes the amounts every later file
+ * computes. Any test asserting on commission amounts must therefore pin the rate
+ * itself rather than trust the seed — file order is not guaranteed.
+ */
+export async function pinCommissionRate(rate = 0.15, fixedFee = 0) {
+  const admin = await signup('admin', { adminCode: ADMIN_CODE });
+  const res = await api()
+    .post('/api/commission-settings')
+    .set(auth(admin.token))
+    .send({ commission_rate: rate, fixed_fee: fixedFee });
+  if (res.status !== 201) {
+    throw new Error(`Impossible d'épingler le taux de commission (${res.status})`);
+  }
+  return admin;
+}

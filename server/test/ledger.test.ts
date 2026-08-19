@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { describe, it, expect, beforeAll } from 'vitest';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -18,6 +18,11 @@ const sumFor = (body: any, reservationId: string, account: string) =>
     .reduce((s: number, e: any) => s + Number(e.amount), 0);
 
 describe('general ledger (grand-livre)', () => {
+  // Amounts below assume 15% / no fixed fee; another file may have changed it.
+  beforeAll(async () => {
+    await pinCommissionRate();
+  });
+
   it('records a payment as a balanced commission split and stays reconciled', async () => {
     const { concierge, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
