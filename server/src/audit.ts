@@ -23,6 +23,9 @@ export type AuditAction =
   | 'block.create'
   | 'block.delete'
   | 'concierge.calendar_secret.rotate'
+  | 'concierge.resubmit'
+  | 'concierge.activate'
+  | 'concierge.deactivate'
   // Authentication / account-security events (R — non-repudiation):
   | 'auth.signup'
   | 'auth.login'

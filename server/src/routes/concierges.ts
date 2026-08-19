@@ -468,10 +468,14 @@ router.post(
 );
 
 // PATCH /api/concierges/:id — owner(own)/admin
+// `is_active` n'appartient pas à `conciergeInput` (une fiche naît active) : sans
+// cet ajout, le champ était silencieusement retiré par zod et la mise en ligne /
+// hors ligne demandée par le propriétaire ne s'appliquait jamais, tout en
+// répondant 200.
 router.patch(
   '/:id',
   authenticate,
-  validateBody(conciergeInput.partial()),
+  validateBody(conciergeInput.partial().extend({ is_active: z.boolean().optional() })),
   asyncHandler(async (req, res) => {
     const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
     const b = req.body as Partial<z.infer<typeof conciergeInput>>;
@@ -496,7 +500,20 @@ router.patch(
     }
     if (b.amenities !== undefined) data.amenities = b.amenities;
     if (b.images !== undefined) data.images = b.images;
+    const activation = (req.body as { is_active?: boolean }).is_active;
+    if (activation !== undefined) data.isActive = activation;
     const concierge = await prisma.conciergeService.update({ where: { id: req.params.id }, data });
+    if (activation !== undefined && activation !== existing.isActive) {
+      // Retirer une fiche des recherches est une action sensible du propriétaire.
+      await recordAudit({
+        actorId: req.user!.id,
+        action: activation ? 'concierge.activate' : 'concierge.deactivate',
+        targetType: 'concierge',
+        targetId: concierge.id,
+        metadata: { name: concierge.name },
+        ip: req.ip,
+      });
+    }
     await recordAudit({
       actorId: req.user!.id,
       action: 'concierge.update',
@@ -555,6 +572,44 @@ router.post(
       concierge_id: concierge.id,
       owner_id: concierge.ownerId,
       approval_status: 'approved',
+    });
+    res.json(serializeConcierge(concierge));
+  }),
+);
+
+// POST /api/concierges/:id/resubmit — owner(own)/admin: puts a rejected concierge
+// back in the admin queue. Sans cette route, un rejet était définitif : la
+// modification d'une fiche ne touche pas `approvalStatus`, et rien ne la
+// ramenait jamais devant un admin.
+router.post(
+  '/:id/resubmit',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
+    if (existing.approvalStatus !== 'rejected') {
+      throw new ApiError(409, "Seule une conciergerie refusée peut être soumise à nouveau");
+    }
+    const concierge = await prisma.conciergeService.update({
+      where: { id: existing.id },
+      data: {
+        approvalStatus: 'pending',
+        rejectionReason: null,
+        approvedAt: null,
+        approvedById: null,
+      },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.resubmit',
+      targetType: 'concierge',
+      targetId: concierge.id,
+      metadata: { name: concierge.name },
+      ip: req.ip,
+    });
+    emitApprovalChanged({
+      concierge_id: concierge.id,
+      owner_id: concierge.ownerId,
+      approval_status: 'pending',
     });
     res.json(serializeConcierge(concierge));
   }),

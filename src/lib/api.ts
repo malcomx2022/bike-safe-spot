@@ -289,6 +289,10 @@ export const api = {
     const q = params?.city ? `?city=${encodeURIComponent(params.city)}` : '';
     return request<ConciergeDTO[]>(`/concierges${q}`, { auth: false });
   },
+  /** Remet une conciergerie refusée dans la file de validation de l'admin. */
+  resubmitConcierge(id: string) {
+    return request<ConciergeDTO>(`/concierges/${id}/resubmit`, { method: 'POST' });
+  },
   listMyConcierges() {
     return request<ConciergeDTO[]>('/concierges/mine');
   },
