@@ -46,16 +46,20 @@ export default function Disputes() {
     if (!authLoading && !user) navigate('/auth');
   }, [authLoading, user, navigate]);
 
+  // Un propriétaire n'est jamais `cyclistId` : le scope « mine » lui renverrait
+  // toujours une liste vide. Il consulte les litiges visant ses conciergeries.
+  const isOwnerView = userRole === 'owner';
+
   const load = useCallback(async () => {
     try {
-      const data = await api.listDisputes('mine');
+      const data = await api.listDisputes(isOwnerView ? 'owner' : 'mine');
       setDisputes(data as Dispute[]);
     } catch {
       toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de charger les litiges' });
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, isOwnerView]);
 
   useEffect(() => {
     if (user) load();
@@ -101,6 +105,12 @@ export default function Disputes() {
           <h1 className="text-3xl font-bold">Litiges</h1>
         </div>
 
+        {isOwnerView ? (
+          <p className="text-muted-foreground">
+            Les litiges ouverts par vos clients sur vos conciergeries. Leur résolution,
+            et l'éventuel remboursement, relèvent de l'équipe BikeConciergerie.
+          </p>
+        ) : (
         <Card>
           <CardHeader>
             <CardTitle>Déclarer un litige</CardTitle>
@@ -123,9 +133,12 @@ export default function Disputes() {
             </Button>
           </CardContent>
         </Card>
+        )}
 
         <div>
-          <h2 className="text-xl font-semibold mb-3">Historique ({disputes.length})</h2>
+          <h2 className="text-xl font-semibold mb-3">
+            {isOwnerView ? 'Litiges sur mes conciergeries' : 'Historique'} ({disputes.length})
+          </h2>
           <div className="grid gap-3">
             {disputes.length === 0 && <p className="text-muted-foreground">Aucun litige.</p>}
             {disputes.map((d) => {

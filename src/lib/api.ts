@@ -533,7 +533,7 @@ export const api = {
   },
 
   // ---- Disputes (litiges) ----
-  listDisputes(scope: 'mine' | 'admin' = 'mine', status?: string) {
+  listDisputes(scope: 'mine' | 'owner' | 'admin' = 'mine', status?: string) {
     const q = new URLSearchParams({ scope });
     if (status) q.set('status', status);
     return request<DisputeDTO[]>(`/disputes?${q.toString()}`);
@@ -582,10 +582,15 @@ export const api = {
     return request<{
       users: number;
       concierges: number;
+      /** Conciergeries en attente d'approbation. */
       pending: number;
       reservations: number;
+      /** GMV, dérivé des commissions — même définition que /admin/reports. */
       revenue: number;
+      /** Recette plateforme, commissions remboursées exclues. */
       commission: number;
+      open_disputes: number;
+      pending_payouts: number;
     }>('/admin/stats');
   },
   adminUsers() {

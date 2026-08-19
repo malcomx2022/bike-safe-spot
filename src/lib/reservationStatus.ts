@@ -18,6 +18,8 @@ export const PAYMENT_STATUS_LABELS: Record<string, string> = {
   paid: 'Payé',
   failed: 'Paiement échoué',
   refunded: 'Remboursé',
+  // Écrit par la résolution partielle d'un litige (server/src/routes/disputes.ts).
+  partially_refunded: 'Partiellement remboursé',
 };
 
 // Teintes alignées sur la palette du projet (cf. tailwind.config.ts).
@@ -36,7 +38,12 @@ const PAYMENT_STATUS_CLASSES: Record<string, string> = {
   paid: 'bg-bike-green/10 text-bike-green border-bike-green/20',
   failed: 'bg-destructive/10 text-destructive border-destructive/20',
   refunded: 'bg-bike-blue/10 text-bike-blue border-bike-blue/20',
+  partially_refunded: 'bg-bike-blue/10 text-bike-blue border-bike-blue/20',
 };
+
+/** Un paiement encaissé, même partiellement remboursé ensuite. */
+export const isSettledPayment = (status: string) =>
+  status === 'paid' || status === 'refunded' || status === 'partially_refunded';
 
 export const reservationStatusLabel = (status: string) =>
   RESERVATION_STATUS_LABELS[status] ?? status;
