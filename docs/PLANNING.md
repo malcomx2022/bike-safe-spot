@@ -166,6 +166,12 @@ ci-dessus), y compris le check-out avec surcoût de dépassement
 Les correctifs R1 à R4 identifiés le 2026-08-18 ont tous été livrés le jour même
 (PR #55 à #58). Seul **R5** reste ouvert : il dépend d'une décision produit.
 
+⚠️ **Avant mise en production** : les textes `/cgu` et `/confidentialite` livrés
+avec R1 sont un socle non validé juridiquement. Le dossier
+[`RELECTURE_JURIDIQUE.md`](RELECTURE_JURIDIQUE.md) recense les mentions à
+compléter, les points demandant un arbitrage et les écarts entre le texte et le
+comportement réel du code.
+
 Les anciens fichiers racine `USER_STORIES_STATUS.md` et `ROLES_PERMISSIONS.md`
 dataient d'avant la migration Supabase → PostgreSQL et décrivaient un état faux
 (« paiement 0 % », « upload photos manquant », « capacité temps réel manquante »).
