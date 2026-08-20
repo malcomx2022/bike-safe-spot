@@ -70,7 +70,7 @@ describe('general ledger (grand-livre)', () => {
     // Pay everyone out.
     await api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: true });
     // Full admin refund on r2 (clawback from owner_paid).
-    await api().post(`/api/payments/${r2}/refund`).set(auth(admin.token));
+    await api().post(`/api/payments/${r2}/refund`).set(auth(admin.token)).send({ reason: 'Remboursement de test' });
     // Cancel r3 (paid, far-future -> full refund, no fee).
     await api().post(`/api/reservations/${r3}/cancel`).set(auth(cyclist.token));
 

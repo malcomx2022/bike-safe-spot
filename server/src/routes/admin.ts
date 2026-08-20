@@ -68,92 +68,203 @@ router.get(
   }),
 );
 
+/**
+ * Fenêtre de reporting : les `months` derniers seaux mensuels UTC, mois courant
+ * inclus. `from` borne toutes les requêtes — totaux et répartitions compris, qui
+ * portaient jusqu'ici sur l'intégralité de la base quelle que soit la période
+ * choisie : les tuiles annonçaient l'historique complet au-dessus d'un graphique
+ * limité au trimestre.
+ */
+function reportWindow(monthsRaw: unknown) {
+  const months = Math.min(24, Math.max(1, Number(monthsRaw) || 6));
+  const now = new Date();
+  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (months - 1), 1));
+  const buckets = Array.from({ length: months }, (_, idx) => {
+    const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + idx, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  });
+  return { months, from, buckets };
+}
+
+const monthKey = (date: Date) =>
+  `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Agrégats de la période. Tout est calculé en base — `/admin/stats` a cessé de
+ * charger des lignes lors d'une revue précédente, cette route faisait encore
+ * quatre `findMany` sans borne puis agrégeait en JavaScript.
+ */
+async function buildReport(from: Date, buckets: string[]) {
+  const [
+    commissionTotals,
+    activeCommission,
+    refundedCount,
+    payoutTotal,
+    reservationsByStatusRows,
+    disputesByStatusRows,
+    topRows,
+    commissionSeries,
+    payoutSeries,
+    reservationSeries,
+  ] = await Promise.all([
+    // GMV = part plateforme + part propriétaire, remboursements inclus (volume
+    // transigé) ; commission et net propriétaire les excluent, comme /admin/stats.
+    prisma.commission.aggregate({
+      where: { createdAt: { gte: from } },
+      _sum: { platformAmount: true, ownerPayoutAmount: true },
+    }),
+    prisma.commission.aggregate({
+      where: { createdAt: { gte: from }, status: { not: 'refunded' } },
+      _sum: { platformAmount: true, ownerPayoutAmount: true },
+    }),
+    prisma.commission.count({ where: { createdAt: { gte: from }, status: 'refunded' } }),
+    prisma.payout.aggregate({
+      where: { status: 'paid', processedAt: { gte: from } },
+      _sum: { amount: true },
+    }),
+    prisma.reservation.groupBy({
+      by: ['status'],
+      where: { createdAt: { gte: from } },
+      _count: { _all: true },
+    }),
+    prisma.dispute.groupBy({
+      by: ['status'],
+      where: { createdAt: { gte: from } },
+      _count: { _all: true },
+    }),
+    prisma.reservation.groupBy({
+      by: ['conciergeId'],
+      where: { createdAt: { gte: from }, paymentStatus: { in: ['paid', 'partially_refunded'] } },
+      _sum: { totalAmount: true },
+      orderBy: { _sum: { totalAmount: 'desc' } },
+      take: 5,
+    }),
+    // Séries mensuelles : `groupBy(['createdAt'])` grouperait sur l'horodatage
+    // exact, soit une ligne par enregistrement. `date_trunc` agrège réellement,
+    // et ne ramène qu'une ligne par mois.
+    prisma.$queryRaw<{ month: Date; gmv: unknown; commission: unknown }[]>`
+      SELECT date_trunc('month', "created_at") AS month,
+             SUM("platform_amount" + "owner_payout_amount") AS gmv,
+             SUM(CASE WHEN "status" <> 'refunded' THEN "platform_amount" ELSE 0 END) AS commission
+        FROM "commissions"
+       WHERE "created_at" >= ${from}
+       GROUP BY 1`,
+    prisma.$queryRaw<{ month: Date; payouts: unknown }[]>`
+      SELECT date_trunc('month', "processed_at") AS month, SUM("amount") AS payouts
+        FROM "payouts"
+       WHERE "status" = 'paid' AND "processed_at" >= ${from}
+       GROUP BY 1`,
+    prisma.$queryRaw<{ month: Date; reservations: bigint }[]>`
+      SELECT date_trunc('month', "created_at") AS month, COUNT(*) AS reservations
+        FROM "reservations"
+       WHERE "created_at" >= ${from}
+       GROUP BY 1`,
+  ]);
+
+  const series = new Map(
+    buckets.map((m) => [m, { month: m, gmv: 0, commission: 0, payouts: 0, reservations: 0 }]),
+  );
+  for (const row of commissionSeries) {
+    const b = series.get(monthKey(new Date(row.month)));
+    if (!b) continue;
+    b.gmv = Number(row.gmv ?? 0);
+    b.commission = Number(row.commission ?? 0);
+  }
+  for (const row of payoutSeries) {
+    const b = series.get(monthKey(new Date(row.month)));
+    if (b) b.payouts = Number(row.payouts ?? 0);
+  }
+  for (const row of reservationSeries) {
+    const b = series.get(monthKey(new Date(row.month)));
+    if (b) b.reservations = Number(row.reservations ?? 0);
+  }
+
+  const conciergeIds = topRows.map((r) => r.conciergeId);
+  const names = conciergeIds.length
+    ? await prisma.conciergeService.findMany({
+        where: { id: { in: conciergeIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const nameById = new Map(names.map((c) => [c.id, c.name]));
+
+  const num = (v: unknown) => Number(v ?? 0);
+  return {
+    monthly: buckets.map((m) => {
+      const b = series.get(m)!;
+      return {
+        month: m,
+        gmv: round2(b.gmv),
+        commission: round2(b.commission),
+        payouts: round2(b.payouts),
+        reservations: b.reservations,
+      };
+    }),
+    reservations_by_status: Object.fromEntries(
+      reservationsByStatusRows.map((r) => [r.status, r._count._all]),
+    ),
+    disputes_by_status: Object.fromEntries(
+      disputesByStatusRows.map((d) => [d.status, d._count._all]),
+    ),
+    top_concierges: topRows.map((r) => ({
+      concierge_id: r.conciergeId,
+      name: nameById.get(r.conciergeId) ?? '',
+      revenue: round2(num(r._sum.totalAmount)),
+    })),
+    totals: {
+      gmv: round2(
+        num(commissionTotals._sum.platformAmount) + num(commissionTotals._sum.ownerPayoutAmount),
+      ),
+      commission: round2(num(activeCommission._sum.platformAmount)),
+      owner_net: round2(num(activeCommission._sum.ownerPayoutAmount)),
+      paid_out: round2(num(payoutTotal._sum.amount)),
+      refunded_count: refundedCount,
+    },
+  };
+}
+
 // GET /api/admin/reports?months=6 — time-series KPIs + breakdowns for the dashboard
 router.get(
   '/reports',
   asyncHandler(async (req, res) => {
-    const round2 = (n: number) => Math.round(n * 100) / 100;
-    const months = Math.min(24, Math.max(1, Number(req.query.months) || 6));
+    const { months, from, buckets } = reportWindow(req.query.months);
+    const report = await buildReport(from, buckets);
+    res.json({ months, period_start: from.toISOString(), ...report });
+  }),
+);
 
-    // Build the last `months` UTC month buckets (oldest first).
-    const now = new Date();
-    const buckets = Array.from({ length: months }, (_, idx) => {
-      const i = months - 1 - idx;
-      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
-      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-    });
-    const monthKey = (date: Date) =>
-      `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+// GET /api/admin/reports/export.csv?months=6 — la série mensuelle et les totaux
+// de la période affichée, au même format que les autres exports comptables.
+router.get(
+  '/reports/export.csv',
+  asyncHandler(async (req, res) => {
+    const { months, from, buckets } = reportWindow(req.query.months);
+    const report = await buildReport(from, buckets);
 
-    const [commissions, payouts, reservations, concierges, disputes] = await Promise.all([
-      prisma.commission.findMany({
-        select: { platformAmount: true, ownerPayoutAmount: true, status: true, createdAt: true },
-      }),
-      prisma.payout.findMany({ where: { status: 'paid' }, select: { amount: true, processedAt: true } }),
-      prisma.reservation.findMany({
-        select: { status: true, paymentStatus: true, createdAt: true, conciergeId: true, totalAmount: true },
-      }),
-      prisma.conciergeService.findMany({ select: { id: true, name: true } }),
-      prisma.dispute.findMany({ select: { status: true } }),
+    const rows = [
+      ...report.monthly.map((m) => ({ ...m, label: m.month })),
+      {
+        label: `Total ${months} mois`,
+        gmv: report.totals.gmv,
+        commission: report.totals.commission,
+        payouts: report.totals.paid_out,
+        reservations: report.monthly.reduce((s, m) => s + m.reservations, 0),
+      },
+    ];
+
+    const csv = toCsv(rows, [
+      { key: 'month', header: 'Mois', value: (r) => r.label },
+      { key: 'gmv', header: 'Volume (GMV)', value: (r) => r.gmv.toFixed(2) },
+      { key: 'commission', header: 'Commission plateforme', value: (r) => r.commission.toFixed(2) },
+      { key: 'payouts', header: 'Reversé', value: (r) => r.payouts.toFixed(2) },
+      { key: 'reservations', header: 'Réservations', value: (r) => r.reservations },
     ]);
 
-    // Monthly series (revenue/commission from commissions, payouts from disbursements).
-    const series = new Map(
-      buckets.map((m) => [m, { month: m, gmv: 0, commission: 0, payouts: 0, reservations: 0 }]),
-    );
-    for (const c of commissions) {
-      const b = series.get(monthKey(c.createdAt));
-      if (!b) continue;
-      const platform = Number(c.platformAmount);
-      b.gmv += platform + Number(c.ownerPayoutAmount);
-      if (c.status !== 'refunded') b.commission += platform;
-    }
-    for (const p of payouts) {
-      if (!p.processedAt) continue;
-      const b = series.get(monthKey(p.processedAt));
-      if (b) b.payouts += Number(p.amount);
-    }
-    for (const r of reservations) {
-      const b = series.get(monthKey(r.createdAt));
-      if (b) b.reservations += 1;
-    }
-    const monthly = buckets.map((m) => {
-      const b = series.get(m)!;
-      return { month: m, gmv: round2(b.gmv), commission: round2(b.commission), payouts: round2(b.payouts), reservations: b.reservations };
-    });
-
-    // Breakdowns.
-    const reservationsByStatus: Record<string, number> = {};
-    for (const r of reservations) reservationsByStatus[r.status] = (reservationsByStatus[r.status] ?? 0) + 1;
-    const disputesByStatus: Record<string, number> = {};
-    for (const d of disputes) disputesByStatus[d.status] = (disputesByStatus[d.status] ?? 0) + 1;
-
-    const nameById = new Map(concierges.map((c) => [c.id, c.name]));
-    const revByConcierge = new Map<string, number>();
-    for (const r of reservations) {
-      if (r.paymentStatus !== 'paid') continue;
-      revByConcierge.set(r.conciergeId, (revByConcierge.get(r.conciergeId) ?? 0) + Number(r.totalAmount));
-    }
-    const topConcierges = [...revByConcierge.entries()]
-      .map(([id, revenue]) => ({ concierge_id: id, name: nameById.get(id) ?? '', revenue: round2(revenue) }))
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 5);
-
-    const active = commissions.filter((c) => c.status !== 'refunded');
-    res.json({
-      months,
-      monthly,
-      reservations_by_status: reservationsByStatus,
-      disputes_by_status: disputesByStatus,
-      top_concierges: topConcierges,
-      totals: {
-        gmv: round2(commissions.reduce((s, c) => s + Number(c.platformAmount) + Number(c.ownerPayoutAmount), 0)),
-        commission: round2(active.reduce((s, c) => s + Number(c.platformAmount), 0)),
-        owner_net: round2(active.reduce((s, c) => s + Number(c.ownerPayoutAmount), 0)),
-        paid_out: round2(payouts.reduce((s, p) => s + Number(p.amount), 0)),
-        refunded_count: commissions.length - active.length,
-      },
-    });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="reporting-${months}-mois.csv"`);
+    res.send(csv);
   }),
 );
 

@@ -112,6 +112,15 @@ export function serializeCommission(c: any): any {
     created_at: iso(c.createdAt),
   };
   if (c.reservation) out.reservations = serializeReservation(c.reservation);
+  if (c.owner?.profile) {
+    out.owner_profile = {
+      id: c.owner.profile.id,
+      full_name: c.owner.profile.fullName ?? null,
+      email: c.owner.profile.email ?? null,
+    };
+  }
+  // La référence du lot dit d'un coup d'œil si la commission est déjà regroupée.
+  if (c.payout) out.payout_reference = c.payout.reference;
   return out;
 }
 

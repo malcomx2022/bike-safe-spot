@@ -64,7 +64,7 @@ export async function pinCommissionRate(rate = 0.15, fixedFee = 0) {
   const res = await api()
     .post('/api/commission-settings')
     .set(auth(admin.token))
-    .send({ commission_rate: rate, fixed_fee: fixedFee });
+    .send({ commission_rate: rate, fixed_fee: fixedFee, description: 'Taux épinglé par les tests' });
   if (res.status !== 201) {
     throw new Error(`Impossible d'épingler le taux de commission (${res.status})`);
   }

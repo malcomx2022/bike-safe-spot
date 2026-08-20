@@ -1,19 +1,14 @@
 import { useState, useEffect } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
+import type { CommissionDTO } from '@/lib/apiTypes';
 
-export interface Commission {
-  id: string;
-  reservation_id: string;
-  owner_id: string;
-  commission_amount: number;
-  platform_amount: number;
-  owner_payout_amount: number;
-  commission_rate: number;
-  status: string;
-  paid_at: string | null;
-  created_at: string;
-}
+/**
+ * Le hook redéclarait sa propre forme de commission, plus étroite que le
+ * contrat : les champs joints par le serveur (propriétaire, conciergerie, lot)
+ * étaient invisibles des pages qui l'utilisent. Une seule source désormais.
+ */
+export type Commission = CommissionDTO;
 
 export interface CommissionSettings {
   id: string;
@@ -25,10 +20,11 @@ export interface CommissionSettings {
 }
 
 export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
-  const [commissions, setCommissions] = useState<Commission[]>([]);
+  const [commissions, setCommissions] = useState<CommissionDTO[]>([]);
   const [settings, setSettings] = useState<CommissionSettings | null>(null);
   const [history, setHistory] = useState<CommissionSettings[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -38,11 +34,12 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   }, [scope]);
 
   const fetchCommissions = async () => {
+    setError(null);
     try {
-      const data = await api.listCommissions(scope);
-      setCommissions(data as Commission[]);
-    } catch (error) {
-      toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de charger les commissions' });
+      setCommissions(await api.listCommissions(scope));
+    } catch (err) {
+      // Un toast seul laissait la liste vide, indiscernable d'« aucune commission ».
+      setError(err instanceof ApiError ? err.message : 'Impossible de charger les commissions.');
     } finally {
       setLoading(false);
     }
@@ -66,12 +63,14 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   };
 
   // Creates a new active commission version (rate + fixed fee); past rates are kept.
-  const updateSettings = async (newRate: number, fixedFee = 0, description?: string) => {
+  // La justification est exigée par le serveur : chaque version héritait sinon en
+  // silence de la description de la précédente.
+  const updateSettings = async (newRate: number, fixedFee: number, description: string) => {
     try {
       await api.createCommissionSettings({
         commission_rate: newRate,
         fixed_fee: fixedFee,
-        description: description ?? settings?.description ?? null,
+        description,
       });
       toast({ title: 'Succès', description: 'Nouvelle version de commission enregistrée' });
       fetchSettings();
@@ -95,9 +94,9 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     }
   };
 
-  const refund = async (reservationId: string) => {
+  const refund = async (reservationId: string, reason: string) => {
     try {
-      await api.refundReservation(reservationId);
+      await api.refundReservation(reservationId, reason);
       toast({ title: 'Remboursé', description: 'La réservation a été remboursée' });
       fetchCommissions();
     } catch (error) {
@@ -114,6 +113,7 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     settings,
     history,
     loading,
+    error,
     updateSettings,
     markAsPaid,
     refund,

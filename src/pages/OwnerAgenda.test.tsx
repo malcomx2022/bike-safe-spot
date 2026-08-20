@@ -55,6 +55,14 @@ const reservation = (over: Partial<ReservationDTO> = {}): ReservationDTO =>
     ...over,
   }) as ReservationDTO;
 
+/**
+ * Une réservation apparaît à deux endroits par conception : la carte du jour
+ * sélectionné et « Prochaines échéances ». La seconde ne la retient que tant que
+ * `end >= now`, si bien qu'un `getByText` sur le nom du cycliste ne passait
+ * qu'après l'heure de fin de la fixture — vert le soir, rouge le matin.
+ */
+const cyclistRendered = async () => (await screen.findAllByText('Jean Cycliste')).length > 0;
+
 const setup = (reservations: ReservationDTO[]) => {
   listMyConcierges.mockResolvedValue([{ id: 'cs1', name: 'Conciergerie A' }]);
   listReservations.mockResolvedValue(reservations);
@@ -70,7 +78,7 @@ const setup = (reservations: ReservationDTO[]) => {
 describe('OwnerAgenda', () => {
   it('asks the server for one concierge instead of filtering everything client-side', async () => {
     setup([reservation()]);
-    await screen.findByText('Jean Cycliste');
+    expect(await cyclistRendered()).toBe(true);
     expect(listReservations).toHaveBeenCalledWith({ scope: 'owner', conciergeId: 'cs1' });
   });
 
@@ -81,7 +89,7 @@ describe('OwnerAgenda', () => {
 
   it('keeps a completed reservation readable but marks it as no longer occupying', async () => {
     setup([reservation({ status: 'completed' })]);
-    await screen.findByText('Jean Cycliste');
+    expect(await cyclistRendered()).toBe(true);
     // Le flux iCal exclut `completed` : l'agenda doit le signaler, pas le compter
     // comme un créneau pris.
     expect(screen.getByText('Terminée')).toBeInTheDocument();

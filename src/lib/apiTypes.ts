@@ -75,6 +75,10 @@ export interface CommissionDTO {
   payout_id: string | null;
   created_at: string;
   reservations?: ReservationDTO;
+  /** Renseigné pour le scope `admin` : évite un appel profil par commission. */
+  owner_profile?: { id: string; full_name: string | null; email: string | null };
+  /** Référence du lot de reversement qui porte cette commission, le cas échéant. */
+  payout_reference?: string;
 }
 
 export interface PayoutDTO {
@@ -172,6 +176,23 @@ export interface AdminStatsDTO {
   reservations: number;
   revenue: number;
   commission: number;
+}
+
+export interface AdminReportDTO {
+  months: number;
+  /** Début de la fenêtre (1er du mois, UTC) : toutes les valeurs y sont bornées. */
+  period_start: string;
+  monthly: { month: string; gmv: number; commission: number; payouts: number; reservations: number }[];
+  reservations_by_status: Record<string, number>;
+  disputes_by_status: Record<string, number>;
+  top_concierges: { concierge_id: string; name: string; revenue: number }[];
+  totals: {
+    gmv: number;
+    commission: number;
+    owner_net: number;
+    paid_out: number;
+    refunded_count: number;
+  };
 }
 
 export interface OwnerStats {

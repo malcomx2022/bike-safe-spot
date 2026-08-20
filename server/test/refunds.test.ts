@@ -48,7 +48,10 @@ describe('refunds', () => {
     const w = window(11);
     const reservationId = await bookAndPay(concierge.id, cyclist.token, w);
 
-    const refund = await api().post(`/api/payments/${reservationId}/refund`).set(auth(admin.token));
+    const refund = await api()
+      .post(`/api/payments/${reservationId}/refund`)
+      .set(auth(admin.token))
+      .send({ reason: 'Remboursement de test' });
     expect(refund.status).toBe(200);
     expect(refund.body.payment_status).toBe('refunded');
     expect(refund.body.status).toBe('cancelled');
@@ -73,11 +76,17 @@ describe('refunds', () => {
       .set(auth(cyclist.token))
       .send({ concierge_id: concierge.id, ...window(12) });
 
-    const byCyclist = await api().post(`/api/payments/${created.body.id}/refund`).set(auth(cyclist.token));
+    const byCyclist = await api()
+      .post(`/api/payments/${created.body.id}/refund`)
+      .set(auth(cyclist.token))
+      .send({ reason: 'Remboursement de test' });
     expect(byCyclist.status).toBe(403);
 
     const admin = await signup('admin', { adminCode: process.env.ADMIN_SIGNUP_CODE || 'SECRET-ADMIN-CODE' });
-    const unpaid = await api().post(`/api/payments/${created.body.id}/refund`).set(auth(admin.token));
+    const unpaid = await api()
+      .post(`/api/payments/${created.body.id}/refund`)
+      .set(auth(admin.token))
+      .send({ reason: 'Remboursement de test' });
     expect(unpaid.status).toBe(400);
   });
 });
