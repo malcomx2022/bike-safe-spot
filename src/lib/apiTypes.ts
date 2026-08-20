@@ -159,6 +159,10 @@ export interface ValidationCodeDTO {
 export interface AdminUserDTO extends ProfileDTO {
   role: string;
   is_active: boolean;
+  /** Date d'effacement RGPD : le compte est anonymisé et ne doit plus être piloté. */
+  deleted_at: string | null;
+  email_verified: boolean;
+  mfa_enabled: boolean;
 }
 
 export interface AdminStatsDTO {

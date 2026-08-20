@@ -14,3 +14,15 @@ if (!window.matchMedia) {
     dispatchEvent: vi.fn(),
   }));
 }
+
+// Radix (Select, Dropdown…) drives its triggers with Pointer Events and scrolls the
+// highlighted item into view. jsdom implements neither, so opening a `<Select>` in a
+// test throws `target.hasPointerCapture is not a function` before any option renders.
+if (!Element.prototype.hasPointerCapture) {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+}
+if (!Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}

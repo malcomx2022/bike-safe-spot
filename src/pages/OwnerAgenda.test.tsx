@@ -93,8 +93,12 @@ describe('OwnerAgenda', () => {
     const user = userEvent.setup();
     setup([]);
 
-    const field = await screen.findByLabelText("Lien d'abonnement à l'agenda");
-    expect(field).toHaveValue('https://api.test/calendar.ics?token=old');
+    // `findByLabelText` n'attend que le champ : sa valeur arrive au retour de
+    // `conciergeCalendarUrl`, un tick plus tard. Attendre la valeur, comme le
+    // fait déjà l'assertion sur le lien régénéré ci-dessous.
+    expect(
+      await screen.findByDisplayValue('https://api.test/calendar.ics?token=old'),
+    ).toHaveAccessibleName("Lien d'abonnement à l'agenda");
 
     await user.click(screen.getByRole('button', { name: /Régénérer le lien/ }));
 

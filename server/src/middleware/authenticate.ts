@@ -1,16 +1,27 @@
 import type { NextFunction, Request, Response } from 'express';
+import type { Role } from '@prisma/client';
 import { ApiError } from '../http.js';
 import { verifyAccessToken } from '../auth/tokens.js';
+import { primaryRole } from '../auth/roles.js';
 import { prisma } from '../prisma.js';
 
 /**
  * Suspension must take effect immediately, not when the 15-minute access token
  * expires, so every authenticated request checks the account is still active.
  * One indexed primary-key lookup on a request that already hits the database.
+ *
+ * The role is read from that same row rather than from the token, for the same
+ * reason: an admin demoted by another admin kept full admin access until their
+ * access token expired, and a promotion did nothing until the next refresh.
+ * `roles` is a small one-to-few relation on a lookup that already happens.
  */
-async function assertActive(userId: string): Promise<boolean> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true } });
-  return user?.isActive ?? false;
+async function currentAccount(userId: string): Promise<{ isActive: boolean; role: Role } | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { isActive: true, roles: { select: { role: true } } },
+  });
+  if (!user) return null;
+  return { isActive: user.isActive, role: primaryRole(user.roles) };
 }
 
 /**
@@ -31,14 +42,16 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   } catch {
     return next(new ApiError(401, 'Session invalide ou expirée'));
   }
+  let account: Awaited<ReturnType<typeof currentAccount>>;
   try {
-    if (!(await assertActive(payload.sub))) {
-      return next(new ApiError(403, 'Compte suspendu'));
-    }
+    account = await currentAccount(payload.sub);
   } catch (err) {
     return next(err);
   }
-  req.user = { id: payload.sub, email: payload.email, role: payload.role };
+  if (!account?.isActive) {
+    return next(new ApiError(403, 'Compte suspendu'));
+  }
+  req.user = { id: payload.sub, email: payload.email, role: account.role };
   next();
 }
 
@@ -52,8 +65,9 @@ export async function optionalAuth(req: Request, _res: Response, next: NextFunct
   try {
     const payload = verifyAccessToken(token);
     // A suspended account is simply treated as anonymous here.
-    if (await assertActive(payload.sub)) {
-      req.user = { id: payload.sub, email: payload.email, role: payload.role };
+    const account = await currentAccount(payload.sub);
+    if (account?.isActive) {
+      req.user = { id: payload.sub, email: payload.email, role: account.role };
     }
   } catch {
     // ignore invalid token in optional mode

@@ -234,6 +234,12 @@ router.get(
         email: u.email,
         role: primaryRole(u.roles),
         is_active: u.isActive,
+        // Un compte effacé (RGPD) reste en base pour les lignes comptables qui le
+        // référencent. Sans cette date, la console le présentait comme un compte
+        // suspendu ordinaire, réactivable d'un clic.
+        deleted_at: u.deletedAt?.toISOString() ?? null,
+        email_verified: u.emailVerifiedAt != null,
+        mfa_enabled: u.totpEnabled,
         created_at: u.createdAt.toISOString(),
       })),
     );
@@ -246,21 +252,38 @@ router.patch(
   validateBody(z.object({ role: z.enum(['cyclist', 'owner', 'admin']) })),
   asyncHandler(async (req, res) => {
     const role = req.body.role as Role;
-    const existing = await prisma.userRole.findMany({ where: { userId: req.params.id } });
-    const previousRole = primaryRole(existing);
+    const target = req.params.id;
+
+    // Même verrouillage que l'auto-suspension, en pire : `ADMIN_SIGNUP_ENABLED`
+    // est désactivé en production, donc un admin qui se retire son propre rôle
+    // ne peut plus être rétabli que par un accès direct à la base.
+    if (target === req.user!.id) {
+      throw new ApiError(400, 'Vous ne pouvez pas changer votre propre rôle');
+    }
+
+    // Sans cette vérification, un identifiant inconnu remontait la violation de
+    // clé étrangère brute en 400 « Erreur de base de données ».
+    const user = await prisma.user.findUnique({
+      where: { id: target },
+      select: { deletedAt: true, roles: { select: { role: true } } },
+    });
+    if (!user) throw new ApiError(404, 'Utilisateur introuvable');
+    if (user.deletedAt) throw new ApiError(400, 'Ce compte a été supprimé');
+
+    const previousRole = primaryRole(user.roles);
     await prisma.$transaction([
-      prisma.userRole.deleteMany({ where: { userId: req.params.id } }),
-      prisma.userRole.create({ data: { userId: req.params.id, role } }),
+      prisma.userRole.deleteMany({ where: { userId: target } }),
+      prisma.userRole.create({ data: { userId: target, role } }),
     ]);
     await recordAudit({
       actorId: req.user!.id,
       action: 'user.role_change',
       targetType: 'user',
-      targetId: req.params.id,
+      targetId: target,
       metadata: { from: previousRole, to: role },
       ip: req.ip,
     });
-    res.json({ id: req.params.id, role });
+    res.json({ id: target, role });
   }),
 );
 
@@ -279,9 +302,17 @@ router.patch(
       throw new ApiError(400, 'Vous ne pouvez pas suspendre votre propre compte');
     }
 
-    const user = await prisma.user.findUnique({ where: { id: target }, select: { id: true } });
+    const user = await prisma.user.findUnique({
+      where: { id: target },
+      select: { id: true, deletedAt: true },
+    });
     if (!user) {
       throw new ApiError(404, 'Utilisateur introuvable');
+    }
+    // `anonymizeUser` neutralise le compte en le désactivant : le réactiver
+    // reviendrait à défaire la marque d'effacement.
+    if (user.deletedAt && isActive) {
+      throw new ApiError(400, 'Ce compte a été supprimé et ne peut pas être réactivé');
     }
 
     await prisma.user.update({ where: { id: target }, data: { isActive } });
