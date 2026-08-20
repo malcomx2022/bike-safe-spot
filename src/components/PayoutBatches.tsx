@@ -5,7 +5,16 @@ import { Badge } from '@/components/ui/badge';
 import { Loader2, PlayCircle, RefreshCw, XCircle, Banknote, CheckCircle, Clock, AlertTriangle, Download, FileText } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { api, ApiError, saveBlob } from '@/lib/api';
+import { formatMoney } from '@/lib/money';
 import { useToast } from '@/hooks/use-toast';
 
 interface Payout {
@@ -32,22 +41,36 @@ const STATUS: Record<Payout['status'], { label: string; variant: 'default' | 'se
   cancelled: { label: 'Annulé', variant: 'secondary', icon: XCircle },
 };
 
-export default function PayoutBatches() {
+/** Repli si le serveur introduit un statut que ce composant ne connaît pas encore. */
+const statusOf = (status: string) =>
+  STATUS[status as Payout['status']] ?? { label: status, variant: 'secondary' as const, icon: Clock };
+
+/**
+ * `onBatchesChanged` prévient la page hôte : générer, verser ou annuler un lot
+ * change le rattachement des commissions qu'elle affiche à côté.
+ */
+export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?: () => void } = {}) {
   const { toast } = useToast();
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null); // payout id or 'run'
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ payout: Payout; action: 'process' | 'cancel' } | null>(null);
 
   const load = useCallback(async () => {
+    setLoadError(null);
     try {
       const data = await api.listPayouts('admin');
       setPayouts(data as Payout[]);
-    } catch {
-      toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de charger les reversements' });
+    } catch (error) {
+      // Un toast seul laissait la liste vide, indiscernable d'« aucun lot ».
+      setLoadError(
+        error instanceof ApiError ? error.message : 'Impossible de charger les reversements.',
+      );
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   useEffect(() => {
     load();
@@ -59,6 +82,7 @@ export default function PayoutBatches() {
       await fn();
       toast({ title: 'Succès', description: ok });
       await load();
+      onBatchesChanged?.();
     } catch (error) {
       toast({
         variant: 'destructive',
@@ -130,7 +154,19 @@ export default function PayoutBatches() {
     .filter((p) => p.status === 'pending' || p.status === 'failed')
     .reduce((s, p) => s + Number(p.amount), 0);
 
+  const confirmAction = async () => {
+    if (!confirming) return;
+    const { payout, action } = confirming;
+    setConfirming(null);
+    if (action === 'process') {
+      await act(payout.id, () => api.processPayout(payout.id), `Reversement ${payout.reference} versé`);
+    } else {
+      await act(payout.id, () => api.cancelPayout(payout.id), `Reversement ${payout.reference} annulé`);
+    }
+  };
+
   return (
+    <>
     <Card>
       <CardHeader>
         <div className="flex flex-wrap justify-between items-center gap-3">
@@ -153,7 +189,14 @@ export default function PayoutBatches() {
         </div>
       </CardHeader>
       <CardContent>
-        {payouts.length === 0 ? (
+        {loadError ? (
+          <div className="text-center py-10 space-y-3">
+            <p className="text-muted-foreground">{loadError}</p>
+            <Button variant="outline" onClick={load}>
+              Réessayer
+            </Button>
+          </div>
+        ) : payouts.length === 0 ? (
           <div className="text-center py-10 text-muted-foreground">
             <Banknote className="w-12 h-12 mx-auto mb-2 opacity-50" />
             <p>Aucun lot de reversement. Cliquez sur « Générer les reversements » pour regrouper les commissions dues.</p>
@@ -162,12 +205,12 @@ export default function PayoutBatches() {
           <>
             {pendingTotal > 0 && (
               <p className="text-sm text-muted-foreground mb-4">
-                Reste à verser : <span className="font-semibold text-foreground">{pendingTotal.toFixed(2)} €</span>
+                Reste à verser : <span className="font-semibold text-foreground">{formatMoney(pendingTotal)}</span>
               </p>
             )}
             <div className="space-y-3">
               {payouts.map((p) => {
-                const s = STATUS[p.status];
+                const s = statusOf(p.status);
                 const Icon = s.icon;
                 const isBusy = busy === p.id;
                 return (
@@ -185,7 +228,7 @@ export default function PayoutBatches() {
                         <p className="text-xs text-muted-foreground">{p.owner_profile?.email}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-2xl font-bold text-primary">{Number(p.amount).toFixed(2)} €</p>
+                        <p className="text-2xl font-bold text-primary">{formatMoney(p.amount)}</p>
                         <p className="text-xs text-muted-foreground">
                           {p.commission_count} commission{p.commission_count > 1 ? 's' : ''}
                         </p>
@@ -223,7 +266,7 @@ export default function PayoutBatches() {
                           <Button
                             size="sm"
                             disabled={isBusy}
-                            onClick={() => act(p.id, () => api.processPayout(p.id), `Reversement ${p.reference} versé`)}
+                            onClick={() => setConfirming({ payout: p, action: 'process' })}
                             className="flex items-center gap-2"
                           >
                             {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4" />}
@@ -245,10 +288,10 @@ export default function PayoutBatches() {
                           size="sm"
                           variant="outline"
                           disabled={isBusy}
-                          onClick={() => act(p.id, () => api.cancelPayout(p.id), `Reversement ${p.reference} annulé`)}
+                          onClick={() => setConfirming({ payout: p, action: 'cancel' })}
                           className="flex items-center gap-2"
                         >
-                          <XCircle className="w-4 h-4" />
+                          {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <XCircle className="w-4 h-4" />}
                           Annuler
                         </Button>
                         </>
@@ -262,5 +305,47 @@ export default function PayoutBatches() {
         )}
       </CardContent>
     </Card>
+
+    <Dialog open={!!confirming} onOpenChange={(o) => !o && setConfirming(null)}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {confirming?.action === 'process' ? 'Verser le reversement' : 'Annuler le lot'}
+          </DialogTitle>
+          <DialogDescription>
+            {confirming?.action === 'process' ? (
+              <>
+                {formatMoney(confirming?.payout.amount ?? 0)} vont être transférés à{' '}
+                {confirming?.payout.owner_profile?.full_name || 'ce propriétaire'} pour le lot{' '}
+                {confirming?.payout.reference}.
+              </>
+            ) : (
+              <>
+                Le lot {confirming?.payout.reference} sera annulé et ses{' '}
+                {confirming?.payout.commission_count} commission(s) redeviendront disponibles pour un
+                nouveau regroupement. Aucun virement n'est émis.
+              </>
+            )}
+          </DialogDescription>
+          {confirming?.action === 'process' && (
+            <p className="text-sm text-destructive">
+              Le virement est émis immédiatement et ne peut pas être annulé depuis l'application.
+            </p>
+          )}
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setConfirming(null)}>
+            Fermer
+          </Button>
+          <Button
+            variant={confirming?.action === 'process' ? 'default' : 'destructive'}
+            onClick={confirmAction}
+          >
+            {confirming?.action === 'process' ? 'Confirmer le versement' : 'Confirmer l’annulation'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }

@@ -7,6 +7,7 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeCommission, serializeCommissionSettings } from '../serializers.js';
 import { toCsv } from '../csv.js';
+import { recordAudit } from '../audit.js';
 
 const router = Router();
 
@@ -24,7 +25,12 @@ router.get(
     }
     const commissions = await prisma.commission.findMany({
       where,
-      include: { reservation: { include: { concierge: true } } },
+      include: {
+        reservation: { include: { concierge: true } },
+        // La console admin identifie chaque ligne par son propriétaire ; sans cette
+        // jointure elle faisait un `GET /profiles/:id` par commission.
+        ...(scope === 'admin' ? { owner: { include: { profile: true } }, payout: true } : {}),
+      },
       orderBy: { createdAt: 'desc' },
     });
     res.json(commissions.map(serializeCommission));
@@ -73,6 +79,34 @@ router.get(
   }),
 );
 
+/**
+ * Marquage comptable manuel : il ne déclenche AUCUN virement — le versement réel
+ * passe par les lots (`/api/payouts`), qui transfèrent via Stripe Connect et
+ * écrivent au grand-livre.
+ *
+ * Une commission rattachée à un lot vivant est donc intouchable ici : la marquer
+ * payée la rendait « périmée » pour `processPayout`, qui faisait alors échouer le
+ * lot entier — les commissions des autres réservations comprises.
+ */
+const LIVE_PAYOUT_STATUSES = ['pending', 'processing', 'paid'];
+
+async function assertNotBatched(commissionIds: string[]) {
+  const batched = await prisma.commission.findMany({
+    where: {
+      id: { in: commissionIds },
+      payout: { is: { status: { in: LIVE_PAYOUT_STATUSES } } },
+    },
+    select: { payout: { select: { reference: true } } },
+  });
+  if (batched.length > 0) {
+    const refs = [...new Set(batched.map((c) => c.payout?.reference).filter(Boolean))];
+    throw new ApiError(
+      400,
+      `Cette commission appartient au lot de reversement ${refs.join(', ')} : versez ou annulez le lot plutôt que de la marquer payée`,
+    );
+  }
+}
+
 // POST /api/commissions/:id/pay — admin marks a single commission as paid
 router.post(
   '/:id/pay',
@@ -84,9 +118,25 @@ router.post(
     if (existing.status === 'refunded') {
       throw new ApiError(400, 'Une commission remboursée ne peut pas être payée');
     }
+    await assertNotBatched([existing.id]);
+
     const commission = await prisma.commission.update({
       where: { id: req.params.id },
       data: { status: 'paid', paidAt: new Date() },
+    });
+    // Un mouvement d'argent déclaré sans trace : les actions sur les lots sont
+    // toutes auditées, celle-ci ne l'était pas.
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'commission.mark_paid',
+      targetType: 'commission',
+      targetId: commission.id,
+      metadata: {
+        owner_id: existing.ownerId,
+        reservation_id: existing.reservationId,
+        owner_payout_amount: Number(existing.ownerPayoutAmount),
+      },
+      ip: req.ip,
     });
     res.json(serializeCommission(commission));
   }),
@@ -99,9 +149,19 @@ router.post(
   requireRole('admin'),
   validateBody(z.object({ ids: z.array(z.string().uuid()).min(1) })),
   asyncHandler(async (req, res) => {
+    await assertNotBatched(req.body.ids);
+
     const result = await prisma.commission.updateMany({
       where: { id: { in: req.body.ids }, status: 'pending' },
       data: { status: 'paid', paidAt: new Date() },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'commission.mark_paid',
+      targetType: 'commission',
+      targetId: null,
+      metadata: { commission_ids: req.body.ids, updated: result.count },
+      ip: req.ip,
     });
     res.json({ updated: result.count });
   }),

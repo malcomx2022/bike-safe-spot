@@ -75,6 +75,10 @@ export interface CommissionDTO {
   payout_id: string | null;
   created_at: string;
   reservations?: ReservationDTO;
+  /** Renseigné pour le scope `admin` : évite un appel profil par commission. */
+  owner_profile?: { id: string; full_name: string | null; email: string | null };
+  /** Référence du lot de reversement qui porte cette commission, le cas échéant. */
+  payout_reference?: string;
 }
 
 export interface PayoutDTO {

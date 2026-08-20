@@ -15,6 +15,8 @@ export type AuditAction =
   | 'payout.process'
   | 'payout.retry'
   | 'payout.cancel'
+  // Marquage comptable manuel d'une commission — ne déclenche aucun virement.
+  | 'commission.mark_paid'
   // Owner (or admin acting on a concierge) actions:
   | 'concierge.create'
   | 'concierge.update'
@@ -41,7 +43,7 @@ export type AuditAction =
 export interface AuditInput {
   actorId?: string | null;
   action: AuditAction;
-  targetType: 'concierge' | 'user' | 'dispute' | 'payout' | 'block' | 'auth';
+  targetType: 'concierge' | 'user' | 'dispute' | 'payout' | 'commission' | 'block' | 'auth';
   targetId?: string | null;
   metadata?: Prisma.InputJsonValue;
   ip?: string | null;
