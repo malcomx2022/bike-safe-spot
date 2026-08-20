@@ -99,6 +99,20 @@ export interface CommissionDTO {
   payout_reference?: string;
 }
 
+/**
+ * Les commissions du propriétaire connecté, bornées et totalisées côté serveur.
+ * L'écran totalisait côté client sur la liste complète, remboursements compris.
+ */
+export interface OwnerCommissionsDTO {
+  commissions: CommissionDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Sur la période affichée, indépendamment du filtre de statut. */
+  totals: { earned: number; pending: number; paid: number; refunded: number };
+  counts: { all: number; pending: number; paid: number; refunded: number };
+}
+
 export interface PayoutDTO {
   id: string;
   reference: string;

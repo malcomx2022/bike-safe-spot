@@ -1,142 +1,502 @@
-import { useAuth } from '@/hooks/useAuth';
-import { useCommissions } from '@/hooks/useCommissions';
+import { useCallback, useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, DollarSign, Clock, CheckCircle } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import PayoutAccountCard from '@/components/PayoutAccountCard';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
+import { api, ApiError, saveBlob } from '@/lib/api';
+import { formatMoney } from '@/lib/money';
+import { commissionStatus } from '@/lib/commissionStatus';
+import type { OwnerCommissionsDTO, PayoutDTO } from '@/lib/apiTypes';
+import {
+  Loader2,
+  Wallet,
+  Clock,
+  CheckCircle,
+  Undo2,
+  Download,
+  FileText,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  X,
+} from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import PayoutAccountCard from '@/components/PayoutAccountCard';
+
+const PAGE_SIZE = 20;
+
+const PAYOUT_STATUS: Record<string, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
+  pending: { label: 'En préparation', variant: 'outline' },
+  processing: { label: 'Virement en cours', variant: 'secondary' },
+  paid: { label: 'Versé', variant: 'default' },
+  failed: { label: 'Échec', variant: 'destructive' },
+  cancelled: { label: 'Annulé', variant: 'secondary' },
+};
 
 export default function OwnerCommissions() {
   const { user, userRole, loading: authLoading } = useAuth();
-  const { commissions, loading } = useCommissions();
+  const { toast } = useToast();
+  const [data, setData] = useState<OwnerCommissionsDTO | null>(null);
+  const [payouts, setPayouts] = useState<PayoutDTO[]>([]);
+  const [status, setStatus] = useState('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [page, setPage] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [bordereauId, setBordereauId] = useState<string | null>(null);
 
-  if (authLoading || loading) {
+  const filters = {
+    status: status === 'all' ? undefined : status,
+    from: from || undefined,
+    // Une date de fin s'entend inclusive : « au 31/08 » excluait sinon toute la
+    // journée du 31.
+    to: to ? `${to}T23:59:59.999Z` : undefined,
+  };
+
+  const load = useCallback(async (params: typeof filters, offset: number) => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [commissions, batches] = await Promise.all([
+        api.myCommissions({ ...params, limit: PAGE_SIZE, offset }),
+        api.listPayouts('owner'),
+      ]);
+      setData(commissions);
+      setPayouts(batches);
+    } catch (error) {
+      // Le hook exposait déjà cette erreur, la page ne la lisait pas : un échec
+      // de chargement s'affichait « Aucun paiement enregistré », totaux à zéro.
+      setLoadError(
+        error instanceof ApiError ? error.message : 'Impossible de charger vos revenus.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId || userRole !== 'owner') return;
+    load(
+      {
+        status: status === 'all' ? undefined : status,
+        from: from || undefined,
+        to: to ? `${to}T23:59:59.999Z` : undefined,
+      },
+      page * PAGE_SIZE,
+    );
+  }, [userId, userRole, status, from, to, page, load]);
+
+  if (authLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      <div className="min-h-screen bg-background flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin" />
       </div>
     );
   }
+  if (!user || userRole !== 'owner') return <Navigate to="/" replace />;
 
-  if (!user || userRole !== 'owner') {
-    return <Navigate to="/" replace />;
-  }
-
-  const myCommissions = commissions.filter(c => c.owner_id === user.id);
-  const totalEarnings = myCommissions.reduce((sum, c) => sum + Number(c.owner_payout_amount), 0);
-  const pendingAmount = myCommissions
-    .filter(c => c.status === 'pending')
-    .reduce((sum, c) => sum + Number(c.owner_payout_amount), 0);
-  const paidAmount = myCommissions
-    .filter(c => c.status === 'paid')
-    .reduce((sum, c) => sum + Number(c.owner_payout_amount), 0);
-
-  const getStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      pending: 'default',
-      paid: 'default',
-      cancelled: 'destructive',
-    };
-    
-    const labels: { [key: string]: string } = {
-      pending: 'En attente',
-      paid: 'Payé',
-      cancelled: 'Annulé',
-    };
-
-    return <Badge variant={variants[status] || 'default'}>{labels[status] || status}</Badge>;
+  const onFilterChange = (apply: () => void) => {
+    setPage(0);
+    apply();
   };
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      // La route et le client typé existaient ; aucun écran n'appelait l'export.
+      saveBlob(await api.exportCommissionsCsv('owner', filters), 'mes-revenus.csv');
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Erreur',
+        description: error instanceof ApiError ? error.message : 'Export CSV impossible',
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const openBordereau = async (payout: PayoutDTO) => {
+    setBordereauId(payout.id);
+    try {
+      saveBlob(await api.downloadPayoutBordereau(payout.id), `bordereau-${payout.reference}.pdf`);
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Erreur',
+        description: error instanceof ApiError ? error.message : 'Bordereau indisponible',
+      });
+    } finally {
+      setBordereauId(null);
+    }
+  };
+
+  const totals = data?.totals ?? { earned: 0, pending: 0, paid: 0, refunded: 0 };
+  const counts = data?.counts ?? { all: 0, pending: 0, paid: 0, refunded: 0 };
+  const total = data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const hasFilter = status !== 'all' || !!from || !!to;
+
+  const resetFilters = () => {
+    setPage(0);
+    setStatus('all');
+    setFrom('');
+    setTo('');
+  };
+
+  const tiles = [
+    {
+      key: 'pending',
+      label: 'En attente de versement',
+      amount: totals.pending,
+      count: counts.pending,
+      icon: Clock,
+    },
+    { key: 'paid', label: 'Versé', amount: totals.paid, count: counts.paid, icon: CheckCircle },
+    {
+      key: 'refunded',
+      label: 'Remboursé',
+      amount: totals.refunded,
+      count: counts.refunded,
+      icon: Undo2,
+    },
+  ];
 
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="owner" />
       <div className="container mx-auto px-4 py-8">
-        <div className="mb-8">
-          <h1 className="text-4xl font-bold mb-2">Mes Revenus</h1>
-          <p className="text-muted-foreground">Suivez vos paiements et commissions</p>
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-4xl font-bold mb-1">Revenus</h1>
+            <p className="text-muted-foreground">
+              Ce que vous rapportent vos réservations, et ce qui vous a été versé
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+            <Button
+              variant="outline"
+              onClick={exportCsv}
+              disabled={exporting}
+              className="flex items-center gap-2"
+            >
+              {exporting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              Exporter CSV
+            </Button>
+          </div>
         </div>
 
-        <div className="mb-8">
+        <div className="mb-6">
           <PayoutAccountCard />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Revenus</CardTitle>
-              <DollarSign className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{totalEarnings.toFixed(2)} €</div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">En Attente</CardTitle>
-              <Clock className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{pendingAmount.toFixed(2)} €</div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Payé</CardTitle>
-              <CheckCircle className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{paidAmount.toFixed(2)} €</div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Historique des Paiements</CardTitle>
-            <CardDescription>Liste de tous vos paiements</CardDescription>
+        <Card className="mb-4">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Revenus nets</CardTitle>
+            <Wallet className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            {myCommissions.length === 0 ? (
-              <p className="text-muted-foreground text-center py-8">Aucun paiement enregistré</p>
-            ) : (
-              <div className="space-y-4">
-                {myCommissions.map((commission) => (
-                  <div key={commission.id} className="border rounded-lg p-4">
-                    <div className="flex justify-between items-start mb-2">
-                      <div>
-                        <p className="font-semibold">Réservation #{commission.reservation_id.slice(0, 8)}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {format(new Date(commission.created_at), 'dd MMMM yyyy', { locale: fr })}
-                        </p>
-                      </div>
-                      {getStatusBadge(commission.status)}
-                    </div>
-                    <div className="grid grid-cols-2 gap-4 text-sm mt-4">
-                      <div>
-                        <p className="text-muted-foreground">Votre paiement</p>
-                        <p className="font-semibold text-lg">{Number(commission.owner_payout_amount).toFixed(2)} €</p>
-                      </div>
-                      <div>
-                        <p className="text-muted-foreground">Commission plateforme</p>
-                        <p className="font-semibold">{Number(commission.platform_amount).toFixed(2)} € ({(commission.commission_rate * 100).toFixed(1)}%)</p>
-                      </div>
-                    </div>
-                    {commission.paid_at && (
-                      <p className="text-xs text-muted-foreground mt-2">
-                        Payé le {format(new Date(commission.paid_at), 'dd MMMM yyyy à HH:mm', { locale: fr })}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="text-3xl font-bold">{formatMoney(totals.earned)}</div>
+            {/* Le total incluait les commissions remboursées : la page annonçait
+                un revenu que /owner/stats contredisait, sans que rien ne l'explique. */}
+            <p className="text-xs text-muted-foreground mt-1">
+              Hors réservations remboursées
+              {totals.refunded > 0 && ` (${formatMoney(totals.refunded)} repris)`}. En attente +
+              versé.
+            </p>
           </CardContent>
         </Card>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          {tiles.map((tile) => {
+            const active = status === tile.key;
+            const Icon = tile.icon;
+            return (
+              <Card
+                key={tile.key}
+                role="button"
+                tabIndex={0}
+                aria-pressed={active}
+                onClick={() => onFilterChange(() => setStatus(active ? 'all' : tile.key))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onFilterChange(() => setStatus(active ? 'all' : tile.key));
+                  }
+                }}
+                className={`cursor-pointer transition-colors hover:bg-accent/50 ${
+                  active ? 'ring-2 ring-primary' : ''
+                }`}
+              >
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                  <CardTitle className="text-sm font-medium">{tile.label}</CardTitle>
+                  <Icon className="h-4 w-4 text-muted-foreground" />
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold">{formatMoney(tile.amount)}</div>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {tile.count} réservation{tile.count > 1 ? 's' : ''}
+                  </p>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+
+        <Card className="mb-6">
+          <CardContent className="flex flex-wrap items-end gap-4 p-4">
+            <div className="space-y-1">
+              <Label htmlFor="revenue-from">Du</Label>
+              <Input
+                id="revenue-from"
+                type="date"
+                className="w-40"
+                value={from}
+                onChange={(e) => onFilterChange(() => setFrom(e.target.value))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="revenue-to">Au</Label>
+              <Input
+                id="revenue-to"
+                type="date"
+                className="w-40"
+                value={to}
+                onChange={(e) => onFilterChange(() => setTo(e.target.value))}
+              />
+            </div>
+            {hasFilter && (
+              <Button variant="ghost" onClick={resetFilters} className="flex items-center gap-2">
+                <X className="w-4 h-4" />
+                Réinitialiser
+              </Button>
+            )}
+            <p className="text-xs text-muted-foreground ml-auto max-w-xs text-right">
+              Les totaux suivent la période choisie. L'export CSV reprend les filtres affichés.
+            </p>
+          </CardContent>
+        </Card>
+
+        {payouts.length > 0 && (
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle>Mes reversements</CardTitle>
+              <CardDescription>
+                Les virements groupés effectués sur votre compte bancaire
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {payouts.map((payout) => {
+                const meta = PAYOUT_STATUS[payout.status] ?? {
+                  label: payout.status,
+                  variant: 'outline' as const,
+                };
+                return (
+                  <div
+                    key={payout.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"
+                  >
+                    <div>
+                      <p className="font-mono text-sm font-semibold">{payout.reference}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {payout.commission_count} réservation
+                        {payout.commission_count > 1 ? 's' : ''}
+                        {payout.processed_at
+                          ? ` — versé le ${format(new Date(payout.processed_at), 'dd/MM/yyyy', { locale: fr })}`
+                          : ` — créé le ${format(new Date(payout.created_at), 'dd/MM/yyyy', { locale: fr })}`}
+                      </p>
+                      {/* Un virement en échec n'était visible nulle part côté
+                          propriétaire : il attendait un versement qui ne venait pas. */}
+                      {payout.failure_reason && (
+                        <p className="mt-2 flex items-start gap-2 text-sm text-destructive">
+                          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                          {payout.failure_reason}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-semibold tabular-nums">{formatMoney(payout.amount)}</span>
+                      <Badge variant={meta.variant}>{meta.label}</Badge>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openBordereau(payout)}
+                        disabled={bordereauId === payout.id}
+                        className="flex items-center gap-2"
+                      >
+                        {bordereauId === payout.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <FileText className="w-4 h-4" />
+                        )}
+                        Bordereau
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+        )}
+
+        {loadError ? (
+          <div className="text-center py-20 space-y-4">
+            <p className="text-muted-foreground">{loadError}</p>
+            <Button variant="outline" onClick={() => load(filters, page * PAGE_SIZE)}>
+              Réessayer
+            </Button>
+          </div>
+        ) : !data ? (
+          <div className="flex justify-center py-20">
+            <Loader2 className="w-8 h-8 animate-spin" />
+          </div>
+        ) : (
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle>Détail par réservation</CardTitle>
+                  <CardDescription>
+                    {total === 0
+                      ? 'Aucune ligne'
+                      : `${total} ligne${total > 1 ? 's' : ''} — page ${page + 1} sur ${pageCount}`}
+                  </CardDescription>
+                </div>
+                {pageCount > 1 && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label="Page précédente"
+                      disabled={page === 0 || loading}
+                      onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </Button>
+                    <span className="text-sm text-muted-foreground">
+                      Page {page + 1} sur {pageCount}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label="Page suivante"
+                      disabled={page + 1 >= pageCount || loading}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {data.commissions.length === 0 ? (
+                <p className="text-muted-foreground text-center py-8">
+                  {hasFilter
+                    ? 'Aucune ligne ne correspond à ces filtres.'
+                    : 'Aucun revenu enregistré pour le moment.'}
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {data.commissions.map((commission) => {
+                    const meta = commissionStatus(commission.status);
+                    const refunded = commission.status === 'refunded';
+                    const reservation = commission.reservations;
+                    return (
+                      <div key={commission.id} className="border rounded-lg p-4">
+                        <div className="flex flex-wrap justify-between items-start gap-3 mb-3">
+                          <div>
+                            {/* La conciergerie et les dates étaient déjà dans la
+                                réponse : la ligne n'affichait qu'un identifiant. */}
+                            <p className="font-semibold">
+                              {reservation?.concierge_services?.name ?? 'Conciergerie supprimée'}
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              {reservation
+                                ? `${format(new Date(reservation.start_date), 'dd/MM/yyyy HH:mm', { locale: fr })} → ${format(new Date(reservation.end_date), 'dd/MM/yyyy HH:mm', { locale: fr })}`
+                                : format(new Date(commission.created_at), 'dd MMMM yyyy', {
+                                    locale: fr,
+                                  })}
+                            </p>
+                            <p className="text-xs text-muted-foreground font-mono mt-1">
+                              Réservation #{commission.reservation_id.slice(0, 8)}
+                            </p>
+                          </div>
+                          <Badge variant={meta.variant}>{meta.label}</Badge>
+                        </div>
+
+                        <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
+                          <div>
+                            <p className="text-muted-foreground">Payé par le cycliste</p>
+                            <p className="font-semibold">
+                              {reservation ? formatMoney(reservation.total_amount) : '—'}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-muted-foreground">Commission plateforme</p>
+                            <p className="font-semibold">
+                              {formatMoney(commission.platform_amount)}
+                              <span className="text-muted-foreground font-normal">
+                                {' '}
+                                ({(commission.commission_rate * 100).toFixed(1)} %
+                                {commission.fixed_fee > 0 &&
+                                  ` + ${formatMoney(commission.fixed_fee)}`}
+                                )
+                              </span>
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-muted-foreground">
+                              {refunded ? 'Montant repris' : 'Votre part'}
+                            </p>
+                            <p
+                              className={`font-semibold text-lg ${refunded ? 'text-destructive' : ''}`}
+                            >
+                              {formatMoney(commission.owner_payout_amount)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* `paid_at` reste renseigné après un remboursement : la page
+                            affichait « Payé le … » sur de l'argent repris. */}
+                        {commission.paid_at && !refunded && (
+                          <p className="text-xs text-muted-foreground mt-3">
+                            Versé le{' '}
+                            {format(new Date(commission.paid_at), 'dd MMMM yyyy à HH:mm', {
+                              locale: fr,
+                            })}
+                            {commission.payout_reference && (
+                              <> — lot {commission.payout_reference}</>
+                            )}
+                          </p>
+                        )}
+                        {refunded && (
+                          <p className="text-xs text-muted-foreground mt-3">
+                            Réservation remboursée au cycliste : cette somme ne vous est pas due.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );

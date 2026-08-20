@@ -6,6 +6,7 @@ import type {
   ProfileDTO,
   ConciergeDTO,
   AdminConciergesDTO,
+  OwnerCommissionsDTO,
   ReservationDTO,
   CommissionDTO,
   PayoutDTO,
@@ -556,6 +557,18 @@ export const api = {
   listCommissions(scope: 'owner' | 'admin' = 'owner') {
     return request<CommissionDTO[]>(`/commissions?scope=${scope}`);
   },
+  /** Commissions du propriétaire connecté : filtres, période, pagination, totaux. */
+  myCommissions(
+    params: { status?: string; from?: string; to?: string; limit?: number; offset?: number } = {},
+  ) {
+    const q = new URLSearchParams();
+    if (params.status) q.set('status', params.status);
+    if (params.from) q.set('from', params.from);
+    if (params.to) q.set('to', params.to);
+    if (params.limit !== undefined) q.set('limit', String(params.limit));
+    if (params.offset !== undefined) q.set('offset', String(params.offset));
+    return request<OwnerCommissionsDTO>(`/commissions/mine?${q.toString()}`);
+  },
   payCommission(id: string) {
     return request<CommissionDTO>(`/commissions/${id}/pay`, { method: 'POST' });
   },
@@ -587,9 +600,14 @@ export const api = {
     return downloadBlob(`/payouts/export.csv?${q.toString()}`, 'Export CSV impossible');
   },
   /** Download the commission ledger export as a CSV Blob. */
-  exportCommissionsCsv(scope: 'owner' | 'admin' = 'admin', status?: string) {
+  exportCommissionsCsv(
+    scope: 'owner' | 'admin' = 'admin',
+    filters: { status?: string; from?: string; to?: string } = {},
+  ) {
     const q = new URLSearchParams({ scope });
-    if (status) q.set('status', status);
+    if (filters.status) q.set('status', filters.status);
+    if (filters.from) q.set('from', filters.from);
+    if (filters.to) q.set('to', filters.to);
     return downloadBlob(`/commissions/export.csv?${q.toString()}`, 'Export CSV impossible');
   },
   /** Download a payout remittance slip (bordereau) as a PDF Blob. */
