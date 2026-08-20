@@ -178,6 +178,30 @@ export interface AdminStatsDTO {
   commission: number;
 }
 
+export interface AuditLogDTO {
+  id: string;
+  actor_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  /** Le journal couvre aussi les actions propriétaires et l'authentification. */
+  actor_role: string | null;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  metadata: Record<string, unknown> | null;
+  ip: string | null;
+  created_at: string;
+}
+
+export interface AuditLogsDTO {
+  logs: AuditLogDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Plafond de l'export CSV : au-delà, l'export est tronqué et la page le dit. */
+  export_limit: number;
+}
+
 export interface LedgerEntryDTO {
   id: string;
   occurred_at: string;

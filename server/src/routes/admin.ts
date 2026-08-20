@@ -451,31 +451,86 @@ router.patch(
   }),
 );
 
+/**
+ * Plafond de l'export CSV du journal d'audit.
+ *
+ * Le journal grossit sans limite (chaque connexion y écrit) : le charger
+ * entièrement en mémoire pour le sérialiser n'est pas tenable. Le plafond est
+ * renvoyé avec la liste pour que la page le dise plutôt que de livrer un export
+ * silencieusement tronqué à un auditeur.
+ */
+const AUDIT_EXPORT_LIMIT = 20_000;
+
+// Filtres partagés du journal d'audit (action, type de cible, période).
+function auditWhere(req: { query: Record<string, unknown> }) {
+  const action = typeof req.query.action === 'string' ? req.query.action : undefined;
+  const targetType = typeof req.query.target_type === 'string' ? req.query.target_type : undefined;
+  const from = typeof req.query.from === 'string' ? new Date(req.query.from) : undefined;
+  const to = typeof req.query.to === 'string' ? new Date(req.query.to) : undefined;
+  return {
+    ...(action ? { action } : {}),
+    ...(targetType ? { targetType } : {}),
+    ...(from || to
+      ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
+      : {}),
+  };
+}
+
 // GET /api/admin/audit-logs — sensitive-action journal, newest first.
-// Optional filters: ?action=&target_type=&limit=&offset=
+// Optional filters: ?action=&target_type=&from=&to=&limit=&offset=
 router.get(
   '/audit-logs',
   asyncHandler(async (req, res) => {
-    const action = typeof req.query.action === 'string' ? req.query.action : undefined;
-    const targetType = typeof req.query.target_type === 'string' ? req.query.target_type : undefined;
+    const where = auditWhere(req);
     const limit = Math.min(Number(req.query.limit) || 100, 500);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
 
-    const where = {
-      ...(action ? { action } : {}),
-      ...(targetType ? { targetType } : {}),
-    };
     const [total, logs] = await Promise.all([
       prisma.auditLog.count({ where }),
       prisma.auditLog.findMany({
         where,
-        include: { actor: { include: { profile: true } } },
+        include: { actor: { include: { profile: true, roles: true } } },
         orderBy: { createdAt: 'desc' },
         take: limit,
         skip: offset,
       }),
     ]);
-    res.json({ total, limit, offset, logs: logs.map(serializeAuditLog) });
+    res.json({
+      total,
+      limit,
+      offset,
+      export_limit: AUDIT_EXPORT_LIMIT,
+      logs: logs.map(serializeAuditLog),
+    });
+  }),
+);
+
+// GET /api/admin/audit-logs/export.csv — le journal transmis à un auditeur,
+// filtres compris. C'était le seul écran comptable sans export.
+router.get(
+  '/audit-logs/export.csv',
+  asyncHandler(async (req, res) => {
+    const logs = await prisma.auditLog.findMany({
+      where: auditWhere(req),
+      include: { actor: { include: { profile: true, roles: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: AUDIT_EXPORT_LIMIT,
+    });
+
+    const csv = toCsv(logs, [
+      { key: 'created_at', header: 'Date', value: (l) => l.createdAt.toISOString() },
+      { key: 'actor_email', header: 'Acteur (email)', value: (l) => l.actor?.email ?? '' },
+      { key: 'actor_name', header: 'Acteur (nom)', value: (l) => l.actor?.profile?.fullName ?? '' },
+      { key: 'action', header: 'Action', value: (l) => l.action },
+      { key: 'target_type', header: 'Type de cible', value: (l) => l.targetType },
+      { key: 'target_id', header: 'Cible', value: (l) => l.targetId ?? '' },
+      { key: 'ip', header: 'Adresse IP', value: (l) => l.ip ?? '' },
+      { key: 'metadata', header: 'Détails', value: (l) => (l.metadata ? JSON.stringify(l.metadata) : '') },
+    ]);
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="journal-audit.csv"');
+    res.send(csv);
   }),
 );
 
