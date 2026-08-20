@@ -20,8 +20,47 @@ import {
 } from '../events.js';
 import { recordAudit } from '../audit.js';
 import { buildCalendar, calendarToken, verifyCalendarToken } from '../ical.js';
+import { sendEmail, conciergeDecisionEmailHtml } from '../email.js';
+import { isNotificationEnabled } from '../notifications.js';
+import { env } from '../env.js';
 
 const router = Router();
+
+/**
+ * Prévient le propriétaire d'une décision de modération.
+ *
+ * L'écran d'administration annonçait « Le propriétaire sera notifié de la
+ * décision » alors qu'aucun email ne partait : le propriétaire ne pouvait
+ * l'apprendre qu'en revenant de lui-même dans l'application. Best-effort — un
+ * envoi qui échoue ne doit jamais annuler la décision, déjà écrite.
+ */
+async function notifyOwnerOfDecision(params: {
+  ownerId: string;
+  conciergeName: string;
+  approved: boolean;
+  reason?: string | null;
+}): Promise<void> {
+  try {
+    if (!(await isNotificationEnabled(params.ownerId, 'concierge_decision', 'email'))) return;
+    const profile = await prisma.profile.findUnique({ where: { id: params.ownerId } });
+    if (!profile?.email) return;
+    await sendEmail({
+      to: profile.email,
+      subject: params.approved
+        ? `Conciergerie approuvée — ${params.conciergeName}`
+        : `Conciergerie refusée — ${params.conciergeName}`,
+      html: conciergeDecisionEmailHtml({
+        ownerName: profile.fullName ?? '',
+        conciergeName: params.conciergeName,
+        approved: params.approved,
+        reason: params.reason ?? null,
+        ownerUrl: `${env.appUrl}/owner`,
+      }),
+    });
+  } catch {
+    // Journalisé par sendEmail ; la décision reste acquise.
+  }
+}
 
 const conciergeInput = z.object({
   name: z.string().min(2),
@@ -107,18 +146,59 @@ router.get(
   }),
 );
 
-// GET /api/concierges/admin — admin: all, optional ?status=
+// GET /api/concierges/admin — file de validation : ?status=&q=&limit=&offset=
+//
+// La route chargeait toute la table sans borne et sans le propriétaire, et le
+// front n'utilisait aucun de ses filtres. Les compteurs par statut sont calculés
+// en base : bornée à une page, la liste ne peut plus les fournir.
 router.get(
   '/admin',
   authenticate,
   requireRole('admin'),
   asyncHandler(async (req, res) => {
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-    const concierges = await prisma.conciergeService.findMany({
-      where: status ? { approvalStatus: status } : {},
-      orderBy: { createdAt: 'desc' },
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const limit = Math.min(Number(req.query.limit) || 20, 100);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+
+    const where = {
+      ...(status ? { approvalStatus: status } : {}),
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' as const } },
+              { city: { contains: q, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
+
+    const [total, concierges, grouped] = await Promise.all([
+      prisma.conciergeService.count({ where }),
+      prisma.conciergeService.findMany({
+        where,
+        include: { owner: { include: { profile: true } } },
+        // Les plus anciennes d'abord : une file de modération se traite dans
+        // l'ordre d'arrivée, pas l'inverse.
+        orderBy: { createdAt: 'asc' },
+        take: limit,
+        skip: offset,
+      }),
+      // Les compteurs ignorent la recherche et le statut affichés : ils servent
+      // d'onglets, ils doivent donc rester stables quand on en choisit un.
+      prisma.conciergeService.groupBy({ by: ['approvalStatus'], _count: { _all: true } }),
+    ]);
+
+    const counts = { pending: 0, approved: 0, rejected: 0 } as Record<string, number>;
+    for (const row of grouped) counts[row.approvalStatus] = row._count._all;
+
+    res.json({
+      concierges: concierges.map(serializeConcierge),
+      total,
+      limit,
+      offset,
+      counts,
     });
-    res.json(concierges.map(serializeConcierge));
   }),
 );
 
@@ -573,6 +653,11 @@ router.post(
       owner_id: concierge.ownerId,
       approval_status: 'approved',
     });
+    await notifyOwnerOfDecision({
+      ownerId: concierge.ownerId,
+      conciergeName: concierge.name,
+      approved: true,
+    });
     res.json(serializeConcierge(concierge));
   }),
 );
@@ -620,13 +705,15 @@ router.post(
   '/:id/reject',
   authenticate,
   requireRole('admin'),
-  validateBody(z.object({ reason: z.string().optional() })),
+  // Un refus sans motif laissait le propriétaire sans rien à corriger, et le
+  // journal d'audit consignait `reason: null`. L'interface l'exigeait déjà.
+  validateBody(z.object({ reason: z.string().trim().min(10).max(1000) })),
   asyncHandler(async (req, res) => {
     const concierge = await prisma.conciergeService.update({
       where: { id: req.params.id },
       data: {
         approvalStatus: 'rejected',
-        rejectionReason: req.body.reason ?? null,
+        rejectionReason: req.body.reason,
         approvedById: req.user!.id,
         approvedAt: new Date(),
       },
@@ -636,13 +723,19 @@ router.post(
       action: 'concierge.reject',
       targetType: 'concierge',
       targetId: concierge.id,
-      metadata: { name: concierge.name, reason: req.body.reason ?? null },
+      metadata: { name: concierge.name, reason: req.body.reason },
       ip: req.ip,
     });
     emitApprovalChanged({
       concierge_id: concierge.id,
       owner_id: concierge.ownerId,
       approval_status: 'rejected',
+    });
+    await notifyOwnerOfDecision({
+      ownerId: concierge.ownerId,
+      conciergeName: concierge.name,
+      approved: false,
+      reason: concierge.rejectionReason,
     });
     res.json(serializeConcierge(concierge));
   }),

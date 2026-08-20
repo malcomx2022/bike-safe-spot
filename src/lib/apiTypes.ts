@@ -41,6 +41,24 @@ export interface ConciergeDTO {
   updated_at: string;
 }
 
+/**
+ * Une conciergerie vue par la file de validation admin : le DTO public plus son
+ * propriétaire. La page lisait déjà `profiles.full_name` — via un `as unknown as`
+ * qui masquait le fait qu'aucune route ne l'envoyait, d'où l'écran blanc.
+ */
+export interface AdminConciergeDTO extends ConciergeDTO {
+  profiles: { id: string; email: string; full_name: string | null; phone: string | null } | null;
+}
+
+export interface AdminConciergesDTO {
+  concierges: AdminConciergeDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Compteurs par statut sur toute la table, indépendants du filtre affiché. */
+  counts: { pending: number; approved: number; rejected: number };
+}
+
 export interface ReservationDTO {
   id: string;
   cyclist_id: string;

@@ -5,6 +5,7 @@
 import type {
   ProfileDTO,
   ConciergeDTO,
+  AdminConciergesDTO,
   ReservationDTO,
   CommissionDTO,
   PayoutDTO,
@@ -63,6 +64,8 @@ export interface NotificationPrefs {
   reservation_reminder: boolean;
   new_reservation: boolean;
   payment_receipt: boolean;
+  /** Décision de modération sur une conciergerie (propriétaire). */
+  concierge_decision: boolean;
 }
 
 export class ApiError extends Error {
@@ -341,9 +344,16 @@ export const api = {
   listMyConcierges() {
     return request<ConciergeDTO[]>('/concierges/mine');
   },
-  listConciergesAdmin(status?: string) {
-    const q = status ? `?status=${status}` : '';
-    return request<ConciergeDTO[]>(`/concierges/admin${q}`);
+  /** File de validation admin : filtres de statut, recherche, pagination. */
+  listConciergesAdmin(
+    params: { status?: string; q?: string; limit?: number; offset?: number } = {},
+  ) {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set('status', params.status);
+    if (params.q) qs.set('q', params.q);
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset !== undefined) qs.set('offset', String(params.offset));
+    return request<AdminConciergesDTO>(`/concierges/admin?${qs.toString()}`);
   },
   getConcierge(id: string) {
     return request<ConciergeDTO>(`/concierges/${id}`);

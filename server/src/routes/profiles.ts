@@ -6,7 +6,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeProfile } from '../serializers.js';
-import { getPreferences, setPreferences } from '../notifications.js';
+import { getPreferences, setPreferences, NOTIFICATION_TYPES } from '../notifications.js';
 import { verifyPassword } from '../auth/password.js';
 import { clearRefreshCookie } from '../auth/cookies.js';
 import { recordAudit } from '../audit.js';
@@ -24,11 +24,16 @@ router.get(
 );
 
 // PATCH /api/profiles/me/notifications — toggle one or more email preferences
-const prefsSchema = z.object({
-  reservation_reminder: z.boolean().optional(),
-  new_reservation: z.boolean().optional(),
-  payment_receipt: z.boolean().optional(),
-});
+//
+// Le schéma est dérivé de `NOTIFICATION_TYPES` : énumérés à la main, les trois
+// types d'origine ne suivaient pas l'ajout d'un quatrième, que `validateBody`
+// retirait alors du corps — la préférence répondait 200 sans jamais s'appliquer.
+const prefsSchema = z.object(
+  Object.fromEntries(NOTIFICATION_TYPES.map((t) => [t, z.boolean().optional()])) as Record<
+    (typeof NOTIFICATION_TYPES)[number],
+    z.ZodOptional<z.ZodBoolean>
+  >,
+);
 
 router.patch(
   '/me/notifications',

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { api, auth, signup, createApprovedConcierge } from './helpers.js';
+import { NOTIFICATION_TYPES } from '../src/notifications.js';
 import { prisma } from '../src/prisma.js';
 import { sentPush } from '../src/push.js';
 import { sentEmails } from '../src/email.js';
@@ -215,8 +216,9 @@ describe('email and push preferences are independent channels', () => {
     // Default: both channels report all types enabled.
     const email0 = await api().get('/api/profiles/me/notifications').set(auth(user.token));
     const push0 = await api().get('/api/profiles/me/push-notifications').set(auth(user.token));
-    expect(email0.body).toEqual({ reservation_reminder: true, new_reservation: true, payment_receipt: true });
-    expect(push0.body).toEqual({ reservation_reminder: true, new_reservation: true, payment_receipt: true });
+    const allEnabled = Object.fromEntries(NOTIFICATION_TYPES.map((t) => [t, true]));
+    expect(email0.body).toEqual(allEnabled);
+    expect(push0.body).toEqual(allEnabled);
 
     // Disable push for reservation_reminder only.
     await api()

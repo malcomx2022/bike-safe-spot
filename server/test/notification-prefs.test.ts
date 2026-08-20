@@ -2,6 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { api, auth, signup, createApprovedConcierge } from './helpers.js';
 import { sentEmails } from '../src/email.js';
 import { sendDueReminders } from '../src/reminders.js';
+import { NOTIFICATION_TYPES } from '../src/notifications.js';
+
+/** Tous les types actifs : dérivé de la source, pas réécrit à chaque ajout. */
+const allEnabled = Object.fromEntries(NOTIFICATION_TYPES.map((t) => [t, true]));
 
 function book(token: string, conciergeId: string, start: string, end: string) {
   return api().post('/api/reservations').set(auth(token)).send({ concierge_id: conciergeId, start_date: start, end_date: end });
@@ -18,7 +22,7 @@ describe('notification preferences', () => {
     const user = await signup('cyclist');
     const get = await api().get('/api/profiles/me/notifications').set(auth(user.token));
     expect(get.status).toBe(200);
-    expect(get.body).toEqual({ reservation_reminder: true, new_reservation: true, payment_receipt: true });
+    expect(get.body).toEqual(allEnabled);
 
     const patch = await api()
       .patch('/api/profiles/me/notifications')

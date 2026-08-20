@@ -106,7 +106,7 @@ describe('concierge resubmission', () => {
     const admin = await signup('admin', { adminCode: ADMIN_CODE });
     const stranger = await signup('owner');
     const c = await createConcierge(owner.token);
-    await api().post(`/api/concierges/${c.id}/reject`).set(auth(admin.token)).send({ reason: 'Non' });
+    await api().post(`/api/concierges/${c.id}/reject`).set(auth(admin.token)).send({ reason: 'Dossier non conforme' });
 
     const res = await api().post(`/api/concierges/${c.id}/resubmit`).set(auth(stranger.token));
     expect(res.status).toBe(403);
@@ -124,7 +124,7 @@ describe('concierge approval events (SSE bus)', () => {
       const c = await createConcierge(owner.token);
       await api().post(`/api/concierges/${c.id}/approve`).set(auth(admin.token));
       const c2 = await createConcierge(owner.token);
-      await api().post(`/api/concierges/${c2.id}/reject`).set(auth(admin.token)).send({ reason: 'incomplet' });
+      await api().post(`/api/concierges/${c2.id}/reject`).set(auth(admin.token)).send({ reason: 'Dossier incomplet' });
 
       const mine = events.filter((e) => e.concierge_id === c.id || e.concierge_id === c2.id);
       // c: pending (create) then approved; c2: pending then rejected.
