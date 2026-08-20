@@ -178,6 +178,23 @@ export interface AdminStatsDTO {
   commission: number;
 }
 
+export interface AdminReportDTO {
+  months: number;
+  /** Début de la fenêtre (1er du mois, UTC) : toutes les valeurs y sont bornées. */
+  period_start: string;
+  monthly: { month: string; gmv: number; commission: number; payouts: number; reservations: number }[];
+  reservations_by_status: Record<string, number>;
+  disputes_by_status: Record<string, number>;
+  top_concierges: { concierge_id: string; name: string; revenue: number }[];
+  totals: {
+    gmv: number;
+    commission: number;
+    owner_net: number;
+    paid_out: number;
+    refunded_count: number;
+  };
+}
+
 export interface OwnerStats {
   months: number;
   monthly: { month: string; revenue: number; reservations: number }[];

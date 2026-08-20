@@ -13,6 +13,17 @@ describe('admin stats (dashboard)', () => {
   it('agrees with /admin/reports on money, refunds included', async () => {
     const { concierge, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
+
+    // Le tableau de bord est cumulé depuis le lancement, le reporting est borné
+    // à la période choisie : leurs totaux ne sont plus égaux dès qu'il existe des
+    // données plus anciennes. Ce qui doit rester commun, ce sont les définitions —
+    // on mesure donc l'écart que ces deux réservations creusent sur chaque écran.
+    const before = {
+      dashboard: await stats(admin.token),
+      reports: (await api().get('/api/admin/reports').query({ months: 6 }).set(auth(admin.token)))
+        .body,
+    };
+
     const kept = await bookAndPay(concierge.id, cyclist.token, window(600));
     const refunded = await bookAndPay(concierge.id, cyclist.token, window(601));
 
@@ -27,9 +38,16 @@ describe('admin stats (dashboard)', () => {
       api().get('/api/admin/reports').query({ months: 6 }).set(auth(admin.token)),
     ]);
 
-    // Les deux écrans admin doivent afficher le même chiffre pour la même métrique.
-    expect(dashboard.commission).toBeCloseTo(reports.body.totals.commission, 2);
-    expect(dashboard.revenue).toBeCloseTo(reports.body.totals.gmv, 2);
+    // La commission exclut la réservation remboursée des deux côtés…
+    expect(dashboard.commission - before.dashboard.commission).toBeCloseTo(
+      reports.body.totals.commission - before.reports.totals.commission,
+      2,
+    );
+    // …et le GMV l'inclut des deux côtés.
+    expect(dashboard.revenue - before.dashboard.revenue).toBeCloseTo(
+      reports.body.totals.gmv - before.reports.totals.gmv,
+      2,
+    );
     expect(kept).toBeTruthy();
   });
 

@@ -14,6 +14,7 @@ import type {
   ReviewDTO,
   ValidationCodeDTO,
   AdminUserDTO,
+  AdminReportDTO,
   OwnerStats,
 } from '@/lib/apiTypes';
 
@@ -619,14 +620,11 @@ export const api = {
   },
   /** Time-series KPIs + breakdowns for the admin reporting dashboard. */
   adminReports(months = 6) {
-    return request<{
-      months: number;
-      monthly: { month: string; gmv: number; commission: number; payouts: number; reservations: number }[];
-      reservations_by_status: Record<string, number>;
-      disputes_by_status: Record<string, number>;
-      top_concierges: { concierge_id: string; name: string; revenue: number }[];
-      totals: { gmv: number; commission: number; owner_net: number; paid_out: number; refunded_count: number };
-    }>(`/admin/reports?months=${months}`);
+    return request<AdminReportDTO>(`/admin/reports?months=${months}`);
+  },
+  /** Série mensuelle + totaux de la période affichée, au format CSV. */
+  exportReportsCsv(months = 6) {
+    return downloadBlob(`/admin/reports/export.csv?months=${months}`, 'Export CSV impossible');
   },
   /** Time-series KPIs + breakdowns for the owner dashboard (scoped to the owner). */
   ownerStats(months = 6) {
