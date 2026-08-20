@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -33,9 +33,13 @@ vi.mock('@/lib/api', async () => {
   };
 });
 
-const today = new Date();
+// Fixed clock: the agenda shows a running reservation both under the selected day
+// and under "Prochaines échéances", so whether a fixture appears once or twice
+// depends on the current time. Pinning it keeps the assertions deterministic —
+// same reason the e2e suite pins its timezone.
+const NOW = new Date(2030, 5, 14, 12, 0, 0);
 const at = (hour: number) =>
-  new Date(today.getFullYear(), today.getMonth(), today.getDate(), hour).toISOString();
+  new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate(), hour).toISOString();
 
 const reservation = (over: Partial<ReservationDTO> = {}): ReservationDTO =>
   ({
@@ -68,6 +72,15 @@ const setup = (reservations: ReservationDTO[]) => {
 };
 
 describe('OwnerAgenda', () => {
+  beforeEach(() => {
+    // Only Date is faked: timers stay real so `findBy*` and userEvent behave normally.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('asks the server for one concierge instead of filtering everything client-side', async () => {
     setup([reservation()]);
     await screen.findByText('Jean Cycliste');
