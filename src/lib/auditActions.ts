@@ -1,0 +1,168 @@
+/**
+ * Libellés des actions du journal d'audit.
+ *
+ * Cette table doit couvrir l'intégralité de l'union `AuditAction`
+ * (`server/src/audit.ts`) : le sélecteur de filtre de `/admin/audit` n'est
+ * construit qu'à partir d'elle, si bien qu'une action absente d'ici devient
+ * introuvable — dix l'étaient, dont sept ajoutées au journal sans que cette
+ * page suive. `src/lib/auditActions.test.ts` échoue désormais si l'écart
+ * réapparaît.
+ */
+export type AuditVariant = 'default' | 'secondary' | 'destructive' | 'outline';
+
+/**
+ * Familles affichées dans le sélecteur de filtre. Trente-cinq actions à plat
+ * forment une liste illisible ; l'ordre ci-dessous est celui du menu.
+ */
+export const AUDIT_GROUPS = [
+  'Modération',
+  'Comptes',
+  'Litiges',
+  'Argent',
+  'Conciergeries',
+  'Sécurité du compte',
+] as const;
+
+export type AuditGroup = (typeof AUDIT_GROUPS)[number];
+
+export const AUDIT_ACTIONS: Record<
+  string,
+  { label: string; variant: AuditVariant; group: AuditGroup }
+> = {
+  // Modération des conciergeries (admin)
+  'concierge.approve': { label: 'Conciergerie approuvée', variant: 'default', group: 'Modération' },
+  'concierge.reject': { label: 'Conciergerie rejetée', variant: 'destructive', group: 'Modération' },
+
+  // Comptes (admin)
+  'user.role_change': { label: 'Changement de rôle', variant: 'secondary', group: 'Comptes' },
+  'user.suspend': { label: 'Compte suspendu', variant: 'destructive', group: 'Comptes' },
+  'user.reactivate': { label: 'Compte réactivé', variant: 'default', group: 'Comptes' },
+  'user.delete': { label: 'Compte supprimé', variant: 'destructive', group: 'Comptes' },
+
+  // Litiges (admin)
+  'dispute.resolve': { label: 'Litige résolu', variant: 'default', group: 'Litiges' },
+  'dispute.reject': { label: 'Litige rejeté', variant: 'destructive', group: 'Litiges' },
+
+  // Argent (admin)
+  'payout.run': { label: 'Reversements générés', variant: 'secondary', group: 'Argent' },
+  'payout.process': { label: 'Reversement versé', variant: 'default', group: 'Argent' },
+  'payout.retry': { label: 'Reversement relancé', variant: 'secondary', group: 'Argent' },
+  'payout.cancel': { label: 'Reversement annulé', variant: 'destructive', group: 'Argent' },
+  'commission.mark_paid': { label: 'Commission marquée payée', variant: 'secondary', group: 'Argent' },
+  'commission.rate_change': { label: 'Taux de commission modifié', variant: 'destructive', group: 'Argent' },
+  'payment.refund': { label: 'Réservation remboursée', variant: 'destructive', group: 'Argent' },
+
+  // Conciergeries (propriétaire, ou admin agissant dessus)
+  'concierge.create': { label: 'Conciergerie créée', variant: 'secondary', group: 'Conciergeries' },
+  'concierge.update': { label: 'Conciergerie modifiée', variant: 'outline', group: 'Conciergeries' },
+  'concierge.delete': { label: 'Conciergerie supprimée', variant: 'destructive', group: 'Conciergeries' },
+  'concierge.capacity_change': { label: 'Capacité modifiée', variant: 'outline', group: 'Conciergeries' },
+  'concierge.activate': { label: 'Conciergerie activée', variant: 'default', group: 'Conciergeries' },
+  'concierge.deactivate': { label: 'Conciergerie désactivée', variant: 'destructive', group: 'Conciergeries' },
+  'concierge.resubmit': { label: 'Conciergerie resoumise', variant: 'secondary', group: 'Conciergeries' },
+  'concierge.calendar_secret.rotate': { label: 'Lien d’agenda révoqué', variant: 'outline', group: 'Conciergeries' },
+  'block.create': { label: 'Créneau bloqué', variant: 'secondary', group: 'Conciergeries' },
+  'block.delete': { label: 'Blocage retiré', variant: 'outline', group: 'Conciergeries' },
+
+  // Sécurité du compte (tout utilisateur)
+  'auth.signup': { label: 'Inscription', variant: 'secondary', group: 'Sécurité du compte' },
+  'auth.login': { label: 'Connexion', variant: 'default', group: 'Sécurité du compte' },
+  'auth.login_failed': { label: 'Échec de connexion', variant: 'destructive', group: 'Sécurité du compte' },
+  'auth.account_locked': { label: 'Compte verrouillé', variant: 'destructive', group: 'Sécurité du compte' },
+  'auth.logout': { label: 'Déconnexion', variant: 'outline', group: 'Sécurité du compte' },
+  'auth.password_change': { label: 'Mot de passe changé', variant: 'secondary', group: 'Sécurité du compte' },
+  'auth.password_reset_requested': { label: 'Réinitialisation demandée', variant: 'outline', group: 'Sécurité du compte' },
+  'auth.password_reset_completed': { label: 'Réinitialisation effectuée', variant: 'secondary', group: 'Sécurité du compte' },
+  'auth.mfa_enabled': { label: '2FA activée', variant: 'default', group: 'Sécurité du compte' },
+  'auth.mfa_disabled': { label: '2FA désactivée', variant: 'destructive', group: 'Sécurité du compte' },
+};
+
+/** Repli sur la clé technique si le serveur introduit une action inconnue. */
+export const auditAction = (action: string) =>
+  AUDIT_ACTIONS[action] ?? {
+    label: action,
+    variant: 'outline' as const,
+    group: 'Sécurité du compte' as AuditGroup,
+  };
+
+/** Actions d'une famille, dans l'ordre de déclaration. */
+export const actionsInGroup = (group: AuditGroup) =>
+  Object.entries(AUDIT_ACTIONS).filter(([, a]) => a.group === group);
+
+/**
+ * Rôle de l'acteur : le journal couvre aussi les propriétaires et les
+ * connexions de simples cyclistes, que la page étiquetait « Administrateur ».
+ */
+export const ACTOR_ROLE_LABELS: Record<string, string> = {
+  admin: 'Administrateur',
+  owner: 'Propriétaire',
+  cyclist: 'Cycliste',
+};
+
+/** Types de cible exposés au filtre, alignés sur `AuditInput['targetType']`. */
+export const AUDIT_TARGET_TYPES: Record<string, string> = {
+  concierge: 'Conciergerie',
+  user: 'Compte',
+  dispute: 'Litige',
+  payout: 'Reversement',
+  commission: 'Commission',
+  commission_settings: 'Taux de commission',
+  reservation: 'Réservation',
+  block: 'Blocage',
+  auth: 'Authentification',
+};
+
+/** Clés de métadonnées traduites ; les autres s'affichent telles quelles. */
+const METADATA_LABELS: Record<string, string> = {
+  from: 'avant',
+  to: 'après',
+  reason: 'motif',
+  resolution: 'décision',
+  amount: 'montant',
+  refund_amount: 'remboursement',
+  owner_payout_amount: 'net propriétaire',
+  reservation_id: 'réservation',
+  commission_id: 'commission',
+  commission_ids: 'commissions',
+  payout_ids: 'lots',
+  owner_id: 'propriétaire',
+  description: 'justification',
+  status: 'statut',
+  created: 'créés',
+  updated: 'mis à jour',
+  kind: 'type',
+  auto_process: 'versement immédiat',
+  period_start: 'début de période',
+  period_end: 'fin de période',
+  commission_was_paid_out: 'commission déjà versée',
+};
+
+/**
+ * Résumé lisible des métadonnées d'une entrée.
+ *
+ * L'ancienne version écartait les tableaux (`!Array.isArray(v)`), ce qui faisait
+ * disparaître `payout_ids` et `commission_ids` — précisément ce qu'on veut lire
+ * pour savoir quels lots ont été générés.
+ */
+export function summarizeMetadata(metadata: Record<string, unknown> | null): string {
+  if (!metadata) return '';
+  return Object.entries(metadata)
+    .filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .map(([key, value]) => {
+      const label = METADATA_LABELS[key] ?? key;
+      if (Array.isArray(value)) {
+        const shown = value.slice(0, 3).map((v) => String(v).slice(0, 8));
+        const rest = value.length > shown.length ? ` +${value.length - shown.length}` : '';
+        return `${label} : ${shown.join(', ')}${rest}`;
+      }
+      if (typeof value === 'object') {
+        const parts = Object.entries(value as Record<string, unknown>)
+          .map(([k, v]) => `${METADATA_LABELS[k] ?? k} ${v}`)
+          .join(', ');
+        return `${label} : ${parts}`;
+      }
+      if (typeof value === 'boolean') return `${label} : ${value ? 'oui' : 'non'}`;
+      return `${label} : ${value}`;
+    })
+    .join(' · ');
+}

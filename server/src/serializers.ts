@@ -2,6 +2,7 @@
 // shape the React frontend already expects — keeping the former Supabase/PostgREST
 // response contract intact so the client needs minimal changes.
 import { Prisma } from '@prisma/client';
+import { primaryRole } from './auth/roles.js';
 
 type Dec = Prisma.Decimal | number | null | undefined;
 
@@ -196,6 +197,10 @@ export function serializeAuditLog(a: any): any {
     actor_id: a.actorId ?? null,
     actor_email: a.actor?.email ?? null,
     actor_name: a.actor?.profile?.fullName ?? null,
+    // Le rôle de l'acteur : le journal enregistre aussi des actions
+    // propriétaires et des événements d'authentification de simples cyclistes,
+    // que la page présentait tous comme des actions d'administrateur.
+    actor_role: a.actor?.roles ? primaryRole(a.actor.roles) : null,
     action: a.action,
     target_type: a.targetType,
     target_id: a.targetId ?? null,

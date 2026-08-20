@@ -16,6 +16,7 @@ import type {
   AdminUserDTO,
   AdminReportDTO,
   LedgerDTO,
+  AuditLogsDTO,
   OwnerStats,
 } from '@/lib/apiTypes';
 
@@ -192,6 +193,25 @@ function ledgerQuery(params: {
   const q = new URLSearchParams();
   if (params.type) q.set('type', params.type);
   if (params.account) q.set('account', params.account);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  if (params.limit !== undefined) q.set('limit', String(params.limit));
+  if (params.offset !== undefined) q.set('offset', String(params.offset));
+  return q.toString();
+}
+
+/** Filtres du journal d'audit ; `from`/`to` n'existaient ni ici ni côté route. */
+function auditQuery(params: {
+  action?: string;
+  target_type?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}): string {
+  const q = new URLSearchParams();
+  if (params.action) q.set('action', params.action);
+  if (params.target_type) q.set('target_type', params.target_type);
   if (params.from) q.set('from', params.from);
   if (params.to) q.set('to', params.to);
   if (params.limit !== undefined) q.set('limit', String(params.limit));
@@ -693,28 +713,20 @@ export const api = {
     return downloadBlob(`/admin/ledger/export.csv?${ledgerQuery(params)}`, 'Export CSV impossible');
   },
   /** Admin audit log of sensitive actions (approvals, role changes, disputes, payouts). */
-  adminAuditLogs(params: { action?: string; target_type?: string; limit?: number; offset?: number } = {}) {
-    const q = new URLSearchParams();
-    if (params.action) q.set('action', params.action);
-    if (params.target_type) q.set('target_type', params.target_type);
-    q.set('limit', String(params.limit ?? 100));
-    q.set('offset', String(params.offset ?? 0));
-    return request<{
-      logs: {
-        id: string;
-        actor_id: string | null;
-        actor_email: string | null;
-        actor_name: string | null;
-        action: string;
-        target_type: string;
-        target_id: string | null;
-        metadata: Record<string, unknown> | null;
-        ip: string | null;
-        created_at: string;
-      }[];
-      total: number;
-      limit: number;
-      offset: number;
-    }>(`/admin/audit-logs?${q.toString()}`);
+  adminAuditLogs(
+    params: {
+      action?: string;
+      target_type?: string;
+      from?: string;
+      to?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) {
+    return request<AuditLogsDTO>(`/admin/audit-logs?${auditQuery(params)}`);
+  },
+  /** Journal d'audit filtré, au format CSV — pour transmission à un auditeur. */
+  exportAuditLogsCsv(params: { action?: string; target_type?: string; from?: string; to?: string } = {}) {
+    return downloadBlob(`/admin/audit-logs/export.csv?${auditQuery(params)}`, 'Export CSV impossible');
   },
 };
