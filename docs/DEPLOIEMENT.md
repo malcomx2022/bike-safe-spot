@@ -41,13 +41,16 @@ Toutes les commandes ci-dessous sont données pour **PowerShell**.
 
 ### 1.1 Installer les outils
 
-1. **Node 20** — le plus simple : [nvm-windows](https://github.com/coreybutler/nvm-windows).
+1. **Node 24** — le plus simple : [nvm-windows](https://github.com/coreybutler/nvm-windows).
    ```powershell
-   nvm install 20
-   nvm use 20
-   node -v   # doit afficher v20.x
+   nvm install 24
+   nvm use 24
+   node -v   # doit afficher v24.x
    ```
-   (Ou l'installateur MSI depuis nodejs.org — choisir la ligne 20 LTS.)
+   (Ou l'installateur MSI depuis nodejs.org — choisir la ligne 24 LTS.)
+
+   > La CI construit et teste sur Node 24 : une version locale plus ancienne peut
+   > laisser passer du code qui échoue en intégration (et inversement).
 
 2. **Git** — installateur depuis git-scm.com.
 
@@ -216,8 +219,8 @@ ufw enable
 ### 2.2 Installer les dépendances
 
 ```bash
-# Node 20 (dépôt NodeSource)
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+# Node 24 (dépôt NodeSource)
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt install -y nodejs
 
 # PostgreSQL 16, Nginx, Certbot, Git
