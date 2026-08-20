@@ -20,7 +20,7 @@ describe('admin stats (dashboard)', () => {
     await api()
       .post(`/api/payments/${refunded}/refund`)
       .set(auth(admin.token))
-      .send({ amount: 4 });
+      .send({ reason: 'Remboursement de test' });
 
     const [dashboard, reports] = await Promise.all([
       stats(admin.token),

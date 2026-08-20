@@ -81,7 +81,7 @@ describe('automatic payouts (batch reversements)', () => {
     expect(payout.commission_count).toBe(2);
 
     // Refund one reservation after batching -> its commission is no longer due.
-    await api().post(`/api/payments/${r1}/refund`).set(auth(admin.token));
+    await api().post(`/api/payments/${r1}/refund`).set(auth(admin.token)).send({ reason: 'Remboursement de test' });
 
     const processed = await api().post(`/api/payouts/${payout.id}/process`).set(auth(admin.token));
     expect(processed.status).toBe(200);

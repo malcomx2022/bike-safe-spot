@@ -8,7 +8,7 @@ describe('payments & authorization', () => {
     await api()
       .post('/api/commission-settings')
       .set(auth(admin.token))
-      .send({ commission_rate: 0.15, fixed_fee: 0 });
+      .send({ commission_rate: 0.15, fixed_fee: 0, description: 'Taux épinglé par les tests' });
     const cyclist = await signup('cyclist');
     const created = await api()
       .post('/api/reservations')

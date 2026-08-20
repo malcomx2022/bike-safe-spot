@@ -582,15 +582,20 @@ export const api = {
     return request<CommissionSettingsDTO>('/commission-settings', { auth: false });
   },
   /** Create a NEW active commission version (rate + fixed fee); history is preserved. */
-  createCommissionSettings(input: { commission_rate: number; fixed_fee: number; description?: string | null }) {
+  /** Publie une nouvelle version du taux. La justification est exigée par le serveur. */
+  createCommissionSettings(input: { commission_rate: number; fixed_fee: number; description: string }) {
     return request<CommissionSettingsDTO>('/commission-settings', { method: 'POST', body: input });
   },
   commissionSettingsHistory() {
     return request<CommissionSettingsDTO[]>('/commission-settings/history');
   },
   /** Admin: refund a paid reservation (Stripe refund if configured). */
-  refundReservation(reservationId: string) {
-    return request<ReservationDTO>(`/payments/${reservationId}/refund`, { method: 'POST' });
+  /** Remboursement total (admin). Le motif est exigé et consigné au journal d'audit. */
+  refundReservation(reservationId: string, reason: string) {
+    return request<ReservationDTO>(`/payments/${reservationId}/refund`, {
+      method: 'POST',
+      body: { reason },
+    });
   },
 
   // ---- Admin ----

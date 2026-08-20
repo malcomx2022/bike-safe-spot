@@ -17,6 +17,10 @@ export type AuditAction =
   | 'payout.cancel'
   // Marquage comptable manuel d'une commission — ne déclenche aucun virement.
   | 'commission.mark_paid'
+  // Le taux de commission détermine la part plateforme de toute réservation à venir.
+  | 'commission.rate_change'
+  // Remboursement total décidé par un administrateur (hors litige).
+  | 'payment.refund'
   // Owner (or admin acting on a concierge) actions:
   | 'concierge.create'
   | 'concierge.update'
@@ -43,7 +47,16 @@ export type AuditAction =
 export interface AuditInput {
   actorId?: string | null;
   action: AuditAction;
-  targetType: 'concierge' | 'user' | 'dispute' | 'payout' | 'commission' | 'block' | 'auth';
+  targetType:
+    | 'concierge'
+    | 'user'
+    | 'dispute'
+    | 'payout'
+    | 'commission'
+    | 'commission_settings'
+    | 'reservation'
+    | 'block'
+    | 'auth';
   targetId?: string | null;
   metadata?: Prisma.InputJsonValue;
   ip?: string | null;

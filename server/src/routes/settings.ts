@@ -6,6 +6,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeCommissionSettings } from '../serializers.js';
+import { recordAudit } from '../audit.js';
 
 const router = Router();
 
@@ -42,20 +43,44 @@ router.post(
     z.object({
       commission_rate: z.number().min(0).max(1),
       fixed_fee: z.number().min(0).default(0),
-      description: z.string().max(200).optional().nullable(),
+      // Obligatoire : l'historique des taux ne disait pas pourquoi ils avaient
+      // changé, et chaque nouvelle version héritait en silence de la précédente.
+      description: z.string().trim().min(3, 'Justifiez ce changement de taux').max(200),
     }),
   ),
   asyncHandler(async (req, res) => {
+    const previous = await prisma.commissionSetting.findFirst({
+      where: { isActive: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
     const created = await prisma.$transaction(async (tx) => {
       await tx.commissionSetting.updateMany({ where: { isActive: true }, data: { isActive: false } });
       return tx.commissionSetting.create({
         data: {
           commissionRate: req.body.commission_rate,
           fixedFee: req.body.fixed_fee,
-          description: req.body.description ?? null,
+          description: req.body.description,
           isActive: true,
         },
       });
+    });
+
+    // Ce taux fixe la part plateforme de toute réservation à venir : l'action la
+    // plus structurante de l'administration ne laissait aucune trace.
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'commission.rate_change',
+      targetType: 'commission_settings',
+      targetId: created.id,
+      metadata: {
+        from: previous
+          ? { rate: Number(previous.commissionRate), fixed_fee: Number(previous.fixedFee) }
+          : null,
+        to: { rate: Number(created.commissionRate), fixed_fee: Number(created.fixedFee) },
+        description: created.description,
+      },
+      ip: req.ip,
     });
     res.status(201).json(serializeCommissionSettings(created));
   }),

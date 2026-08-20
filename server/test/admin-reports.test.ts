@@ -63,7 +63,7 @@ describe('admin reports (KPIs)', () => {
     const before = await api().get('/api/admin/reports').set(auth(admin.token));
     const commissionBefore = before.body.totals.commission;
 
-    await api().post(`/api/payments/${rid}/refund`).set(auth(admin.token));
+    await api().post(`/api/payments/${rid}/refund`).set(auth(admin.token)).send({ reason: 'Remboursement de test' });
 
     const after = await api().get('/api/admin/reports').set(auth(admin.token));
     expect(after.body.totals.commission).toBeLessThan(commissionBefore);

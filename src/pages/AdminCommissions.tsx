@@ -1,28 +1,69 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useCommissions } from '@/hooks/useCommissions';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, DollarSign, TrendingUp, Users } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { useToast } from '@/hooks/use-toast';
+import { Loader2, DollarSign, TrendingUp, Clock, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { formatMoney } from '@/lib/money';
+import { commissionStatus, countsAsRevenue, sumBy } from '@/lib/commissionStatus';
+import type { CommissionDTO } from '@/lib/apiTypes';
 
 export default function AdminCommissions() {
   const { user, userRole, loading: authLoading } = useAuth();
-  const { commissions, settings, history, loading, updateSettings, markAsPaid, refund, loadHistory } =
-    useCommissions('admin');
+  const {
+    commissions,
+    settings,
+    history,
+    loading,
+    error,
+    updateSettings,
+    refund,
+    loadHistory,
+    refetch,
+  } = useCommissions('admin');
+  const { toast } = useToast();
+  const navigate = useNavigate();
   const [newRate, setNewRate] = useState('');
   const [newFee, setNewFee] = useState('');
+  const [reason, setNewReason] = useState('');
+  const [savingRate, setSavingRate] = useState(false);
+  const [refunding, setRefunding] = useState<CommissionDTO | null>(null);
+  const [refundReason, setRefundReason] = useState('');
+  const [refundBusy, setRefundBusy] = useState(false);
 
+  const userId = user?.id;
   useEffect(() => {
-    if (user && userRole === 'admin') loadHistory();
+    if (userId && userRole === 'admin') loadHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, userRole]);
+  }, [userId, userRole]);
+
+  const { totalPlatform, refundedCount, paidCount, pendingCount } = useMemo(
+    () => ({
+      // Même définition que /admin/stats, /admin/reports et /admin/payouts.
+      totalPlatform: sumBy(commissions.filter(countsAsRevenue), (c) => c.platform_amount),
+      refundedCount: commissions.filter((c) => !countsAsRevenue(c)).length,
+      paidCount: commissions.filter((c) => c.status === 'paid').length,
+      pendingCount: commissions.filter((c) => c.status === 'pending').length,
+    }),
+    [commissions],
+  );
 
   if (authLoading || loading) {
     return (
@@ -36,35 +77,73 @@ export default function AdminCommissions() {
     return <Navigate to="/" replace />;
   }
 
-  const handleUpdateRate = async () => {
-    const rate = parseFloat(newRate) / 100;
-    const fee = newFee ? parseFloat(newFee) : (settings?.fixed_fee ?? 0);
-    if (rate >= 0 && rate <= 1 && fee >= 0) {
-      await updateSettings(rate, fee);
+  const currentRate = settings ? settings.commission_rate * 100 : null;
+  const currentFee = settings ? Number(settings.fixed_fee) : 0;
+
+  /**
+   * `parseFloat('')` vaut `NaN`, et l'ancienne garde `rate >= 0 && rate <= 1`
+   * était donc fausse dès que le champ taux était vide : le bouton restait
+   * actif, le clic ne faisait rien, et aucun message n'expliquait pourquoi.
+   */
+  const submitRate = async () => {
+    const rate = newRate.trim() === '' ? currentRate : parseFloat(newRate);
+    const fee = newFee.trim() === '' ? currentFee : parseFloat(newFee);
+
+    if (rate == null || !Number.isFinite(rate) || rate < 0 || rate > 100) {
+      toast({
+        variant: 'destructive',
+        title: 'Taux invalide',
+        description: 'Le taux doit être un pourcentage compris entre 0 et 100.',
+      });
+      return;
+    }
+    if (!Number.isFinite(fee) || fee < 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Frais fixe invalide',
+        description: 'Le frais fixe doit être un montant positif ou nul.',
+      });
+      return;
+    }
+    if (reason.trim().length < 3) {
+      toast({
+        variant: 'destructive',
+        title: 'Justification requise',
+        description: 'Expliquez ce changement : il est conservé dans l’historique et au journal d’audit.',
+      });
+      return;
+    }
+
+    setSavingRate(true);
+    try {
+      await updateSettings(rate / 100, fee, reason.trim());
       setNewRate('');
       setNewFee('');
+      setNewReason('');
+    } finally {
+      setSavingRate(false);
     }
   };
 
-  const totalCommissions = commissions.reduce((sum, c) => sum + Number(c.platform_amount), 0);
-  const paidCommissions = commissions.filter(c => c.status === 'paid').length;
-  const pendingCommissions = commissions.filter(c => c.status === 'pending').length;
-
-  const getStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      pending: 'default',
-      paid: 'default',
-      cancelled: 'destructive',
-    };
-    
-    const labels: { [key: string]: string } = {
-      pending: 'En attente',
-      paid: 'Payé',
-      cancelled: 'Annulé',
-      refunded: 'Remboursé',
-    };
-    if (status === 'refunded') return <Badge variant="destructive">Remboursé</Badge>;
-    return <Badge variant={variants[status] || 'default'}>{labels[status] || status}</Badge>;
+  const submitRefund = async () => {
+    if (!refunding) return;
+    if (refundReason.trim().length < 3) {
+      toast({
+        variant: 'destructive',
+        title: 'Motif requis',
+        description: 'Le motif est conservé au journal d’audit.',
+      });
+      return;
+    }
+    setRefundBusy(true);
+    try {
+      await refund(refunding.reservation_id, refundReason.trim());
+      setRefunding(null);
+      setRefundReason('');
+      await refetch();
+    } finally {
+      setRefundBusy(false);
+    }
   };
 
   return (
@@ -72,51 +151,59 @@ export default function AdminCommissions() {
       <Navigation userType="admin" />
       <div className="container mx-auto px-4 py-8">
         <div className="mb-8">
-          <h1 className="text-4xl font-bold mb-2">Gestion des Commissions</h1>
-          <p className="text-muted-foreground">Gérez les taux de commission et suivez les paiements</p>
+          <h1 className="text-4xl font-bold mb-2">Commissions</h1>
+          <p className="text-muted-foreground">
+            Fixez le taux de la plateforme et suivez les commissions générées.
+          </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Commissions</CardTitle>
+              <CardTitle className="text-sm font-medium">Recette plateforme</CardTitle>
               <DollarSign className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{totalCommissions.toFixed(2)} €</div>
+              <div className="text-2xl font-bold">{formatMoney(totalPlatform)}</div>
+              <p className="text-xs text-muted-foreground mt-1">
+                {refundedCount > 0
+                  ? `${refundedCount} commission${refundedCount > 1 ? 's' : ''} remboursée${refundedCount > 1 ? 's' : ''} exclue${refundedCount > 1 ? 's' : ''}`
+                  : 'Remboursements exclus'}
+              </p>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Commissions Payées</CardTitle>
+              <CardTitle className="text-sm font-medium">Commissions payées</CardTitle>
               <TrendingUp className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{paidCommissions}</div>
+              <div className="text-2xl font-bold">{paidCount}</div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">En Attente</CardTitle>
-              <Users className="h-4 w-4 text-muted-foreground" />
+              <CardTitle className="text-sm font-medium">En attente</CardTitle>
+              <Clock className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{pendingCommissions}</div>
+              <div className="text-2xl font-bold">{pendingCount}</div>
             </CardContent>
           </Card>
         </div>
 
         <Card className="mb-8">
           <CardHeader>
-            <CardTitle>Paramètres de Commission</CardTitle>
+            <CardTitle>Taux de commission</CardTitle>
             <CardDescription>
-              Taux actuel : {settings ? (settings.commission_rate * 100).toFixed(1) : '15'}% + frais fixe{' '}
-              {settings ? Number(settings.fixed_fee).toFixed(2) : '0.00'} € par réservation
+              Taux actuel : {currentRate != null ? currentRate.toFixed(1) : '—'} % + frais fixe{' '}
+              {formatMoney(currentFee)} par réservation. Un changement ne s'applique qu'aux
+              réservations à venir : les commissions déjà émises gardent leur taux.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
             <div className="flex flex-wrap gap-4 items-end">
               <div className="flex-1 min-w-[140px]">
                 <Label htmlFor="rate">Nouveau taux (%)</Label>
@@ -128,7 +215,7 @@ export default function AdminCommissions() {
                   step="0.1"
                   value={newRate}
                   onChange={(e) => setNewRate(e.target.value)}
-                  placeholder={settings ? (settings.commission_rate * 100).toFixed(1) : 'Ex: 15'}
+                  placeholder={currentRate != null ? currentRate.toFixed(1) : 'Ex : 15'}
                 />
               </div>
               <div className="flex-1 min-w-[140px]">
@@ -140,24 +227,43 @@ export default function AdminCommissions() {
                   step="0.01"
                   value={newFee}
                   onChange={(e) => setNewFee(e.target.value)}
-                  placeholder={settings ? Number(settings.fixed_fee).toFixed(2) : 'Ex: 0.50'}
+                  placeholder={currentFee.toFixed(2)}
                 />
               </div>
-              <Button onClick={handleUpdateRate} disabled={!newRate && !newFee}>
-                Nouvelle version
-              </Button>
             </div>
-            {history.length > 1 && (
-              <div className="mt-6">
+            <div className="space-y-1">
+              <Label htmlFor="rate-reason">Justification</Label>
+              <Textarea
+                id="rate-reason"
+                rows={2}
+                value={reason}
+                onChange={(e) => setNewReason(e.target.value)}
+                placeholder="Pourquoi ce changement ? Conservé dans l'historique et au journal d'audit."
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={submitRate} disabled={savingRate}>
+                {savingRate && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                Publier une nouvelle version
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Un champ laissé vide conserve la valeur actuelle.
+              </p>
+            </div>
+
+            {history.length > 0 && (
+              <div className="pt-2">
                 <p className="text-sm font-medium mb-2">Historique des taux</p>
                 <ul className="space-y-1 text-sm text-muted-foreground">
                   {history.map((h) => (
-                    <li key={h.id} className="flex items-center gap-2">
-                      {h.is_active && <Badge variant="default" className="h-5">actif</Badge>}
+                    <li key={h.id} className="flex items-start gap-2">
+                      {h.is_active && <Badge className="h-5 shrink-0">actif</Badge>}
                       <span>
-                        {(h.commission_rate * 100).toFixed(1)}% + {Number(h.fixed_fee).toFixed(2)} €
-                        {h.created_at ? ` — ${format(new Date(h.created_at), 'dd MMM yyyy', { locale: fr })}` : ''}
-                        {h.description ? ` (${h.description})` : ''}
+                        {(h.commission_rate * 100).toFixed(1)} % + {formatMoney(h.fixed_fee)}
+                        {h.created_at
+                          ? ` — ${format(new Date(h.created_at), 'd MMM yyyy', { locale: fr })}`
+                          : ''}
+                        {h.description ? ` · ${h.description}` : ''}
                       </span>
                     </li>
                   ))}
@@ -169,56 +275,151 @@ export default function AdminCommissions() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Liste des Commissions</CardTitle>
-            <CardDescription>Historique de toutes les commissions</CardDescription>
+            <CardTitle>Commissions ({commissions.length})</CardTitle>
+            <CardDescription>Historique de toutes les commissions générées.</CardDescription>
           </CardHeader>
           <CardContent>
-            {commissions.length === 0 ? (
-              <p className="text-muted-foreground text-center py-8">Aucune commission enregistrée</p>
+            {error ? (
+              <div className="text-center py-8 space-y-3">
+                {/* Sans cette distinction, un échec réseau s'affichait
+                    « Aucune commission enregistrée ». */}
+                <p className="text-muted-foreground">{error}</p>
+                <Button variant="outline" onClick={refetch}>
+                  Réessayer
+                </Button>
+              </div>
+            ) : commissions.length === 0 ? (
+              <p className="text-muted-foreground text-center py-8">Aucune commission enregistrée.</p>
             ) : (
               <div className="space-y-4">
-                {commissions.map((commission) => (
-                  <div key={commission.id} className="border rounded-lg p-4">
-                    <div className="flex justify-between items-start mb-2">
-                      <div>
-                        <p className="font-semibold">Réservation #{commission.reservation_id.slice(0, 8)}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {format(new Date(commission.created_at), 'dd MMMM yyyy', { locale: fr })}
-                        </p>
+                {commissions.map((commission) => {
+                  const s = commissionStatus(commission.status);
+                  return (
+                    <div key={commission.id} className="border rounded-lg p-4">
+                      <div className="flex flex-wrap justify-between items-start gap-3 mb-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold">
+                            {commission.owner_profile?.full_name || 'Propriétaire'}
+                          </p>
+                          <p className="text-sm text-muted-foreground break-all">
+                            {commission.owner_profile?.email}
+                          </p>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            {commission.reservations?.concierge_services?.name ?? 'Conciergerie'} ·
+                            réservation #{commission.reservation_id.slice(0, 8)} ·{' '}
+                            {format(new Date(commission.created_at), 'd MMM yyyy', { locale: fr })}
+                          </p>
+                        </div>
+                        <Badge variant={s.variant}>{s.label}</Badge>
                       </div>
-                      {getStatusBadge(commission.status)}
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-sm mt-4">
+                        <div>
+                          <p className="text-muted-foreground">Commission plateforme</p>
+                          <p className="font-semibold">{formatMoney(commission.platform_amount)}</p>
+                        </div>
+                        <div>
+                          <p className="text-muted-foreground">Net propriétaire</p>
+                          <p className="font-semibold">
+                            {formatMoney(commission.owner_payout_amount)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-muted-foreground">Taux appliqué</p>
+                          <p className="font-semibold">
+                            {(commission.commission_rate * 100).toFixed(1)} %
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 mt-4">
+                        {/* Le versement passe exclusivement par les lots : le bouton
+                            « Marquer comme payé » basculait le statut sans émettre
+                            le moindre virement. */}
+                        {commission.payout_reference ? (
+                          <span className="text-xs text-muted-foreground font-mono">
+                            Lot {commission.payout_reference}
+                          </span>
+                        ) : (
+                          commission.status === 'pending' && (
+                            <span className="text-xs text-muted-foreground">
+                              Pas encore regroupée
+                            </span>
+                          )
+                        )}
+                        {commission.status === 'pending' && (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => navigate('/admin/payouts')}
+                            >
+                              Reverser
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              onClick={() => setRefunding(commission)}
+                            >
+                              Rembourser
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-4 text-sm mt-4">
-                      <div>
-                        <p className="text-muted-foreground">Commission plateforme</p>
-                        <p className="font-semibold">{Number(commission.platform_amount).toFixed(2)} €</p>
-                      </div>
-                      <div>
-                        <p className="text-muted-foreground">Paiement propriétaire</p>
-                        <p className="font-semibold">{Number(commission.owner_payout_amount).toFixed(2)} €</p>
-                      </div>
-                      <div>
-                        <p className="text-muted-foreground">Taux</p>
-                        <p className="font-semibold">{(commission.commission_rate * 100).toFixed(1)}%</p>
-                      </div>
-                    </div>
-                    {commission.status === 'pending' && (
-                      <div className="mt-4 flex gap-2">
-                        <Button onClick={() => markAsPaid(commission.id)} variant="outline" size="sm">
-                          Marquer comme payé
-                        </Button>
-                        <Button onClick={() => refund(commission.reservation_id)} variant="ghost" size="sm">
-                          Rembourser
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </CardContent>
         </Card>
       </div>
+
+      <Dialog
+        open={!!refunding}
+        onOpenChange={(o) => {
+          if (!o) {
+            setRefunding(null);
+            setRefundReason('');
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rembourser la réservation</DialogTitle>
+            <DialogDescription>
+              L'intégralité de la réservation —{' '}
+              {formatMoney(refunding?.reservations?.total_amount ?? 0)} — sera remboursée au
+              cycliste, la réservation annulée et la commission de{' '}
+              {formatMoney(refunding?.platform_amount ?? 0)} inversée.
+            </DialogDescription>
+            <p className="flex items-start gap-2 text-sm text-destructive">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+              Le remboursement Stripe est émis immédiatement et ne peut pas être annulé depuis
+              l'application.
+            </p>
+          </DialogHeader>
+          <div className="space-y-1">
+            <Label htmlFor="refund-reason">Motif</Label>
+            <Textarea
+              id="refund-reason"
+              rows={3}
+              value={refundReason}
+              onChange={(e) => setRefundReason(e.target.value)}
+              placeholder="Geste commercial, incident constaté…"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRefunding(null)}>
+              Annuler
+            </Button>
+            <Button variant="destructive" onClick={submitRefund} disabled={refundBusy}>
+              {refundBusy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+              Confirmer le remboursement
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

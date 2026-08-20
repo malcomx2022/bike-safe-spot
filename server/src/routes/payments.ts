@@ -14,6 +14,9 @@ import { sendEmail, receiptEmailHtml } from '../email.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { emitAvailabilityChanged } from '../events.js';
+import { recordAudit } from '../audit.js';
+import { validateBody } from '../middleware/validate.js';
+import { z } from 'zod';
 
 const router = Router();
 
@@ -262,6 +265,9 @@ router.post(
   '/:reservationId/refund',
   authenticate,
   requireRole('admin'),
+  // Le motif est exigé : un remboursement total est irréversible et n'est
+  // rattaché à aucun litige qui l'expliquerait.
+  validateBody(z.object({ reason: z.string().trim().min(3, 'Motif requis').max(2000) })),
   asyncHandler(async (req, res) => {
     const reservation = await prisma.reservation.findUnique({
       where: { id: req.params.reservationId },
@@ -319,6 +325,22 @@ router.post(
     });
 
     emitAvailabilityChanged(reservation.conciergeId);
+
+    // Un remboursement Stripe sans trace de son auteur : `dispute.resolve` fait
+    // la même opération et est consigné depuis toujours.
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'payment.refund',
+      targetType: 'reservation',
+      targetId: reservation.id,
+      metadata: {
+        amount: Number(reservation.totalAmount),
+        reason: req.body.reason,
+        commission_id: reservation.commission?.id ?? null,
+        commission_was_paid_out: reservation.commission?.status === 'paid',
+      },
+      ip: req.ip,
+    });
 
     // Best-effort refund notification.
     const email = reservation.cyclist?.profile?.email ?? reservation.cyclist?.email;
