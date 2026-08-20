@@ -15,6 +15,7 @@ import type {
   ValidationCodeDTO,
   AdminUserDTO,
   AdminReportDTO,
+  LedgerDTO,
   OwnerStats,
 } from '@/lib/apiTypes';
 
@@ -173,6 +174,29 @@ export function saveBlob(blob: Blob, filename: string): void {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Filtres du grand-livre. `from`/`to` sont gérés par la route depuis toujours
+ * mais n'étaient exposés ni ici ni dans la page, alors qu'arrêter une période
+ * est le besoin premier d'un journal comptable.
+ */
+function ledgerQuery(params: {
+  type?: string;
+  account?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}): string {
+  const q = new URLSearchParams();
+  if (params.type) q.set('type', params.type);
+  if (params.account) q.set('account', params.account);
+  if (params.from) q.set('from', params.from);
+  if (params.to) q.set('to', params.to);
+  if (params.limit !== undefined) q.set('limit', String(params.limit));
+  if (params.offset !== undefined) q.set('offset', String(params.offset));
+  return q.toString();
 }
 
 export const api = {
@@ -653,38 +677,20 @@ export const api = {
     });
   },
   /** General ledger (grand-livre): journal entries + account balances + reconciliation. */
-  adminLedger(params: { type?: string; account?: string; limit?: number; offset?: number } = {}) {
-    const q = new URLSearchParams();
-    if (params.type) q.set('type', params.type);
-    if (params.account) q.set('account', params.account);
-    q.set('limit', String(params.limit ?? 100));
-    q.set('offset', String(params.offset ?? 0));
-    return request<{
-      entries: {
-        id: string;
-        occurred_at: string;
-        entry_type: string;
-        account: string;
-        amount: number;
-        reference: string;
-        description: string;
-        reservation_id: string | null;
-        payout_id: string | null;
-      }[];
-      total: number;
-      limit: number;
-      offset: number;
-      balances: Record<string, number>;
-      reconciled: boolean;
-      net_in: number;
-      accounted: number;
-    }>(`/admin/ledger?${q.toString()}`);
+  adminLedger(
+    params: {
+      type?: string;
+      account?: string;
+      from?: string;
+      to?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) {
+    return request<LedgerDTO>(`/admin/ledger?${ledgerQuery(params)}`);
   },
-  exportLedgerCsv(params: { type?: string; account?: string } = {}) {
-    const q = new URLSearchParams();
-    if (params.type) q.set('type', params.type);
-    if (params.account) q.set('account', params.account);
-    return downloadBlob(`/admin/ledger/export.csv?${q.toString()}`, 'Export CSV impossible');
+  exportLedgerCsv(params: { type?: string; account?: string; from?: string; to?: string } = {}) {
+    return downloadBlob(`/admin/ledger/export.csv?${ledgerQuery(params)}`, 'Export CSV impossible');
   },
   /** Admin audit log of sensitive actions (approvals, role changes, disputes, payouts). */
   adminAuditLogs(params: { action?: string; target_type?: string; limit?: number; offset?: number } = {}) {

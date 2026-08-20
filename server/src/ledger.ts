@@ -59,7 +59,35 @@ export function ownerReversalAccount(commissionStatus: string | undefined): Ledg
   return commissionStatus === 'paid' ? 'owner_paid' : 'owner_payable';
 }
 
-/** Per-account balances + the reconciliation check over an optional date range. */
+/**
+ * Soldes par compte sur un filtre arbitraire (type, compte, dates).
+ *
+ * Agrégé en base : la version précédente chargeait toutes les écritures du
+ * journal — 5 278 lignes sur la base de test — pour les additionner en mémoire.
+ */
+export async function accountBalances(
+  where: Record<string, unknown> = {},
+): Promise<Record<LedgerAccount, number>> {
+  const rows = await prisma.ledgerEntry.groupBy({
+    by: ['account'],
+    where,
+    _sum: { amount: true },
+  });
+  const balances = Object.fromEntries(LEDGER_ACCOUNTS.map((a) => [a, 0])) as Record<LedgerAccount, number>;
+  for (const row of rows) {
+    if (row.account in balances) balances[row.account as LedgerAccount] = round2(Number(row._sum.amount ?? 0));
+  }
+  return balances;
+}
+
+/**
+ * Contrôle de réconciliation, sur une période optionnelle.
+ *
+ * Volontairement insensible aux filtres par type et par compte : un
+ * sous-ensemble ainsi filtré ne s'équilibre pas par construction, et afficher
+ * « déséquilibré » dès qu'un filtre est actif serait une fausse alerte sur un
+ * écran comptable.
+ */
 export async function summarizeLedger(range?: { from?: Date; to?: Date }): Promise<{
   balances: Record<LedgerAccount, number>;
   reconciled: boolean;
@@ -70,13 +98,7 @@ export async function summarizeLedger(range?: { from?: Date; to?: Date }): Promi
   if (range?.from || range?.to) {
     where.occurredAt = { ...(range.from ? { gte: range.from } : {}), ...(range.to ? { lte: range.to } : {}) };
   }
-  const entries = await prisma.ledgerEntry.findMany({ where, select: { account: true, amount: true } });
-
-  const balances = Object.fromEntries(LEDGER_ACCOUNTS.map((a) => [a, 0])) as Record<LedgerAccount, number>;
-  for (const e of entries) {
-    if (e.account in balances) balances[e.account as LedgerAccount] += Number(e.amount);
-  }
-  for (const a of LEDGER_ACCOUNTS) balances[a] = round2(balances[a]);
+  const balances = await accountBalances(where);
 
   // Money in (gmv − refund) must equal what is accounted across the other buckets.
   const netIn = round2(balances.gmv - balances.refund);

@@ -178,6 +178,36 @@ export interface AdminStatsDTO {
   commission: number;
 }
 
+export interface LedgerEntryDTO {
+  id: string;
+  occurred_at: string;
+  entry_type: string;
+  account: string;
+  amount: number;
+  reference: string;
+  description: string;
+  reservation_id: string | null;
+  payout_id: string | null;
+}
+
+export interface LedgerDTO {
+  entries: LedgerEntryDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Soldes par compte, bornés au filtre affiché. */
+  balances: Record<string, number>;
+  balances_scope: 'all' | 'filtered';
+  /**
+   * Contrôle de réconciliation. Insensible aux filtres type/compte à dessein :
+   * un sous-ensemble ainsi filtré ne s'équilibre pas par construction.
+   */
+  reconciled: boolean;
+  net_in: number;
+  accounted: number;
+  reconciliation_scope: 'all' | 'range';
+}
+
 export interface AdminReportDTO {
   months: number;
   /** Début de la fenêtre (1er du mois, UTC) : toutes les valeurs y sont bornées. */

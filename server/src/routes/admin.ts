@@ -8,7 +8,7 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { primaryRole } from '../auth/roles.js';
 import { serializeProfile, serializeLedgerEntry, serializeAuditLog } from '../serializers.js';
-import { summarizeLedger } from '../ledger.js';
+import { summarizeLedger, accountBalances } from '../ledger.js';
 import { recordAudit } from '../audit.js';
 import { revokeAllForUser } from '../auth/refreshTokens.js';
 import { sendDueReminders } from '../reminders.js';
@@ -289,9 +289,12 @@ router.get(
     const take = Math.min(500, Math.max(1, Number(req.query.limit) || 100));
     const skip = Math.max(0, Number(req.query.offset) || 0);
 
-    const [entries, total, summary] = await Promise.all([
+    const [entries, total, filteredBalances, summary] = await Promise.all([
       prisma.ledgerEntry.findMany({ where, orderBy: { occurredAt: 'desc' }, take, skip }),
       prisma.ledgerEntry.count({ where }),
+      // Les soldes suivent le filtre affiché ; ils portaient jusqu'ici sur toute
+      // la table, juste au-dessus d'un journal filtré, sans que rien ne le dise.
+      accountBalances(where),
       summarizeLedger({ from, to }),
     ]);
 
@@ -300,10 +303,14 @@ router.get(
       total,
       limit: take,
       offset: skip,
-      balances: summary.balances,
+      balances: filteredBalances,
+      /** Périmètre des soldes ci-dessus : `filtered` dès qu'un filtre est actif. */
+      balances_scope: Object.keys(where).length > 0 ? 'filtered' : 'all',
+      // La réconciliation ignore les filtres type/compte à dessein (cf. ledger.ts).
       reconciled: summary.reconciled,
       net_in: summary.net_in,
       accounted: summary.accounted,
+      reconciliation_scope: from || to ? 'range' : 'all',
     });
   }),
 );
