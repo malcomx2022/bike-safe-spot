@@ -7,13 +7,20 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Checkbox } from '@/components/ui/checkbox';
+import { PasswordInput } from '@/components/PasswordInput';
 import { ShieldCheckIcon } from '@heroicons/react/24/outline';
+import { AlertCircle, Loader2 } from 'lucide-react';
 import { z } from 'zod';
+import { api, ApiError } from '@/lib/api';
+import { passwordSchema, PASSWORD_HINT } from '@/lib/password';
 
 const adminSignupSchema = z.object({
   fullName: z.string().min(2, 'Le nom doit contenir au moins 2 caractères'),
   email: z.string().email('Email invalide'),
-  password: z.string().min(8, 'Le mot de passe doit contenir au moins 8 caractères'),
+  // Le formulaire ne vérifiait que la longueur, là où le serveur impose aussi
+  // minuscule, majuscule et chiffre : « motdepasse » passait le client pour
+  // revenir en 400. Le module partagé est la seule source de vérité.
+  password: passwordSchema,
   confirmPassword: z.string(),
   adminCode: z.string().min(8, 'Code admin requis'),
   acceptTerms: z.literal(true, {
@@ -29,6 +36,11 @@ const AuthAdmin = () => {
   const { user, signUp } = useAuth();
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  // `null` tant qu'on ne sait pas : le serveur désactive l'inscription
+  // administrateur en production par défaut, et la page laissait remplir tout
+  // le formulaire pour finir sur un 403 affiché en toast fugace.
+  const [signupEnabled, setSignupEnabled] = useState<boolean | null>(null);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -43,9 +55,19 @@ const AuthAdmin = () => {
     }
   }, [user, navigate]);
 
+  useEffect(() => {
+    api
+      .authConfig()
+      .then((c) => setSignupEnabled(c.admin_signup_enabled))
+      // Un échec de la sonde ne doit pas condamner la page : on laisse le
+      // formulaire, le serveur reste seul juge à la soumission.
+      .catch(() => setSignupEnabled(true));
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
+    setFormError(null);
     setLoading(true);
 
     try {
@@ -70,6 +92,10 @@ const AuthAdmin = () => {
 
       if (!error) {
         navigate('/');
+      } else {
+        setFormError(
+          error instanceof ApiError ? error.message : "Une erreur est survenue lors de l'inscription",
+        );
       }
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -101,101 +127,163 @@ const AuthAdmin = () => {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Alert className="mb-4 border-bike-orange bg-bike-orange/10">
-            <ShieldCheckIcon className="h-4 w-4 text-bike-orange" />
-            <AlertDescription className="text-sm">
-              Cette page est réservée aux administrateurs. Un code d'accès valide est requis.
-            </AlertDescription>
-          </Alert>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="admin-code">Code administrateur *</Label>
-              <Input
-                id="admin-code"
-                type="password"
-                placeholder="Entrez votre code admin"
-                value={adminCode}
-                onChange={(e) => setAdminCode(e.target.value)}
-                required
-                className="border-bike-orange/30 focus:border-bike-orange"
-              />
-              {errors.adminCode && (
-                <p className="text-sm text-destructive">{errors.adminCode}</p>
-              )}
+          {signupEnabled === null ? (
+            <div className="flex justify-center py-10">
+              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
             </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="admin-name">Nom complet</Label>
-              <Input
-                id="admin-name"
-                type="text"
-                placeholder="Jean Dupont"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                required
-              />
-              {errors.fullName && (
-                <p className="text-sm text-destructive">{errors.fullName}</p>
-              )}
+          ) : !signupEnabled ? (
+            <div className="space-y-4">
+              <Alert className="border-bike-orange bg-bike-orange/10">
+                <ShieldCheckIcon className="h-4 w-4 text-bike-orange" />
+                <AlertDescription className="text-sm">
+                  L'inscription administrateur est désactivée sur ce serveur. Les comptes
+                  administrateurs sont créés hors ligne par l'équipe technique.
+                </AlertDescription>
+              </Alert>
+              <Button variant="outline" className="w-full" onClick={() => navigate('/auth')}>
+                Retour à la connexion
+              </Button>
             </div>
+          ) : (
+            <>
+              <Alert className="mb-4 border-bike-orange bg-bike-orange/10">
+                <ShieldCheckIcon className="h-4 w-4 text-bike-orange" />
+                <AlertDescription className="text-sm">
+                  Cette page est réservée aux administrateurs. Un code d'accès valide est requis.
+                </AlertDescription>
+              </Alert>
 
-            <div className="space-y-2">
-              <Label htmlFor="admin-email">Email</Label>
-              <Input
-                id="admin-email"
-                type="email"
-                placeholder="admin@bikeconciergerie.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-              {errors.email && (
-                <p className="text-sm text-destructive">{errors.email}</p>
-              )}
-            </div>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {formError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                  >
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                    <span>{formError}</span>
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="admin-code">Code administrateur *</Label>
+                  <PasswordInput
+                    id="admin-code"
+                    autoComplete="off"
+                    placeholder="Entrez votre code admin"
+                    value={adminCode}
+                    onChange={(e) => setAdminCode(e.target.value)}
+                    required
+                    className="border-bike-orange/30 focus:border-bike-orange"
+                  />
+                  {errors.adminCode && (
+                    <p className="text-sm text-destructive">{errors.adminCode}</p>
+                  )}
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="admin-password">Mot de passe</Label>
-              <Input
-                id="admin-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-              {errors.password && (
-                <p className="text-sm text-destructive">{errors.password}</p>
-              )}
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-name">Nom complet</Label>
+                  <Input
+                    id="admin-name"
+                    type="text"
+                    autoComplete="name"
+                    placeholder="Jean Dupont"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                  />
+                  {errors.fullName && (
+                    <p className="text-sm text-destructive">{errors.fullName}</p>
+                  )}
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="admin-confirm-password">Confirmer le mot de passe</Label>
-              <Input
-                id="admin-confirm-password"
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-              />
-              {errors.confirmPassword && (
-                <p className="text-sm text-destructive">{errors.confirmPassword}</p>
-              )}
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-email">Email</Label>
+                  <Input
+                    id="admin-email"
+                    type="email"
+                    autoComplete="username"
+                    placeholder="admin@bikeconciergerie.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                  />
+                  {errors.email && (
+                    <p className="text-sm text-destructive">{errors.email}</p>
+                  )}
+                </div>
 
-            <Button type="submit" className="w-full bg-bike-orange hover:bg-bike-orange/90" disabled={loading}>
-              {loading ? 'Création du compte...' : "Créer le compte administrateur"}
-            </Button>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-password">Mot de passe</Label>
+                  <PasswordInput
+                    id="admin-password"
+                    autoComplete="new-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  {errors.password ? (
+                    <p className="text-sm text-destructive">{errors.password}</p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">{PASSWORD_HINT}</p>
+                  )}
+                </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              onClick={() => navigate('/auth')}
-            >
-              Retour à la connexion
-            </Button>
-          </form>
+                <div className="space-y-2">
+                  <Label htmlFor="admin-confirm-password">Confirmer le mot de passe</Label>
+                  <PasswordInput
+                    id="admin-confirm-password"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                  />
+                  {errors.confirmPassword && (
+                    <p className="text-sm text-destructive">{errors.confirmPassword}</p>
+                  )}
+                </div>
+
+                {/* Le schéma exigeait `acceptTerms: true` sans que la case existe
+                    dans le formulaire : la validation échouait systématiquement,
+                    et son message n'était rendu nulle part. Aucune inscription
+                    administrateur n'était possible depuis cette page. */}
+                <div className="space-y-2">
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      id="admin-terms"
+                      checked={acceptTerms}
+                      onCheckedChange={(checked) => setAcceptTerms(checked === true)}
+                    />
+                    <Label htmlFor="admin-terms" className="text-sm font-normal leading-snug">
+                      J&apos;accepte les{' '}
+                      <Link to="/cgu" target="_blank" className="underline">
+                        conditions générales d&apos;utilisation
+                      </Link>{' '}
+                      et la{' '}
+                      <Link to="/confidentialite" target="_blank" className="underline">
+                        politique de confidentialité
+                      </Link>
+                      .
+                    </Label>
+                  </div>
+                  {errors.acceptTerms && (
+                    <p className="text-sm text-destructive">{errors.acceptTerms}</p>
+                  )}
+                </div>
+
+                <Button type="submit" className="w-full bg-bike-orange hover:bg-bike-orange/90" disabled={loading}>
+                  {loading ? 'Création du compte...' : "Créer le compte administrateur"}
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => navigate('/auth')}
+                >
+                  Retour à la connexion
+                </Button>
+              </form>
+            </>
+          )}
         </CardContent>
       </Card>
     </div>

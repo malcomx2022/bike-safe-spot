@@ -197,7 +197,10 @@ const Navigation = ({ userType }: NavigationProps) => {
                 <Button variant="ghost" onClick={() => go("/auth")}>
                   Connexion
                 </Button>
-                <Button onClick={() => go("/auth")} className="bg-bike-green hover:bg-bike-green/90">
+                {/* Les deux boutons menaient à la même URL, qui s'ouvre sur
+                    l'onglet Connexion : « Inscription » n'ouvrait donc pas le
+                    formulaire d'inscription. */}
+                <Button onClick={() => go("/auth?tab=signup")} className="bg-bike-green hover:bg-bike-green/90">
                   Inscription
                 </Button>
               </>
@@ -276,7 +279,7 @@ const Navigation = ({ userType }: NavigationProps) => {
                   </Button>
                   <Button
                     className="w-full bg-bike-green hover:bg-bike-green/90"
-                    onClick={() => go("/auth")}
+                    onClick={() => go("/auth?tab=signup")}
                   >
                     Inscription
                   </Button>

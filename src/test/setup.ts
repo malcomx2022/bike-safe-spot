@@ -26,3 +26,14 @@ if (!Element.prototype.hasPointerCapture) {
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }
+
+// Radix mesure certains éléments (Checkbox, Switch…) via `ResizeObserver`, que
+// jsdom n'implémente pas : sans ce stub, rendre une case à cocher lève avant
+// même que le test n'assure quoi que ce soit.
+if (!globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+}

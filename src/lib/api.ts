@@ -225,6 +225,10 @@ function auditQuery(params: {
 
 export const api = {
   // ---- Auth ----
+  /** Drapeaux publics dont un formulaire a besoin avant de s'afficher. Aucun secret. */
+  authConfig() {
+    return request<{ admin_signup_enabled: boolean }>('/auth/config', { auth: false });
+  },
   signup(input: {
     email: string;
     password: string;

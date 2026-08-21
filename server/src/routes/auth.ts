@@ -122,6 +122,15 @@ async function buildAuthResponse(userId: string, email: string, role: Role, ip?:
   };
 }
 
+// GET /api/auth/config — ce que le client a besoin de savoir avant d'afficher un
+// formulaire. Public et sans secret : uniquement l'état du drapeau, jamais le code
+// administrateur lui-même. Sans cette route, la page d'inscription administrateur
+// laissait remplir tout un formulaire pour finir sur un 403 quand la fonction est
+// désactivée — ce qui est le cas par défaut en production.
+router.get('/config', (_req, res) => {
+  res.json({ admin_signup_enabled: env.adminSignupEnabled && env.adminSignupCode !== '' });
+});
+
 // POST /api/auth/signup
 router.post(
   '/signup',

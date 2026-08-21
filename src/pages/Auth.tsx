@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,7 +7,10 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Checkbox } from '@/components/ui/checkbox';
+import { PasswordInput } from '@/components/PasswordInput';
+import { AlertCircle } from 'lucide-react';
 import { z } from 'zod';
+import { ApiError } from '@/lib/api';
 import { passwordSchema, PASSWORD_HINT } from '@/lib/password';
 
 const loginSchema = z.object({
@@ -31,12 +34,40 @@ const signupSchema = z.object({
   path: ["confirmPassword"],
 });
 
+/**
+ * Encart d'erreur d'authentification.
+ *
+ * Les échecs ne passaient que par un toast : verrouillage du compte, suspension,
+ * identifiants refusés, email déjà pris — tout s'effaçait au bout de quelques
+ * secondes, laissant un formulaire muet. Le serveur distingue précisément ces
+ * cas ; l'encart les garde à l'écran jusqu'à la tentative suivante.
+ */
+function AuthError({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+    >
+      <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+      <span>{message}</span>
+    </div>
+  );
+}
+
 const Auth = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user, signIn, signUp } = useAuth();
-  const [activeTab, setActiveTab] = useState<'login' | 'signup'>('login');
+  // Le bouton « Inscription » de la barre de navigation menait ici sans pouvoir
+  // désigner son onglet : il ouvrait le formulaire de connexion.
+  const [activeTab, setActiveTab] = useState<'login' | 'signup'>(
+    searchParams.get('tab') === 'signup' ? 'signup' : 'login',
+  );
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [signupError, setSignupError] = useState<string | null>(null);
 
   // Login form
   const [loginEmail, setLoginEmail] = useState('');
@@ -59,9 +90,24 @@ const Auth = () => {
     }
   }, [user, navigate]);
 
+  const selectTab = (tab: 'login' | 'signup') => {
+    setActiveTab(tab);
+    setSearchParams(tab === 'signup' ? { tab: 'signup' } : {}, { replace: true });
+  };
+
+  const zodFieldErrors = (error: unknown) => {
+    if (!(error instanceof z.ZodError)) return null;
+    const fieldErrors: Record<string, string> = {};
+    error.errors.forEach((err) => {
+      if (err.path[0]) fieldErrors[err.path[0].toString()] = err.message;
+    });
+    return fieldErrors;
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
+    setLoginError(null);
     setLoading(true);
 
     try {
@@ -82,17 +128,17 @@ const Auth = () => {
         if (loginCode.trim()) setErrors({ code: 'Code de vérification invalide' });
       } else if (!error) {
         navigate('/');
+      } else {
+        setLoginError(
+          error instanceof ApiError ? error.message : 'Une erreur est survenue lors de la connexion',
+        );
+        // Le mot de passe restait en clair dans le champ après un refus : le
+        // vider évite qu'une seconde tentative renvoie la même saisie fausse.
+        setLoginPassword('');
       }
     } catch (error) {
-      if (error instanceof z.ZodError) {
-        const fieldErrors: Record<string, string> = {};
-        error.errors.forEach((err) => {
-          if (err.path[0]) {
-            fieldErrors[err.path[0].toString()] = err.message;
-          }
-        });
-        setErrors(fieldErrors);
-      }
+      const fieldErrors = zodFieldErrors(error);
+      if (fieldErrors) setErrors(fieldErrors);
     } finally {
       setLoading(false);
     }
@@ -101,6 +147,7 @@ const Auth = () => {
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrors({});
+    setSignupError(null);
     setLoading(true);
 
     try {
@@ -123,17 +170,16 @@ const Auth = () => {
 
       if (!error) {
         navigate('/');
+      } else {
+        setSignupError(
+          error instanceof ApiError
+            ? error.message
+            : "Une erreur est survenue lors de l'inscription",
+        );
       }
     } catch (error) {
-      if (error instanceof z.ZodError) {
-        const fieldErrors: Record<string, string> = {};
-        error.errors.forEach((err) => {
-          if (err.path[0]) {
-            fieldErrors[err.path[0].toString()] = err.message;
-          }
-        });
-        setErrors(fieldErrors);
-      }
+      const fieldErrors = zodFieldErrors(error);
+      if (fieldErrors) setErrors(fieldErrors);
     } finally {
       setLoading(false);
     }
@@ -154,7 +200,7 @@ const Auth = () => {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'login' | 'signup')}>
+          <Tabs value={activeTab} onValueChange={(v) => selectTab(v as 'login' | 'signup')}>
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="login">Connexion</TabsTrigger>
               <TabsTrigger value="signup">Inscription</TabsTrigger>
@@ -162,11 +208,13 @@ const Auth = () => {
 
             <TabsContent value="login">
               <form onSubmit={handleLogin} className="space-y-4">
+                <AuthError message={loginError} />
                 <div className="space-y-2">
                   <Label htmlFor="login-email">Email</Label>
                   <Input
                     id="login-email"
                     type="email"
+                    autoComplete="username"
                     placeholder="votre@email.com"
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
@@ -178,9 +226,12 @@ const Auth = () => {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="login-password">Mot de passe</Label>
-                  <Input
+                  {/* Aucun `autocomplete` n'était renseigné ici, alors que la page
+                      de réinitialisation le fait : les gestionnaires de mots de
+                      passe ne savaient ni remplir, ni proposer d'enregistrer. */}
+                  <PasswordInput
                     id="login-password"
-                    type="password"
+                    autoComplete="current-password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     required
@@ -220,6 +271,7 @@ const Auth = () => {
 
             <TabsContent value="signup">
               <form onSubmit={handleSignup} className="space-y-4">
+                <AuthError message={signupError} />
                 <div className="space-y-2">
                   <Label htmlFor="signup-role">Type de compte</Label>
                   <div className="grid grid-cols-2 gap-2">
@@ -249,6 +301,7 @@ const Auth = () => {
                   <Input
                     id="signup-name"
                     type="text"
+                    autoComplete="name"
                     placeholder="Jean Dupont"
                     value={signupFullName}
                     onChange={(e) => setSignupFullName(e.target.value)}
@@ -263,6 +316,7 @@ const Auth = () => {
                   <Input
                     id="signup-email"
                     type="email"
+                    autoComplete="username"
                     placeholder="votre@email.com"
                     value={signupEmail}
                     onChange={(e) => setSignupEmail(e.target.value)}
@@ -274,9 +328,9 @@ const Auth = () => {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="signup-password">Mot de passe</Label>
-                  <Input
+                  <PasswordInput
                     id="signup-password"
-                    type="password"
+                    autoComplete="new-password"
                     value={signupPassword}
                     onChange={(e) => setSignupPassword(e.target.value)}
                     required
@@ -289,9 +343,9 @@ const Auth = () => {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="signup-confirm-password">Confirmer le mot de passe</Label>
-                  <Input
+                  <PasswordInput
                     id="signup-confirm-password"
-                    type="password"
+                    autoComplete="new-password"
                     value={signupConfirmPassword}
                     onChange={(e) => setSignupConfirmPassword(e.target.value)}
                     required
