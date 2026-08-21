@@ -5,6 +5,8 @@
 import type {
   ProfileDTO,
   ConciergeDTO,
+  AdminConciergesDTO,
+  OwnerCommissionsDTO,
   ReservationDTO,
   CommissionDTO,
   PayoutDTO,
@@ -63,6 +65,8 @@ export interface NotificationPrefs {
   reservation_reminder: boolean;
   new_reservation: boolean;
   payment_receipt: boolean;
+  /** Décision de modération sur une conciergerie (propriétaire). */
+  concierge_decision: boolean;
 }
 
 export class ApiError extends Error {
@@ -341,9 +345,16 @@ export const api = {
   listMyConcierges() {
     return request<ConciergeDTO[]>('/concierges/mine');
   },
-  listConciergesAdmin(status?: string) {
-    const q = status ? `?status=${status}` : '';
-    return request<ConciergeDTO[]>(`/concierges/admin${q}`);
+  /** File de validation admin : filtres de statut, recherche, pagination. */
+  listConciergesAdmin(
+    params: { status?: string; q?: string; limit?: number; offset?: number } = {},
+  ) {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set('status', params.status);
+    if (params.q) qs.set('q', params.q);
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset !== undefined) qs.set('offset', String(params.offset));
+    return request<AdminConciergesDTO>(`/concierges/admin?${qs.toString()}`);
   },
   getConcierge(id: string) {
     return request<ConciergeDTO>(`/concierges/${id}`);
@@ -546,6 +557,26 @@ export const api = {
   listCommissions(scope: 'owner' | 'admin' = 'owner') {
     return request<CommissionDTO[]>(`/commissions?scope=${scope}`);
   },
+  /** Commissions du propriétaire connecté : filtres, période, pagination, totaux. */
+  myCommissions(
+    params: {
+      status?: string;
+      concierge_id?: string;
+      from?: string;
+      to?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) {
+    const q = new URLSearchParams();
+    if (params.status) q.set('status', params.status);
+    if (params.concierge_id) q.set('concierge_id', params.concierge_id);
+    if (params.from) q.set('from', params.from);
+    if (params.to) q.set('to', params.to);
+    if (params.limit !== undefined) q.set('limit', String(params.limit));
+    if (params.offset !== undefined) q.set('offset', String(params.offset));
+    return request<OwnerCommissionsDTO>(`/commissions/mine?${q.toString()}`);
+  },
   payCommission(id: string) {
     return request<CommissionDTO>(`/commissions/${id}/pay`, { method: 'POST' });
   },
@@ -577,9 +608,15 @@ export const api = {
     return downloadBlob(`/payouts/export.csv?${q.toString()}`, 'Export CSV impossible');
   },
   /** Download the commission ledger export as a CSV Blob. */
-  exportCommissionsCsv(scope: 'owner' | 'admin' = 'admin', status?: string) {
+  exportCommissionsCsv(
+    scope: 'owner' | 'admin' = 'admin',
+    filters: { status?: string; concierge_id?: string; from?: string; to?: string } = {},
+  ) {
     const q = new URLSearchParams({ scope });
-    if (status) q.set('status', status);
+    if (filters.status) q.set('status', filters.status);
+    if (filters.concierge_id) q.set('concierge_id', filters.concierge_id);
+    if (filters.from) q.set('from', filters.from);
+    if (filters.to) q.set('to', filters.to);
     return downloadBlob(`/commissions/export.csv?${q.toString()}`, 'Export CSV impossible');
   },
   /** Download a payout remittance slip (bordereau) as a PDF Blob. */

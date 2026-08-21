@@ -37,6 +37,12 @@ const NOTIF_LABELS: { key: keyof NotificationPrefs; label: string; hint: string;
     hint: "Alerte à chaque réservation de vos conciergeries.",
     ownerOnly: true,
   },
+  {
+    key: "concierge_decision",
+    label: "Validation d'une conciergerie",
+    hint: "Approbation ou refus d'une de vos fiches, avec le motif.",
+    ownerOnly: true,
+  },
 ];
 
 export default function Profile() {

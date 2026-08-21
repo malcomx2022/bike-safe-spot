@@ -56,6 +56,10 @@ export function serializeConcierge(c: any): any {
     rejection_reason: c.rejectionReason ?? null,
     created_at: iso(c.createdAt),
     updated_at: iso(c.updatedAt),
+    // Le propriétaire, quand la requête l'a chargé. La file de validation admin
+    // l'affichait déjà (`profiles.full_name`) alors qu'aucune route ne l'a
+    // jamais émis : la page plantait sur la première fiche.
+    ...(c.owner?.profile ? { profiles: serializeProfile(c.owner.profile) } : {}),
   };
 }
 

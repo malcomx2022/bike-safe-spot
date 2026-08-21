@@ -41,6 +41,24 @@ export interface ConciergeDTO {
   updated_at: string;
 }
 
+/**
+ * Une conciergerie vue par la file de validation admin : le DTO public plus son
+ * propriétaire. La page lisait déjà `profiles.full_name` — via un `as unknown as`
+ * qui masquait le fait qu'aucune route ne l'envoyait, d'où l'écran blanc.
+ */
+export interface AdminConciergeDTO extends ConciergeDTO {
+  profiles: { id: string; email: string; full_name: string | null; phone: string | null } | null;
+}
+
+export interface AdminConciergesDTO {
+  concierges: AdminConciergeDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Compteurs par statut sur toute la table, indépendants du filtre affiché. */
+  counts: { pending: number; approved: number; rejected: number };
+}
+
 export interface ReservationDTO {
   id: string;
   cyclist_id: string;
@@ -79,6 +97,20 @@ export interface CommissionDTO {
   owner_profile?: { id: string; full_name: string | null; email: string | null };
   /** Référence du lot de reversement qui porte cette commission, le cas échéant. */
   payout_reference?: string;
+}
+
+/**
+ * Les commissions du propriétaire connecté, bornées et totalisées côté serveur.
+ * L'écran totalisait côté client sur la liste complète, remboursements compris.
+ */
+export interface OwnerCommissionsDTO {
+  commissions: CommissionDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Sur la période affichée, indépendamment du filtre de statut. */
+  totals: { earned: number; pending: number; paid: number; refunded: number };
+  counts: { all: number; pending: number; paid: number; refunded: number };
 }
 
 export interface PayoutDTO {
@@ -251,9 +283,12 @@ export interface AdminReportDTO {
 
 export interface OwnerStats {
   months: number;
+  /** Début de la fenêtre : `totals`, séries et répartitions y sont bornés. */
+  period_start: string;
   monthly: { month: string; revenue: number; reservations: number }[];
   reservations_by_status: Record<string, number>;
-  per_concierge: { concierge_id: string; name: string; revenue: number }[];
+  /** `revenue` = net propriétaire ; `gross` = encaissé auprès des cyclistes. */
+  per_concierge: { concierge_id: string; name: string; revenue: number; gross: number }[];
   upcoming_count: number;
   next_reservations: {
     concierge_id: string;
@@ -267,6 +302,8 @@ export interface OwnerStats {
     gmv: number;
     net_earned: number;
     paid_out: number;
-    pending_payout: number;
+    refunded: number;
   };
+  /** Hors fenêtre : ce qui est dû aujourd'hui, quelle que soit la période. */
+  balance: { pending_payout: number };
 }

@@ -124,6 +124,42 @@ export function newReservationOwnerEmailHtml(params: {
     </div>`;
 }
 
+/**
+ * Builds the moderation decision email sent to a concierge owner.
+ *
+ * Un refus sans motif n'apprend rien au propriétaire : la route l'exige
+ * désormais, et le motif est repris ici tel quel (échappé).
+ */
+export function conciergeDecisionEmailHtml(params: {
+  ownerName: string;
+  conciergeName: string;
+  approved: boolean;
+  reason?: string | null;
+  ownerUrl: string;
+}): string {
+  const color = params.approved ? '#16a34a' : '#dc2626';
+  const title = params.approved ? 'Conciergerie approuvée' : 'Conciergerie refusée';
+  const body = params.approved
+    ? `<p>Votre conciergerie <strong>${escapeHtml(params.conciergeName)}</strong> vient d'être approuvée :
+         elle est désormais visible des cyclistes et réservable.</p>`
+    : `<p>Votre conciergerie <strong>${escapeHtml(params.conciergeName)}</strong> n'a pas été retenue en l'état.</p>
+       <p style="background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:12px">
+         <strong>Motif :</strong><br>${escapeHtml(params.reason ?? '')}
+       </p>
+       <p>Corrigez les points signalés depuis votre espace, puis soumettez à nouveau la fiche.</p>`;
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:${color};margin-top:0;font-weight:bold">${title}</p>
+      <p>Bonjour ${escapeHtml(params.ownerName || '')},</p>
+      ${body}
+      <p style="margin:20px 0">
+        <a href="${params.ownerUrl}" style="background:#16a34a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">
+          Ouvrir mon espace propriétaire</a>
+      </p>
+    </div>`;
+}
+
 /** Builds the "upcoming reservation" reminder sent to a cyclist. */
 export function reservationReminderEmailHtml(params: {
   customerName: string;

@@ -1,7 +1,15 @@
 import { prisma } from './prisma.js';
 
 /** Non-critical notification types a user can opt out of (security emails are never gated). */
-export const NOTIFICATION_TYPES = ['reservation_reminder', 'new_reservation', 'payment_receipt'] as const;
+export const NOTIFICATION_TYPES = [
+  'reservation_reminder',
+  'new_reservation',
+  'payment_receipt',
+  // Décision de modération sur une conciergerie (approbation ou refus) : la file
+  // admin promettait au propriétaire qu'il serait notifié alors que rien ne
+  // partait — ni email, ni push.
+  'concierge_decision',
+] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 /** Delivery channels a preference can apply to, controlled independently. */

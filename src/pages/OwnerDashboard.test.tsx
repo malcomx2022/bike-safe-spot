@@ -41,8 +41,10 @@ const stats = (over: Partial<OwnerStats> = {}): OwnerStats =>
       gmv: 400,
       net_earned: 340,
       paid_out: 200,
-      pending_payout: 140,
+      refunded: 0,
     },
+    // Le solde dû ne dépend plus de la fenêtre : il vit hors de `totals`.
+    balance: { pending_payout: 140 },
     ...over,
   }) as OwnerStats;
 
