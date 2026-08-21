@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Relance manuelle, depuis l'onglet Actions ou l'API. Sans elle, revalider une
+  # branche sans nouveau commit obligeait à relancer le dernier run — impossible
+  # quand aucun run n'existe, et peu pratique après une panne d'infrastructure.
+  workflow_dispatch:
 
 jobs:
   frontend:
