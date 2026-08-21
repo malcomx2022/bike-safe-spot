@@ -35,6 +35,9 @@ vérité du schéma est `server/prisma/schema.prisma`.
 **Conséquence pour Claude Design :** aucune, les maquettes ne dépendent pas de la
 base. **Pour Claude Code :** les prompts C0 et C1 doivent retirer la mention
 Supabase, sans quoi la migration cherchera des appels qui n'existent pas.
+C'est fait : `docs/REDESIGN_PACK.md` est la copie versionnée du pack, avec C0 et
+C1 corrigés contre le code. Les corrections §1.2 et §1.3 ci-dessous, elles,
+restent à reporter dans le pack (garde-fou §4.3 et lot P5).
 
 ### 1.2 Le §8 « Périmètre & limites » est périmé sur six points
 
