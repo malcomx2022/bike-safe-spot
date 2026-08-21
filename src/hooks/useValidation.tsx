@@ -64,14 +64,6 @@ export function useValidation() {
     }
   };
 
-  const getValidationByReservation = async (reservationId: string) => {
-    try {
-      return await api.getValidationByReservation(reservationId);
-    } catch {
-      return null;
-    }
-  };
-
   const checkOut = async (reservationId: string) => {
     try {
       const result = await api.checkOut(reservationId);
@@ -96,7 +88,6 @@ export function useValidation() {
   return {
     validateByPin,
     validateByQR,
-    getValidationByReservation,
     checkOut,
   };
 }

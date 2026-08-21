@@ -129,7 +129,7 @@ export default function OwnerConciergeForm() {
   const [dirty, setDirty] = useState(false);
   const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
   const [placeQuery, setPlaceQuery] = useState('');
-  const placeResults = useGeocode(placeQuery);
+  const { results: placeResults, failed: geocodeFailed } = useGeocode(placeQuery);
 
   // Dépendre de l'identifiant, pas de l'objet `user` : une nouvelle référence à
   // chaque rendu relancerait le chargement en boucle.
@@ -412,6 +412,12 @@ export default function OwnerConciergeForm() {
                       value={placeQuery}
                       onChange={(e) => setPlaceQuery(e.target.value)}
                     />
+                    {geocodeFailed && (
+                      <p className="px-3 py-2 text-xs text-muted-foreground">
+                        La recherche d'adresse est momentanément indisponible ; saisissez
+                        l'adresse et les coordonnées à la main.
+                      </p>
+                    )}
                     {placeResults.length > 0 && (
                       <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md">
                         {placeResults.map((r) => (
