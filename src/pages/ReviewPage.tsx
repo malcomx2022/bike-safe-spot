@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useReviews } from '@/hooks/useReviews';
@@ -6,56 +6,64 @@ import Navigation from '@/components/Navigation';
 import ReviewForm from '@/components/ReviewForm';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Loader2 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { Loader2, Star, AlertCircle } from 'lucide-react';
+import { api, ApiError } from '@/lib/api';
+import { reservationStatusLabel } from '@/lib/reservationStatus';
+import type { ReservationDTO } from '@/lib/apiTypes';
+
+/** Pourquoi l'avis n'est pas ouvert. Chacune de ces raisons se lit à l'écran. */
+type Blocker =
+  | { kind: 'reviewed' }
+  | { kind: 'not-finished'; status: string }
+  | { kind: 'unavailable'; message: string };
 
 export default function ReviewPage() {
   const { reservationId } = useParams();
-  const { user, userRole, loading: authLoading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
-  const [conciergeId, setConciergeId] = useState<string>('');
-  const [conciergeName, setConciergeName] = useState<string>('');
+  const [reservation, setReservation] = useState<ReservationDTO | null>(null);
+  const [blocker, setBlocker] = useState<Blocker | null>(null);
   const [loading, setLoading] = useState(true);
-  const [canLeaveReview, setCanLeaveReview] = useState(false);
-  const { createReview, canReview } = useReviews();
+  const { createReview } = useReviews();
+
+  const load = useCallback(
+    async (id: string, userId: string) => {
+      setLoading(true);
+      setBlocker(null);
+      try {
+        const found = await api.getReservation(id);
+        if (found.cyclist_id !== userId) {
+          setBlocker({ kind: 'unavailable', message: "Cette réservation n'est pas la vôtre." });
+          return;
+        }
+        setReservation(found);
+        // Les quatre motifs de refus — introuvable, pas la vôtre, non terminée,
+        // déjà notée — se réduisaient au même renvoi silencieux vers la liste.
+        if (found.status !== 'completed') {
+          setBlocker({ kind: 'not-finished', status: found.status });
+        } else if (found.has_review) {
+          setBlocker({ kind: 'reviewed' });
+        }
+      } catch (error) {
+        setBlocker({
+          kind: 'unavailable',
+          message:
+            error instanceof ApiError && error.status === 404
+              ? 'Cette réservation est introuvable.'
+              : error instanceof ApiError
+                ? error.message
+                : 'Impossible de charger cette réservation.',
+        });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    if (reservationId && user) {
-      checkReservationAndFetchDetails();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reservationId, user]);
-
-  const checkReservationAndFetchDetails = async () => {
-    if (!reservationId) return;
-
-    try {
-      // Check if user can review
-      const canReviewResult = await canReview(reservationId);
-      setCanLeaveReview(canReviewResult);
-
-      if (!canReviewResult) {
-        navigate('/reservations');
-        return;
-      }
-
-      // Fetch reservation details (includes nested concierge_services)
-      const reservation = await api.getReservation(reservationId);
-
-      if (!reservation || reservation.cyclist_id !== user?.id) {
-        navigate('/reservations');
-        return;
-      }
-
-      setConciergeId(reservation.concierge_id);
-      setConciergeName(reservation.concierge_services?.name || 'Conciergerie');
-    } catch (error) {
-      console.error('Error:', error);
-      navigate('/reservations');
-    } finally {
-      setLoading(false);
-    }
-  };
+    if (reservationId && user) load(reservationId, user.id);
+  }, [reservationId, user, load]);
 
   const handleSubmit = async (rating: number, comment: string) => {
     if (!reservationId) return;
@@ -63,7 +71,7 @@ export default function ReviewPage() {
     navigate('/reservations');
   };
 
-  if (authLoading || loading) {
+  if (authLoading || (loading && user)) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <Loader2 className="w-8 h-8 animate-spin" />
@@ -71,42 +79,75 @@ export default function ReviewPage() {
     );
   }
 
-  if (!user || !canLeaveReview) {
-    return <Navigate to="/reservations" replace />;
-  }
+  // L'effet ne s'exécutait que `if (reservationId && user)` : sans session,
+  // `loading` restait vrai et la page tournait indéfiniment sur un écran vide,
+  // au lieu d'envoyer vers la connexion.
+  if (!user) return <Navigate to="/auth" replace />;
+
+  const conciergeName = reservation?.concierge_services?.name ?? 'la conciergerie';
 
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="user" />
       <div className="container mx-auto px-4 py-8 max-w-2xl">
-        <Button
-          variant="ghost"
-          onClick={() => navigate('/reservations')}
-          className="mb-6"
-        >
+        <Button variant="ghost" onClick={() => navigate('/reservations')} className="mb-6">
           ← Retour aux réservations
         </Button>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Laisser un avis</CardTitle>
-            <CardDescription>
-              Comment s'est passée votre expérience à {conciergeName} ?
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ReviewForm onSubmit={handleSubmit} />
-          </CardContent>
-        </Card>
+        {blocker ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                {blocker.kind === 'reviewed' ? (
+                  <>
+                    <Star className="w-5 h-5 fill-yellow-400 text-yellow-400" />
+                    Avis déjà déposé
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="w-5 h-5 text-muted-foreground" />
+                    Avis indisponible
+                  </>
+                )}
+              </CardTitle>
+              <CardDescription>
+                {blocker.kind === 'reviewed'
+                  ? `Vous avez déjà noté votre séjour à ${conciergeName}. Un avis ne peut être déposé qu'une fois.`
+                  : blocker.kind === 'not-finished'
+                    ? `Cette réservation est « ${reservationStatusLabel(blocker.status)} ». Vous pourrez la noter une fois le séjour terminé.`
+                    : blocker.message}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button variant="outline" onClick={() => navigate('/reservations')}>
+                Retour à mes réservations
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            <Card>
+              <CardHeader>
+                <CardTitle>Laisser un avis</CardTitle>
+                <CardDescription>
+                  Comment s'est passée votre expérience à {conciergeName} ?
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ReviewForm onSubmit={handleSubmit} />
+              </CardContent>
+            </Card>
 
-        <div className="mt-4 p-4 bg-muted rounded-lg text-sm text-muted-foreground">
-          <p className="font-semibold mb-2">Votre avis est important</p>
-          <ul className="space-y-1 list-disc list-inside">
-            <li>Soyez honnête et constructif</li>
-            <li>Décrivez votre expérience réelle</li>
-            <li>Respectez les règles de courtoisie</li>
-          </ul>
-        </div>
+            <div className="mt-4 p-4 bg-muted rounded-lg text-sm text-muted-foreground">
+              <p className="font-semibold mb-2">Votre avis est important</p>
+              <ul className="space-y-1 list-disc list-inside">
+                <li>Soyez honnête et constructif</li>
+                <li>Décrivez votre expérience réelle</li>
+                <li>Respectez les règles de courtoisie</li>
+              </ul>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

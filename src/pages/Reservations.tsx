@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useReservations, type Reservation } from '@/hooks/useReservations';
@@ -31,7 +31,6 @@ import {
   CreditCard,
   ReceiptText,
 } from 'lucide-react';
-import { api } from '@/lib/api';
 import {
   paymentStatusClass,
   paymentStatusLabel,
@@ -80,46 +79,14 @@ function cancellationNotice(reservation: Reservation): string {
 
 export default function Reservations() {
   const { user, loading: authLoading, userRole } = useAuth();
-  const { reservations, loading, cancelReservation } = useReservations();
+  const { reservations, loading, error, refetch, cancelReservation } = useReservations();
   const navigate = useNavigate();
-  // id -> l'avis a-t-il déjà été laissé ? Sert aussi de cache : on n'interroge
-  // l'API que pour les réservations dont on ne connaît pas encore la réponse.
-  const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!authLoading && !user) {
       navigate('/auth');
     }
   }, [user, authLoading, navigate]);
-
-  const completedIds = useMemo(
-    () => reservations.filter((r) => r.status === 'completed').map((r) => r.id),
-    [reservations],
-  );
-
-  const loadReviewFlags = useCallback(
-    async (ids: string[]) => {
-      const results = await Promise.all(
-        ids.map(async (id) => {
-          try {
-            const { canReview } = await api.canReview(id);
-            // Une réservation terminée qui n'est plus « reviewable » a déjà son avis.
-            return [id, !canReview] as const;
-          } catch {
-            return null;
-          }
-        }),
-      );
-      const fresh = Object.fromEntries(results.filter((r): r is readonly [string, boolean] => r !== null));
-      if (Object.keys(fresh).length > 0) setReviewed((prev) => ({ ...prev, ...fresh }));
-    },
-    [],
-  );
-
-  useEffect(() => {
-    const unknown = completedIds.filter((id) => !(id in reviewed));
-    if (unknown.length > 0) loadReviewFlags(unknown);
-  }, [completedIds, reviewed, loadReviewFlags]);
 
   if (authLoading || loading) {
     return (
@@ -252,7 +219,7 @@ export default function Reservations() {
               </Button>
             )}
 
-            {reservation.status === 'completed' && reviewed[reservation.id] === false && (
+            {reservation.status === 'completed' && reservation.has_review === false && (
               <Button
                 onClick={() => navigate(`/reservation/${reservation.id}/review`)}
                 className="flex items-center gap-2"
@@ -295,7 +262,7 @@ export default function Reservations() {
             )}
           </div>
 
-          {reservation.status === 'completed' && reviewed[reservation.id] === true && (
+          {reservation.status === 'completed' && reservation.has_review === true && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Star className="w-4 h-4 fill-yellow-400 text-yellow-400" />
               <span>Vous avez laissé un avis</span>
@@ -316,7 +283,21 @@ export default function Reservations() {
           <p className="text-muted-foreground">Gérez toutes vos réservations de conciergeries vélo</p>
         </div>
 
-        {reservations.length === 0 ? (
+        {error ? (
+          // Un échec de chargement s'affichait « Vous n'avez pas encore de
+          // réservation » : un compte vide et une panne se ressemblaient trait
+          // pour trait.
+          <Card>
+            <CardContent className="flex flex-col items-center justify-center py-12 gap-4">
+              <AlertCircle className="h-12 w-12 text-destructive" />
+              <h3 className="text-xl font-semibold">Chargement impossible</h3>
+              <p className="text-muted-foreground text-center">{error}</p>
+              <Button variant="outline" onClick={() => refetch()}>
+                Réessayer
+              </Button>
+            </CardContent>
+          </Card>
+        ) : reservations.length === 0 ? (
           emptyState("Vous n'avez pas encore de réservation. Explorez nos conciergeries pour en créer une.")
         ) : (
           <Tabs defaultValue="upcoming">
