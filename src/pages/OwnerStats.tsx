@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -9,11 +9,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
-import { useToast } from '@/hooks/use-toast';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
+import { formatMoney } from '@/lib/money';
 import type { OwnerStats } from '@/lib/apiTypes';
-import { Loader2, TrendingUp, Wallet, Banknote, CalendarClock, Store } from 'lucide-react';
+import {
+  Loader2,
+  TrendingUp,
+  Wallet,
+  Banknote,
+  CalendarClock,
+  Store,
+  Undo2,
+  ChevronRight,
+} from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -25,8 +35,6 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-
-const eur = (n: number) => `${Number(n).toFixed(2)} €`;
 
 const STATUS_LABELS: Record<string, string> = {
   pending: 'En attente',
@@ -41,24 +49,27 @@ const fmtDate = (iso: string) =>
 
 export default function OwnerStats() {
   const { user, userRole, loading: authLoading } = useAuth();
-  const { toast } = useToast();
+  const navigate = useNavigate();
   const [stats, setStats] = useState<OwnerStats | null>(null);
   const [months, setMonths] = useState(6);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const load = useCallback(
-    async (m: number) => {
-      setLoading(true);
-      try {
-        setStats(await api.ownerStats(m));
-      } catch {
-        toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de charger les statistiques' });
-      } finally {
-        setLoading(false);
-      }
-    },
-    [toast],
-  );
+  const load = useCallback(async (m: number) => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      setStats(await api.ownerStats(m));
+    } catch (error) {
+      // `if (!stats) return null` rendait une page entièrement vide : ni titre,
+      // ni menu, juste un toast qui disparaissait au bout de quelques secondes.
+      setLoadError(
+        error instanceof ApiError ? error.message : 'Impossible de charger les statistiques.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (user && userRole === 'owner') load(months);
@@ -72,22 +83,66 @@ export default function OwnerStats() {
     );
   }
   if (!user || userRole !== 'owner') return <Navigate to="/" replace />;
-  if (!stats) return null;
 
-  const monthLabels = stats.monthly.map((m) => ({ ...m, label: m.month.slice(2) })); // YY-MM
-  const statusBars = Object.entries(stats.reservations_by_status).map(([status, count]) => ({
+  const periodLabel = `${months} derniers mois`;
+  const monthLabels = (stats?.monthly ?? []).map((m) => ({ ...m, label: m.month.slice(2) })); // YY-MM
+  const statusBars = Object.entries(stats?.reservations_by_status ?? {}).map(([status, count]) => ({
     status: STATUS_LABELS[status] ?? status,
     count,
   }));
 
-  const kpis = [
-    { label: 'Revenu net', value: eur(stats.totals.net_earned), icon: Wallet, color: 'text-bike-green' },
-    { label: 'Volume (GMV)', value: eur(stats.totals.gmv), icon: TrendingUp, color: 'text-bike-blue' },
-    { label: 'Déjà reversé', value: eur(stats.totals.paid_out), icon: Banknote, color: 'text-primary' },
-    { label: 'En attente de versement', value: eur(stats.totals.pending_payout), icon: Banknote, color: 'text-bike-orange' },
-    { label: 'Conciergeries', value: String(stats.totals.concierges), icon: Store, color: 'text-muted-foreground' },
-    { label: 'Réservations à venir', value: String(stats.upcoming_count), icon: CalendarClock, color: 'text-bike-blue' },
-  ];
+  // Chaque tuile annonce son périmètre : les flux suivent la période choisie,
+  // le solde dû n'en a pas. Sans cette mention, un KPI cumulé contredisait la
+  // courbe juste en dessous — c'est ce que faisait toute la rangée.
+  const kpis = stats
+    ? [
+        {
+          label: 'Revenu net',
+          value: formatMoney(stats.totals.net_earned),
+          hint:
+            stats.totals.refunded > 0
+              ? `${periodLabel} — hors ${formatMoney(stats.totals.refunded)} remboursés`
+              : periodLabel,
+          icon: Wallet,
+          color: 'text-bike-green',
+        },
+        {
+          label: 'Volume (GMV)',
+          value: formatMoney(stats.totals.gmv),
+          hint: periodLabel,
+          icon: TrendingUp,
+          color: 'text-bike-blue',
+        },
+        {
+          label: 'Versé',
+          value: formatMoney(stats.totals.paid_out),
+          hint: periodLabel,
+          icon: Banknote,
+          color: 'text-primary',
+        },
+        {
+          label: 'Reste à verser',
+          value: formatMoney(stats.balance.pending_payout),
+          hint: 'à ce jour',
+          icon: Undo2,
+          color: 'text-bike-orange',
+        },
+        {
+          label: 'Conciergeries',
+          value: String(stats.totals.concierges),
+          hint: 'actives',
+          icon: Store,
+          color: 'text-muted-foreground',
+        },
+        {
+          label: 'Réservations à venir',
+          value: String(stats.upcoming_count),
+          hint: 'à ce jour',
+          icon: CalendarClock,
+          color: 'text-bike-blue',
+        },
+      ]
+    : [];
 
   return (
     <div className="min-h-screen bg-background">
@@ -98,17 +153,34 @@ export default function OwnerStats() {
             <h1 className="text-4xl font-bold mb-2">Statistiques</h1>
             <p className="text-muted-foreground">Revenus et activité de vos conciergeries</p>
           </div>
-          <Select value={String(months)} onValueChange={(v) => setMonths(Number(v))}>
-            <SelectTrigger className="w-44" aria-label="Période">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="3">3 derniers mois</SelectItem>
-              <SelectItem value="6">6 derniers mois</SelectItem>
-              <SelectItem value="12">12 derniers mois</SelectItem>
-            </SelectContent>
-          </Select>
+          <div className="flex items-center gap-2">
+            {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+            <Select value={String(months)} onValueChange={(v) => setMonths(Number(v))}>
+              <SelectTrigger className="w-44" aria-label="Période">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="3">3 derniers mois</SelectItem>
+                <SelectItem value="6">6 derniers mois</SelectItem>
+                <SelectItem value="12">12 derniers mois</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
+
+        {loadError ? (
+          <div className="text-center py-20 space-y-4">
+            <p className="text-muted-foreground">{loadError}</p>
+            <Button variant="outline" onClick={() => load(months)}>
+              Réessayer
+            </Button>
+          </div>
+        ) : !stats ? (
+          <div className="flex justify-center py-20">
+            <Loader2 className="w-8 h-8 animate-spin" />
+          </div>
+        ) : (
+          <>
 
         {/* KPI tiles */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
@@ -120,6 +192,7 @@ export default function OwnerStats() {
               </CardHeader>
               <CardContent>
                 <div className="text-xl font-bold">{k.value}</div>
+                <p className="text-xs text-muted-foreground mt-1">{k.hint}</p>
               </CardContent>
             </Card>
           ))}
@@ -138,7 +211,7 @@ export default function OwnerStats() {
                   <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                   <XAxis dataKey="label" fontSize={12} />
                   <YAxis fontSize={12} />
-                  <Tooltip formatter={(v: number) => eur(v)} />
+                  <Tooltip formatter={(v: number) => formatMoney(v)} />
                   <Line type="monotone" dataKey="revenue" name="Revenu net" stroke="#16a34a" strokeWidth={2} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
@@ -218,24 +291,46 @@ export default function OwnerStats() {
             <Card className="lg:col-span-2">
               <CardHeader>
                 <CardTitle>Revenu par conciergerie</CardTitle>
-                <CardDescription>Volume payé, par établissement</CardDescription>
+                <CardDescription>Votre part, commission déduite — {periodLabel}</CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="space-y-3">
+                <div className="space-y-1">
                   {stats.per_concierge.map((c, i) => (
-                    <div key={c.concierge_id} className="flex items-center justify-between">
+                    // La carte affichait le brut encaissé sous le titre
+                    // « Revenu », juste sous un KPI « Revenu net » : deux
+                    // grandeurs différentes sous le même mot.
+                    <button
+                      key={c.concierge_id}
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          `/owner/commissions?concierge=${c.concierge_id}&nom=${encodeURIComponent(c.name)}`,
+                        )
+                      }
+                      className="w-full flex items-center justify-between rounded-md px-2 py-2 text-left transition-colors hover:bg-accent/50"
+                    >
                       <div className="flex items-center gap-3">
                         <span className="text-muted-foreground w-5 text-sm">{i + 1}.</span>
                         <span className="font-medium">{c.name || 'Conciergerie'}</span>
                       </div>
-                      <span className="font-semibold text-bike-green">{eur(c.revenue)}</span>
-                    </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs text-muted-foreground">
+                          {formatMoney(c.gross)} encaissés
+                        </span>
+                        <span className="font-semibold text-bike-green">
+                          {formatMoney(c.revenue)}
+                        </span>
+                        <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                      </div>
+                    </button>
                   ))}
                 </div>
               </CardContent>
             </Card>
           )}
-        </div>
+          </div>
+          </>
+        )}
       </div>
     </div>
   );

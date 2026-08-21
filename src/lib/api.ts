@@ -559,10 +559,18 @@ export const api = {
   },
   /** Commissions du propriétaire connecté : filtres, période, pagination, totaux. */
   myCommissions(
-    params: { status?: string; from?: string; to?: string; limit?: number; offset?: number } = {},
+    params: {
+      status?: string;
+      concierge_id?: string;
+      from?: string;
+      to?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
   ) {
     const q = new URLSearchParams();
     if (params.status) q.set('status', params.status);
+    if (params.concierge_id) q.set('concierge_id', params.concierge_id);
     if (params.from) q.set('from', params.from);
     if (params.to) q.set('to', params.to);
     if (params.limit !== undefined) q.set('limit', String(params.limit));
@@ -602,10 +610,11 @@ export const api = {
   /** Download the commission ledger export as a CSV Blob. */
   exportCommissionsCsv(
     scope: 'owner' | 'admin' = 'admin',
-    filters: { status?: string; from?: string; to?: string } = {},
+    filters: { status?: string; concierge_id?: string; from?: string; to?: string } = {},
   ) {
     const q = new URLSearchParams({ scope });
     if (filters.status) q.set('status', filters.status);
+    if (filters.concierge_id) q.set('concierge_id', filters.concierge_id);
     if (filters.from) q.set('from', filters.from);
     if (filters.to) q.set('to', filters.to);
     return downloadBlob(`/commissions/export.csv?${q.toString()}`, 'Export CSV impossible');

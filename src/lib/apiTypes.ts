@@ -283,9 +283,12 @@ export interface AdminReportDTO {
 
 export interface OwnerStats {
   months: number;
+  /** Début de la fenêtre : `totals`, séries et répartitions y sont bornés. */
+  period_start: string;
   monthly: { month: string; revenue: number; reservations: number }[];
   reservations_by_status: Record<string, number>;
-  per_concierge: { concierge_id: string; name: string; revenue: number }[];
+  /** `revenue` = net propriétaire ; `gross` = encaissé auprès des cyclistes. */
+  per_concierge: { concierge_id: string; name: string; revenue: number; gross: number }[];
   upcoming_count: number;
   next_reservations: {
     concierge_id: string;
@@ -299,6 +302,8 @@ export interface OwnerStats {
     gmv: number;
     net_earned: number;
     paid_out: number;
-    pending_payout: number;
+    refunded: number;
   };
+  /** Hors fenêtre : ce qui est dû aujourd'hui, quelle que soit la période. */
+  balance: { pending_payout: number };
 }

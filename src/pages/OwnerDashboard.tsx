@@ -127,7 +127,8 @@ export default function OwnerDashboard() {
     {
       label: "Revenus nets",
       value: formatMoney(stats.totals.net_earned),
-      hint: `${formatMoney(stats.totals.pending_payout)} restant à verser`,
+      // Le solde dû ne dépend pas de la fenêtre choisie sur l'écran Statistiques.
+      hint: `${formatMoney(stats.balance.pending_payout)} restant à verser`,
       icon: Euro,
       path: "/owner/commissions",
     },

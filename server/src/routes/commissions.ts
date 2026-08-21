@@ -56,6 +56,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const ownerId = req.user!.id;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
     const from = typeof req.query.from === 'string' ? new Date(req.query.from) : undefined;
     const to = typeof req.query.to === 'string' ? new Date(req.query.to) : undefined;
     const limit = Math.min(Number(req.query.limit) || 20, 100);
@@ -64,7 +65,10 @@ router.get(
     const period = from || to
       ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } }
       : {};
-    const where = { ownerId, ...period, ...(status ? { status } : {}) };
+    // Le classement par conciergerie de l'écran Statistiques renvoie ici : sans
+    // ce filtre, le clic n'avait nulle part où mener.
+    const scope = conciergeId ? { reservation: { is: { conciergeId } } } : {};
+    const where = { ownerId, ...period, ...scope, ...(status ? { status } : {}) };
 
     const [total, commissions, grouped] = await Promise.all([
       prisma.commission.count({ where }),
@@ -83,7 +87,7 @@ router.get(
       }),
       prisma.commission.groupBy({
         by: ['status'],
-        where: { ownerId, ...period },
+        where: { ownerId, ...period, ...scope },
         _sum: { ownerPayoutAmount: true },
         _count: { _all: true },
       }),
@@ -139,6 +143,8 @@ router.get(
       where.ownerId = req.user!.id;
     }
     if (status) where.status = status;
+    const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
+    if (conciergeId) where.reservation = { is: { conciergeId } };
     // L'export doit reprendre les filtres affichés : sans la période, un
     // propriétaire qui exporte « août » recevait tout son historique.
     if (from || to) {

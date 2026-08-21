@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -44,6 +44,11 @@ export default function OwnerCommissions() {
   const { toast } = useToast();
   const [data, setData] = useState<OwnerCommissionsDTO | null>(null);
   const [payouts, setPayouts] = useState<PayoutDTO[]>([]);
+  // Le classement par conciergerie de l'écran Statistiques renvoie ici avec
+  // `?concierge=` : le filtre est repris tel quel, et retirable.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const conciergeId = searchParams.get('concierge') ?? '';
+  const conciergeName = searchParams.get('nom') ?? '';
   const [status, setStatus] = useState('all');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -55,6 +60,7 @@ export default function OwnerCommissions() {
 
   const filters = {
     status: status === 'all' ? undefined : status,
+    concierge_id: conciergeId || undefined,
     from: from || undefined,
     // Une date de fin s'entend inclusive : « au 31/08 » excluait sinon toute la
     // journée du 31.
@@ -88,12 +94,13 @@ export default function OwnerCommissions() {
     load(
       {
         status: status === 'all' ? undefined : status,
+        concierge_id: conciergeId || undefined,
         from: from || undefined,
         to: to ? `${to}T23:59:59.999Z` : undefined,
       },
       page * PAGE_SIZE,
     );
-  }, [userId, userRole, status, from, to, page, load]);
+  }, [userId, userRole, status, conciergeId, from, to, page, load]);
 
   if (authLoading) {
     return (
@@ -144,13 +151,14 @@ export default function OwnerCommissions() {
   const counts = data?.counts ?? { all: 0, pending: 0, paid: 0, refunded: 0 };
   const total = data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const hasFilter = status !== 'all' || !!from || !!to;
+  const hasFilter = status !== 'all' || !!conciergeId || !!from || !!to;
 
   const resetFilters = () => {
     setPage(0);
     setStatus('all');
     setFrom('');
     setTo('');
+    setSearchParams({}, { replace: true });
   };
 
   const tiles = [
@@ -279,6 +287,21 @@ export default function OwnerCommissions() {
                 onChange={(e) => onFilterChange(() => setTo(e.target.value))}
               />
             </div>
+            {conciergeId && (
+              <Badge variant="secondary" className="flex items-center gap-2 h-10 px-3">
+                {conciergeName || 'Conciergerie sélectionnée'}
+                <button
+                  type="button"
+                  aria-label="Retirer le filtre de conciergerie"
+                  onClick={() => {
+                    setPage(0);
+                    setSearchParams({}, { replace: true });
+                  }}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </Badge>
+            )}
             {hasFilter && (
               <Button variant="ghost" onClick={resetFilters} className="flex items-center gap-2">
                 <X className="w-4 h-4" />
