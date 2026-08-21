@@ -94,7 +94,23 @@ const reservationInclude = {
   cyclist: { include: { profile: true } },
 } satisfies Prisma.ReservationInclude;
 
-// GET /api/reservations?scope=mine|owner|admin
+/**
+ * Plafond de la liste. La route n'avait aucune borne : l'agenda propriétaire
+ * téléchargeait tout l'historique du compte (88 kio pour deux réservations
+ * utiles) à chaque changement de conciergerie. Les appelants qui affichent une
+ * fenêtre de temps passent `from`/`to` ; ce plafond protège les autres.
+ */
+const RESERVATIONS_LIMIT = 500;
+
+/** Borne ISO optionnelle ; une valeur illisible est refusée plutôt qu'ignorée. */
+function parseBound(value: unknown, field: string): Date | undefined {
+  if (typeof value !== 'string' || value === '') return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new ApiError(400, `Paramètre ${field} invalide`);
+  return date;
+}
+
+// GET /api/reservations?scope=mine|owner|admin&status=&concierge_id=&from=&to=&limit=
 router.get(
   '/',
   authenticate,
@@ -102,6 +118,13 @@ router.get(
     const scope = typeof req.query.scope === 'string' ? req.query.scope : 'mine';
     const status = typeof req.query.status === 'string' ? req.query.status.split(',') : undefined;
     const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
+    const from = parseBound(req.query.from, 'from');
+    const to = parseBound(req.query.to, 'to');
+    const askedLimit = Number(req.query.limit);
+    const limit =
+      Number.isFinite(askedLimit) && askedLimit > 0
+        ? Math.min(Math.floor(askedLimit), RESERVATIONS_LIMIT)
+        : RESERVATIONS_LIMIT;
 
     let where: Prisma.ReservationWhereInput;
     if (scope === 'admin') {
@@ -120,11 +143,19 @@ router.get(
     // garant des droits : un cycliste ne voit toujours que ses réservations, un
     // propriétaire que celles de ses conciergeries.
     if (conciergeId) where = { ...where, conciergeId };
+    // Fenêtre de temps : on veut les réservations qui *chevauchent* [from, to),
+    // pas seulement celles qui y commencent — un séjour à cheval sur deux mois
+    // doit rester visible dans les deux.
+    if (to) where = { ...where, startDate: { lt: to } };
+    if (from) where = { ...where, endDate: { gt: from } };
 
     const reservations = await prisma.reservation.findMany({
       where,
-      include: reservationInclude,
+      // Quand l'appelant impose déjà la conciergerie, il la connaît : la joindre
+      // revenait à répéter le même objet de 26 champs sur chaque ligne.
+      include: conciergeId ? { cyclist: { include: { profile: true } } } : reservationInclude,
       orderBy: { createdAt: 'desc' },
+      take: limit,
     });
     res.json(reservations.map(serializeReservation));
   }),

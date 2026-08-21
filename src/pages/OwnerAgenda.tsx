@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import Navigation from "@/components/Navigation";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Calendar } from "@/components/ui/calendar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import type { BlockDTO, ConciergeDTO, ReservationDTO } from "@/lib/apiTypes";
-import { CalendarDays, RefreshCw } from "lucide-react";
+import { CalendarDays, CalendarOff, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import { reservationStatusLabel } from "@/lib/reservationStatus";
 
@@ -23,23 +24,54 @@ interface AgendaItem {
   end: Date;
   label: string;
   detail: string;
+  /** Places prises sur la capacité : 1 par réservation, `spots` par blocage. */
+  spots: number;
   /** Une réservation terminée reste consultable, mais n'occupe plus le créneau. */
   past: boolean;
 }
 
-const sameDay = (a: Date, b: Date) =>
-  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const startOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
+const addMonths = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth() + n, 1);
+const sameDay = (a: Date, b: Date) => startOfDay(a).getTime() === startOfDay(b).getTime();
 
 /** True when [start, end) covers `day` — a booking can span several days. */
 const covers = (item: AgendaItem, day: Date) => {
-  const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate());
+  const dayStart = startOfDay(day);
   const dayEnd = new Date(dayStart.getTime() + 86_400_000);
   return item.start < dayEnd && item.end > dayStart;
 };
 
-const timeRange = (item: AgendaItem) => {
-  const fmt = (d: Date) => d.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+/**
+ * L'année n'était jamais affichée : « 26/08 09:00 → 26/08 11:00 » ne dit pas de
+ * quelle année il s'agit, ce qui compte dès qu'on navigue au-delà du 31 décembre.
+ */
+const timeRange = (item: AgendaItem, reference = new Date()) => {
+  const withYear =
+    item.start.getFullYear() !== reference.getFullYear() ||
+    item.end.getFullYear() !== item.start.getFullYear();
+  const fmt = (d: Date) =>
+    d.toLocaleString("fr-FR", {
+      day: "2-digit",
+      month: "2-digit",
+      ...(withYear ? { year: "numeric" as const } : {}),
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   return `${fmt(item.start)} → ${fmt(item.end)}`;
+};
+
+/** Valeur d'un `<input type="datetime-local">` pour une date locale donnée. */
+const toLocalInput = (d: Date) => {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const conciergeStatusNote = (c: ConciergeDTO) => {
+  if (c.approval_status === "pending") return "en attente de validation";
+  if (c.approval_status === "rejected") return "refusée";
+  if (!c.is_active) return "hors ligne";
+  return null;
 };
 
 export default function OwnerAgenda() {
@@ -51,39 +83,69 @@ export default function OwnerAgenda() {
   const [items, setItems] = useState<AgendaItem[]>([]);
   const [icalUrl, setIcalUrl] = useState("");
   const [day, setDay] = useState<Date>(new Date());
+  const [month, setMonth] = useState<Date>(startOfMonth(new Date()));
   const [loading, setLoading] = useState(true);
-  const [conciergesError, setConciergesError] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [conciergesError, setConciergesError] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
+
+  const [blockStart, setBlockStart] = useState("");
+  const [blockEnd, setBlockEnd] = useState("");
+  const [blockSpots, setBlockSpots] = useState(1);
+  const [blockReason, setBlockReason] = useState("");
+  const [blockBusy, setBlockBusy] = useState<string | null>(null);
+
+  const selected = concierges.find((c) => c.id === selectedId) ?? null;
+  const pool = selected?.available_capacity ?? 0;
+  const monthKey = `${month.getFullYear()}-${month.getMonth()}`;
 
   // Dépendre de l'identifiant, pas de l'objet `user` : une nouvelle référence à
   // chaque rendu relancerait le chargement en boucle.
   const userId = user?.id;
-  useEffect(() => {
-    if (!userId || (userRole !== "owner" && userRole !== "admin")) return;
-    api
+  const loadConcierges = useCallback(() => {
+    setConciergesError(null);
+    return api
       .listMyConcierges()
       .then((list) => {
         setConcierges(list);
         setSelectedId((current) => current || list[0]?.id || "");
       })
-      .catch(() => {
+      .catch((error) => {
         // Sans cette distinction, un appel en échec s'affichait comme un compte
         // sans conciergerie.
         setConcierges([]);
-        setConciergesError(true);
+        setConciergesError(
+          error instanceof ApiError ? error.message : "Impossible de charger vos conciergeries.",
+        );
       })
       .finally(() => setLoading(false));
-  }, [userId, userRole]);
+  }, []);
 
   useEffect(() => {
-    if (!selectedId) return;
-    setLoading(true);
-    Promise.all([
-      api.listReservations({ scope: "owner", conciergeId: selectedId }),
-      api.listBlocks(selectedId),
-      api.conciergeCalendarUrl(selectedId),
-    ])
-      .then(([reservations, blocks, calendar]) => {
+    if (!userId || (userRole !== "owner" && userRole !== "admin")) return;
+    loadConcierges();
+  }, [userId, userRole, loadConcierges]);
+
+  const load = useCallback(
+    async (conciergeId: string, windowMonth: Date) => {
+      setLoading(true);
+      setLoadError(null);
+      // La fenêtre déborde d'un mois de chaque côté : les jours des mois voisins
+      // affichés dans la grille restent renseignés, et un séjour à cheval sur la
+      // limite ne disparaît pas.
+      const from = addMonths(windowMonth, -1);
+      const to = addMonths(windowMonth, 2);
+      try {
+        const [reservations, blocks, calendar] = await Promise.all([
+          api.listReservations({
+            scope: "owner",
+            conciergeId,
+            from: from.toISOString(),
+            to: to.toISOString(),
+          }),
+          api.listBlocks(conciergeId),
+          api.conciergeCalendarUrl(conciergeId),
+        ]);
         const bookings: AgendaItem[] = (reservations as ReservationDTO[])
           .filter((r) => r.status !== "cancelled")
           .map((r) => ({
@@ -93,6 +155,7 @@ export default function OwnerAgenda() {
             end: new Date(r.end_date),
             label: r.profiles?.full_name || "Réservation",
             detail: `${reservationStatusLabel(r.status)} · ${formatMoney(r.total_amount)}`,
+            spots: 1,
             // `completed` n'occupe plus la capacité (cf. availability.ts) et ne
             // figure donc pas dans le flux iCal : l'afficher comme un créneau
             // pris ferait diverger l'agenda de l'application et celui auquel le
@@ -106,33 +169,143 @@ export default function OwnerAgenda() {
           end: new Date(b.end_date),
           label: b.reason || "Blocage",
           detail: `${b.spots} place(s) bloquée(s)`,
+          spots: b.spots,
           past: false,
         }));
         setItems([...bookings, ...blocked].sort((a, b) => a.start.getTime() - b.start.getTime()));
         setIcalUrl(calendar.url);
-      })
-      .catch((error) => {
-        toast({
-          variant: "destructive",
-          title: "Chargement impossible",
-          description: error instanceof ApiError ? error.message : "Une erreur est survenue",
-        });
-      })
-      .finally(() => setLoading(false));
-  }, [selectedId, toast]);
+      } catch (error) {
+        // Le `catch` se contentait d'un toast sans rien réinitialiser : après une
+        // bascule ratée, la page montrait le planning de la conciergerie
+        // précédente sous le nom de la nouvelle — et son lien d'abonnement privé.
+        setItems([]);
+        setIcalUrl("");
+        setLoadError(
+          error instanceof ApiError ? error.message : "Impossible de charger l'agenda.",
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
 
-  const busyDays = useMemo(() => {
-    const days: Date[] = [];
-    for (const item of items) {
-      if (item.past) continue;
-      const cursor = new Date(item.start.getFullYear(), item.start.getMonth(), item.start.getDate());
+  useEffect(() => {
+    if (!selectedId) return;
+    // Vider avant de recharger : rien de l'ancienne conciergerie ne doit rester
+    // à l'écran pendant que la nouvelle charge.
+    setItems([]);
+    setIcalUrl("");
+    load(selectedId, month);
+    // `month` est reconstruit à chaque rendu : c'est sa valeur qui compte.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, monthKey, load]);
+
+  const occupying = useMemo(() => items.filter((i) => !i.past), [items]);
+
+  /** Places prises un jour donné, réservations actives et blocages confondus. */
+  const usedOn = useCallback(
+    (target: Date) =>
+      occupying.reduce((sum, item) => (covers(item, target) ? sum + item.spots : sum), 0),
+    [occupying],
+  );
+
+  // Le calendrier ne connaissait qu'un état « occupé » : une journée à 1 place
+  // sur 5 et une journée complète étaient peintes à l'identique.
+  const { partialDays, fullDays } = useMemo(() => {
+    const partial: Date[] = [];
+    const full: Date[] = [];
+    const seen = new Set<number>();
+    for (const item of occupying) {
+      const cursor = startOfDay(item.start);
       while (cursor < item.end) {
-        if (!days.some((d) => sameDay(d, cursor))) days.push(new Date(cursor));
+        const key = cursor.getTime();
+        if (!seen.has(key)) {
+          seen.add(key);
+          const used = usedOn(cursor);
+          if (used <= 0) {
+            // rien à peindre
+          } else if (pool > 0 && used >= pool) {
+            full.push(new Date(cursor));
+          } else {
+            partial.push(new Date(cursor));
+          }
+        }
         cursor.setDate(cursor.getDate() + 1);
       }
     }
-    return days;
-  }, [items]);
+    return { partialDays: partial, fullDays: full };
+  }, [occupying, usedOn, pool]);
+
+  const dayItems = useMemo(() => items.filter((item) => covers(item, day)), [items, day]);
+  const dayUsed = usedOn(day);
+
+  const windowLabel = `${addMonths(month, -1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })} → ${addMonths(month, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}`;
+  const upcomingAll = useMemo(
+    () => items.filter((item) => item.end >= new Date()),
+    [items],
+  );
+  const upcoming = upcomingAll.slice(0, 10);
+
+  const selectDay = (d: Date) => {
+    setDay(d);
+    if (d.getMonth() !== month.getMonth() || d.getFullYear() !== month.getFullYear()) {
+      setMonth(startOfMonth(d));
+    }
+  };
+
+  const openBlockForm = () => {
+    const base = startOfDay(day);
+    setBlockStart(toLocalInput(new Date(base.getTime() + 8 * 3_600_000)));
+    setBlockEnd(toLocalInput(new Date(base.getTime() + 18 * 3_600_000)));
+    setBlockSpots(Math.max(1, pool - dayUsed) || 1);
+    setBlockReason("");
+  };
+
+  const submitBlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedId || !blockStart || !blockEnd) return;
+    setBlockBusy("create");
+    try {
+      await api.createBlock(selectedId, {
+        start_date: new Date(blockStart).toISOString(),
+        end_date: new Date(blockEnd).toISOString(),
+        spots: blockSpots,
+        reason: blockReason.trim() || undefined,
+      });
+      toast({ title: "Créneau bloqué", description: "Ces places ne sont plus réservables." });
+      setBlockStart("");
+      setBlockEnd("");
+      setBlockReason("");
+      await load(selectedId, month);
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Blocage impossible",
+        description: error instanceof ApiError ? error.message : "Une erreur est survenue",
+      });
+    } finally {
+      setBlockBusy(null);
+    }
+  };
+
+  const removeBlock = async (id: string) => {
+    if (!selectedId) return;
+    setBlockBusy(id);
+    try {
+      await api.deleteBlock(selectedId, id);
+      toast({ title: "Blocage retiré", description: "Les places redeviennent réservables." });
+      await load(selectedId, month);
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Suppression impossible",
+        description: error instanceof ApiError ? error.message : "Une erreur est survenue",
+      });
+    } finally {
+      setBlockBusy(null);
+    }
+  };
 
   const regenerateIcalUrl = async () => {
     if (!selectedId) return;
@@ -155,12 +328,6 @@ export default function OwnerAgenda() {
     }
   };
 
-  const dayItems = useMemo(() => items.filter((item) => covers(item, day)), [items, day]);
-  const upcoming = useMemo(
-    () => items.filter((item) => item.end >= new Date()).slice(0, 10),
-    [items],
-  );
-
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -177,137 +344,315 @@ export default function OwnerAgenda() {
         <div className="flex items-center gap-3">
           <CalendarDays className="w-7 h-7" />
           <h1 className="text-3xl font-bold">Agenda</h1>
+          {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
         </div>
 
         {concierges.length === 0 ? (
-          <p className="text-muted-foreground">
-            {loading
-              ? "Chargement…"
-              : conciergesError
-                ? "Impossible de charger vos conciergeries."
-                : "Vous n'avez pas encore de conciergerie."}
-          </p>
+          <div className="space-y-3">
+            <p className="text-muted-foreground">
+              {loading
+                ? "Chargement…"
+                : conciergesError
+                  ? conciergesError
+                  : "Vous n'avez pas encore de conciergerie."}
+            </p>
+            {conciergesError && !loading && (
+              <Button variant="outline" onClick={() => { setLoading(true); loadConcierges(); }}>
+                Réessayer
+              </Button>
+            )}
+          </div>
         ) : (
           <>
             <Select value={selectedId} onValueChange={setSelectedId}>
-              <SelectTrigger className="w-full sm:w-80">
+              <SelectTrigger className="w-full sm:w-80" aria-label="Conciergerie">
                 <SelectValue placeholder="Choisir une conciergerie" />
               </SelectTrigger>
               <SelectContent>
-                {concierges.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.name}
-                  </SelectItem>
-                ))}
+                {concierges.map((c) => {
+                  // Une conciergerie en attente ou refusée n'a jamais de
+                  // réservation : sans cette mention, son agenda vide n'avait
+                  // aucune explication.
+                  const note = conciergeStatusNote(c);
+                  return (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
+                      {note ? ` — ${note}` : ""}
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
 
-            <div className="grid gap-6 md:grid-cols-2">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Calendrier</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <Calendar
-                    mode="single"
-                    selected={day}
-                    onSelect={(d) => d && setDay(d)}
-                    modifiers={{ busy: busyDays }}
-                    modifiersClassNames={{ busy: "bg-primary/15 font-semibold rounded-md" }}
-                  />
-                  <p className="mt-3 text-xs text-muted-foreground">
-                    Les jours grisés comportent au moins un créneau occupé. Les réservations
-                    terminées restent consultables dans le détail du jour, mais n'occupent plus
-                    le créneau — comme dans le flux exporté ci-dessous.
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>
-                    {day.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {dayItems.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Rien de prévu ce jour-là.</p>
-                  ) : (
-                    dayItems.map((item) => (
-                      <div key={item.id} className="rounded-md border p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium">{item.label}</span>
-                          <Badge variant={item.kind === "block" ? "secondary" : "outline"}>
-                            {item.kind === "block" ? "Blocage" : item.past ? "Terminée" : "Réservation"}
-                          </Badge>
-                        </div>
-                        <p className="text-sm text-muted-foreground">{timeRange(item)}</p>
-                        <p className="text-sm text-muted-foreground">{item.detail}</p>
+            {loadError ? (
+              <div className="rounded-md border border-destructive/30 bg-destructive/5 p-6 text-center space-y-3">
+                <p className="text-sm text-muted-foreground">{loadError}</p>
+                <Button variant="outline" onClick={() => load(selectedId, month)}>
+                  Réessayer
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="grid gap-6 md:grid-cols-2">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Calendrier</CardTitle>
+                      <CardDescription>
+                        {pool > 0 ? `${pool} place(s) ouvertes à la réservation` : "Aucune place ouverte"}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <Calendar
+                        mode="single"
+                        selected={day}
+                        onSelect={(d) => d && selectDay(d)}
+                        month={month}
+                        onMonthChange={(m) => setMonth(startOfMonth(m))}
+                        modifiers={{ partial: partialDays, full: fullDays }}
+                        modifiersClassNames={{
+                          partial: "bg-bike-orange/20 font-semibold rounded-md",
+                          full: "bg-destructive/20 font-semibold rounded-md",
+                        }}
+                      />
+                      <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1.5">
+                          <span className="inline-block w-3 h-3 rounded bg-bike-orange/20" />
+                          Partiellement occupé
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <span className="inline-block w-3 h-3 rounded bg-destructive/20" />
+                          Complet
+                        </span>
                       </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
-            </div>
+                      <p className="mt-3 text-xs text-muted-foreground">
+                        Les réservations terminées restent consultables dans le détail du jour,
+                        mais n'occupent plus le créneau — comme dans le flux exporté ci-dessous.
+                      </p>
+                    </CardContent>
+                  </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Prochaines échéances</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {upcoming.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Aucune échéance à venir.</p>
-                ) : (
-                  upcoming.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
-                      <span>{item.label}</span>
-                      <span className="text-muted-foreground">{timeRange(item)}</span>
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>
+                        {day.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
+                      </CardTitle>
+                      <CardDescription>
+                        {/* Un blocage peut se poser sur une journée déjà pleine :
+                            le serveur l'autorise (fermer des places déjà réservées
+                            est un signal légitime). « 6 places prises sur 5 » se
+                            lisait alors comme une erreur de calcul. */}
+                        {pool <= 0
+                          ? "Aucune place ouverte à la réservation"
+                          : dayUsed > pool
+                            ? `${dayUsed} place(s) engagée(s) pour ${pool} ouverte(s) — capacité dépassée`
+                            : `${dayUsed} place(s) prise(s) sur ${pool} — ${pool - dayUsed} disponible(s)`}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {dayItems.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">Rien de prévu ce jour-là.</p>
+                      ) : (
+                        dayItems.map((item) => (
+                          <div key={item.id} className="rounded-md border p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-medium">{item.label}</span>
+                              <div className="flex items-center gap-1">
+                                <Badge variant={item.kind === "block" ? "secondary" : "outline"}>
+                                  {item.kind === "block"
+                                    ? "Blocage"
+                                    : item.past
+                                      ? "Terminée"
+                                      : "Réservation"}
+                                </Badge>
+                                {item.kind === "block" && (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7"
+                                    aria-label={`Retirer le blocage ${item.label}`}
+                                    disabled={blockBusy === item.id}
+                                    onClick={() => removeBlock(item.id)}
+                                  >
+                                    {blockBusy === item.id ? (
+                                      <Loader2 className="w-4 h-4 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="w-4 h-4 text-destructive" />
+                                    )}
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                            <p className="text-sm text-muted-foreground">{timeRange(item)}</p>
+                            <p className="text-sm text-muted-foreground">{item.detail}</p>
+                          </div>
+                        ))
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+
+                {/* Bloquer un créneau — l'agenda montrait les blocages sans permettre
+                    d'en poser un : il fallait ressortir vers la fiche conciergerie. */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <CalendarOff className="w-5 h-5" /> Bloquer un créneau
+                    </CardTitle>
+                    <CardDescription>
+                      Rendez des places indisponibles (maintenance, fermeture) sans toucher aux
+                      réservations déjà prises.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {!blockStart && !blockEnd ? (
+                      <Button variant="outline" onClick={openBlockForm} disabled={pool === 0}>
+                        <Plus className="w-4 h-4 mr-2" />
+                        Bloquer le {day.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}
+                      </Button>
+                    ) : (
+                      <form onSubmit={submitBlock} className="space-y-3">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <Label htmlFor="agenda-block-start">Début</Label>
+                            <Input
+                              id="agenda-block-start"
+                              type="datetime-local"
+                              value={blockStart}
+                              onChange={(e) => setBlockStart(e.target.value)}
+                              required
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="agenda-block-end">Fin</Label>
+                            <Input
+                              id="agenda-block-end"
+                              type="datetime-local"
+                              value={blockEnd}
+                              onChange={(e) => setBlockEnd(e.target.value)}
+                              required
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="agenda-block-spots">Places bloquées</Label>
+                            <Input
+                              id="agenda-block-spots"
+                              type="number"
+                              min={1}
+                              max={selected?.capacity ?? 1}
+                              value={blockSpots}
+                              onChange={(e) => setBlockSpots(Number(e.target.value))}
+                              required
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="agenda-block-reason">Motif (facultatif)</Label>
+                            <Input
+                              id="agenda-block-reason"
+                              value={blockReason}
+                              onChange={(e) => setBlockReason(e.target.value)}
+                              placeholder="Travaux, congés…"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button type="submit" disabled={blockBusy === "create"}>
+                            {blockBusy === "create" ? "Enregistrement…" : "Bloquer ce créneau"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              setBlockStart("");
+                              setBlockEnd("");
+                              setBlockReason("");
+                            }}
+                          >
+                            Annuler
+                          </Button>
+                        </div>
+                      </form>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Prochaines échéances</CardTitle>
+                    <CardDescription>
+                      {upcomingAll.length === 0
+                        ? `Sur la fenêtre chargée (${windowLabel})`
+                        : upcomingAll.length > upcoming.length
+                          ? `${upcoming.length} sur ${upcomingAll.length} — fenêtre ${windowLabel}`
+                          : `${upcomingAll.length} sur la fenêtre ${windowLabel}`}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {upcoming.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">Aucune échéance à venir.</p>
+                    ) : (
+                      upcoming.map((item) => (
+                        <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
+                          <span className="flex items-center gap-2 min-w-0">
+                            {/* Un blocage et une réservation s'affichaient à
+                                l'identique : « Travaux de toiture » ressemblait
+                                à un nom de client. */}
+                            <Badge variant={item.kind === "block" ? "secondary" : "outline"}>
+                              {item.kind === "block" ? "Blocage" : "Réservation"}
+                            </Badge>
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          <span className="text-muted-foreground whitespace-nowrap">
+                            {timeRange(item)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>S'abonner depuis son agenda</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    <p className="text-sm text-muted-foreground">
+                      Collez ce lien dans Google Agenda, Apple Calendrier ou Outlook pour suivre les
+                      créneaux occupés. Le flux ne contient aucune donnée sur vos clients ; traitez-le
+                      comme un lien privé.
+                    </p>
+                    <div className="flex gap-2">
+                      <Input
+                        readOnly
+                        value={icalUrl}
+                        aria-label="Lien d'abonnement à l'agenda"
+                        onFocus={(e) => e.currentTarget.select()}
+                      />
+                      <Button
+                        variant="outline"
+                        disabled={!icalUrl}
+                        onClick={() => {
+                          navigator.clipboard?.writeText(icalUrl);
+                          toast({ title: "Lien copié" });
+                        }}
+                      >
+                        Copier
+                      </Button>
                     </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>S'abonner depuis son agenda</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <p className="text-sm text-muted-foreground">
-                  Collez ce lien dans Google Agenda, Apple Calendrier ou Outlook pour suivre les
-                  créneaux occupés. Le flux ne contient aucune donnée sur vos clients ; traitez-le
-                  comme un lien privé.
-                </p>
-                <div className="flex gap-2">
-                  <Input
-                    readOnly
-                    value={icalUrl}
-                    aria-label="Lien d'abonnement à l'agenda"
-                    onFocus={(e) => e.currentTarget.select()}
-                  />
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(icalUrl);
-                      toast({ title: "Lien copié" });
-                    }}
-                  >
-                    Copier
-                  </Button>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <Button variant="ghost" size="sm" onClick={regenerateIcalUrl} disabled={regenerating}>
-                    <RefreshCw className="w-4 h-4 mr-2" />
-                    {regenerating ? "Régénération…" : "Régénérer le lien"}
-                  </Button>
-                  <p className="text-xs text-muted-foreground">
-                    La régénération invalide immédiatement le lien précédent, pour cette
-                    conciergerie uniquement. Les agendas déjà abonnés cesseront de se mettre à
-                    jour.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <Button variant="ghost" size="sm" onClick={regenerateIcalUrl} disabled={regenerating}>
+                        <RefreshCw className="w-4 h-4 mr-2" />
+                        {regenerating ? "Régénération…" : "Régénérer le lien"}
+                      </Button>
+                      <p className="text-xs text-muted-foreground">
+                        La régénération invalide immédiatement le lien précédent, pour cette
+                        conciergerie uniquement. Les agendas déjà abonnés cesseront de se mettre à
+                        jour.
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </>
+            )}
           </>
         )}
       </div>

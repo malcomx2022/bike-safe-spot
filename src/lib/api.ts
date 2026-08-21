@@ -457,11 +457,18 @@ export const api = {
     status?: string;
     /** Restreint au sein du scope ; ne l'élargit jamais. */
     conciergeId?: string;
+    /** Bornes ISO : ne renvoie que les séjours qui chevauchent [from, to). */
+    from?: string;
+    to?: string;
+    limit?: number;
   }) {
     const q = new URLSearchParams();
     if (params?.scope) q.set('scope', params.scope);
     if (params?.status) q.set('status', params.status);
     if (params?.conciergeId) q.set('concierge_id', params.conciergeId);
+    if (params?.from) q.set('from', params.from);
+    if (params?.to) q.set('to', params.to);
+    if (params?.limit) q.set('limit', String(params.limit));
     const qs = q.toString();
     return request<ReservationDTO[]>(`/reservations${qs ? `?${qs}` : ''}`);
   },
