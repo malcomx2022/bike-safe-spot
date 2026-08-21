@@ -27,6 +27,10 @@ export function useReviews(conciergeId?: string) {
   const [loading, setLoading] = useState(true);
   const [averageRating, setAverageRating] = useState<number>(0);
   const [totalReviews, setTotalReviews] = useState<number>(0);
+  // Les deux chargements finissaient dans `console.error` : une conciergerie
+  // notée 4,7/5 sur 3 avis s'affichait « Avis (0) » et « Aucun avis pour le
+  // moment », sans que rien ne signale la panne.
+  const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -42,11 +46,13 @@ export function useReviews(conciergeId?: string) {
 
   const fetchReviews = async () => {
     if (!conciergeId) return;
+    setError(null);
     try {
       const data = await api.listReviews(conciergeId);
       setReviews(data as Review[]);
-    } catch (error) {
-      console.error('Error fetching reviews:', error);
+    } catch (err) {
+      setReviews([]);
+      setError(err instanceof ApiError ? err.message : 'Impossible de charger les avis.');
     } finally {
       setLoading(false);
     }
@@ -58,8 +64,12 @@ export function useReviews(conciergeId?: string) {
       const stats = await api.reviewStats(conciergeId);
       setAverageRating(Number(stats.average) || 0);
       setTotalReviews(Number(stats.count) || 0);
-    } catch (error) {
-      console.error('Error fetching rating stats:', error);
+    } catch (err) {
+      // La note affichée doit disparaître plutôt que retomber à zéro : « 0/5 »
+      // est un jugement, l'absence de note n'en est pas un.
+      setAverageRating(0);
+      setTotalReviews(0);
+      setError(err instanceof ApiError ? err.message : 'Impossible de charger les avis.');
     }
   };
 
@@ -120,25 +130,35 @@ export function useReviews(conciergeId?: string) {
     }
   };
 
-  const canReview = async (reservationId: string): Promise<boolean> => {
+  /**
+   * `null` quand la question n'a pas pu être posée : un `false` sur erreur
+   * masquait le bouton « Laisser un avis » comme si le droit était refusé.
+   */
+  const canReview = async (reservationId: string): Promise<boolean | null> => {
     if (!user) return false;
     try {
       const { canReview } = await api.canReview(reservationId);
       return canReview;
     } catch {
-      return false;
+      return null;
     }
+  };
+
+  const reload = async () => {
+    setLoading(true);
+    await Promise.all([fetchReviews(), fetchRatingStats()]);
   };
 
   return {
     reviews,
     loading,
+    error,
     averageRating,
     totalReviews,
     createReview,
     updateReview,
     deleteReview,
     canReview,
-    refetch: fetchReviews,
+    refetch: reload,
   };
 }

@@ -28,7 +28,7 @@ import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search, Calen
 // Section de découverte publique : elle n'est montée que pour les cyclistes et
 // les visiteurs (owners et admins sont redirigés vers leur espace).
 const MapSection = () => {
-  const { concierges, loading } = useConcierges();
+  const { concierges, loading, error: conciergesError, refetch: refetchConcierges } = useConcierges();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [selectedConcierge, setSelectedConcierge] = useState<string | null>(null);
@@ -56,7 +56,7 @@ const MapSection = () => {
     return { start: start.toISOString(), end: end.toISOString() };
   }, [availStart, availEnd]);
 
-  const addressSuggestions = useGeocode(search);
+  const { results: addressSuggestions, failed: geocodeFailed } = useGeocode(search);
 
   const amenityOptions = useMemo(
     () => Array.from(new Set(concierges.flatMap((c) => c.amenities || []))).sort(),
@@ -106,7 +106,12 @@ const MapSection = () => {
   // Apply the "available only" toggle once counts are known.
   const results = useMemo(() => {
     if (!availWindow || !availableOnly || !availability) return baseResults;
-    return baseResults.filter((r) => (availability[r.c.id] ?? 0) > 0);
+    // Un décompte inconnu (requête en échec) ne fait pas disparaître la
+    // conciergerie : le filtre n'écarte que ce qui est *su* complet.
+    return baseResults.filter((r) => {
+      const count = availability[r.c.id];
+      return count === undefined || count === null || count > 0;
+    });
   }, [baseResults, availWindow, availableOnly, availability]);
 
   // Render the list one page at a time. Filtering, sorting and the map still work
@@ -177,6 +182,11 @@ const MapSection = () => {
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9"
               />
+              {geocodingEnabled() && geocodeFailed && (
+                <p className="px-3 py-2 text-xs text-muted-foreground">
+                  La recherche d'adresse est momentanément indisponible.
+                </p>
+              )}
               {geocodingEnabled() && addressSuggestions.length > 0 && (
                 <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md">
                   {addressSuggestions.map((s) => (
@@ -349,10 +359,24 @@ const MapSection = () => {
 
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">
-              {results.length} conciergerie{results.length > 1 ? 's' : ''} trouvée{results.length > 1 ? 's' : ''}
+              {conciergesError
+                ? 'Conciergeries'
+                : `${results.length} conciergerie${results.length > 1 ? 's' : ''} trouvée${results.length > 1 ? 's' : ''}`}
             </h3>
-            {results.length === 0 && (
-              <p className="text-muted-foreground">Aucune conciergerie ne correspond à votre recherche.</p>
+            {/* Une panne de chargement s'affichait « aucune conciergerie ne
+                correspond à votre recherche » : une liste vide et un service
+                indisponible se ressemblaient trait pour trait. */}
+            {conciergesError ? (
+              <div className="space-y-3">
+                <p className="text-destructive">{conciergesError}</p>
+                <Button variant="outline" onClick={() => refetchConcierges()}>
+                  Réessayer
+                </Button>
+              </div>
+            ) : (
+              results.length === 0 && (
+                <p className="text-muted-foreground">Aucune conciergerie ne correspond à votre recherche.</p>
+              )
             )}
             {pageResults.map(({ c: concierge, distance }) => (
               <Card
@@ -405,10 +429,16 @@ const MapSection = () => {
                     {availWindow && availability && availability[concierge.id] !== undefined && (
                       <div className="flex items-center">
                         <CalendarClock className="h-4 w-4 mr-2 text-bike-blue" />
-                        {availability[concierge.id] > 0 ? (
+                        {/* Trois états : libre, complet, inconnu. Un décompte
+                            inconnu s'affichait « Complet sur ce créneau ». */}
+                        {availability[concierge.id] === null ? (
+                          <span className="text-muted-foreground">
+                            Disponibilité indisponible pour le moment
+                          </span>
+                        ) : availability[concierge.id]! > 0 ? (
                           <span className="text-bike-green font-medium">
-                            {availability[concierge.id]} place{availability[concierge.id] > 1 ? 's' : ''} disponible
-                            {availability[concierge.id] > 1 ? 's' : ''} sur ce créneau
+                            {availability[concierge.id]} place{availability[concierge.id]! > 1 ? 's' : ''} disponible
+                            {availability[concierge.id]! > 1 ? 's' : ''} sur ce créneau
                           </span>
                         ) : (
                           <span className="text-destructive font-medium">Complet sur ce créneau</span>

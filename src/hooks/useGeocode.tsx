@@ -14,13 +14,21 @@ export function geocodingEnabled(): boolean {
   return Boolean(TOKEN);
 }
 
-/** Debounced forward geocoding (Mapbox). Returns [] when disabled or query too short. */
-export function useGeocode(query: string): GeoResult[] {
+/**
+ * Debounced forward geocoding (Mapbox). Returns [] when disabled or query too short.
+ *
+ * `failed` distingue « aucune adresse ne correspond » de « la recherche n'a pas
+ * abouti » : le hook gardait silencieusement les résultats de la frappe
+ * précédente, qui semblaient donc répondre à la saisie en cours.
+ */
+export function useGeocode(query: string): { results: GeoResult[]; failed: boolean } {
   const [results, setResults] = useState<GeoResult[]>([]);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!TOKEN || query.trim().length < 3) {
       setResults([]);
+      setFailed(false);
       return;
     }
     const controller = new AbortController();
@@ -30,8 +38,13 @@ export function useGeocode(query: string): GeoResult[] {
           `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json` +
           `?access_token=${TOKEN}&autocomplete=true&limit=5&language=fr`;
         const res = await fetch(url, { signal: controller.signal });
-        if (!res.ok) return;
+        if (!res.ok) {
+          setResults([]);
+          setFailed(true);
+          return;
+        }
         const data = await res.json();
+        setFailed(false);
         setResults(
           (data.features ?? []).map((f: { id: string; place_name: string; center: [number, number] }) => ({
             id: f.id,
@@ -40,8 +53,11 @@ export function useGeocode(query: string): GeoResult[] {
             lat: f.center[1],
           })),
         );
-      } catch {
-        /* aborted or offline — leave results as-is */
+      } catch (err) {
+        // Une annulation (frappe suivante) n'est pas un échec de recherche.
+        if ((err as Error)?.name === 'AbortError') return;
+        setResults([]);
+        setFailed(true);
       }
     }, 300);
     return () => {
@@ -50,5 +66,5 @@ export function useGeocode(query: string): GeoResult[] {
     };
   }, [query]);
 
-  return results;
+  return { results, failed };
 }

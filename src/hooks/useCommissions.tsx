@@ -25,6 +25,10 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   const [history, setHistory] = useState<CommissionSettings[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Le taux actif se chargeait dans un `console.error` : en cas d'échec, la page
+  // affichait « aucun taux actif », ce qui n'est pas la même chose qu'un taux
+  // qu'on n'a pas pu lire.
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -46,11 +50,15 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   };
 
   const fetchSettings = async () => {
+    setSettingsError(null);
     try {
       const data = await api.getCommissionSettings();
       setSettings(data as CommissionSettings | null);
-    } catch (error) {
-      console.error('Error fetching commission settings:', error);
+    } catch (err) {
+      setSettings(null);
+      setSettingsError(
+        err instanceof ApiError ? err.message : 'Impossible de charger le taux de commission.',
+      );
     }
   };
 
@@ -114,6 +122,7 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     history,
     loading,
     error,
+    settingsError,
     updateSettings,
     markAsPaid,
     refund,

@@ -30,6 +30,7 @@ export default function AdminCommissions() {
   const {
     commissions,
     settings,
+    settingsError,
     history,
     loading,
     error,
@@ -198,8 +199,11 @@ export default function AdminCommissions() {
           <CardHeader>
             <CardTitle>Taux de commission</CardTitle>
             <CardDescription>
-              Taux actuel : {currentRate != null ? currentRate.toFixed(1) : '—'} % + frais fixe{' '}
-              {formatMoney(currentFee)} par réservation. Un changement ne s'applique qu'aux
+              {/* Un échec de chargement affichait « — % », indiscernable d'un
+                  taux jamais configuré. */}
+              {settingsError
+                ? `Taux actuel indisponible : ${settingsError}`
+                : `Taux actuel : ${currentRate != null ? currentRate.toFixed(1) : '—'} % + frais fixe ${formatMoney(currentFee)} par réservation.`}{' '} Un changement ne s'applique qu'aux
               réservations à venir : les commissions déjà émises gardent leur taux.
             </CardDescription>
           </CardHeader>

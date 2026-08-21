@@ -1,7 +1,5 @@
-import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@/lib/api';
-import { useToast } from '@/hooks/use-toast';
+import { api, ApiError } from '@/lib/api';
 
 export interface Concierge {
   id: string;
@@ -28,26 +26,22 @@ export interface Concierge {
 // Requête partagée via react-query : plusieurs composants de la page d'accueil
 // consomment la même liste sans déclencher plusieurs appels réseau.
 export function useConcierges() {
-  const { toast } = useToast();
-  const { data, isPending, isError, refetch } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     queryKey: ['concierges'],
     queryFn: async () => (await api.listConcierges()) as Concierge[],
     staleTime: 60_000,
   });
 
-  useEffect(() => {
-    if (isError) {
-      toast({
-        variant: 'destructive',
-        title: 'Erreur',
-        description: 'Impossible de charger les conciergeries',
-      });
-    }
-  }, [isError, toast]);
-
   return {
     concierges: data ?? [],
     loading: isPending,
+    // Le hook ne produisait qu'un toast et rendait une liste vide : une panne
+    // s'affichait « aucune conciergerie ne correspond à votre recherche ».
+    error: error
+      ? error instanceof ApiError
+        ? error.message
+        : 'Impossible de charger les conciergeries.'
+      : null,
     refetch,
   };
 }

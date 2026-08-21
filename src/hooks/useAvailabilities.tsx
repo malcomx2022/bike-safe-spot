@@ -14,9 +14,16 @@ export interface AvailabilityWindow {
  * for the whole list — opening one stream per concierge would exhaust the browser's
  * per-host connection limit and stall further requests). Returns `null` counts
  * (feature off) when no window is provided.
+ *
+ * Une requête en échec vaut `null` dans la table, pas `0` : le hook écrivait
+ * auparavant zéro, ce que l'interface lisait « complet sur ce créneau ». Une
+ * conciergerie aux dix places libres passait pour pleine et disparaissait des
+ * résultats sous le filtre « uniquement les disponibles ». Un décompte inconnu
+ * n'est pas un décompte nul, et c'est le serveur qui tranche à la réservation.
  */
 export function useAvailabilities(ids: string[], window: AvailabilityWindow | null) {
-  const [counts, setCounts] = useState<Record<string, number> | null>(null);
+  // `null` pour une conciergerie dont le décompte n'a pas pu être obtenu.
+  const [counts, setCounts] = useState<Record<string, number | null> | null>(null);
   const [loading, setLoading] = useState(false);
   // Stable key so an identical id set doesn't reopen the stream on every render.
   const idsKey = [...ids].sort().join(',');
@@ -37,7 +44,7 @@ export function useAvailabilities(ids: string[], window: AvailabilityWindow | nu
         const a = await api.getAvailability(id, window.start, window.end);
         if (!cancelled) setCounts((prev) => ({ ...(prev ?? {}), [id]: a.available }));
       } catch {
-        if (!cancelled) setCounts((prev) => ({ ...(prev ?? {}), [id]: 0 }));
+        if (!cancelled) setCounts((prev) => ({ ...(prev ?? {}), [id]: null }));
       }
     };
 

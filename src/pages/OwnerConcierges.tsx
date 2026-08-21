@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useApprovalStream } from '@/hooks/useApprovalStream';
-import { useConcierges } from '@/hooks/useConcierges';
 import { Navigate, useNavigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -36,6 +35,7 @@ export default function OwnerConcierges() {
   const { toast } = useToast();
   const [concierges, setConcierges] = useState<ConciergeDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   // Un identifiant par carte : sans cela, agir sur une fiche mettrait toutes
   // les autres en attente.
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -47,7 +47,6 @@ export default function OwnerConcierges() {
     if (userId && userRole === 'owner') {
       fetchOwnerConcierges();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, userRole]);
 
   // Live-update the status badges when an admin approves/rejects one of my concierges.
@@ -56,16 +55,17 @@ export default function OwnerConcierges() {
   }, Boolean(user) && userRole === 'owner');
 
   const fetchOwnerConcierges = async () => {
+    setLoadError(null);
     try {
       const data = await api.listMyConcierges();
       setConcierges(data || []);
     } catch (error) {
-      toast({
-        variant: "destructive",
-        title: "Erreur",
-        description:
-          error instanceof ApiError ? error.message : "Impossible de charger vos conciergeries",
-      });
+      // Un toast seul laissait « Créez votre première conciergerie » à l'écran :
+      // un propriétaire installé lisait qu'il n'en avait aucune.
+      setConcierges([]);
+      setLoadError(
+        error instanceof ApiError ? error.message : "Impossible de charger vos conciergeries",
+      );
     } finally {
       setLoading(false);
     }
@@ -143,7 +143,18 @@ export default function OwnerConcierges() {
           </Button>
         </div>
 
-        {concierges.length === 0 ? (
+        {loadError ? (
+          <Card>
+            <CardContent className="flex flex-col items-center justify-center py-12 gap-4">
+              <MapPin className="h-12 w-12 text-destructive" />
+              <h3 className="text-xl font-semibold">Chargement impossible</h3>
+              <p className="text-muted-foreground text-center max-w-md">{loadError}</p>
+              <Button variant="outline" onClick={() => { setLoading(true); fetchOwnerConcierges(); }}>
+                Réessayer
+              </Button>
+            </CardContent>
+          </Card>
+        ) : concierges.length === 0 ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12">
               <MapPin className="h-12 w-12 text-muted-foreground mb-4" />

@@ -25,7 +25,14 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const [endDate, setEndDate] = useState<Date>();
   const [specialRequests, setSpecialRequests] = useState('');
   const { createReservation } = useReservations();
-  const { reviews, averageRating, totalReviews, loading: reviewsLoading } = useReviews(concierge.id);
+  const {
+    reviews,
+    averageRating,
+    totalReviews,
+    loading: reviewsLoading,
+    error: reviewsError,
+    refetch: refetchReviews,
+  } = useReviews(concierge.id);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [availability, setAvailability] = useState<{ available: number } | null>(null);
   const [checkingAvail, setCheckingAvail] = useState(false);
@@ -135,7 +142,9 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               <MapPin className="h-4 w-4 mr-1" />
               <span className="text-sm">{concierge.address}, {concierge.city}</span>
             </div>
-            <RatingDisplay rating={averageRating} totalReviews={totalReviews} />
+            {/* Une panne mettait la note à 0 et le compteur à zéro : la
+                réputation réelle disparaissait sans un mot. */}
+            {!reviewsError && <RatingDisplay rating={averageRating} totalReviews={totalReviews} />}
           </div>
         </CardHeader>
 
@@ -143,7 +152,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
           <Tabs defaultValue="info" className="w-full">
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="info">Informations</TabsTrigger>
-              <TabsTrigger value="reviews">Avis ({totalReviews})</TabsTrigger>
+              <TabsTrigger value="reviews">{reviewsError ? 'Avis' : `Avis (${totalReviews})`}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="info" className="space-y-6 mt-4">
@@ -314,7 +323,16 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
         </TabsContent>
 
         <TabsContent value="reviews" className="mt-4">
-          <ReviewsList reviews={reviews} />
+          {reviewsError ? (
+            <div className="text-center py-8 space-y-3">
+              <p className="text-muted-foreground">{reviewsError}</p>
+              <Button variant="outline" onClick={() => refetchReviews()}>
+                Réessayer
+              </Button>
+            </div>
+          ) : (
+            <ReviewsList reviews={reviews} />
+          )}
         </TabsContent>
       </Tabs>
     </CardContent>

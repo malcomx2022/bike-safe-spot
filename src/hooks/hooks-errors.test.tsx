@@ -1,0 +1,144 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { ApiError } from '@/lib/api';
+
+/**
+ * Chaque hook de données doit distinguer « rien à montrer » de « je n'ai pas pu
+ * savoir ». Les cas ci-dessous rendaient tous une absence de donnée qui se lisait
+ * comme une affirmation : aucune conciergerie, aucun avis, aucune place libre.
+ */
+
+const listConcierges = vi.fn();
+const listReviews = vi.fn();
+const reviewStats = vi.fn();
+const getAvailability = vi.fn();
+const availabilityStreamAllUrl = vi.fn(() => 'http://api.test/stream');
+const getCommissionSettings = vi.fn();
+const listCommissions = vi.fn();
+
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+  return {
+    ...actual,
+    api: {
+      listConcierges: (...a: unknown[]) => listConcierges(...a),
+      listReviews: (...a: unknown[]) => listReviews(...a),
+      reviewStats: (...a: unknown[]) => reviewStats(...a),
+      getAvailability: (...a: unknown[]) => getAvailability(...a),
+      availabilityStreamAllUrl: () => availabilityStreamAllUrl(),
+      getCommissionSettings: (...a: unknown[]) => getCommissionSettings(...a),
+      listCommissions: (...a: unknown[]) => listCommissions(...a),
+      commissionSettingsHistory: vi.fn().mockResolvedValue([]),
+    },
+  };
+});
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'u1', email: 'u@example.com', role: 'cyclist' }, loading: false }),
+}));
+
+import { useConcierges } from './useConcierges';
+import { useReviews } from './useReviews';
+import { useAvailabilities } from './useAvailabilities';
+import { useCommissions } from './useCommissions';
+
+class FakeEventSource {
+  addEventListener() {}
+  close() {}
+}
+
+const wrapper = ({ children }: { children: ReactNode }) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+};
+
+beforeEach(() => {
+  for (const fn of [listConcierges, listReviews, reviewStats, getAvailability, getCommissionSettings, listCommissions]) {
+    fn.mockReset();
+  }
+  listCommissions.mockResolvedValue([]);
+  vi.stubGlobal('EventSource', FakeEventSource);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('useConcierges', () => {
+  it('remonte l’échec au lieu de rendre une liste vide muette', async () => {
+    listConcierges.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    const { result } = renderHook(() => useConcierges(), { wrapper });
+
+    await waitFor(() => expect(result.current.error).toBe('Service indisponible'));
+    expect(result.current.concierges).toEqual([]);
+    expect(typeof result.current.refetch).toBe('function');
+  });
+
+  it('n’invente pas d’erreur quand tout va bien', async () => {
+    listConcierges.mockResolvedValue([{ id: 'c1', name: 'Abri' }]);
+    const { result } = renderHook(() => useConcierges(), { wrapper });
+
+    await waitFor(() => expect(result.current.concierges).toHaveLength(1));
+    expect(result.current.error).toBeNull();
+  });
+});
+
+describe('useReviews', () => {
+  it('remonte l’échec au lieu d’annoncer zéro avis', async () => {
+    // Une conciergerie notée 4,7/5 sur 3 avis s'affichait « Avis (0) ».
+    listReviews.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    reviewStats.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    const { result } = renderHook(() => useReviews('c1'));
+
+    await waitFor(() => expect(result.current.error).toBe('Service indisponible'));
+    expect(result.current.reviews).toEqual([]);
+    expect(result.current.totalReviews).toBe(0);
+  });
+
+  it('recharge les avis et la note ensemble', async () => {
+    listReviews.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    reviewStats.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    const { result } = renderHook(() => useReviews('c1'));
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+
+    listReviews.mockResolvedValue([{ id: 'rv1', rating: 5 }]);
+    reviewStats.mockResolvedValue({ average: 4.7, count: 3 });
+    await result.current.refetch();
+
+    await waitFor(() => expect(result.current.error).toBeNull());
+    expect(result.current.totalReviews).toBe(3);
+    expect(result.current.averageRating).toBeCloseTo(4.7, 2);
+  });
+});
+
+describe('useAvailabilities', () => {
+  const window = { start: '2030-09-01T08:00:00.000Z', end: '2030-09-01T18:00:00.000Z' };
+
+  it('marque un décompte inconnu, jamais zéro', async () => {
+    // `setCounts({ [id]: 0 })` sur erreur affichait « Complet sur ce créneau »
+    // pour une conciergerie dont toutes les places étaient libres.
+    getAvailability.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    const { result } = renderHook(() => useAvailabilities(['c1'], window));
+
+    await waitFor(() => expect(result.current.counts).not.toBeNull());
+    expect(result.current.counts!.c1).toBeNull();
+    expect(result.current.counts!.c1).not.toBe(0);
+  });
+
+  it('rapporte un vrai zéro comme zéro', async () => {
+    getAvailability.mockResolvedValue({ available: 0 });
+    const { result } = renderHook(() => useAvailabilities(['c1'], window));
+
+    await waitFor(() => expect(result.current.counts?.c1).toBe(0));
+  });
+});
+
+describe('useCommissions', () => {
+  it('distingue un taux illisible d’un taux absent', async () => {
+    getCommissionSettings.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    const { result } = renderHook(() => useCommissions('admin'));
+
+    await waitFor(() => expect(result.current.settingsError).toBe('Service indisponible'));
+    expect(result.current.settings).toBeNull();
+  });
+});
