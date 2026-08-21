@@ -30,6 +30,11 @@ export function useConcierges() {
     queryKey: ['concierges'],
     queryFn: async () => (await api.listConcierges()) as Concierge[],
     staleTime: 60_000,
+    // Deux tentatives au total. Le défaut de react-query en fait quatre avec un
+    // backoff exponentiel : l'erreur ne s'affichait qu'au bout d'une quinzaine
+    // de secondes de chargement muet. Une seconde tentative absorbe encore la
+    // coupure brève, sans faire attendre l'utilisateur devant un écran vide.
+    retry: 1,
   });
 
   return {

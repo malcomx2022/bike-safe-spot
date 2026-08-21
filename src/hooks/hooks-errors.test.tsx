@@ -69,9 +69,25 @@ describe('useConcierges', () => {
     listConcierges.mockRejectedValue(new ApiError(503, 'Service indisponible'));
     const { result } = renderHook(() => useConcierges(), { wrapper });
 
-    await waitFor(() => expect(result.current.error).toBe('Service indisponible'));
+    // Le `retry` déclaré sur la requête l'emporte sur le défaut du client :
+    // laisser à la seconde tentative le temps d'échouer à son tour.
+    await waitFor(() => expect(result.current.error).toBe('Service indisponible'), { timeout: 10_000 });
     expect(result.current.concierges).toEqual([]);
     expect(typeof result.current.refetch).toBe('function');
+  });
+
+  it('s’arrête après deux tentatives', async () => {
+    // Le défaut de react-query (4 tentatives, backoff exponentiel) laissait
+    // l'utilisateur devant un chargement muet pendant une quinzaine de secondes.
+    const client = new QueryClient();
+    const withDefaults = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    listConcierges.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    const { result } = renderHook(() => useConcierges(), { wrapper: withDefaults });
+
+    await waitFor(() => expect(result.current.error).toBe('Service indisponible'), { timeout: 10_000 });
+    expect(listConcierges).toHaveBeenCalledTimes(2);
   });
 
   it('n’invente pas d’erreur quand tout va bien', async () => {
