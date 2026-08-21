@@ -74,6 +74,12 @@ export interface ReservationDTO {
   updated_at: string;
   concierge_services?: ConciergeDTO;
   profiles?: ProfileDTO;
+  /**
+   * Un avis a-t-il déjà été déposé ? Joint aux réservations pour éviter un appel
+   * `/reviews/can-review` par ligne. Absent des réponses qui ne joignent pas la
+   * relation (annulation, paiement…).
+   */
+  has_review?: boolean;
   // Present on cancel responses.
   refund_amount?: number;
   cancellation_fee?: number;

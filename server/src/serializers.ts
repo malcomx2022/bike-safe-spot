@@ -81,6 +81,11 @@ export function serializeReservation(r: any): any {
   };
   if (r.concierge) out.concierge_services = serializeConcierge(r.concierge);
   if (r.cyclist?.profile) out.profiles = serializeProfile(r.cyclist.profile);
+  // Présence d'un avis, quand l'appelant a joint la relation. « Mes réservations »
+  // interrogeait /reviews/can-review une fois par réservation terminée — douze
+  // requêtes pour douze cartes, sans borne. L'information voyage désormais avec
+  // la réservation, comme `concierge_services`.
+  if (r.review !== undefined) out.has_review = r.review != null;
   return out;
 }
 

@@ -92,6 +92,9 @@ export function computeTotal(start: Date, end: Date, rates: Rates): number {
 const reservationInclude = {
   concierge: true,
   cyclist: { include: { profile: true } },
+  // `select: { id: true }` suffit : seule la présence compte, et la jointure
+  // évite un appel /reviews/can-review par réservation terminée côté client.
+  review: { select: { id: true } },
 } satisfies Prisma.ReservationInclude;
 
 /**
@@ -153,7 +156,9 @@ router.get(
       where,
       // Quand l'appelant impose déjà la conciergerie, il la connaît : la joindre
       // revenait à répéter le même objet de 26 champs sur chaque ligne.
-      include: conciergeId ? { cyclist: { include: { profile: true } } } : reservationInclude,
+      include: conciergeId
+        ? { cyclist: { include: { profile: true } }, review: { select: { id: true } } }
+        : reservationInclude,
       orderBy: { createdAt: 'desc' },
       take: limit,
     });

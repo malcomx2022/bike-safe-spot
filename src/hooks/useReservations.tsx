@@ -12,6 +12,9 @@ export type Reservation = ReservationDTO;
 export function useReservations() {
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [loading, setLoading] = useState(true);
+  // Le hook ne remontait que le toast : un échec de chargement s'affichait donc
+  // comme « vous n'avez pas encore de réservation », un compte vide.
+  const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -24,15 +27,14 @@ export function useReservations() {
 
   const fetchReservations = async () => {
     if (!user) return;
+    setLoading(true);
+    setError(null);
     try {
       const data = await api.listReservations({ scope: 'mine' });
       setReservations(data);
-    } catch (error) {
-      toast({
-        variant: 'destructive',
-        title: 'Erreur',
-        description: 'Impossible de charger vos réservations',
-      });
+    } catch (err) {
+      setReservations([]);
+      setError(err instanceof ApiError ? err.message : 'Impossible de charger vos réservations');
     } finally {
       setLoading(false);
     }
@@ -104,6 +106,7 @@ export function useReservations() {
   return {
     reservations,
     loading,
+    error,
     createReservation,
     cancelReservation,
     refetch: fetchReservations,

@@ -1,19 +1,28 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReservationDTO } from '@/lib/apiTypes';
 import Reservations from './Reservations';
 
 const authState = { user: { id: 'u1', email: 'c@example.com', role: 'cyclist' }, loading: false, userRole: 'cyclist', signOut: vi.fn() };
-const reservationsState: { reservations: ReservationDTO[]; loading: boolean; cancelReservation: ReturnType<typeof vi.fn> } = {
+const refetch = vi.fn();
+const reservationsState: {
+  reservations: ReservationDTO[];
+  loading: boolean;
+  error: string | null;
+  refetch: ReturnType<typeof vi.fn>;
+  cancelReservation: ReturnType<typeof vi.fn>;
+} = {
   reservations: [],
   loading: false,
+  error: null,
+  refetch,
   cancelReservation: vi.fn(),
 };
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => authState }));
 vi.mock('@/hooks/useReservations', () => ({ useReservations: () => reservationsState }));
-vi.mock('@/lib/api', () => ({ api: { canReview: vi.fn().mockResolvedValue({ canReview: true }) } }));
 
 const concierge = {
   id: 'c1',
@@ -53,6 +62,37 @@ const renderPage = () =>
 describe('Reservations', () => {
   beforeEach(() => {
     reservationsState.reservations = [];
+    reservationsState.error = null;
+    refetch.mockReset();
+  });
+
+  it('distingue une panne de chargement d’un compte sans réservation', async () => {
+    // Le hook ne remontait que le toast : un échec s'affichait « Vous n'avez pas
+    // encore de réservation », un compte vide.
+    reservationsState.error = 'Service indisponible';
+    renderPage();
+
+    expect(screen.getByText('Chargement impossible')).toBeInTheDocument();
+    expect(screen.getByText('Service indisponible')).toBeInTheDocument();
+    expect(screen.queryByText(/Vous n'avez pas encore de réservation/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('lit la présence d’un avis sur la réservation, sans requête par ligne', async () => {
+    // « Mes réservations » interrogeait /reviews/can-review une fois par
+    // réservation terminée : douze requêtes pour douze cartes.
+    reservationsState.reservations = [
+      reservation({ id: 'r1', status: 'completed', payment_status: 'paid', has_review: false }),
+      reservation({ id: 'r2', status: 'completed', payment_status: 'paid', has_review: true }),
+    ];
+    renderPage();
+    // Les réservations terminées vivent dans l'onglet « Terminées ».
+    await userEvent.click(screen.getByRole('tab', { name: /Terminées/ }));
+
+    expect(await screen.findByRole('button', { name: /Laisser un avis/ })).toBeInTheDocument();
+    expect(screen.getByText('Vous avez laissé un avis')).toBeInTheDocument();
   });
 
   it('names the concierge and shows the booked hours, not just the day', () => {
