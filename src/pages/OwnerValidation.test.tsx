@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReservationDTO } from '@/lib/apiTypes';
 import { ApiError } from '@/lib/api';
@@ -93,7 +93,17 @@ describe('OwnerValidation', () => {
     listReservations.mockImplementation(() => Promise.reject(new ApiError(500, 'Serveur indisponible')));
     renderPage();
 
-    expect(await screen.findByText('Serveur indisponible')).toBeInTheDocument();
+    // `waitFor` plutôt que `expect(await findByText(...)).toBeInTheDocument()` :
+    // la seconde forme capture le nœud une fois, puis assure sur cette référence.
+    // Le chargement fait deux mises à jour d'état à la suite (`setReservationsError`
+    // puis `setLoadingReservations`) ; quand le runner est chargé et que React ne les
+    // regroupe pas, le nœud trouvé peut être détaché par le rendu suivant avant que
+    // l'assertion ne s'exécute — d'où l'échec « element could not be found in the
+    // document » observé en CI, à 334 ms, très loin du délai d'attente. Ici la requête
+    // est rejouée à chaque tentative : un détachement transitoire se résout tout seul.
+    await waitFor(() => {
+      expect(screen.getByText('Serveur indisponible')).toBeInTheDocument();
+    });
     expect(screen.queryByText('Aucun vélo actuellement déposé')).not.toBeInTheDocument();
   });
 });
