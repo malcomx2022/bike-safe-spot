@@ -1,5 +1,16 @@
 import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/react';
 import { vi } from 'vitest';
+
+// `findBy*` et `waitFor` abandonnent au bout d'une seconde par défaut. C'est
+// tenable en local (suite complète en ~30 s) mais pas sur un runner GitHub
+// chargé, où le même job met ~50 s dont ~16 s rien qu'à monter l'environnement
+// jsdom : le rendu attendu arrive après le délai et le test échoue alors que le
+// code est bon (cf. PR #95, `OwnerValidation.test.tsx` « reports a load failure »).
+// Le délai ne joue que lorsque l'élément n'est pas encore là — `waitFor` sonde et
+// résout dès son apparition —, donc l'élargir ne ralentit aucun test qui passe ;
+// seuls les échecs réels mettent plus longtemps à se déclarer.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom doesn't implement matchMedia; provide a minimal stub for hooks that read it.
 if (!window.matchMedia) {
