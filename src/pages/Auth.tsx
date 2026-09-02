@@ -186,11 +186,11 @@ const Auth = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-bike-green via-background to-bike-blue flex items-center justify-center p-4">
+    <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <Card className="w-full max-w-md shadow-elevated">
         <CardHeader className="space-y-1">
           <div className="flex items-center justify-center mb-4">
-            <div className="w-12 h-12 bg-gradient-to-br from-bike-green to-bike-blue rounded-lg flex items-center justify-center">
+            <div className="w-12 h-12 bg-nuit-atelier rounded-lg flex items-center justify-center">
               <span className="text-white font-bold text-xl">BC</span>
             </div>
           </div>
@@ -387,7 +387,7 @@ const Auth = () => {
           <div className="mt-6 text-center">
             <Button
               variant="link"
-              className="text-xs text-muted-foreground hover:text-bike-orange"
+              className="text-xs text-muted-foreground hover:text-foreground"
               onClick={() => navigate('/auth/admin')}
             >
               Accès administrateur

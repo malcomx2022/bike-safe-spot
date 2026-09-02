@@ -2,116 +2,204 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Definition of the design system. All colors, gradients, fonts, etc should be defined here. 
-All colors MUST be HSL.
-*/
+/* Socle de thème — lot C1.
+   Toutes les couleurs sont en HSL sans fonction `hsl()`, pour que Tailwind puisse
+   composer une opacité : `hsl(var(--primary) / 0.1)`.
+
+   Deux niveaux, à ne pas mélanger :
+   1. La PALETTE de la direction artistique, nommée par son rôle métier. C'est la
+      seule source de couleur du produit — rien d'autre ne doit être écrit en dur.
+   2. Les TOKENS shadcn (--background, --primary, …), qui ne portent plus de valeur
+      propre : ils pointent sur la palette. Les 49 primitives de src/components/ui/
+      héritent ainsi du thème sans être réécrites. */
+
+/* ---------------------------------------------------------------------------
+   Polices auto-hébergées. La CSP de index.html fixe `font-src 'self' data:` :
+   un <link> vers Google Fonts serait bloqué au chargement. Les fichiers sont dans
+   public/fonts/ (sous-ensemble latin, licence SIL OFL 1.1 — voir LICENSE.txt).
+   `swap` : le texte s'affiche immédiatement dans la police de repli et bascule
+   dès que la police est là, plutôt que de rester invisible.
+   --------------------------------------------------------------------------- */
+
+@font-face {
+  font-family: 'Archivo Expanded';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/archivo-expanded-700-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Archivo Expanded';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('/fonts/archivo-expanded-800-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/instrument-sans-400-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/instrument-sans-500-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/instrument-sans-600-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-500-latin.woff2') format('woff2');
+}
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    /* --- 1. Palette de la direction artistique -------------------------------
+       Les rôles sont fixés par le Socle DA (docs/REDESIGN_PACK.md §1) et ne sont
+       jamais décoratifs. Le jaune haute-visibilité en particulier n'apparaît que
+       sur ce qui engage la sécurité ou l'argent : code QR/PIN, check-in validé,
+       bordereau de reversement, bandeau de zone admin. */
+    --nuit-atelier: 166 37% 14%; /* surfaces sombres : header, héro, zones sécurisées */
+    --vert-conciergerie: 157 77% 24%; /* action principale, confiance, « place libre » */
+    --ocre-facade: 38 75% 56%; /* accent secondaire, graphes, badges de capacité */
+    --brique-velo: 9 61% 45%; /* alerte, litige, rejet, retard, dépassement */
+    --haute-visibilite: 69 87% 62%; /* SIGNAL DE SÉCURITÉ UNIQUEMENT */
+    --bitume: 200 13% 9%; /* texte principal */
+    --trottoir: 47 27% 94%; /* fond d'application */
+    --craie: 0 0% 100%; /* cartes */
+    --filet: 45 22% 86%; /* séparateurs 1px */
 
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    /* Variante sombre de l'ocre, réservée au TEXTE et aux icônes. L'ocre de façade
+       est une couleur d'aplat : sur fond blanc il plafonne à 2,2:1, très en dessous
+       du 4,5:1 exigé pour du texte. Cette variante monte à 4,9:1 en gardant la même
+       teinte. Ne l'utilise pas comme fond. */
+    --ocre-facade-encre: 38 75% 34%;
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
+    /* --- 2. Tokens shadcn, branchés sur la palette --------------------------- */
+    --background: var(--trottoir);
+    --foreground: var(--bitume);
 
-    --primary: 142 76% 36%;
-    --primary-foreground: 355 100% 97%;
+    --card: var(--craie);
+    --card-foreground: var(--bitume);
 
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
+    --popover: var(--craie);
+    --popover-foreground: var(--bitume);
 
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --primary: var(--vert-conciergerie);
+    --primary-foreground: var(--craie);
 
-    --accent: 217 91% 60%;
-    --accent-foreground: 0 0% 100%;
+    --secondary: 45 22% 92%;
+    --secondary-foreground: var(--nuit-atelier);
 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --muted: 45 22% 92%;
+    --muted-foreground: 165 10% 34%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 142 76% 36%;
+    --accent: var(--ocre-facade);
+    --accent-foreground: var(--bitume);
 
-    /* Custom bike concierge colors */
-    --bike-green: 142 76% 36%;
-    --bike-green-light: 142 69% 58%;
-    --bike-blue: 217 91% 60%;
-    --bike-blue-dark: 217 91% 45%;
-    --security-orange: 25 95% 53%;
-    
-    /* Gradients */
-    --gradient-primary: linear-gradient(135deg, hsl(var(--bike-green)), hsl(var(--bike-blue)));
-    --gradient-hero: linear-gradient(135deg, hsl(var(--bike-green)) 0%, hsl(var(--bike-blue)) 100%);
-    --gradient-card: linear-gradient(145deg, hsl(0 0% 100% / 0.8), hsl(0 0% 100% / 0.4));
-    
-    /* Shadows */
-    --shadow-primary: 0 10px 30px -10px hsl(var(--bike-green) / 0.3);
-    --shadow-card: 0 4px 20px hsl(0 0% 0% / 0.1);
-    --shadow-elevated: 0 20px 40px hsl(0 0% 0% / 0.15);
-    
-    /* Animations */
-    --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    --transition-bounce: all 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+    --destructive: var(--brique-velo);
+    --destructive-foreground: var(--craie);
 
-    --radius: 0.5rem;
+    /* `--border` est le filet décoratif de la DA : volontairement discret.
+       `--input` borde des champs de saisie, qui sont des composants d'interface :
+       WCAG 1.4.11 leur impose 3:1 contre le fond, d'où une valeur plus soutenue. */
+    --border: var(--filet);
+    --input: 45 14% 50%;
+    --ring: var(--vert-conciergerie);
 
-    --sidebar-background: 0 0% 98%;
+    /* --- 3. Ancienne charte, repointée sur la nouvelle palette ----------------
+       Ces noms survivent parce que 164 occurrences de `bike-green` / `bike-blue` /
+       `bike-orange` sont réparties dans 36 fichiers que les lots C3→C8 migreront
+       écran par écran. Les renommer ici casserait silencieusement des écrans hors
+       lot ; on remplace donc la valeur, pas le nom, et l'application adopte la
+       nouvelle DA d'un coup. Ces variables disparaîtront avec la dernière
+       occurrence.
+         bike-green  → vert-conciergerie   (action, confiance)
+         bike-blue   → nuit-atelier        (information : prix, dates, lieux)
+         bike-orange → ocre encre          (attention, capacité partielle, en attente) */
+    --bike-green: var(--vert-conciergerie);
+    --bike-green-light: 157 60% 45%;
+    --bike-blue: var(--nuit-atelier);
+    --bike-blue-dark: 166 37% 9%;
+    --security-orange: var(--ocre-facade-encre);
 
-    --sidebar-foreground: 240 5.3% 26.1%;
+    --radius: 0.625rem;
 
-    --sidebar-primary: 240 5.9% 10%;
-
-    --sidebar-primary-foreground: 0 0% 98%;
-
-    --sidebar-accent: 240 4.8% 95.9%;
-
-    --sidebar-accent-foreground: 240 5.9% 10%;
-
-    --sidebar-border: 220 13% 91%;
-
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-background: var(--trottoir);
+    --sidebar-foreground: var(--bitume);
+    --sidebar-primary: var(--vert-conciergerie);
+    --sidebar-primary-foreground: var(--craie);
+    --sidebar-accent: 45 22% 92%;
+    --sidebar-accent-foreground: var(--nuit-atelier);
+    --sidebar-border: var(--filet);
+    --sidebar-ring: var(--vert-conciergerie);
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
+    /* Le sombre inverse les surfaces sans changer les rôles : le fond descend au
+       bitume, les cartes remontent au nuit-atelier. Vert et brique sont éclaircis,
+       sans quoi ils ne passeraient pas le contraste sur fond sombre. */
+    --background: var(--bitume);
+    --foreground: var(--trottoir);
 
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
+    --card: var(--nuit-atelier);
+    --card-foreground: var(--trottoir);
 
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
+    --popover: var(--nuit-atelier);
+    --popover-foreground: var(--trottoir);
 
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
+    --primary: 157 60% 45%;
+    --primary-foreground: var(--bitume);
 
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 166 25% 20%;
+    --secondary-foreground: var(--trottoir);
 
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --muted: 166 25% 20%;
+    --muted-foreground: 160 12% 70%;
 
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
+    --accent: 38 75% 60%;
+    --accent-foreground: var(--bitume);
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 9 62% 58%;
+    --destructive-foreground: var(--bitume);
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 224.3 76.3% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --border: 166 22% 24%;
+    --input: 166 18% 45%;
+    --ring: 157 60% 45%;
+
+    /* L'ocre de façade est déjà assez clair pour du texte sur fond sombre : la
+       variante encre du mode clair y serait au contraire illisible. */
+    --bike-green: 157 60% 45%;
+    --bike-green-light: 157 55% 60%;
+    --bike-blue: 160 25% 72%;
+    --bike-blue-dark: 160 20% 58%;
+    --security-orange: 38 75% 60%;
+
+    --sidebar-background: var(--nuit-atelier);
+    --sidebar-foreground: var(--trottoir);
+    --sidebar-primary: 157 60% 45%;
+    --sidebar-primary-foreground: var(--bitume);
+    --sidebar-accent: 166 25% 20%;
+    --sidebar-accent-foreground: var(--trottoir);
+    --sidebar-border: 166 22% 24%;
+    --sidebar-ring: 157 60% 45%;
   }
 }
 
@@ -121,6 +209,61 @@ All colors MUST be HSL.
   }
 
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Les titres passent en Archivo Expanded ici, et pas écran par écran : c'est la
+     seule façon que le rôle « display » de la DA s'applique aux 33 écrans d'un coup,
+     y compris aux titres rendus par les primitives shadcn (CardTitle, DialogTitle…).
+     Un écran qui veut autre chose surcharge avec `font-sans`. */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply font-display;
+  }
+
+  /* Les chiffres se comparent en colonne (montants d'un relevé, capacités d'une
+     liste) : sans chasse fixe, ils dansent d'une ligne à l'autre. */
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* Signature de la DA — « la bande réfléchissante ». Hachures à 45°, pas de 6px,
+     haute-visibilité sur nuit-atelier. Elle n'est jamais décorative : elle marque
+     les moments de sécurité (carte QR/PIN, confirmation de check-in, en-tête des
+     écrans admin, bordereau). Un seul par écran, jamais deux.
+     Une seule classe, volontairement : pas de variantes de taille ou de couleur. */
+  .bande-reflechissante {
+    height: 6px;
+    background-image: repeating-linear-gradient(
+      45deg,
+      hsl(var(--haute-visibilite)) 0,
+      hsl(var(--haute-visibilite)) 3px,
+      hsl(var(--nuit-atelier)) 3px,
+      hsl(var(--nuit-atelier)) 6px
+    );
+  }
+}
+
+@layer base {
+  /* Le mouvement est un choix de mise en scène, pas une obligation faite au
+     lecteur. Sur `prefers-reduced-motion`, tout est neutralisé d'un coup —
+     y compris les animations des primitives shadcn et de tailwindcss-animate,
+     qu'on ne peut pas désactiver une par une. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

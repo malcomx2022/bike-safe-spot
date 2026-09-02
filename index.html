@@ -17,8 +17,22 @@
       content="default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' http://localhost:4000 https://*.mapbox.com https://api.stripe.com %VITE_API_URL%; worker-src 'self' blob:; frame-src https://js.stripe.com https://hooks.stripe.com; object-src 'none'; base-uri 'self'; form-action 'self'"
     />
 
-    <!-- PWA: installable app on mobile and desktop -->
-    <meta name="theme-color" content="#16a34a" />
+    <!-- Polices auto-hébergées (public/fonts/, CSP `font-src 'self'`). On ne précharge
+         que les trois graisses présentes au premier rendu — corps et interface en
+         Instrument Sans 400/500, titres en Archivo Expanded 700. Les autres (600, 800,
+         JetBrains Mono) sont chargées à la demande : les précharger retarderait le
+         premier rendu pour des glyphes que la plupart des écrans n'affichent pas.
+         `crossorigin` est obligatoire même en même origine — les polices sont toujours
+         récupérées en mode CORS, et sans lui le fichier serait téléchargé deux fois. -->
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/instrument-sans-400-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/instrument-sans-500-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/archivo-expanded-700-latin.woff2" crossorigin />
+
+    <!-- PWA: installable app on mobile and desktop.
+         `theme-color` colore la barre du navigateur : c'est le nuit-atelier de la DA,
+         la même valeur que le `theme_color` du manifeste dans vite.config.ts. Les deux
+         doivent rester d'accord, sinon l'onglet et l'application installée divergent. -->
+    <meta name="theme-color" content="#16302A" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
