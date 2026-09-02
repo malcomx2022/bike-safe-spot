@@ -11,17 +11,27 @@ Source de vérité fonctionnelle : `DOCUMENTATION_FONCTIONNELLE.md` v1.0. Aucun 
 > routes React Router telles que déclarées dans `src/App.tsx` (le §7 de la doc en omet une).
 
 > **Copie de travail versionnée.** Ce fichier est la copie du pack de prompts
-> importée dans le dépôt le 21/08/2026, avec les prompts **C0** et **C1**
-> corrigés contre le code réel. Corrections apportées : l'hypothèse de stack
-> ci-dessus (Supabase n'existe plus), C0 (qui redemandait un `REDESIGN_MAP.md`
-> déjà écrit, et s'appuyait sur deux sections périmées de la documentation
-> fonctionnelle) et C1 (qui ne voyait le dégradé et l'orange admin que comme des
-> variables CSS, alors qu'ils sont écrits en dur dans le JSX).
+> importée dans le dépôt le 21/08/2026, corrigée contre le code réel. Corrections
+> apportées :
 >
-> **Restent à corriger** si le pack sert au-delà de C0–C1 : le garde-fou §4.3,
-> qui reprend le §8 périmé de la documentation et ferait implémenter en « état
-> dégradé assumé » six parcours qui sont complets ; et le lot **P5**, auquel
-> manque l'écran `/owner/stats`. Détail et preuves au §1 de `REDESIGN_MAP.md`.
+> - **21/08** — l'hypothèse de stack ci-dessus (Supabase n'existe plus) ; **C0**,
+>   qui redemandait un `REDESIGN_MAP.md` déjà écrit et s'appuyait sur deux
+>   sections périmées de la documentation fonctionnelle ; **C1**, qui ne voyait le
+>   dégradé et l'orange admin que comme des variables CSS alors qu'ils sont
+>   écrits en dur dans le JSX.
+> - **25/08** — le **garde-fou §4.3**, qui reprenait le §8 périmé de la
+>   documentation et faisait implémenter en « état dégradé assumé » six parcours
+>   qui sont complets (Stripe, uploads, PDF, emails, tri par distance, litiges) ;
+>   le prompt de paiement **P3B**, qui décrivait le paiement comme « simulé » pour
+>   la même raison ; et le lot **P5**, auquel manquait l'écran `/owner/stats`.
+> - **02/09** — les deux derniers sujets absents du pack : la **PWA installable**
+>   (jeu d'icônes et couleurs du manifeste en **P0.6**, invite d'installation en
+>   **P7E**, `theme_color` de `vite.config.ts` ajouté aux endroits où vit
+>   l'ancienne charte en **C1.4**) et les **notifications push Web Push**
+>   (**P4D**, la carte du profil avec ses deux niveaux et ses six états).
+>
+> Les trois écarts relevés au §1 de `REDESIGN_MAP.md` sont désormais tous
+> reportés. Le pack reste à relire contre le code si celui-ci évolue.
 
 
 ---
@@ -140,6 +150,17 @@ maquette scrollable, prête à servir de référence à tous les écrans suivant
    - états vide / chargement / erreur, en version publique et version outil
 5. Pictogrammes d'équipements dessinés dans la même famille : couvert, vidéo-
    surveillance, gardien, borne de recharge VAE, accès 24/7, atelier, casiers.
+6. Identité de l'application installée (PWA). Le produit est installable :
+   `vite.config.ts` déclare un manifeste et un service worker Workbox. Il faut
+   donc redessiner **le jeu d'icônes complet**, présent dans `public/` :
+   `pwa-192x192.png`, `pwa-512x512.png`, `maskable-icon-512x512.png` (zone de
+   sécurité de la découpe circulaire respectée), `apple-touch-icon-180x180.png`,
+   `favicon.svg` + `favicon.ico`, et les deux icônes de raccourci du manifeste
+   `shortcut-reservations-96.png` et `shortcut-search-96.png`. Ajoute l'écran de
+   démarrage : le manifeste porte `theme_color` et `background_color`, aujourd'hui
+   `#16a34a` (le vert de l'ancienne charte) et `#ffffff` — ils devront suivre la
+   nouvelle DA, sinon l'application installée gardera l'ancienne marque dans la
+   barre système et au lancement.
 
 Contrainte : chaque décision doit être justifiable par le sujet. Si un élément
 pourrait apparaître tel quel dans n'importe quel SaaS, redessine-le.
@@ -235,9 +256,10 @@ A. TUNNEL DE RÉSERVATION — dates début/fin, récapitulatif de prix calculé 
    rappel de la politique d'annulation, blocage propre si toutes les places
    ouvertes sont prises sur le créneau (message qui propose un créneau voisin ou
    une conciergerie proche, jamais une erreur nue).
-B. PAIEMENT — écran de paiement (aujourd'hui simulé, à concevoir pour accueillir
-   Stripe sans redesign), puis confirmation qui enchaîne directement sur le code
-   de dépôt.
+B. PAIEMENT — écran de paiement Stripe (le SDK est réellement branché, cf.
+   `StripePaymentDialog` ; le mode simulé n'est qu'un repli de développement sans
+   clé — ne maquette pas un écran « paiement fictif »), puis confirmation qui
+   enchaîne directement sur le code de dépôt.
 C. « /reservation/:id/qr » — l'écran signature du produit. Carte de code plein
    écran sur mobile : QR grand, PIN en mono espacé chiffre par chiffre, bande
    réfléchissante, nom et adresse de la conciergerie, créneau, bouton d'itinéraire,
@@ -270,12 +292,27 @@ B. « /receipt/:id » — reçu lisible et imprimable : émetteur, cycliste, sé
 C. « /profile » — colonne de navigation interne et sections :
    identité ; statut de confirmation d'email avec renvoi ; changement de mot de
    passe (avertit que les autres appareils seront déconnectés) ; 2FA ; sessions ;
-   préférences de notification (reçu de paiement, rappel de réservation — les
-   emails de sécurité restent envoyés et le dire) ; zone RGPD : export des
+   préférences de notification, **email et push séparément** (voir plus bas) ;
+   zone RGPD : export des
    données en JSON, puis suppression du compte en dialogue à friction assumée
    (mot de passe requis, refus explicite tant qu'une réservation est en cours,
    explication de ce qui est effacé et de ce qui est conservé anonymisé).
-D. LITIGES côté cycliste — ouverture d'un litige sur une réservation payée
+D. NOTIFICATIONS — carte dédiée dans « /profile »
+   (`PushNotificationsCard.tsx`), à maquetter, pas à inventer. Deux niveaux
+   imbriqués :
+   1. un interrupteur « Notifications sur cet appareil », qui active le Web Push
+      **pour ce navigateur-là** — le dire, c'est la source de confusion
+      principale : désactiver ici ne désabonne pas les autres appareils ;
+   2. une fois activé seulement, les bascules par type : rappels de réservation,
+      confirmations de paiement, et — pour les propriétaires uniquement —
+      nouvelles réservations. Elles sont indépendantes des préférences d'email.
+   Le hook expose six états qui doivent chacun avoir leur formulation, sans
+   jamais laisser un interrupteur mort sans explication : `loading`,
+   `unsupported` (navigateur sans Web Push), `unavailable` (push non configuré
+   côté serveur), `blocked` (permission refusée dans le navigateur — l'action
+   n'est plus dans l'application, dire où la rétablir), `off`, `on`.
+   Rappel à faire figurer : les emails de sécurité partent quoi qu'il arrive.
+E. LITIGES côté cycliste — ouverture d'un litige sur une réservation payée
    (motif + description, un seul litige ouvert par réservation), puis fil de
    suivi horodaté avec l'issue : Résolu (montant remboursé) ou Rejeté (décision).
 ```
@@ -317,7 +354,18 @@ F. « /owner/commissions » — revenus : montant brut, commission plateforme, n
    statut et bordereau PDF téléchargeable, et configuration du compte de
    versement Stripe Connect avec état de préparation (le versement échoue tant
    que le compte n'est pas prêt — le message doit le dire avant, pas après).
-G. Gestion de la capacité disponible, avec journal des modifications.
+G. « /owner/stats » — statistiques. Écran existant (`src/pages/OwnerStats.tsx`),
+   à maquetter, pas à inventer. Sélecteur de période en tête (3, 6 ou 12 derniers
+   mois) qui recalcule tout l'écran, puis six indicateurs — revenu net, volume
+   (GMV), versé, reste à verser, nombre de conciergeries, réservations à venir —,
+   une courbe de revenu net par mois (commission déduite), une courbe de
+   réservations par mois, une répartition des réservations par statut, la liste
+   des cinq prochaines arrivées, et le revenu par conciergerie sur la période.
+   Contrainte de lecture : le revenu affiché est le **net propriétaire**, jamais
+   le brut — la commission plateforme est déjà déduite et l'écran doit le dire,
+   sans quoi le chiffre sera lu de travers. Les séries viennent du serveur : ne
+   recalcule rien côté client.
+H. Gestion de la capacité disponible, avec journal des modifications.
 ```
 
 ### P6 — Back-office admin
@@ -377,7 +425,22 @@ D. Emails transactionnels maquettés dans la même DA (largeur 600px, images
    dégradables) : confirmation d'inscription, réinitialisation de mot de passe,
    reçu de paiement, rappel avant début de réservation, alerte nouvelle
    réservation pour le propriétaire, décision de litige.
-E. Vérification finale d'accessibilité : contraste AA sur tous les couples de
+E. INSTALLATION DE L'APPLICATION (PWA) — l'invite existe
+   (`InstallAppPrompt.tsx`), à maquetter. Bandeau discret ancré en bas d'écran,
+   au-dessus du contenu, avec l'icône, le nom, une phrase de bénéfice, un bouton
+   « Installer l'app » et une croix de rejet. Deux chemins, parce que le
+   navigateur ne laisse pas le choix :
+   - Chromium (Android, bureau) : le bouton déclenche l'invite native du système
+     — ne maquette pas de fausse boîte de dialogue d'installation ;
+   - iOS Safari, qui n'a pas cette invite : le bouton ouvre une boîte
+     d'instructions manuelles « Partager → Sur l'écran d'accueil », à illustrer
+     avec les vraies icônes de la barre Safari.
+   Le bandeau ne s'affiche jamais si l'application est déjà installée (mode
+   standalone), s'il n'existe aucun chemin d'installation, ou si l'utilisateur
+   l'a rejeté une fois — le rejet est mémorisé. Prévoir aussi l'application en
+   mode standalone : plus de barre d'adresse, donc la navigation de retour doit
+   exister dans l'interface elle-même.
+F. Vérification finale d'accessibilité : contraste AA sur tous les couples de
    couleurs utilisés, focus clavier visible partout, cibles tactiles ≥ 44px,
    information jamais portée par la seule couleur (les statuts portent aussi un
    libellé).
@@ -489,7 +552,7 @@ Objectif : installer les fondations visuelles sans changer un seul comportement.
 3. Échelle typographique, rayons, épaisseur des filets et échelle d'espacement
    dans `tailwind.config.ts`.
 
-4. Élimination de l'ancienne charte. Elle vit à trois endroits, et ne traiter
+4. Élimination de l'ancienne charte. Elle vit à quatre endroits, et ne traiter
    que le premier laisserait l'application inchangée à l'écran :
    - Variables : `--bike-green`, `--bike-green-light`, `--bike-blue`,
      `--bike-blue-dark` dans `src/index.css`, et les tokens `bike.*` de
@@ -507,6 +570,13 @@ Objectif : installer les fondations visuelles sans changer un seul comportement.
      `src/pages/AuthAdmin.tsx` (dont `from-bike-orange to-destructive` sur le
      logo). Il doit disparaître entièrement de cet écran, remplacé par
      nuit-atelier + bande réfléchissante.
+   - Le **manifeste PWA**, que l'on oublie parce qu'il n'est pas dans le CSS :
+     `vite.config.ts` fixe `theme_color: "#16a34a"` — le vert de l'ancienne
+     charte — et `background_color: "#ffffff"`. Ils colorent la barre système et
+     l'écran de lancement de l'application installée. Mets-les à la nouvelle DA
+     dans le même lot que les tokens, sinon le thème sera juste dans l'onglet et
+     faux sur l'écran d'accueil. C'est le seul fichier de configuration que ce
+     lot a le droit de toucher, et uniquement pour ces deux valeurs.
    Remplacer un token par un autre suffit tant que le nom de classe reste
    valide : ne renomme pas `bike-green` en cours de route sans reprendre les 146
    occurrences, sous peine de casser silencieusement des écrans hors lot.
@@ -616,7 +686,25 @@ classés par gravité. Ne corrige rien sans validation.
 
 1. **Le rendu change, la logique ne change pas.** Prix, commission, annulation, surcoût, capacité : calculés côté serveur, jamais reproduits côté client pour « faire joli ».
 2. **Un lot par session**, avec `npm run build` en fin de lot.
-3. **Aucune fonctionnalité inventée.** Le §8 de la documentation liste ce qui n'existe pas encore (Stripe réel, uploads photo, reçus PDF, emails, tri par distance, litiges non finalisés) : ces écrans se maquettent, mais s'implémentent en état dégradé assumé.
+3. **Aucune fonctionnalité inventée** — mais ne dégrade pas ce qui existe. Ne te
+   sers pas du §8 « Périmètre & limites » de la documentation fonctionnelle pour
+   décider de ce qui est implémenté : il est périmé sur six points, et les six
+   parcours qu'il annonce « à venir » sont complets dans le code (corrigé le
+   25/08/2026 — preuves fichier par fichier au §1.2 de `REDESIGN_MAP.md`) :
+
+   | Le §8 annonce | Réalité |
+   |---|---|
+   | Paiement simulé | Stripe réel (`server/src/stripe.ts`, `src/components/StripePaymentDialog.tsx`) ; le mode simulé n'est que le repli quand aucune clé n'est configurée |
+   | Recherche géographique à implémenter | Faite (`useGeocode`, `src/lib/geo.ts`, tri `distance` dans `src/lib/discovery.ts`) |
+   | Uploads de photos à venir | Faits (`server/src/routes/uploads.ts` + `storage.ts`, driver local ou S3/MinIO) |
+   | Reçus PDF à venir | Faits (`server/src/pdf.ts` : reçu de paiement **et** bordereau de reversement) |
+   | Emails à venir | Faits (`server/src/email.ts`, plus rappels de réservation et notifications Web Push) |
+   | Litiges non finalisés | Cycle complet (`server/src/routes/disputes.ts` : ouverture, liste, détail, arbitrage avec remboursement total ou partiel) |
+
+   Ces six écrans se maquettent et s'implémentent **en parcours complets**, pas en
+   état dégradé. La règle qui subsiste est l'autre moitié du garde-fou : si une
+   maquette réclame une donnée ou une action qui n'existe vraiment pas côté code,
+   ne l'invente pas — signale-le et rends l'état dégradé (voir C3 §3).
 4. **Une seule source de vérité par concept** : un fichier de statuts, un fichier de tokens, un composant de code mono.
 5. **Le jaune haute-visibilité reste rare.** S'il apparaît sur plus d'un élément par écran, il ne signale plus rien.
 
@@ -631,4 +719,8 @@ classés par gravité. Ne corrige rien sans validation.
 - [ ] La case de consentement CGU n'est jamais pré-cochée
 - [ ] Verrouillage, suspension et email non confirmé ont chacun leur écran
 - [ ] Le check-in est utilisable d'une main sur mobile
+- [ ] Les icônes PWA sont redessinées et `theme_color` suit la nouvelle DA
+- [ ] L'invite d'installation a ses deux chemins (natif Chromium, manuel iOS)
+- [ ] La carte de notifications distingue l'appareil et les types, et couvre ses
+      six états (dont navigateur non compatible et permission refusée)
 - [ ] Contraste AA et focus clavier visible sur tous les écrans
