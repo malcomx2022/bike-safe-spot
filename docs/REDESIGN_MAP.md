@@ -38,9 +38,10 @@ Supabase, sans quoi la migration cherchera des appels qui n'existent pas.
 C'est fait : `docs/REDESIGN_PACK.md` est la copie versionnée du pack, avec C0 et
 C1 corrigés contre le code. La correction §1.2 y est reportée depuis le 25/08
 (garde-fou §4.3 réécrit avec le tableau de preuves, et prompt de paiement P3B
-qui ne dit plus « simulé »), ainsi que le `/owner/stats` du §1.3 (nouvel écran G
-du lot P5). **Restent à reporter** : les deux autres sujets du §1.3, PWA
-installable et notifications push.
+qui ne dit plus « simulé »), et les trois sujets du §1.3 depuis le 02/09 :
+`/owner/stats` en écran G du lot P5, la PWA en P0.6 / P7E / C1.4, les
+notifications push en P4D. **Les trois écarts sont soldés** ; ce §1 reste
+l'historique de ce qui a été corrigé et pourquoi.
 
 ### 1.2 Le §8 « Périmètre & limites » est périmé sur six points
 
@@ -67,8 +68,8 @@ complets à maquetter comme tels.
 | Absent du pack | Où c'est dans le code |
 |---|---|
 | **`/owner/stats`** — statistiques propriétaire | `src/pages/OwnerStats.tsx` : courbes revenu net et réservations par mois, répartition par statut, revenu par conciergerie, six indicateurs. Le lot P5 ne listait que sept écrans propriétaire ; ajouté en écran G le 25/08 |
-| **PWA installable** | `hooks/usePwaInstall.tsx` + `components/InstallAppPrompt.tsx` : invite d'installation (prompt natif Chromium, instructions iOS), montée dans `App.tsx` |
-| **Notifications push Web Push** | `hooks/usePushNotifications.tsx` + `components/PushNotificationsCard.tsx` (section Profil), service worker `public/push-listener.js`. Le pack ne parle que des préférences d'email (P4C) |
+| **PWA installable** | `hooks/usePwaInstall.tsx` + `components/InstallAppPrompt.tsx` : invite d'installation (prompt natif Chromium, instructions iOS), montée dans `App.tsx`. Le manifeste de `vite.config.ts` porte aussi `theme_color: "#16a34a"` — l'ancien vert — et six fichiers d'icônes dans `public/`. Reporté le 02/09 en P0.6, P7E et C1.4 |
+| **Notifications push Web Push** | `hooks/usePushNotifications.tsx` + `components/PushNotificationsCard.tsx` (section Profil), service worker `public/push-listener.js`. Le pack ne parlait que des préférences d'email ; reporté le 02/09 en P4D |
 
 ---
 

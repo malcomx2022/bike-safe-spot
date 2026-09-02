@@ -24,13 +24,14 @@ Source de vérité fonctionnelle : `DOCUMENTATION_FONCTIONNELLE.md` v1.0. Aucun 
 >   qui sont complets (Stripe, uploads, PDF, emails, tri par distance, litiges) ;
 >   le prompt de paiement **P3B**, qui décrivait le paiement comme « simulé » pour
 >   la même raison ; et le lot **P5**, auquel manquait l'écran `/owner/stats`.
+> - **02/09** — les deux derniers sujets absents du pack : la **PWA installable**
+>   (jeu d'icônes et couleurs du manifeste en **P0.6**, invite d'installation en
+>   **P7E**, `theme_color` de `vite.config.ts` ajouté aux endroits où vit
+>   l'ancienne charte en **C1.4**) et les **notifications push Web Push**
+>   (**P4D**, la carte du profil avec ses deux niveaux et ses six états).
 >
-> **Reste à reporter** si le pack sert au-delà de ces lots : les deux autres
-> sujets du §1.3 de `REDESIGN_MAP.md` absents du pack — la **PWA installable**
-> (`usePwaInstall` + `InstallAppPrompt`) et les **notifications push Web Push**
-> (`usePushNotifications` + `PushNotificationsCard`, section Profil), dont le
-> pack ne connaît que les préférences d'email en P4C. Détail et preuves au §1 de
-> `REDESIGN_MAP.md`.
+> Les trois écarts relevés au §1 de `REDESIGN_MAP.md` sont désormais tous
+> reportés. Le pack reste à relire contre le code si celui-ci évolue.
 
 
 ---
@@ -149,6 +150,17 @@ maquette scrollable, prête à servir de référence à tous les écrans suivant
    - états vide / chargement / erreur, en version publique et version outil
 5. Pictogrammes d'équipements dessinés dans la même famille : couvert, vidéo-
    surveillance, gardien, borne de recharge VAE, accès 24/7, atelier, casiers.
+6. Identité de l'application installée (PWA). Le produit est installable :
+   `vite.config.ts` déclare un manifeste et un service worker Workbox. Il faut
+   donc redessiner **le jeu d'icônes complet**, présent dans `public/` :
+   `pwa-192x192.png`, `pwa-512x512.png`, `maskable-icon-512x512.png` (zone de
+   sécurité de la découpe circulaire respectée), `apple-touch-icon-180x180.png`,
+   `favicon.svg` + `favicon.ico`, et les deux icônes de raccourci du manifeste
+   `shortcut-reservations-96.png` et `shortcut-search-96.png`. Ajoute l'écran de
+   démarrage : le manifeste porte `theme_color` et `background_color`, aujourd'hui
+   `#16a34a` (le vert de l'ancienne charte) et `#ffffff` — ils devront suivre la
+   nouvelle DA, sinon l'application installée gardera l'ancienne marque dans la
+   barre système et au lancement.
 
 Contrainte : chaque décision doit être justifiable par le sujet. Si un élément
 pourrait apparaître tel quel dans n'importe quel SaaS, redessine-le.
@@ -280,12 +292,27 @@ B. « /receipt/:id » — reçu lisible et imprimable : émetteur, cycliste, sé
 C. « /profile » — colonne de navigation interne et sections :
    identité ; statut de confirmation d'email avec renvoi ; changement de mot de
    passe (avertit que les autres appareils seront déconnectés) ; 2FA ; sessions ;
-   préférences de notification (reçu de paiement, rappel de réservation — les
-   emails de sécurité restent envoyés et le dire) ; zone RGPD : export des
+   préférences de notification, **email et push séparément** (voir plus bas) ;
+   zone RGPD : export des
    données en JSON, puis suppression du compte en dialogue à friction assumée
    (mot de passe requis, refus explicite tant qu'une réservation est en cours,
    explication de ce qui est effacé et de ce qui est conservé anonymisé).
-D. LITIGES côté cycliste — ouverture d'un litige sur une réservation payée
+D. NOTIFICATIONS — carte dédiée dans « /profile »
+   (`PushNotificationsCard.tsx`), à maquetter, pas à inventer. Deux niveaux
+   imbriqués :
+   1. un interrupteur « Notifications sur cet appareil », qui active le Web Push
+      **pour ce navigateur-là** — le dire, c'est la source de confusion
+      principale : désactiver ici ne désabonne pas les autres appareils ;
+   2. une fois activé seulement, les bascules par type : rappels de réservation,
+      confirmations de paiement, et — pour les propriétaires uniquement —
+      nouvelles réservations. Elles sont indépendantes des préférences d'email.
+   Le hook expose six états qui doivent chacun avoir leur formulation, sans
+   jamais laisser un interrupteur mort sans explication : `loading`,
+   `unsupported` (navigateur sans Web Push), `unavailable` (push non configuré
+   côté serveur), `blocked` (permission refusée dans le navigateur — l'action
+   n'est plus dans l'application, dire où la rétablir), `off`, `on`.
+   Rappel à faire figurer : les emails de sécurité partent quoi qu'il arrive.
+E. LITIGES côté cycliste — ouverture d'un litige sur une réservation payée
    (motif + description, un seul litige ouvert par réservation), puis fil de
    suivi horodaté avec l'issue : Résolu (montant remboursé) ou Rejeté (décision).
 ```
@@ -398,7 +425,22 @@ D. Emails transactionnels maquettés dans la même DA (largeur 600px, images
    dégradables) : confirmation d'inscription, réinitialisation de mot de passe,
    reçu de paiement, rappel avant début de réservation, alerte nouvelle
    réservation pour le propriétaire, décision de litige.
-E. Vérification finale d'accessibilité : contraste AA sur tous les couples de
+E. INSTALLATION DE L'APPLICATION (PWA) — l'invite existe
+   (`InstallAppPrompt.tsx`), à maquetter. Bandeau discret ancré en bas d'écran,
+   au-dessus du contenu, avec l'icône, le nom, une phrase de bénéfice, un bouton
+   « Installer l'app » et une croix de rejet. Deux chemins, parce que le
+   navigateur ne laisse pas le choix :
+   - Chromium (Android, bureau) : le bouton déclenche l'invite native du système
+     — ne maquette pas de fausse boîte de dialogue d'installation ;
+   - iOS Safari, qui n'a pas cette invite : le bouton ouvre une boîte
+     d'instructions manuelles « Partager → Sur l'écran d'accueil », à illustrer
+     avec les vraies icônes de la barre Safari.
+   Le bandeau ne s'affiche jamais si l'application est déjà installée (mode
+   standalone), s'il n'existe aucun chemin d'installation, ou si l'utilisateur
+   l'a rejeté une fois — le rejet est mémorisé. Prévoir aussi l'application en
+   mode standalone : plus de barre d'adresse, donc la navigation de retour doit
+   exister dans l'interface elle-même.
+F. Vérification finale d'accessibilité : contraste AA sur tous les couples de
    couleurs utilisés, focus clavier visible partout, cibles tactiles ≥ 44px,
    information jamais portée par la seule couleur (les statuts portent aussi un
    libellé).
@@ -510,7 +552,7 @@ Objectif : installer les fondations visuelles sans changer un seul comportement.
 3. Échelle typographique, rayons, épaisseur des filets et échelle d'espacement
    dans `tailwind.config.ts`.
 
-4. Élimination de l'ancienne charte. Elle vit à trois endroits, et ne traiter
+4. Élimination de l'ancienne charte. Elle vit à quatre endroits, et ne traiter
    que le premier laisserait l'application inchangée à l'écran :
    - Variables : `--bike-green`, `--bike-green-light`, `--bike-blue`,
      `--bike-blue-dark` dans `src/index.css`, et les tokens `bike.*` de
@@ -528,6 +570,13 @@ Objectif : installer les fondations visuelles sans changer un seul comportement.
      `src/pages/AuthAdmin.tsx` (dont `from-bike-orange to-destructive` sur le
      logo). Il doit disparaître entièrement de cet écran, remplacé par
      nuit-atelier + bande réfléchissante.
+   - Le **manifeste PWA**, que l'on oublie parce qu'il n'est pas dans le CSS :
+     `vite.config.ts` fixe `theme_color: "#16a34a"` — le vert de l'ancienne
+     charte — et `background_color: "#ffffff"`. Ils colorent la barre système et
+     l'écran de lancement de l'application installée. Mets-les à la nouvelle DA
+     dans le même lot que les tokens, sinon le thème sera juste dans l'onglet et
+     faux sur l'écran d'accueil. C'est le seul fichier de configuration que ce
+     lot a le droit de toucher, et uniquement pour ces deux valeurs.
    Remplacer un token par un autre suffit tant que le nom de classe reste
    valide : ne renomme pas `bike-green` en cours de route sans reprendre les 146
    occurrences, sous peine de casser silencieusement des écrans hors lot.
@@ -670,4 +719,8 @@ classés par gravité. Ne corrige rien sans validation.
 - [ ] La case de consentement CGU n'est jamais pré-cochée
 - [ ] Verrouillage, suspension et email non confirmé ont chacun leur écran
 - [ ] Le check-in est utilisable d'une main sur mobile
+- [ ] Les icônes PWA sont redessinées et `theme_color` suit la nouvelle DA
+- [ ] L'invite d'installation a ses deux chemins (natif Chromium, manuel iOS)
+- [ ] La carte de notifications distingue l'appareil et les types, et couvre ses
+      six états (dont navigateur non compatible et permission refusée)
 - [ ] Contraste AA et focus clavier visible sur tous les écrans
