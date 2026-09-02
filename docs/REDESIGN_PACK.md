@@ -11,17 +11,26 @@ Source de vérité fonctionnelle : `DOCUMENTATION_FONCTIONNELLE.md` v1.0. Aucun 
 > routes React Router telles que déclarées dans `src/App.tsx` (le §7 de la doc en omet une).
 
 > **Copie de travail versionnée.** Ce fichier est la copie du pack de prompts
-> importée dans le dépôt le 21/08/2026, avec les prompts **C0** et **C1**
-> corrigés contre le code réel. Corrections apportées : l'hypothèse de stack
-> ci-dessus (Supabase n'existe plus), C0 (qui redemandait un `REDESIGN_MAP.md`
-> déjà écrit, et s'appuyait sur deux sections périmées de la documentation
-> fonctionnelle) et C1 (qui ne voyait le dégradé et l'orange admin que comme des
-> variables CSS, alors qu'ils sont écrits en dur dans le JSX).
+> importée dans le dépôt le 21/08/2026, corrigée contre le code réel. Corrections
+> apportées :
 >
-> **Restent à corriger** si le pack sert au-delà de C0–C1 : le garde-fou §4.3,
-> qui reprend le §8 périmé de la documentation et ferait implémenter en « état
-> dégradé assumé » six parcours qui sont complets ; et le lot **P5**, auquel
-> manque l'écran `/owner/stats`. Détail et preuves au §1 de `REDESIGN_MAP.md`.
+> - **21/08** — l'hypothèse de stack ci-dessus (Supabase n'existe plus) ; **C0**,
+>   qui redemandait un `REDESIGN_MAP.md` déjà écrit et s'appuyait sur deux
+>   sections périmées de la documentation fonctionnelle ; **C1**, qui ne voyait le
+>   dégradé et l'orange admin que comme des variables CSS alors qu'ils sont
+>   écrits en dur dans le JSX.
+> - **25/08** — le **garde-fou §4.3**, qui reprenait le §8 périmé de la
+>   documentation et faisait implémenter en « état dégradé assumé » six parcours
+>   qui sont complets (Stripe, uploads, PDF, emails, tri par distance, litiges) ;
+>   le prompt de paiement **P3B**, qui décrivait le paiement comme « simulé » pour
+>   la même raison ; et le lot **P5**, auquel manquait l'écran `/owner/stats`.
+>
+> **Reste à reporter** si le pack sert au-delà de ces lots : les deux autres
+> sujets du §1.3 de `REDESIGN_MAP.md` absents du pack — la **PWA installable**
+> (`usePwaInstall` + `InstallAppPrompt`) et les **notifications push Web Push**
+> (`usePushNotifications` + `PushNotificationsCard`, section Profil), dont le
+> pack ne connaît que les préférences d'email en P4C. Détail et preuves au §1 de
+> `REDESIGN_MAP.md`.
 
 
 ---
@@ -235,9 +244,10 @@ A. TUNNEL DE RÉSERVATION — dates début/fin, récapitulatif de prix calculé 
    rappel de la politique d'annulation, blocage propre si toutes les places
    ouvertes sont prises sur le créneau (message qui propose un créneau voisin ou
    une conciergerie proche, jamais une erreur nue).
-B. PAIEMENT — écran de paiement (aujourd'hui simulé, à concevoir pour accueillir
-   Stripe sans redesign), puis confirmation qui enchaîne directement sur le code
-   de dépôt.
+B. PAIEMENT — écran de paiement Stripe (le SDK est réellement branché, cf.
+   `StripePaymentDialog` ; le mode simulé n'est qu'un repli de développement sans
+   clé — ne maquette pas un écran « paiement fictif »), puis confirmation qui
+   enchaîne directement sur le code de dépôt.
 C. « /reservation/:id/qr » — l'écran signature du produit. Carte de code plein
    écran sur mobile : QR grand, PIN en mono espacé chiffre par chiffre, bande
    réfléchissante, nom et adresse de la conciergerie, créneau, bouton d'itinéraire,
@@ -317,7 +327,18 @@ F. « /owner/commissions » — revenus : montant brut, commission plateforme, n
    statut et bordereau PDF téléchargeable, et configuration du compte de
    versement Stripe Connect avec état de préparation (le versement échoue tant
    que le compte n'est pas prêt — le message doit le dire avant, pas après).
-G. Gestion de la capacité disponible, avec journal des modifications.
+G. « /owner/stats » — statistiques. Écran existant (`src/pages/OwnerStats.tsx`),
+   à maquetter, pas à inventer. Sélecteur de période en tête (3, 6 ou 12 derniers
+   mois) qui recalcule tout l'écran, puis six indicateurs — revenu net, volume
+   (GMV), versé, reste à verser, nombre de conciergeries, réservations à venir —,
+   une courbe de revenu net par mois (commission déduite), une courbe de
+   réservations par mois, une répartition des réservations par statut, la liste
+   des cinq prochaines arrivées, et le revenu par conciergerie sur la période.
+   Contrainte de lecture : le revenu affiché est le **net propriétaire**, jamais
+   le brut — la commission plateforme est déjà déduite et l'écran doit le dire,
+   sans quoi le chiffre sera lu de travers. Les séries viennent du serveur : ne
+   recalcule rien côté client.
+H. Gestion de la capacité disponible, avec journal des modifications.
 ```
 
 ### P6 — Back-office admin
@@ -616,7 +637,25 @@ classés par gravité. Ne corrige rien sans validation.
 
 1. **Le rendu change, la logique ne change pas.** Prix, commission, annulation, surcoût, capacité : calculés côté serveur, jamais reproduits côté client pour « faire joli ».
 2. **Un lot par session**, avec `npm run build` en fin de lot.
-3. **Aucune fonctionnalité inventée.** Le §8 de la documentation liste ce qui n'existe pas encore (Stripe réel, uploads photo, reçus PDF, emails, tri par distance, litiges non finalisés) : ces écrans se maquettent, mais s'implémentent en état dégradé assumé.
+3. **Aucune fonctionnalité inventée** — mais ne dégrade pas ce qui existe. Ne te
+   sers pas du §8 « Périmètre & limites » de la documentation fonctionnelle pour
+   décider de ce qui est implémenté : il est périmé sur six points, et les six
+   parcours qu'il annonce « à venir » sont complets dans le code (corrigé le
+   25/08/2026 — preuves fichier par fichier au §1.2 de `REDESIGN_MAP.md`) :
+
+   | Le §8 annonce | Réalité |
+   |---|---|
+   | Paiement simulé | Stripe réel (`server/src/stripe.ts`, `src/components/StripePaymentDialog.tsx`) ; le mode simulé n'est que le repli quand aucune clé n'est configurée |
+   | Recherche géographique à implémenter | Faite (`useGeocode`, `src/lib/geo.ts`, tri `distance` dans `src/lib/discovery.ts`) |
+   | Uploads de photos à venir | Faits (`server/src/routes/uploads.ts` + `storage.ts`, driver local ou S3/MinIO) |
+   | Reçus PDF à venir | Faits (`server/src/pdf.ts` : reçu de paiement **et** bordereau de reversement) |
+   | Emails à venir | Faits (`server/src/email.ts`, plus rappels de réservation et notifications Web Push) |
+   | Litiges non finalisés | Cycle complet (`server/src/routes/disputes.ts` : ouverture, liste, détail, arbitrage avec remboursement total ou partiel) |
+
+   Ces six écrans se maquettent et s'implémentent **en parcours complets**, pas en
+   état dégradé. La règle qui subsiste est l'autre moitié du garde-fou : si une
+   maquette réclame une donnée ou une action qui n'existe vraiment pas côté code,
+   ne l'invente pas — signale-le et rends l'état dégradé (voir C3 §3).
 4. **Une seule source de vérité par concept** : un fichier de statuts, un fichier de tokens, un composant de code mono.
 5. **Le jaune haute-visibilité reste rare.** S'il apparaît sur plus d'un élément par écran, il ne signale plus rien.
 
