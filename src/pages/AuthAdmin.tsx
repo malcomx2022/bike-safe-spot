@@ -113,11 +113,14 @@ const AuthAdmin = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-bike-green via-background to-bike-blue flex items-center justify-center p-4">
-      <Card className="w-full max-w-md shadow-elevated border-2 border-bike-orange">
+    <div className="min-h-screen bg-nuit-atelier flex items-center justify-center p-4">
+      <Card className="w-full max-w-md shadow-elevated overflow-hidden">
+        {/* Bande réfléchissante : la zone admin est un moment de sécurité, et c'est
+            le seul de cet écran — la DA en autorise une, jamais deux. */}
+        <div className="bande-reflechissante" aria-hidden="true" />
         <CardHeader className="space-y-1">
           <div className="flex items-center justify-center mb-4">
-            <div className="w-12 h-12 bg-gradient-to-br from-bike-orange to-destructive rounded-lg flex items-center justify-center">
+            <div className="w-12 h-12 bg-nuit-atelier rounded-lg flex items-center justify-center">
               <ShieldCheckIcon className="w-8 h-8 text-white" />
             </div>
           </div>
@@ -133,8 +136,8 @@ const AuthAdmin = () => {
             </div>
           ) : !signupEnabled ? (
             <div className="space-y-4">
-              <Alert className="border-bike-orange bg-bike-orange/10">
-                <ShieldCheckIcon className="h-4 w-4 text-bike-orange" />
+              <Alert className="border-border bg-muted">
+                <ShieldCheckIcon className="h-4 w-4 text-foreground" />
                 <AlertDescription className="text-sm">
                   L'inscription administrateur est désactivée sur ce serveur. Les comptes
                   administrateurs sont créés hors ligne par l'équipe technique.
@@ -146,8 +149,8 @@ const AuthAdmin = () => {
             </div>
           ) : (
             <>
-              <Alert className="mb-4 border-bike-orange bg-bike-orange/10">
-                <ShieldCheckIcon className="h-4 w-4 text-bike-orange" />
+              <Alert className="mb-4 border-border bg-muted">
+                <ShieldCheckIcon className="h-4 w-4 text-foreground" />
                 <AlertDescription className="text-sm">
                   Cette page est réservée aux administrateurs. Un code d'accès valide est requis.
                 </AlertDescription>
@@ -172,7 +175,6 @@ const AuthAdmin = () => {
                     value={adminCode}
                     onChange={(e) => setAdminCode(e.target.value)}
                     required
-                    className="border-bike-orange/30 focus:border-bike-orange"
                   />
                   {errors.adminCode && (
                     <p className="text-sm text-destructive">{errors.adminCode}</p>
@@ -269,7 +271,7 @@ const AuthAdmin = () => {
                   )}
                 </div>
 
-                <Button type="submit" className="w-full bg-bike-orange hover:bg-bike-orange/90" disabled={loading}>
+                <Button type="submit" className="w-full" disabled={loading}>
                   {loading ? 'Création du compte...' : "Créer le compte administrateur"}
                 </Button>
 
