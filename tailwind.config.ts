@@ -114,6 +114,15 @@ export default {
 				},
 				'brique-velo': 'hsl(var(--brique-velo))',
 				'haute-visibilite': 'hsl(var(--haute-visibilite))',
+				// Teintes de statut. Une pastille s'écrit `bg-statut-x/10 text-statut-x
+				// border-statut-x/20` : la même variable sert de fond teinté et de texte,
+				// donc chaque valeur est choisie lisible en texte sur le fond.
+				statut: {
+					attente: 'hsl(var(--statut-attente))',
+					succes: 'hsl(var(--statut-succes))',
+					info: 'hsl(var(--statut-info))',
+					alerte: 'hsl(var(--statut-alerte))'
+				},
 				bitume: 'hsl(var(--bitume))',
 				trottoir: 'hsl(var(--trottoir))',
 				craie: 'hsl(var(--craie))',

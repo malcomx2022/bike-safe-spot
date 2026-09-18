@@ -1,61 +1,33 @@
-// Libellés utilisateur des statuts renvoyés par l'API. Toute valeur écrite par
-// le serveur doit figurer ici : sans correspondance, c'est la chaîne technique
-// anglaise qui s'affiche dans l'interface.
-//
-// Cycle de vie côté serveur (server/src/routes/) :
-//   pending -> (paiement) confirmed -> (check-in) in_progress -> (check-out) completed
-//   cancelled possible depuis pending et confirmed
-export const RESERVATION_STATUS_LABELS: Record<string, string> = {
-  pending: 'En attente',
-  confirmed: 'Confirmée',
-  in_progress: 'En cours',
-  completed: 'Terminée',
-  cancelled: 'Annulée',
-};
+import { describeStatus, knownStatuses, statusClass, statusLabel } from './status';
 
-export const PAYMENT_STATUS_LABELS: Record<string, string> = {
-  pending: 'Paiement en attente',
-  paid: 'Payé',
-  failed: 'Paiement échoué',
-  refunded: 'Remboursé',
-  // Écrit par la résolution partielle d'un litige (server/src/routes/disputes.ts).
-  partially_refunded: 'Partiellement remboursé',
-};
+/**
+ * Adaptateur : les libellés et les couleurs vivent désormais dans
+ * `src/lib/status.ts`, source de vérité unique de TOUS les statuts du produit.
+ * Ce module garde sa signature parce qu'une vingtaine d'écrans l'importent ;
+ * il ne porte plus aucune correspondance. Les nouveaux écrans passent
+ * directement par `<StatusPill domain="reservation" …>`.
+ */
 
-// Teintes alignées sur la palette du projet (cf. tailwind.config.ts).
-const NEUTRAL = 'bg-muted text-muted-foreground border-border';
+const labelsOf = (domain: 'reservation' | 'payment') =>
+  Object.fromEntries(knownStatuses(domain).map((s) => [s, statusLabel(domain, s)]));
 
-const RESERVATION_STATUS_CLASSES: Record<string, string> = {
-  pending: 'bg-yellow-500/10 text-yellow-700 border-yellow-500/20',
-  confirmed: 'bg-bike-green/10 text-bike-green border-bike-green/20',
-  in_progress: 'bg-bike-blue/10 text-bike-blue border-bike-blue/20',
-  completed: 'bg-secondary text-secondary-foreground border-border',
-  cancelled: 'bg-destructive/10 text-destructive border-destructive/20',
-};
-
-const PAYMENT_STATUS_CLASSES: Record<string, string> = {
-  pending: 'bg-yellow-500/10 text-yellow-700 border-yellow-500/20',
-  paid: 'bg-bike-green/10 text-bike-green border-bike-green/20',
-  failed: 'bg-destructive/10 text-destructive border-destructive/20',
-  refunded: 'bg-bike-blue/10 text-bike-blue border-bike-blue/20',
-  partially_refunded: 'bg-bike-blue/10 text-bike-blue border-bike-blue/20',
-};
+export const RESERVATION_STATUS_LABELS: Record<string, string> = labelsOf('reservation');
+export const PAYMENT_STATUS_LABELS: Record<string, string> = labelsOf('payment');
 
 /** Un paiement encaissé, même partiellement remboursé ensuite. */
 export const isSettledPayment = (status: string) =>
   status === 'paid' || status === 'refunded' || status === 'partially_refunded';
 
-export const reservationStatusLabel = (status: string) =>
-  RESERVATION_STATUS_LABELS[status] ?? status;
+export const reservationStatusLabel = (status: string) => statusLabel('reservation', status);
 
-export const paymentStatusLabel = (status: string) =>
-  PAYMENT_STATUS_LABELS[status] ?? status;
+export const paymentStatusLabel = (status: string) => statusLabel('payment', status);
 
-export const reservationStatusClass = (status: string) =>
-  RESERVATION_STATUS_CLASSES[status] ?? NEUTRAL;
+export const reservationStatusClass = (status: string) => statusClass('reservation', status);
 
-export const paymentStatusClass = (status: string) =>
-  PAYMENT_STATUS_CLASSES[status] ?? NEUTRAL;
+export const paymentStatusClass = (status: string) => statusClass('payment', status);
+
+/** L'icône du statut, pour les écrans qui composent leur propre pastille. */
+export const reservationStatusIcon = (status: string) => describeStatus('reservation', status).icon;
 
 /** Regroupement utilisé par les onglets de « Mes réservations ». */
 export type ReservationGroup = 'upcoming' | 'past' | 'cancelled';

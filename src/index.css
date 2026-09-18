@@ -140,6 +140,18 @@
     --bike-blue-dark: 166 37% 9%;
     --security-orange: var(--ocre-facade-encre);
 
+    /* --- 4. Teintes de statut -------------------------------------------------
+       Quatre tons, pas un de plus, dérivés de la palette : c'est la seule
+       nuancier qu'un statut a le droit d'utiliser (`src/lib/status.ts`). Chacun
+       doit rester lisible en TEXTE sur le fond d'application, puisqu'une
+       pastille de statut s'écrit `bg-statut-x/10 text-statut-x`. Elles existent
+       parce que les pastilles utilisaient jusqu'ici `yellow-500` / `yellow-700`,
+       c'est-à-dire la palette Tailwind par défaut, que la DA interdit. */
+    --statut-attente: var(--ocre-facade-encre); /* en attente, à traiter */
+    --statut-succes: var(--vert-conciergerie); /* confirmé, payé, en ligne */
+    --statut-info: var(--nuit-atelier); /* en cours, remboursé, informatif */
+    --statut-alerte: var(--brique-velo); /* annulé, échoué, refusé, litige */
+
     --radius: 0.625rem;
 
     --sidebar-background: var(--trottoir);
@@ -191,6 +203,13 @@
     --bike-blue: 160 25% 72%;
     --bike-blue-dark: 160 20% 58%;
     --security-orange: 38 75% 60%;
+
+    /* Les quatre tons de statut s'éclaircissent : posés en texte sur le bitume,
+       leurs valeurs du mode clair tomberaient sous le seuil de contraste. */
+    --statut-attente: 38 75% 60%;
+    --statut-succes: 157 60% 45%;
+    --statut-info: 160 25% 72%;
+    --statut-alerte: 9 62% 58%;
 
     --sidebar-background: var(--nuit-atelier);
     --sidebar-foreground: var(--trottoir);
