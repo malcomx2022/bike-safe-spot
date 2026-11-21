@@ -1,6 +1,6 @@
 # Documentation fonctionnelle — BikeConciergerie
 
-Version : 1.0 · Dernière mise à jour : 2026-07-09
+Version : 1.1 · Dernière mise à jour : 2026-11-19
 
 ## 1. Présentation
 
@@ -34,7 +34,8 @@ par la plateforme (validé côté serveur).
   (une réservation ou annulation ailleurs se reflète sans rechargement). Une option
   « Uniquement disponibles » masque les conciergeries complètes.
 - **Réservation** d'un créneau (dates début/fin) — le prix est calculé automatiquement.
-- **Paiement** de la réservation (aujourd'hui simulé).
+- **Paiement** de la réservation par carte (Stripe Elements / Payment Intents). Sans clé Stripe
+  configurée en développement, le paiement est simulé ; en production la clé est obligatoire.
 - Obtention d'un **QR code + code PIN** pour le check-in.
 - **Rappel par email** avant le début d'une réservation à venir.
 - **Notation** de la conciergerie après une réservation terminée.
@@ -230,28 +231,44 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
 |-------|-------|------|
 | `/` | Accueil (carte + liste) | public/cyclist |
 | `/auth`, `/auth/admin` | Connexion / inscription | public |
+| `/forgot-password`, `/reset-password` | Mot de passe oublié / réinitialisation | public |
+| `/verify-email` | Confirmation d'adresse email | public |
 | `/cgu`, `/confidentialite` | Conditions générales / politique de confidentialité | public |
 | `/reservations` | Mes réservations | cyclist |
 | `/reservation/:id/qr` | QR / PIN de check-in | cyclist |
 | `/reservation/:id/review` | Laisser un avis | cyclist |
 | `/payments`, `/receipt/:id` | Paiements et reçus | cyclist |
+| `/disputes` | Mes litiges (déclarer / suivre) | cyclist |
 | `/profile` | Profil | tous |
 | `/owner` | Tableau de bord propriétaire | owner |
-| `/owner/agenda` | Agenda (réservations + blocages, abonnement iCal) | owner |
-| `/owner/concierges`, `/owner/concierge/new`, `/owner/concierge/:id` | Gestion conciergeries | owner |
+| `/owner/agenda` | Agenda (réservations + blocages, abonnement iCal) | owner (et admin) |
+| `/owner/concierges`, `/owner/concierge/new`, `/owner/concierge/:id`, `/owner/concierge/:id/edit` | Gestion conciergeries | owner |
 | `/owner/validation` | Check-in / check-out | owner |
-| `/owner/commissions` | Revenus | owner |
+| `/owner/commissions` | Revenus et versements | owner |
+| `/owner/stats` | Statistiques (KPI, séries, revenu par conciergerie) | owner |
+| `/owner/disputes` | Litiges reçus sur ses conciergeries | owner |
 | `/admin` | Tableau de bord admin | admin |
 | `/admin/concierges` | Validation conciergeries | admin |
 | `/admin/users` | Gestion utilisateurs | admin |
 | `/admin/commissions`, `/admin/payouts` | Commissions & reversements | admin |
+| `/admin/disputes` | Arbitrage des litiges | admin |
+| `/admin/reports` | Reporting (KPI, graphiques, top conciergeries) | admin |
+| `/admin/ledger` | Grand-livre comptable | admin |
+| `/admin/audit` | Journal d'audit | admin |
 
 ## 8. Périmètre & limites actuelles
 
-- **Paiement** : simulé (intégration Stripe à venir — cf. `PLANNING.md`).
-- **Disponibilité temps réel** : anti-surbooking en place, blocages de créneaux côté
-  owner, et **poussée temps réel** (SSE) qui met à jour la dispo affichée sans
-  rechargement. (Reste : étendre le temps réel aux approbations admin.)
-- **Recherche géographique** (autocomplétion, tri par distance) : à implémenter.
-- **Uploads de photos, reçus PDF, emails** : à venir.
-- **Litiges** : interface prévue, non finalisée.
+- **Paiement** : Stripe (Payment Intents + Elements + webhook + remboursements) ; le mode
+  simulé n'existe qu'en dev/test. En production, `STRIPE_SECRET_KEY` est obligatoire
+  (démarrage refusé sinon).
+- **Disponibilité temps réel** : anti-surbooking, blocages owner et poussée SSE en place.
+- **Surcoût de dépassement** : calculé et ajouté au montant au check-out, mais **pas encore
+  encaissé** ni intégré à la commission / au grand-livre (lot 2 du plan de correction).
+- **Réservations impayées** : aucune expiration automatique pour l'instant — une réservation
+  `pending` immobilise la place tant qu'elle n'est pas annulée (lot 2).
+- **Annulations** : la règle de frais doit être harmonisée (100 % de frais = aujourd'hui
+  aucune écriture comptable) et le statut `partially_refunded` généralisé (lot 2).
+- **2FA** : disponible, mais sans anti-rejeu ni verrouillage des échecs (lot 2).
+- **RGPD** : export/suppression en place ; l'effacement doit encore couvrir les textes libres
+  et les PII du journal d'audit (lot 2).
+- **Auth téléphone / OTP** et **Mobile Money** : hors périmètre (R5, post-MVP).

@@ -1,6 +1,6 @@
 # Documentation technique — BikeConciergerie
 
-Version : 1.0 · Dernière mise à jour : 2026-07-09
+Version : 1.1 · Dernière mise à jour : 2026-11-19
 
 ## 1. Vue d'ensemble
 
@@ -114,7 +114,8 @@ paid_at, payout_id (FK -> payouts, nullable), created_at, updated_at`
 **payouts** — lots de reversement regroupant les commissions dues d'un owner
 `id, reference (unique), owner_id, amount, commission_count,
 status (pending|processing|paid|failed|cancelled), period_start, period_end,
-attempts, failure_reason, processed_at, created_at, updated_at`
+attempts, failure_reason, stripe_transfer_id, processed_at, created_at, updated_at`
+(`stripe_transfer_id` = transfert Connect réel, pour qu'un retry ne repaie pas.)
 
 **disputes** — litiges (réservation contestée par le cycliste)
 `id, reservation_id, cyclist_id, reason, status (open|resolved|rejected),
@@ -164,7 +165,9 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
 1. `POST /api/auth/signup` ou `/login` → renvoie `{ accessToken, user, profile }` **et pose
    le refresh token dans un cookie `httpOnly`** (`bsc_refresh`, `SameSite`, `Secure` en prod,
    `Path=/api/auth`). Le refresh **n'est jamais exposé au JavaScript** (mitige le vol de
-   session par XSS).
+   session par XSS) : il n'apparaît **dans aucun corps JSON** — ni à l'inscription, ni au
+   login, ni au refresh, ni au changement de mot de passe (`buildAuthSession` +
+   `setRefreshCookie` dans `routes/auth.ts`).
 2. Le front ne conserve **que l'access token** (`bsc_access_token` en `localStorage`) ; les
    requêtes partent avec `credentials: 'include'` pour que le cookie accompagne `/auth/refresh`.
 3. Chaque requête authentifiée envoie `Authorization: Bearer <accessToken>`.
@@ -348,7 +351,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | POST | `/payouts/connect` | owner/admin | Démarre l'onboarding Stripe Connect (renvoie une `url`, ou `{ mock }`) |
 | GET | `/payouts/:id` | owner(own)/admin | Détail d'un lot + commissions incluses |
 | POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) |
-| POST | `/payouts/:id/process` | admin | Verse le lot (`pending` → `paid`/`failed`) |
+| POST | `/payouts/:id/process` | admin | Verse le lot (`pending`/`failed` → `processing` → `paid`/`failed`) |
 | POST | `/payouts/:id/retry` | admin | Relance un lot en échec (`failed` → …) |
 | POST | `/payouts/:id/cancel` | admin | Annule un lot (`pending`/`failed`) et libère ses commissions |
 | GET | `/commission-settings` | public | Version active (taux + frais fixe) |
@@ -433,22 +436,37 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   la réservation passe `cancelled` (`payment_status = refunded` si remboursement > 0,
   sinon conservée `paid`), la commission passe `refunded` le cas échéant, et le créneau
   est libéré. La réponse renvoie `refund_amount` et `cancellation_fee`.
+- **Paiement / settlement** (`payments.ts`) : `settleReservation` est idempotent pour une
+  réservation déjà payée (une seule commission, une seule écriture), mais **refuse (409)**
+  une réservation `cancelled` ou `refunded`/`partially_refunded` : le settlement ne
+  ressuscite jamais une réservation. `/intent`, `/confirm` et `/pay` appliquent la même
+  garde. En production, le mode mock est interdit : le serveur refuse de démarrer sans
+  `STRIPE_SECRET_KEY` (`assertProductionPayments`, `env.ts`), sauf
+  `ALLOW_MOCK_PAYMENTS=true` explicite.
 - **Commission** (`payments.ts`) : au paiement, `commission = min(total, round(total ×
   taux + frais_fixe))`, `owner_payout = total − commission` ; taux et frais issus de la
   version `commission_settings` active, et stockés sur la ligne `commissions`.
 - **Remboursement** (`payments.ts`) : un admin appelle `/refund` ; si Stripe est
   configuré, un refund est émis avant toute mutation ; la réservation passe
   `payment_status = refunded` / `status = cancelled`, la commission passe `refunded`
-  (exclue des reversements) et le créneau est libéré.
+  (exclue des reversements) et le créneau est libéré. `/refund` rembourse **le total** ;
+  les remboursements partiels passent par l'arbitrage d'un litige.
 - **Reversements automatiques** (`payouts.ts`) : `runPayouts()` regroupe les commissions
-  `pending` **non encore rattachées** (`payout_id = null`) par owner en un `Payout`
-  (`pending`, `amount = Σ owner_payout_amount`), idempotent (une commission n'est jamais
-  batchée deux fois). `processPayout()` (depuis `pending` ou `failed`) revérifie que
-  toutes les commissions du lot sont encore `pending` — si l'une a été remboursée depuis,
-  le lot passe `failed` avec un motif ; sinon le versement (seam mock, à brancher sur
-  Stripe Connect) réussit, le lot passe `paid` et ses commissions `paid`. `cancelPayout()`
-  détache les commissions (`payout_id = null`) pour re-batchage. Un compteur `attempts`
-  suit les tentatives. Génération manuelle (`/payouts/run`) ou périodique via le scheduler
+  `pending` **non encore rattachées** (`payout_id = null`) et d'un montant > 0 par
+  propriétaire en un `Payout` (`pending`, `amount` **recalculé depuis les commissions
+  réellement rattachées**). Le rattachement est un **compare-and-set** (`payoutId IS NULL`
+  dans le `updateMany`) : deux exécutions concurrentes ne peuvent pas batcher la même
+  commission ; celle qui n'obtient rien **supprime son lot vide**. `processPayout()`
+  (depuis `pending`, `failed`, ou un `processing` bloqué depuis plus de 10 min) **réserve
+  d'abord le lot** (`updateMany` conditionnel `pending|failed → processing`, `attempts + 1`) :
+  deux admins, ou le scheduler et un clic, ne peuvent pas le verser deux fois. Il revérifie
+  ensuite que toutes les commissions sont encore `pending` — sinon le lot passe `failed`
+  avec un motif. Sinon le transfert est émis avec une **clé d'idempotence** `payout_<id>`,
+  son `stripe_transfer_id` est stocké **dès sa création**, puis le lot passe `paid`, les
+  commissions `paid` et l'écriture de grand-livre est écrite. Un crash entre le transfert
+  et la finalisation est donc repris **sans re-transfert**. `cancelPayout()` détache les
+  commissions (`payout_id = null`) pour re-batchage. Un compteur `attempts` suit les
+  tentatives. Génération manuelle (`/payouts/run`) ou périodique via le scheduler
   in-process opt-in (`scheduler.ts`, `PAYOUT_INTERVAL_MS`) — mono-instance ; en
   multi-instances, piloter `/payouts/run` depuis un cron externe avec verrou distribué.
   **Versement** (`disburse`, `payouts.ts`) : sans clé Stripe, mode mock (succès) ; avec
@@ -536,8 +554,12 @@ lien pointe vers `APP_URL/reset-password`). Vérification d'email :
 `EMAIL_RESEND_COOLDOWN_MS` (déf. 60 s) impose un délai minimal entre deux emails de
 réinitialisation / vérification pour un même compte (anti-flooding de boîte mail).
 
-Stripe (optionnel — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
+Stripe (optionnel en dev/test — laisser `STRIPE_SECRET_KEY` vide active le mode mock) :
 `STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CURRENCY`.
+**En production, `STRIPE_SECRET_KEY` est obligatoire** : sans elle (et sans
+`ALLOW_MOCK_PAYMENTS=true` explicite), le serveur refuse de démarrer — sinon les
+réservations seraient confirmées sans encaissement alors que commissions et versements
+seraient enregistrés. `ALLOW_MOCK_PAYMENTS` est réservé aux démos/staging assumés.
 `APP_URL` (défaut `CORS_ORIGIN`) sert aux liens de retour de l'onboarding Stripe Connect
 (versements propriétaires).
 
@@ -646,8 +668,11 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   XSS principal) — `object-src 'none'`, `base-uri 'self'` ; `connect-src` inclut l'origine
   API (injectée au build via `%VITE_API_URL%`), Mapbox et Stripe. Durcir `connect-src` au
   niveau du CDN/hébergeur en prod si souhaité.
-- **Session anti-XSS** : refresh token en **cookie `httpOnly`** (jamais en `localStorage`) ;
-  seul l'access token court reste accessible au JS (voir §5).
+- **Session anti-XSS** : refresh token en **cookie `httpOnly`** (jamais en `localStorage`,
+  ni dans un corps JSON) ; seul l'access token court reste accessible au JS (voir §5).
+- **Paiement réel en production** : le démarrage est refusé sans clé Stripe
+  (`assertProductionPayments`) — pas de mock silencieux qui confirmerait des
+  réservations gratuites. Une réservation annulée ou remboursée ne peut plus être payée.
 - **Auth SSE sans JWT dans l'URL** : le flux d'approbations s'authentifie via un **ticket
   éphémère à usage unique** (`POST /concierges/approvals/ticket` → `?ticket=…`) plutôt qu'un
   access token en query — évite la divulgation du JWT via logs, historique et `Referer`

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { prisma } from '../src/prisma.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -108,6 +109,32 @@ describe('automatic payouts (batch reversements)', () => {
     // A pending payout cannot be retried (must process it).
     const retryPending = await api().post(`/api/payouts/${payout.id}/retry`).set(auth(admin.token));
     expect(retryPending.status).toBe(400);
+  });
+
+  it('never leaves an empty batch or batches a commission twice under concurrent runs', async () => {
+    const { concierge, owner, admin } = await createApprovedConcierge(5);
+    const cyclist = await signup('cyclist');
+    const r1 = await bookAndPay(concierge.id, cyclist.token, window(360));
+    const r2 = await bookAndPay(concierge.id, cyclist.token, window(361));
+
+    const [a, b] = await Promise.all([
+      api().post('/api/payouts/run').set(auth(admin.token)).send({}),
+      api().post('/api/payouts/run').set(auth(admin.token)).send({}),
+    ]);
+    expect(a.status).toBe(201);
+    expect(b.status).toBe(201);
+
+    const payouts = await prisma.payout.findMany({ where: { ownerId: owner.userId } });
+    // The losing run must delete its empty batch instead of leaving a payout that
+    // would later be disbursed with no commission behind it.
+    expect(payouts).toHaveLength(1);
+    expect(payouts[0].commissionCount).toBe(2);
+
+    const commissions = await prisma.commission.findMany({
+      where: { reservationId: { in: [r1, r2] } },
+    });
+    expect(commissions).toHaveLength(2);
+    expect(commissions.every((c) => c.payoutId === payouts[0].id)).toBe(true);
   });
 
   it('enforces authorization: owners see only their payouts; non-admins cannot run/process', async () => {

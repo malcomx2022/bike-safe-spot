@@ -25,6 +25,11 @@ Il y a donc deux applications dans ce dépôt :
 > `supabase.*`. Tout l'accès données passe par l'API (`src/lib/api.ts` côté front,
 > routes Express côté back).
 
+> 📌 **Avant de toucher à l'argent, aux avis ou à l'authentification** : lire
+> [`docs/PLAN_CORRECTION.md`](docs/PLAN_CORRECTION.md). Il liste les correctifs
+> livrés (lot 1) et les invariants à ne pas régresser. `docs/POINT_FONCTIONNEL.md`
+> donne l'état fonctionnel de référence.
+
 ## Commandes
 
 ### Frontend (racine)
@@ -44,7 +49,7 @@ npm run test:e2e   # tests e2e Playwright (nécessite API + preview lancés ; e2
 cd server
 npm install
 npm run prisma:generate
-docker compose up -d      # PostgreSQL local (port 5432)
+docker compose up -d      # PostgreSQL local (port défini dans server/.env)
 npm run prisma:migrate    # applique les migrations versionnées (dev) — prisma migrate dev
 # (prod/CI : npm run prisma:deploy = prisma migrate deploy)
 npm run seed              # compte admin + taux de commission
@@ -135,6 +140,18 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   Toute nouvelle table contenant des données personnelles doit être ajoutée aux deux fonctions.
 - **Emails** : toute donnée utilisateur interpolée dans le HTML d'un email doit passer par
   `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing.
+- **Paiement** : le mode mock (sans `STRIPE_SECRET_KEY`) n'est autorisé qu'en dev/test.
+  En production, le serveur **refuse de démarrer** sans clé Stripe (`assertProductionPayments`,
+  `server/src/env.ts`) ; `ALLOW_MOCK_PAYMENTS=true` est l'opt-in explicite pour une démo.
+  Une réservation `cancelled` ou `refunded`/`partially_refunded` **ne peut plus être payée**
+  (409) : ne jamais ressusciter une réservation via le settlement.
+- **Versements** : `processPayout` est **idempotent** — claim atomique
+  (`pending|failed → processing`), clé d'idempotence Stripe `payout_<id>`, `stripe_transfer_id`
+  persisté avant la finalisation. `runPayouts` rattache les commissions avec une garde
+  `payoutId IS NULL` et supprime un lot vide. Ne jamais écrire un versement sans passer par
+  ces deux fonctions.
+- **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
+  personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis.
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
   → (check-out) `completed` ; `cancelled` possible depuis `pending`.
 
@@ -159,11 +176,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `mfa_recovery_codes` hachés). Voir `server/src/auth/totp.ts` (RFC 6238 maison) et
   `mfa.ts`. `login` exige un `code` quand activée. Ne jamais logguer le secret TOTP.
 - JWT courts + refresh. Aucun secret committé (`.env` ignoré, `.env.example` fourni).
-- **Refresh token = cookie `httpOnly`** (`bsc_refresh`, `Path=/api/auth`), jamais en
-  `localStorage`/JS — anti-vol de session par XSS. Le front ne garde que l'access token et
-  envoie `credentials: 'include'`. Ne remets pas le refresh en `localStorage`. CSP stricte
+- **Refresh token = cookie `httpOnly`** (`bsc_refresh`, `Path=/api/auth`), **jamais dans le
+  corps JSON** (ni `localStorage`/JS) — anti-vol de session par XSS. Les réponses
+  `signup`/`login`/`refresh`/`change-password` ne contiennent que l'access token, l'utilisateur
+  et le profil. Le front ne garde que l'access token et envoie `credentials: 'include'`.
+  Ne remets pas le refresh en `localStorage` **ni dans une réponse**. CSP stricte
   dans `index.html` (script-src 'self' + Stripe). En prod, secrets JWT forts imposés
-  (`assertProductionSecrets`).
+  (`assertProductionSecrets`) et paiement Stripe obligatoire (`assertProductionPayments`).
 - **Journal d'audit** : toute nouvelle action sensible (admin **ou** owner) doit appeler
   `recordAudit` (`server/src/audit.ts`) — table append-only `audit_logs`, best-effort (ne
   casse jamais l'action). Actions owner déjà tracées : create/update/delete conciergerie,
@@ -176,11 +195,19 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   schéma est versionné via `server/prisma/migrations/`).
 - Le temps réel Supabase n'existe plus : la disponibilité passe désormais par le bus SSE
   (`events.ts`) — `EventEmitter` en mémoire, adossé à Redis pub/sub (`REDIS_URL`) pour un
-  déploiement multi-instances. Les approbations admin ne sont pas encore branchées au SSE.
+  déploiement multi-instances. Les approbations admin **sont** branchées au SSE
+  (`/concierges/approvals/stream`, ticket éphémère).
+- Ne réintroduis **jamais** `refreshToken` dans une réponse JSON : le cookie `httpOnly` est
+  la seule voie (tests : `auth.test.ts`, `auth-cookie.test.ts`).
+- Toute écriture d'argent (commission, remboursement, versement) doit passer par
+  `recordLedger` **dans la même transaction** que la mutation. Un `status = 'paid'` sans
+  écriture au grand-livre est un trou comptable.
 - Deux lockfiles existaient (`package-lock.json` + `bun.lockb`) : utiliser npm.
 
 ## Docs
 
+- `docs/PLAN_CORRECTION.md` — état des correctifs (lot 1 livré) et invariants à préserver.
+- `docs/POINT_FONCTIONNEL.md` — point fonctionnel de référence (état par domaine, écarts doc/code).
 - `docs/PLANNING.md` — feuille de route et priorités.
 - `docs/DOCUMENTATION_TECHNIQUE.md` — architecture, schéma, référence API.
 - `docs/DOCUMENTATION_FONCTIONNELLE.md` — rôles, parcours, règles métier.

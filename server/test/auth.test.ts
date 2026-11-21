@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, uniqueEmail, ADMIN_CODE, TEST_PASSWORD } from './helpers.js';
+import { api, signup, auth, uniqueEmail, ADMIN_CODE, TEST_PASSWORD, refreshCookie } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { TERMS_VERSION } from '../src/routes/auth.js';
 
@@ -12,7 +12,9 @@ describe('auth', () => {
     expect(res.status).toBe(201);
     expect(res.body.user.role).toBe('cyclist');
     expect(res.body.accessToken).toBeTruthy();
-    expect(res.body.refreshToken).toBeTruthy();
+    // The refresh token must only travel in the httpOnly cookie, never in JSON.
+    expect(res.body.refreshToken).toBeUndefined();
+    expect(refreshCookie(res)).toMatch(/^bsc_refresh=/);
   });
 
   it('rejects admin signup without the admin code (403)', async () => {

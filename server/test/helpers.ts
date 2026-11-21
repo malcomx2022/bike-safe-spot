@@ -11,6 +11,19 @@ export const ADMIN_CODE = process.env.ADMIN_SIGNUP_CODE || 'SECRET-ADMIN-CODE';
 export const TEST_PASSWORD = 'Pass1234';
 export const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+/**
+ * Extracts the `bsc_refresh=...` cookie from a response so a test can replay a
+ * specific session. The refresh token is never in the JSON body (anti-XSS), so
+ * cookie-based tests are the only way to exercise rotation/reuse.
+ */
+export function refreshCookie(res: { headers: Record<string, unknown> }): string {
+  const raw = res.headers['set-cookie'];
+  const list = Array.isArray(raw) ? raw.map(String) : raw ? [String(raw)] : [];
+  const cookie = list.find((c) => c.startsWith('bsc_refresh='));
+  if (!cookie) throw new Error('bsc_refresh cookie missing from response');
+  return cookie.split(';')[0];
+}
+
 export interface Account {
   email: string;
   token: string;

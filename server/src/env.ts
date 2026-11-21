@@ -79,6 +79,10 @@ export const env = {
   stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? '',
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
   stripeCurrency: process.env.STRIPE_CURRENCY ?? 'eur',
+  // Explicit opt-in to the mock payment driver in production (demos/staging). Without
+  // it, production refuses to start with no Stripe key: otherwise every booking is
+  // confirmed for free while commissions and payouts are still recorded as real.
+  allowMockPayments: (process.env.ALLOW_MOCK_PAYMENTS ?? '') === 'true',
   // Public app URL, used for Stripe Connect onboarding return/refresh links.
   appUrl: process.env.APP_URL ?? process.env.CORS_ORIGIN ?? 'http://localhost:8080',
   resendApiKey: process.env.RESEND_API_KEY ?? '',
@@ -164,6 +168,28 @@ export function assertProductionSecrets(cfg: {
 }
 
 assertProductionSecrets(env);
+
+/**
+ * Fail fast in production when no Stripe key is configured: the API would otherwise
+ * run its mock payment driver there — confirm without charging, create a commission
+ * and a "successful" payout — and the books would look settled while no money moved.
+ * A deployment that really wants the mock (staging, demo) must opt in explicitly.
+ */
+export function assertProductionPayments(cfg: {
+  nodeEnv: string;
+  stripeSecretKey: string;
+  allowMockPayments: boolean;
+}): void {
+  if (cfg.nodeEnv !== 'production') return;
+  if (!cfg.stripeSecretKey && !cfg.allowMockPayments) {
+    throw new Error(
+      'STRIPE_SECRET_KEY is required in production (mock payments are disabled). ' +
+        'Set ALLOW_MOCK_PAYMENTS=true only for an explicit demo/staging deployment.',
+    );
+  }
+}
+
+assertProductionPayments(env);
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
 export const stripeEnabled = () => Boolean(env.stripeSecretKey);

@@ -1,0 +1,55 @@
+# Plan de correction — BikeConciergerie
+
+**Ouvert le** : 2026-11-19 · **Source** : [`POINT_FONCTIONNEL.md`](./POINT_FONCTIONNEL.md)
+**Règle de travail** : un lot = un correctif testé ; la CI doit rester verte ; toute
+modification d'un invariant met à jour `CLAUDE.md` dans le même lot.
+
+Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit requise.
+
+## Lot 1 — P0, avant pilote (fait le 2026-11-19)
+
+| # | Correctif | État | Preuve / test |
+|---|---|---|---|
+| P0-1 | **Mock Stripe interdit en production.** Le serveur refuse de démarrer sans `STRIPE_SECRET_KEY`, sauf `ALLOW_MOCK_PAYMENTS=true` explicite (démo/staging). | ✅ | `server/src/env.ts` (`assertProductionPayments`), `server/test/env-secrets.test.ts` |
+| P0-2 | **Refresh token retiré du corps JSON.** Il ne circule plus que par le cookie `httpOnly` `bsc_refresh`. | ✅ | `server/src/routes/auth.ts` (`buildAuthSession`), `auth.test.ts`, `auth-cookie.test.ts`, `auth-hardening.test.ts`, `password-reset.test.ts` |
+| P0-3 | **Email du cycliste retiré des avis publics.** | ✅ | `server/src/serializers.ts`, `server/test/reviews-privacy.test.ts` |
+| P0-4 | **Versement idempotent.** Claim atomique `pending/failed → processing`, clé d'idempotence Stripe `payout_<id>`, `stripe_transfer_id` persisté avant finalisation, reprise d'un `processing` bloqué (10 min). | ✅ | `server/src/payouts.ts`, migration `payout_stripe_transfer`, `server/test/payouts.test.ts` |
+| P0-5 | **Génération des lots sans course.** Rapprochement par `updateMany` gardé (`payoutId IS NULL`), suppression du lot vide, montant recalculé depuis les commissions réellement rattachées. | ✅ | `server/src/payouts.ts`, test de concurrence dans `payouts.test.ts` |
+
+## Lot 2 — P1, avant ouverture (en cours)
+
+| # | Correctif | État | Notes |
+|---|---|---|---|
+| P1-6 | **Refus de payer une réservation annulée/remboursée** (`/intent`, `/confirm`, `/pay`) et settlement idempotent conservé. | ✅ | `server/src/routes/payments.ts`, `server/test/payment-guards.test.ts` |
+| P1-7 | **Webhook : ne plus avaler les échecs.** Erreur transitoire ⇒ 500 (Stripe rejoue) ; refus métier (résa annulée) ⇒ 200 + log, remboursement manuel. | ✅ | `server/src/routes/payments.ts` |
+| P1-7b | **Synchroniser les remboursements faits hors API** (`charge.refunded`, `charge.dispute.created`). | ⏳ | Nécessite de factoriser l'écriture de remboursement (route admin, litige, webhook). |
+| P1-8 | **Surcoût de dépassement** : soit l'encaisser (intent + commission + grand-livre), soit le sortir du montant facturé. | 🧭 | Décision produit : le montant affiché doit être le montant payé. |
+| P1-9 | **Annulation à 100 % de frais** : écrire `cancellation_fee` et solder la commission (aujourd'hui aucune écriture, owner payé en entier). | ⏳ | `server/src/routes/reservations.ts`. |
+| P1-10 | **Statut de remboursement partiel** : écrire `partially_refunded` sur annulation partielle, garder le reçu lisible, autoriser l'arbitrage d'un litige partiel (ou l'interdire franchement). | ⏳ | `reservations.ts`, `disputes.ts`, `payments.ts` (reçu). |
+| P1-11 | **Expiration des réservations `pending`** (TTL 15–30 min) + annulation/no-show côté owner. | ⏳ | Scheduler + colonne `expires_at`, décision sur la fenêtre. |
+| P1-12 | **Re-validation après modification matérielle** d'une fiche approuvée (adresse, tarifs, photos). | ⏳ | `server/src/routes/concierges.ts` (PATCH). |
+| P1-13 | **Retirer les routes « marquer une commission payée »** (sans virement ni écriture) et le hook mort. | ⏳ | `commissions.ts`, `useCommissions.tsx`, tests associés. |
+| P1-14 | **Clawback réel** : reversal Stripe ou créance explicite quand une commission déjà versée est remboursée. | ⏳ | `ledger.ts`, `payments.ts`, `payouts.ts`. |
+| P1-15 | **RGPD** : retirer `calendarSecret` de l'export, effacer `special_requests`, `disputes.reason/resolution`, les PII d'`audit_logs`; documenter les durées. | ⏳ | `server/src/gdpr.ts`, `docs/RELECTURE_JURIDIQUE.md`. |
+| P1-16 | **2FA** : échecs comptés dans le verrouillage, anti-rejeu du pas TOTP, mot de passe exigé pour activer/désactiver, révocation des autres sessions. | ⏳ | `routes/auth.ts`, `auth/totp.ts`, migration `last_totp_step`. |
+
+## Lot 3 — Qualité et documentation
+
+| # | Sujet | État |
+|---|---|---|
+| Q-1 | Tests de concurrence (`/confirm` simultané, `runPayouts` concurrent, double `processPayout`) | 🟡 `runPayouts` couvert ; les autres restent à écrire. |
+| Q-2 | Tests de la branche Stripe réelle (SDK mocké : intent, refund, transfer, webhook) | ⏳ |
+| Q-3 | Rafraîchir `DOCUMENTATION_FONCTIONNELLE.md` (§7 et §8 périmés), README, compteurs du `PLANNING.md` | ✅ lot 1 (voir ces fichiers) |
+| Q-4 | Factoriser les gardes de rôle front (`ProtectedRoute`) et le calcul de prix partagé | ⏳ |
+| Q-5 | Accessibilité : `lang="fr"`, modale de réservation (`role="dialog"`, focus, Échap), étoiles et badges clavier | ⏳ |
+| Q-6 | Épingler `TZ=UTC` pour les tests front : `OwnerCommissions` attend un format `fr-FR` calculé en UTC et échoue sur un poste en Africa/Lagos. | ⏳ |
+
+## Invariants issus de ce plan (à ne pas régresser)
+
+1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
+2. **Aucun mode mock silencieux** : en production, pas de paiement sans Stripe configuré.
+3. **Aucune donnée personnelle dans un endpoint public** : les avis n'exposent pas d'email.
+4. **Un versement ne part qu'une fois** : claim atomique + clé d'idempotence + id de transfert.
+5. **Un lot ne peut pas être vide** : le montant est recalculé depuis les commissions rattachées.
+6. **Une réservation annulée ou remboursée ne peut plus être payée.**
+7. **Un échec de settlement dans le webhook n'est jamais silencieux** (5xx ou log + skip métier).

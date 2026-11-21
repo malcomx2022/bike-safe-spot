@@ -58,8 +58,9 @@ See `.env.example`. Notably:
   (replaces the old hard-coded, client-side `ADMIN2025BIKE` check)
 - `DEFAULT_COMMISSION_RATE` — platform commission rate (default `0.15`)
 - `STRIPE_SECRET_KEY` / `STRIPE_PUBLISHABLE_KEY` / `STRIPE_WEBHOOK_SECRET` /
-  `STRIPE_CURRENCY` — Stripe. **Leave `STRIPE_SECRET_KEY` empty to run payments in
-  mock mode** (no real charge; the app stays fully usable locally).
+  `STRIPE_CURRENCY` — Stripe. En dev/test, laisser `STRIPE_SECRET_KEY` vide active le
+  mode mock (aucun débit). **En production, la clé est obligatoire** : le serveur refuse
+  de démarrer sans elle, sauf `ALLOW_MOCK_PAYMENTS=true` explicite (démo/staging).
 - `RESEND_API_KEY` / `EMAIL_FROM` — email. **Leave `RESEND_API_KEY` empty to log
   emails instead of sending** (mock mode).
 
@@ -73,6 +74,10 @@ PaymentIntent succeeded and settles the reservation + commission. The
 commission, no double-charge). In mock mode, `/intent` returns `{ mock: true }` and
 the client calls `/confirm` directly. For local webhook testing use
 `stripe listen --forward-to localhost:4000/api/payments/webhook`.
+
+A cancelled or refunded reservation can no longer be paid (`409`) : the settlement
+never resurrects it. The webhook answers 5xx when settlement fails transiently so
+Stripe retries, and skips (200 + log) a business refusal that needs a manual refund.
 
 On settlement, a confirmation email with a PDF receipt (generated with pdfkit) is
 sent to the cyclist (best-effort; logged in mock mode). The receipt is also

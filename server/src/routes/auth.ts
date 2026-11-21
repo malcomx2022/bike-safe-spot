@@ -101,7 +101,13 @@ const resetPasswordSchema = z.object({
   newPassword: passwordSchema,
 });
 
-async function buildAuthResponse(userId: string, email: string, role: Role, ip?: string | null) {
+/**
+ * Builds a session: the refresh token is kept OUT of the JSON body on purpose.
+ * It travels only in the httpOnly cookie (see auth/cookies.ts); returning it in
+ * the body would hand it back to JavaScript and void the anti-XSS mitigation.
+ * Callers must send `body` to the client and the cookie separately.
+ */
+async function buildAuthSession(userId: string, email: string, role: Role, ip?: string | null) {
   const accessToken = signAccessToken({ sub: userId, email, role });
   const refreshToken = await issueRefreshToken(userId, ip);
   const [profile, dbUser] = await Promise.all([
@@ -109,16 +115,18 @@ async function buildAuthResponse(userId: string, email: string, role: Role, ip?:
     prisma.user.findUnique({ where: { id: userId }, select: { emailVerifiedAt: true, totpEnabled: true } }),
   ]);
   return {
-    accessToken,
     refreshToken,
-    user: {
-      id: userId,
-      email,
-      role,
-      email_verified: dbUser?.emailVerifiedAt != null,
-      mfa_enabled: dbUser?.totpEnabled ?? false,
+    body: {
+      accessToken,
+      user: {
+        id: userId,
+        email,
+        role,
+        email_verified: dbUser?.emailVerifiedAt != null,
+        mfa_enabled: dbUser?.totpEnabled ?? false,
+      },
+      profile: serializeProfile(profile),
     },
-    profile: serializeProfile(profile),
   };
 }
 
@@ -185,9 +193,9 @@ router.post(
       ip: req.ip,
     });
 
-    const payload = await buildAuthResponse(user.id, user.email, assignedRole, req.ip);
-    setRefreshCookie(res, payload.refreshToken);
-    res.status(201).json(payload);
+    const session = await buildAuthSession(user.id, user.email, assignedRole, req.ip);
+    setRefreshCookie(res, session.refreshToken);
+    res.status(201).json(session.body);
   }),
 );
 
@@ -300,9 +308,9 @@ router.post(
       metadata: { mfa: user.totpEnabled },
       ip: req.ip,
     });
-    const payload = await buildAuthResponse(user.id, user.email, role, req.ip);
-    setRefreshCookie(res, payload.refreshToken);
-    res.json(payload);
+    const session = await buildAuthSession(user.id, user.email, role, req.ip);
+    setRefreshCookie(res, session.refreshToken);
+    res.json(session.body);
   }),
 );
 
@@ -332,7 +340,6 @@ router.post(
     setRefreshCookie(res, newRefreshToken);
     res.json({
       accessToken,
-      refreshToken: newRefreshToken,
       user: { id: user.id, email: user.email, role },
       profile: serializeProfile(profile),
     });
@@ -396,9 +403,9 @@ router.post(
     });
 
     // Issue a fresh session for the caller so they stay logged in on this device.
-    const payload = await buildAuthResponse(user.id, user.email, primaryRole(user.roles), req.ip);
-    setRefreshCookie(res, payload.refreshToken);
-    res.json(payload);
+    const session = await buildAuthSession(user.id, user.email, primaryRole(user.roles), req.ip);
+    setRefreshCookie(res, session.refreshToken);
+    res.json(session.body);
   }),
 );
 
