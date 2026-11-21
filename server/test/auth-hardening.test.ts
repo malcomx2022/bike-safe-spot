@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, uniqueEmail, TEST_PASSWORD } from './helpers.js';
+import { api, signup, auth, uniqueEmail, TEST_PASSWORD, refreshCookie } from './helpers.js';
 import { env } from '../src/env.js';
 
 async function signupRaw(email: string, password: string) {
@@ -55,19 +55,21 @@ describe('refresh token rotation', () => {
     const signupRes = await api()
       .post('/api/auth/signup')
       .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Rot', role: 'cyclist' });
-    const original = signupRes.body.refreshToken as string;
+    const original = refreshCookie(signupRes);
+    expect(signupRes.body.refreshToken).toBeUndefined();
 
-    const first = await api().post('/api/auth/refresh').send({ refreshToken: original });
+    const first = await api().post('/api/auth/refresh').set('Cookie', original).send({});
     expect(first.status).toBe(200);
-    const rotated = first.body.refreshToken as string;
+    expect(first.body.refreshToken).toBeUndefined();
+    const rotated = refreshCookie(first);
     expect(rotated).not.toBe(original);
 
     // Reusing the original (now revoked) token is refused.
-    const reuse = await api().post('/api/auth/refresh').send({ refreshToken: original });
+    const reuse = await api().post('/api/auth/refresh').set('Cookie', original).send({});
     expect(reuse.status).toBe(401);
 
     // Reuse of a revoked token revokes the whole family: the rotated token is dead too.
-    const family = await api().post('/api/auth/refresh').send({ refreshToken: rotated });
+    const family = await api().post('/api/auth/refresh').set('Cookie', rotated).send({});
     expect(family.status).toBe(401);
   });
 
@@ -76,12 +78,12 @@ describe('refresh token rotation', () => {
     const signupRes = await api()
       .post('/api/auth/signup')
       .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'Logout', role: 'cyclist' });
-    const rt = signupRes.body.refreshToken as string;
+    const rt = refreshCookie(signupRes);
 
-    const logout = await api().post('/api/auth/logout').send({ refreshToken: rt });
+    const logout = await api().post('/api/auth/logout').set('Cookie', rt).send({});
     expect(logout.status).toBe(204);
 
-    const afterLogout = await api().post('/api/auth/refresh').send({ refreshToken: rt });
+    const afterLogout = await api().post('/api/auth/refresh').set('Cookie', rt).send({});
     expect(afterLogout.status).toBe(401);
   });
 });
@@ -93,7 +95,7 @@ describe('change password', () => {
       .post('/api/auth/signup')
       .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'CP', role: 'cyclist' });
     const token = signupRes.body.accessToken as string;
-    const oldRefresh = signupRes.body.refreshToken as string;
+    const oldRefresh = refreshCookie(signupRes);
 
     // Wrong current password is refused.
     const wrong = await api()
@@ -115,10 +117,11 @@ describe('change password', () => {
       .set(auth(token))
       .send({ currentPassword: TEST_PASSWORD, newPassword: 'BrandNew1' });
     expect(ok.status).toBe(200);
-    expect(ok.body.refreshToken).toBeTruthy();
+    expect(ok.body.refreshToken).toBeUndefined();
+    expect(refreshCookie(ok)).toMatch(/^bsc_refresh=/);
 
     // Old refresh token is now revoked.
-    const oldSession = await api().post('/api/auth/refresh').send({ refreshToken: oldRefresh });
+    const oldSession = await api().post('/api/auth/refresh').set('Cookie', oldRefresh).send({});
     expect(oldSession.status).toBe(401);
 
     // Login works with the new password, not the old one.

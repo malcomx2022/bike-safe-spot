@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { assertProductionSecrets } from '../src/env.js';
+import { assertProductionSecrets, assertProductionPayments } from '../src/env.js';
 
 const strongA = 'a'.repeat(40);
 const strongB = 'b'.repeat(40);
@@ -37,6 +37,29 @@ describe('assertProductionSecrets (S2)', () => {
   });
 });
 
+describe('assertProductionPayments (P0 — no silent mock in production)', () => {
+  it('is a no-op outside production', () => {
+    expect(() =>
+      assertProductionPayments({ nodeEnv: 'development', stripeSecretKey: '', allowMockPayments: false }),
+    ).not.toThrow();
+  });
+
+  it('refuses production without a Stripe key', () => {
+    expect(() =>
+      assertProductionPayments({ nodeEnv: 'production', stripeSecretKey: '', allowMockPayments: false }),
+    ).toThrow(/STRIPE_SECRET_KEY is required/);
+  });
+
+  it('accepts a configured key, or the explicit mock opt-in', () => {
+    expect(() =>
+      assertProductionPayments({ nodeEnv: 'production', stripeSecretKey: 'sk_live_x', allowMockPayments: false }),
+    ).not.toThrow();
+    expect(() =>
+      assertProductionPayments({ nodeEnv: 'production', stripeSecretKey: '', allowMockPayments: true }),
+    ).not.toThrow();
+  });
+});
+
 describe('adminSignupEnabled parsing', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -45,10 +68,11 @@ describe('adminSignupEnabled parsing', () => {
 
   const load = async (nodeEnv: string) => {
     vi.stubEnv('NODE_ENV', nodeEnv);
-    // Importing env.js runs assertProductionSecrets at module load — give it valid secrets
-    // so the production cases exercise the flag, not the secret guard.
+    // Importing env.js runs the production guards at module load — give them a
+    // valid configuration so the production cases exercise the flag, not the guards.
     vi.stubEnv('JWT_ACCESS_SECRET', strongA);
     vi.stubEnv('JWT_REFRESH_SECRET', strongB);
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_dummy');
     vi.resetModules();
     return (await import('../src/env.js')).env.adminSignupEnabled;
   };

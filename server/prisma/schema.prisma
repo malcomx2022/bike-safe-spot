@@ -403,6 +403,9 @@ model Payout {
   periodEnd       DateTime? @map("period_end")
   attempts        Int       @default(0)
   failureReason   String?   @map("failure_reason")
+  /// Stripe Connect transfer id once the money has left. Stored to make a retry
+  /// idempotent even if the process crashes before the batch is marked paid.
+  stripeTransferId String?  @map("stripe_transfer_id")
   processedAt     DateTime? @map("processed_at")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")

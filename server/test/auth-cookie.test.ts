@@ -21,6 +21,8 @@ describe('refresh token httpOnly cookie (S1)', () => {
     expect(cookie!.toLowerCase()).toContain('httponly');
     expect(cookie).toContain('Path=/api/auth');
     expect(cookie!.toLowerCase()).toContain('samesite');
+    // ...and the token is not mirrored in the JSON body (which JS can read).
+    expect(res.body.refreshToken).toBeUndefined();
   });
 
   it('refreshes using ONLY the cookie (no token in the body)', async () => {

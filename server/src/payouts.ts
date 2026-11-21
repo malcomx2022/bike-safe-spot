@@ -18,10 +18,20 @@ export interface RunOptions {
 }
 
 /**
+ * A batch left in `processing` for longer than this is considered abandoned (the
+ * process crashed between the claim and the finalisation) and may be retried. The
+ * Stripe transfer is keyed by the payout id, so a retry cannot double-pay within
+ * Stripe's idempotency window; beyond that window, reconcile by hand.
+ */
+const STALE_PROCESSING_MS = 10 * 60 * 1000;
+
+/**
  * Group every owner's *unbatched* due commissions (status `pending`, no payout yet)
- * into one `pending` Payout each. Idempotent: a commission already attached to a
- * payout is never picked up again, so re-running only batches what is newly due.
- * Returns the payouts created.
+ * into one `pending` Payout each. Idempotent under concurrency: the commissions are
+ * attached with a compare-and-set (`payout_id IS NULL`), so two simultaneous runs
+ * cannot both batch the same rows — the loser deletes its empty batch instead of
+ * leaving a payout that would later be disbursed with no commission behind it.
+ * Returns the payouts actually created.
  */
 export async function runPayouts(opts: RunOptions = {}): Promise<any[]> {
   const periodEnd = opts.periodEnd ?? new Date();
@@ -31,42 +41,64 @@ export async function runPayouts(opts: RunOptions = {}): Promise<any[]> {
     where: {
       status: 'pending',
       payoutId: null,
+      // A zero-amount commission would create a payout worth 0 that can never be
+      // settled usefully; skip it rather than batch it forever.
+      ownerPayoutAmount: { gt: 0 },
       createdAt: {
         lte: periodEnd,
         ...(periodStart ? { gte: periodStart } : {}),
       },
     },
-    select: { id: true, ownerId: true, ownerPayoutAmount: true },
+    select: { id: true, ownerId: true },
   });
 
   // Group by owner.
-  const byOwner = new Map<string, { ids: string[]; total: Prisma.Decimal }>();
+  const byOwner = new Map<string, string[]>();
   for (const c of commissions) {
-    const entry = byOwner.get(c.ownerId) ?? { ids: [], total: new Prisma.Decimal(0) };
-    entry.ids.push(c.id);
-    entry.total = entry.total.add(c.ownerPayoutAmount);
-    byOwner.set(c.ownerId, entry);
+    const ids = byOwner.get(c.ownerId) ?? [];
+    ids.push(c.id);
+    byOwner.set(c.ownerId, ids);
   }
 
   const created: any[] = [];
-  for (const [ownerId, { ids, total }] of byOwner) {
-    if (ids.length === 0 || total.lessThanOrEqualTo(0)) continue;
+  for (const [ownerId, ids] of byOwner) {
     const payout = await prisma.$transaction(async (tx) => {
-      const p = await tx.payout.create({
+      const placeholder = await tx.payout.create({
         data: {
           reference: generateReference(),
           ownerId,
-          amount: total,
-          commissionCount: ids.length,
+          amount: 0,
+          commissionCount: 0,
           status: 'pending',
           periodStart,
           periodEnd,
         },
       });
-      await tx.commission.updateMany({ where: { id: { in: ids } }, data: { payoutId: p.id } });
-      return p;
+      // Claim only rows that are still free. A concurrent run may have attached
+      // some (or all) of them between our read and this write.
+      const attached = await tx.commission.updateMany({
+        where: { id: { in: ids }, status: 'pending', payoutId: null },
+        data: { payoutId: placeholder.id },
+      });
+      if (attached.count === 0) {
+        // Every selected commission was taken by another run: drop the empty batch.
+        await tx.payout.delete({ where: { id: placeholder.id } });
+        return null;
+      }
+      const rows = await tx.commission.findMany({
+        where: { payoutId: placeholder.id },
+        select: { ownerPayoutAmount: true },
+      });
+      const amount = rows.reduce(
+        (sum, row) => sum.add(row.ownerPayoutAmount),
+        new Prisma.Decimal(0),
+      );
+      return tx.payout.update({
+        where: { id: placeholder.id },
+        data: { amount, commissionCount: rows.length },
+      });
     });
-    created.push(payout);
+    if (payout) created.push(payout);
   }
   return created;
 }
@@ -76,8 +108,17 @@ export async function runPayouts(opts: RunOptions = {}): Promise<any[]> {
  * configured the API runs in mock mode and this always succeeds (dev/tests). With
  * Stripe configured, the owner must have onboarded a connected account
  * (`profile.stripeAccountId`); otherwise the disbursement fails with a reason.
+ *
+ * The transfer carries an idempotency key derived from the payout id: a retry (or
+ * two concurrent calls that both reach this point) returns the same transfer
+ * instead of sending the money twice.
  */
-async function disburse(payout: { id: string; amount: number; ownerId: string; reference: string }): Promise<{ ok: boolean; reason?: string }> {
+async function disburse(payout: {
+  id: string;
+  amount: number;
+  ownerId: string;
+  reference: string;
+}): Promise<{ ok: boolean; reason?: string; transferId?: string }> {
   const stripe = getStripe();
   if (!stripe) return { ok: true }; // mock mode — no real transfer
 
@@ -92,69 +133,117 @@ async function disburse(payout: { id: string; amount: number; ownerId: string; r
     return { ok: false, reason: "Le compte de versement du propriétaire n'est pas encore activé" };
   }
   try {
-    await stripe.transfers.create({
-      amount: Math.round(payout.amount * 100),
-      currency: env.stripeCurrency,
-      destination: profile.stripeAccountId,
-      metadata: { payout_id: payout.id, reference: payout.reference },
-    });
-    return { ok: true };
+    const transfer = await stripe.transfers.create(
+      {
+        amount: Math.round(payout.amount * 100),
+        currency: env.stripeCurrency,
+        destination: profile.stripeAccountId,
+        metadata: { payout_id: payout.id, reference: payout.reference },
+      },
+      { idempotencyKey: `payout_${payout.id}` },
+    );
+    return { ok: true, transferId: transfer.id };
   } catch (err) {
     return { ok: false, reason: err instanceof Error ? err.message : 'Échec du transfert Stripe' };
   }
 }
 
 /**
- * Attempt (or retry) disbursement of a payout. Valid from `pending` or `failed`.
- * Re-validates that every attached commission is still `pending` before paying —
- * if one was refunded after batching, the payout fails with a reason and can be
- * cancelled/rebuilt. On success the payout and its commissions become `paid`.
+ * Attempt (or retry) disbursement of a payout. Valid from `pending`, `failed`, or
+ * a stale `processing` (crash recovery).
  *
- * The Stripe transfer happens BETWEEN two short transactions (like the refund flow)
- * so a network call never holds a DB transaction open.
+ * Phase 1 claims the batch atomically (`pending|failed -> processing`) so two
+ * administrators, or the scheduler and an administrator, cannot both disburse it.
+ * It also re-validates that every attached commission is still `pending`.
+ * Phase 2 performs the Stripe transfer outside any transaction, with an idempotency
+ * key, and stores the transfer id as soon as it exists.
+ * Phase 3 finalises (`paid`, commissions paid, ledger entry) in one transaction.
+ *
+ * If the process dies after phase 2 but before phase 3, the stored transfer id makes
+ * a later attempt skip the transfer and only finalise.
  */
 export async function processPayout(id: string): Promise<any> {
-  // Phase 1 — validate under a transaction; fail fast on stale commissions.
+  const attemptAt = new Date();
+
+  // Phase 1 — claim + validate.
   const prep = await prisma.$transaction(async (tx) => {
     const payout = await tx.payout.findUnique({ where: { id }, include: { commissions: true } });
     if (!payout) return { notFound: true as const };
-    if (!['pending', 'failed'].includes(payout.status)) {
+
+    const staleProcessing =
+      payout.status === 'processing' &&
+      attemptAt.getTime() - payout.updatedAt.getTime() >= STALE_PROCESSING_MS;
+    if (!['pending', 'failed'].includes(payout.status) && !staleProcessing) {
       return { invalid: true as const, status: payout.status };
     }
-    const attempts = payout.attempts + 1;
+
+    // Compare-and-set: only one caller can move the row out of its current state.
+    const claimed = await tx.payout.updateMany({
+      where: { id, status: payout.status, updatedAt: payout.updatedAt },
+      data: { status: 'processing', attempts: { increment: 1 }, failureReason: null },
+    });
+    if (claimed.count === 0) {
+      return { invalid: true as const, status: 'processing' as const };
+    }
+
     const stale = payout.commissions.filter((c) => c.status !== 'pending');
     if (stale.length > 0) {
       const failed = await tx.payout.update({
         where: { id },
         data: {
           status: 'failed',
-          attempts,
           failureReason: `${stale.length} commission(s) ne sont plus dues (remboursées ou déjà payées)`,
         },
         include: { commissions: true },
       });
       return { done: failed };
     }
-    return { proceed: true as const, attempts, amount: Number(payout.amount), ownerId: payout.ownerId, reference: payout.reference };
+
+    return {
+      proceed: true as const,
+      attempts: payout.attempts + 1,
+      amount: Number(payout.amount),
+      ownerId: payout.ownerId,
+      reference: payout.reference,
+      stripeTransferId: payout.stripeTransferId,
+    };
   });
 
   if ('notFound' in prep || 'invalid' in prep) return prep;
   if ('done' in prep) return prep.done;
 
-  // Phase 2 — the actual transfer (outside any transaction).
-  const result = await disburse({ id, amount: prep.amount, ownerId: prep.ownerId, reference: prep.reference });
-
-  // Phase 3 — finalize.
-  return prisma.$transaction(async (tx) => {
+  // Phase 2 — the actual transfer (outside any transaction), unless a previous
+  // attempt already moved the money and only crashed before finalising.
+  let transferId = prep.stripeTransferId ?? null;
+  if (!transferId) {
+    const result = await disburse({
+      id,
+      amount: prep.amount,
+      ownerId: prep.ownerId,
+      reference: prep.reference,
+    });
     if (!result.ok) {
-      return tx.payout.update({
+      return prisma.payout.update({
         where: { id },
-        data: { status: 'failed', attempts: prep.attempts, failureReason: result.reason ?? 'Échec du versement' },
+        data: { status: 'failed', failureReason: result.reason ?? 'Échec du versement' },
         include: { commissions: true },
       });
     }
+    transferId = result.transferId ?? null;
+    if (transferId) {
+      // Persist the transfer id immediately: if finalisation fails, the retry must
+      // not transfer again.
+      await prisma.payout.update({ where: { id }, data: { stripeTransferId: transferId } });
+    }
+  }
+
+  // Phase 3 — finalise.
+  return prisma.$transaction(async (tx) => {
     const now = new Date();
-    await tx.commission.updateMany({ where: { payoutId: id }, data: { status: 'paid', paidAt: now } });
+    await tx.commission.updateMany({
+      where: { payoutId: id, status: 'pending' },
+      data: { status: 'paid', paidAt: now },
+    });
     // Ledger: move the amount from owner payable to owner paid.
     await recordLedger(
       tx,
@@ -173,7 +262,13 @@ export async function processPayout(id: string): Promise<any> {
     );
     return tx.payout.update({
       where: { id },
-      data: { status: 'paid', attempts: prep.attempts, failureReason: null, processedAt: now },
+      data: {
+        status: 'paid',
+        attempts: prep.attempts,
+        failureReason: null,
+        processedAt: now,
+        ...(transferId ? { stripeTransferId: transferId } : {}),
+      },
       include: { commissions: true },
     });
   });

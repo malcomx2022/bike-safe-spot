@@ -15,6 +15,7 @@ import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { emitAvailabilityChanged } from '../events.js';
 import { recordAudit } from '../audit.js';
+import { logger } from '../logger.js';
 import { validateBody } from '../middleware/validate.js';
 import { z } from 'zod';
 
@@ -96,6 +97,20 @@ async function settleReservation(reservationId: string) {
   if (!reservation) throw new ApiError(404, 'Réservation introuvable');
 
   const alreadyPaid = reservation.paymentStatus === 'paid';
+  // Never resurrect a cancelled or refunded booking: taking money for it would
+  // charge the cyclist without a valid reservation, and the settlement would
+  // either duplicate or skip the commission/ledger entry.
+  if (!alreadyPaid) {
+    if (
+      reservation.status === 'cancelled' ||
+      ['refunded', 'partially_refunded'].includes(reservation.paymentStatus)
+    ) {
+      throw new ApiError(409, 'Cette réservation est annulée ou remboursée : elle ne peut plus être payée');
+    }
+    if (['in_progress', 'completed'].includes(reservation.status)) {
+      throw new ApiError(409, 'Cette réservation ne peut plus être payée');
+    }
+  }
   const settings = await prisma.commissionSetting.findFirst({ where: { isActive: true } });
   const rate = settings ? Number(settings.commissionRate) : env.defaultCommissionRate;
   const fixedFee = settings ? Number(settings.fixedFee) : 0;
@@ -178,6 +193,15 @@ router.post(
     if (reservation.paymentStatus === 'paid') {
       throw new ApiError(400, 'Cette réservation est déjà payée');
     }
+    if (
+      reservation.status === 'cancelled' ||
+      ['refunded', 'partially_refunded'].includes(reservation.paymentStatus)
+    ) {
+      throw new ApiError(409, 'Cette réservation est annulée ou remboursée : elle ne peut plus être payée');
+    }
+    if (['in_progress', 'completed'].includes(reservation.status)) {
+      throw new ApiError(409, 'Cette réservation ne peut plus être payée');
+    }
 
     const stripe = getStripe();
     if (!stripe) {
@@ -254,6 +278,15 @@ router.post(
     const reservation = await loadOwnedReservation(req.params.reservationId, req.user!.id, req.user!.role);
     if (reservation.paymentStatus === 'paid') {
       throw new ApiError(400, 'Cette réservation est déjà payée');
+    }
+    if (
+      reservation.status === 'cancelled' ||
+      ['refunded', 'partially_refunded'].includes(reservation.paymentStatus)
+    ) {
+      throw new ApiError(409, 'Cette réservation est annulée ou remboursée : elle ne peut plus être payée');
+    }
+    if (['in_progress', 'completed'].includes(reservation.status)) {
+      throw new ApiError(409, 'Cette réservation ne peut plus être payée');
     }
     const settled = await settleReservation(reservation.id);
     res.json(serializeReservation(settled));
@@ -410,8 +443,17 @@ export const stripeWebhookHandler = [
         try {
           await settleReservation(reservationId);
         } catch (err) {
-          // eslint-disable-next-line no-console
-          console.error('Failed to settle reservation from webhook', reservationId, err);
+          logger.error('stripe.webhook_settle_failed', {
+            reservation_id: reservationId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          // A business refusal (booking cancelled/refunded in the meantime) must not
+          // make Stripe retry forever; it needs a manual refund. Any other failure
+          // is transient: answer 5xx so Stripe retries instead of losing the payment.
+          if (err instanceof ApiError && err.status < 500) {
+            return res.json({ received: true, skipped: true });
+          }
+          return res.status(500).json({ error: 'Settlement failed' });
         }
       }
     } else if (event.type === 'account.updated') {

@@ -56,7 +56,8 @@ export interface Profile {
 
 export interface AuthResponse {
   accessToken: string;
-  refreshToken: string;
+  // The refresh token is NEVER part of the response body: it only travels in the
+  // httpOnly cookie set by the API (anti-XSS). Do not add it back here.
   user: AuthUser;
   profile: Profile | null;
 }

@@ -17,7 +17,7 @@ const commissionOf = async (adminToken: string, reservationId: string) => {
 
 describe('manual commission payment vs payout batches', () => {
   it('refuses to mark a batched commission as paid, and the batch still disburses', async () => {
-    const { concierge, admin } = await createApprovedConcierge(5);
+    const { concierge, admin, owner } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     const reservationId = await paidReservation(concierge.id, cyclist.token, 910);
 
@@ -25,7 +25,10 @@ describe('manual commission payment vs payout batches', () => {
       .post('/api/payouts/run')
       .set(auth(admin.token))
       .send({ auto_process: false });
-    const payout = run.body.payouts[0];
+    // Other owners may still have pending commissions on a shared test database:
+    // select this owner's batch instead of assuming it is the first one.
+    const payout = run.body.payouts.find((p: { owner_id: string }) => p.owner_id === owner.userId);
+    expect(payout).toBeTruthy();
 
     const commission = await commissionOf(admin.token, reservationId);
     expect(commission.payout_reference).toBe(payout.reference);
@@ -75,7 +78,7 @@ describe('manual commission payment vs payout batches', () => {
   });
 
   it('lets a cancelled batch release its commissions for manual settlement', async () => {
-    const { concierge, admin } = await createApprovedConcierge(5);
+    const { concierge, admin, owner } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     const reservationId = await paidReservation(concierge.id, cyclist.token, 912);
 
@@ -83,7 +86,8 @@ describe('manual commission payment vs payout batches', () => {
       .post('/api/payouts/run')
       .set(auth(admin.token))
       .send({ auto_process: false });
-    const payout = run.body.payouts[0];
+    const payout = run.body.payouts.find((p: { owner_id: string }) => p.owner_id === owner.userId);
+    expect(payout).toBeTruthy();
     await api().post(`/api/payouts/${payout.id}/cancel`).set(auth(admin.token));
 
     const commission = await commissionOf(admin.token, reservationId);

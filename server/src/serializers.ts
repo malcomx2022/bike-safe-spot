@@ -251,6 +251,6 @@ export function serializeReview(r: any): any {
     created_at: iso(r.createdAt),
     updated_at: iso(r.updatedAt),
     cyclist_name: r.cyclist?.profile?.fullName ?? undefined,
-    cyclist_email: r.cyclist?.profile?.email ?? undefined,
+    // L'email du cycliste n'est jamais exposé : GET /reviews est public.
   };
 }
