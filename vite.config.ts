@@ -39,8 +39,13 @@ export default defineConfig(() => ({
           "Conciergerie vélo : trouvez et réservez un stationnement sécurisé chez nos commerçants partenaires.",
         lang: "fr",
         dir: "ltr",
-        theme_color: "#16a34a",
-        background_color: "#ffffff",
+        // Couleurs de la DA : nuit-atelier pour la barre système, trottoir pour
+        // l'écran de lancement. Elles ne sont pas dans le CSS et se laissent donc
+        // oublier — une application installée resterait à l'ancienne charte verte
+        // alors que le reste du produit a changé. `theme_color` doit rester égal au
+        // <meta name="theme-color"> de index.html.
+        theme_color: "#16302A",
+        background_color: "#F3F1EA",
         display: "standalone",
         orientation: "portrait",
         scope: "/",

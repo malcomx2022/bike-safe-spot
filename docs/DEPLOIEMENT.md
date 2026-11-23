@@ -294,12 +294,21 @@ ADMIN_SIGNUP_CODE="<code secret si un jour ADMIN_SIGNUP_ENABLED=true>"
 STORAGE_DRIVER="local"
 UPLOAD_DIR="/opt/bikeconciergerie/server/uploads"
 
+# Paiement : OBLIGATOIRE en production. Sans STRIPE_SECRET_KEY (et sans
+# ALLOW_MOCK_PAYMENTS=true explicite), le serveur REFUSE de démarrer — le mode mock
+# confirmerait des réservations sans encaissement.
+STRIPE_SECRET_KEY="sk_live_..."
+STRIPE_WEBHOOK_SECRET="whsec_..."
+STRIPE_PUBLISHABLE_KEY="pk_live_..."
+STRIPE_CURRENCY="eur"
+# ALLOW_MOCK_PAYMENTS=true uniquement pour une démo/staging assumée.
+
 # Générer une clé une fois : `openssl rand -hex 32`
 ```
 
-Renseigner ensuite selon les intégrations réelles (toutes optionnelles — vides = mode mock) :
-Stripe (`STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`), emails Resend
-(`RESEND_API_KEY`, `EMAIL_FROM`), Web Push (`VAPID_*` via `npx web-push generate-vapid-keys`),
+Renseigner ensuite selon les intégrations réelles (paiement Stripe **obligatoire** en
+production ; les autres sont optionnelles — vides = mode mock) :
+emails Resend (`RESEND_API_KEY`, `EMAIL_FROM`), Web Push (`VAPID_*` via `npx web-push generate-vapid-keys`),
 et, pour du **multi-instances**, `REDIS_URL="redis://127.0.0.1:6379"` (fan-out SSE + rate-limit
 distribué + tickets SSE partagés).
 

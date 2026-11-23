@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, uniqueEmail, TEST_PASSWORD } from './helpers.js';
+import { api, uniqueEmail, TEST_PASSWORD, refreshCookie } from './helpers.js';
 import { sentEmails } from '../src/email.js';
 
 /** Pulls the reset token out of the most recent email sent to `email`. */
@@ -70,14 +70,14 @@ describe('password reset (forgot password)', () => {
   it('revokes existing sessions after a reset', async () => {
     const email = uniqueEmail('reset4');
     const signupRes = await createUser(email);
-    const oldRefresh = signupRes.body.refreshToken as string;
+    const oldRefresh = refreshCookie(signupRes);
 
     await api().post('/api/auth/forgot-password').send({ email });
     const token = resetTokenFor(email)!;
     await api().post('/api/auth/reset-password').send({ token, newPassword: 'Freshpw1Pass' });
 
     // The refresh token issued before the reset is now revoked.
-    const refresh = await api().post('/api/auth/refresh').send({ refreshToken: oldRefresh });
+    const refresh = await api().post('/api/auth/refresh').set('Cookie', oldRefresh).send({});
     expect(refresh.status).toBe(401);
   });
 });

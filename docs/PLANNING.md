@@ -1,6 +1,6 @@
 # Planning & feuille de route — BikeConciergerie
 
-Dernière mise à jour : 2026-08-19
+Dernière mise à jour : 2026-11-19
 
 Ce document décrit l'état d'avancement et la feuille de route priorisée. Il fait
 suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`).
@@ -145,23 +145,46 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-08-19 — point de contrôle
+## État au 2026-11-19 — point de contrôle
 
-Vérifié sur le dépôt à ce jour (branche `main`, dernier CI vert) :
+Vérifié sur le dépôt à ce jour (branche `main`, après le lot 1 du plan de correction) :
 
 | Contrôle | Résultat |
 |----------|----------|
-| `npx tsc --noEmit` (front) | ✅ |
+| `npm run typecheck` (front) | ✅ |
 | `npx tsc --noEmit` (back) | ✅ |
-| `npm run lint` | ✅ 0 warning |
-| `npm test` (Vitest front) | ✅ 26 tests / 5 fichiers |
-| `npm test` (Vitest back, Postgres) | ✅ 189 tests / 41 fichiers |
-| `npm audit` front + back | ✅ 0 vulnérabilité |
-| CI GitHub Actions | ✅ verte sur `main` |
+| `npm run lint` (front) | ✅ |
+| `npm test` (Vitest front) | ✅ 249 tests / 38 fichiers (sous `TZ=UTC`) |
+| `npm test` (Vitest back, Postgres) | ✅ 298 tests / 59 fichiers |
+| CI GitHub Actions | ✅ (workflow inchangé : lint, typecheck, tests, e2e) |
+
+> ⚠️ Un test front (`OwnerCommissions`) est **sensible au fuseau horaire** : il attend un
+> format `fr-FR` calculé en UTC. Il passe en CI (UTC) mais échoue sur un poste en
+> Africa/Lagos. À corriger (épingler `TZ=UTC` dans la config Vitest) — suivi Q-6 du plan
+> de correction.
 
 Toutes les phases P0 → P5 et le chantier transverse PT sont livrés (voir tableaux
 ci-dessus), y compris le check-out avec surcoût de dépassement
 (`server/src/routes/validation.ts`, statut `in_progress` → `completed`).
+
+### Correctifs 2026-11-19 — lot 1 (P0)
+
+Le point fonctionnel du 2026-11-19 a identifié cinq risques bloquants ; ils sont corrigés
+et testés (détail dans [`PLAN_CORRECTION.md`](PLAN_CORRECTION.md)) :
+
+1. **Mock Stripe interdit en production** (`assertProductionPayments`, `ALLOW_MOCK_PAYMENTS`
+   explicite pour une démo) — plus de réservations gratuites en prod.
+2. **Refresh token retiré du corps JSON** — cookie `httpOnly` uniquement.
+3. **Email du cycliste retiré des avis publics**.
+4. **Versements idempotents** : claim atomique, clé Stripe `payout_<id>`,
+   `stripe_transfer_id` persisté, reprise d'un `processing` bloqué.
+5. **Génération des lots sans course** : rattachement gardé `payoutId IS NULL`, lot vide
+   supprimé, montant recalculé.
+
+S'y ajoutent deux gardes P1 : refus de payer une réservation annulée/remboursée et webhook
+qui ne masque plus un échec de settlement (5xx pour déclencher le retry Stripe). Les autres
+points P1 (surcoût, annulations, TTL des `pending`, RGPD, 2FA) restent ouverts et sont
+suivis dans le plan.
 
 Les correctifs R1 à R4 identifiés le 2026-08-18 ont tous été livrés le jour même
 (PR #55 à #58). Seul **R5** reste ouvert : il dépend d'une décision produit.

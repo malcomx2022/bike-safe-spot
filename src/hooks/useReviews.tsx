@@ -14,7 +14,7 @@ export interface Review {
   created_at: string;
   updated_at: string;
   cyclist_name?: string;
-  cyclist_email?: string;
+  // Pas d'email : les avis sont publics (cf. server/src/serializers.ts).
 }
 
 const reviewSchema = z.object({

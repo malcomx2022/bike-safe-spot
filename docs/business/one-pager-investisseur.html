@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>BikeConciergerie — One-pager investisseur</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page {
+    width: 210mm; height: 297mm;
+    display: flex; flex-direction: column;
+    overflow: hidden; position: relative;
+  }
+
+  /* ---------- HEADER ---------- */
+  .hero {
+    background: radial-gradient(120% 160% at 100% 0%, #14532d 0%, #0b3b2e 55%, #07271f 100%);
+    color: #fff;
+    padding: 8mm 11mm 6.5mm;
+  }
+  .topline { display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 2.2mm; font-weight: 700; font-size: 9.5pt; letter-spacing: .02em; }
+  .mark {
+    width: 6.4mm; height: 6.4mm; border-radius: 1.6mm;
+    background: linear-gradient(135deg, #22c55e, #0ea5e9);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 7pt; font-weight: 800; color: #06281f;
+  }
+  .doc {
+    font-size: 6.9pt; letter-spacing: .12em; text-transform: uppercase;
+    color: #a7f3d0; border: .3mm solid rgba(167,243,208,.35);
+    padding: 1.2mm 2.4mm; border-radius: 999px;
+  }
+  h1 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 400; font-size: 24pt; line-height: 1.08;
+    margin: 5.5mm 0 2.4mm; letter-spacing: -.01em;
+  }
+  h1 em { color: #86efac; font-style: italic; }
+  .lede {
+    margin: 0; max-width: 168mm; font-size: 8.4pt; line-height: 1.42;
+    color: #d1fae5;
+  }
+
+  /* ---------- KPI ---------- */
+  .kpis {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    border-bottom: .35mm solid #e2e8f0;
+  }
+  .kpi { padding: 3.4mm 5mm 3.2mm; border-right: .35mm solid #e2e8f0; }
+  .kpi:last-child { border-right: 0; }
+  .kpi strong {
+    display: block; font-family: Georgia, serif; font-size: 15pt;
+    color: #0b3b2e; line-height: 1; letter-spacing: -.01em;
+  }
+  .kpi span { display: block; margin-top: 1.1mm; font-size: 6.6pt; line-height: 1.3; color: #475569; }
+
+  /* ---------- BODY ---------- */
+  .main {
+    flex: 1;
+    display: grid; grid-template-columns: 1.46fr 1fr;
+    gap: 6.5mm;
+    padding: 5.2mm 11mm 2mm;
+  }
+  .col { display: flex; flex-direction: column; gap: 4mm; }
+  section h2 {
+    display: flex; align-items: center; gap: 1.8mm;
+    margin: 0 0 1.4mm;
+    font-size: 7.2pt; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
+    color: #0b3b2e; padding-bottom: 1mm; border-bottom: .35mm solid #d1fae5;
+  }
+  section h2 b { color: #16a34a; font-weight: 800; }
+  ul { margin: 0; padding: 0 0 0 3.2mm; }
+  li { margin: 0 0 1.3mm; font-size: 7.95pt; line-height: 1.38; color: #1e293b; }
+  li::marker { color: #16a34a; }
+  li strong { color: #0b3b2e; }
+  p.note { margin: 1.2mm 0 0; font-size: 7.05pt; line-height: 1.36; color: #64748b; }
+
+  .unit {
+    margin-top: 1.4mm; padding: 2.2mm 2.8mm;
+    background: #f0fdf4; border-left: .9mm solid #16a34a;
+    font-size: 7.35pt; line-height: 1.4; color: #14532d;
+  }
+  .unit b { font-weight: 800; }
+
+  /* right column */
+  .box {
+    background: #f8fafc; border: .35mm solid #e2e8f0; border-radius: 1.6mm;
+    padding: 2.6mm 3mm;
+  }
+  .box h3 {
+    margin: 0 0 1.2mm; font-size: 7pt; font-weight: 800;
+    letter-spacing: .1em; text-transform: uppercase; color: #0b3b2e;
+  }
+  .box p { margin: 0; font-size: 7.1pt; line-height: 1.38; color: #334155; }
+  .box.why { background: #f0fdf4; border-color: #bbf7d0; }
+  .box.why ul { padding-left: 3mm; }
+  .box.why li { font-size: 7.35pt; margin-bottom: 1mm; line-height: 1.36; }
+
+  .phases { display: flex; flex-direction: column; gap: 1.4mm; }
+  .phase { display: grid; grid-template-columns: 15mm 1fr; gap: 2mm; align-items: baseline; }
+  .phase b { font-size: 6.6pt; color: #16a34a; letter-spacing: .04em; }
+  .phase span { font-size: 7.1pt; line-height: 1.34; color: #1e293b; }
+
+  table.fin { width: 100%; border-collapse: collapse; font-size: 6.9pt; }
+  table.fin th, table.fin td { padding: 1.15mm 1.2mm; text-align: right; border-bottom: .25mm solid #e2e8f0; }
+  table.fin th:first-child, table.fin td:first-child { text-align: left; color: #475569; }
+  table.fin thead th { font-size: 6.2pt; color: #94a3b8; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+  table.fin tr.total td { font-weight: 800; color: #0b3b2e; border-bottom: 0; }
+  table.fin td.neg { color: #b91c1c; }
+
+  /* ---------- ASK BAND ---------- */
+  .ask {
+    background: #0b3b2e; color: #fff;
+    padding: 4.6mm 11mm 4.2mm;
+    display: grid; grid-template-columns: 34mm 1fr 62mm; gap: 6mm;
+    align-items: center;
+  }
+  .ask .label { font-size: 6.4pt; letter-spacing: .14em; text-transform: uppercase; color: #a7f3d0; }
+  .ask .big { font-family: Georgia, serif; font-size: 22pt; line-height: 1; margin: .8mm 0; }
+  .ask .sub { font-size: 6.6pt; color: #d1fae5; }
+  .alloc { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.2mm 4mm; }
+  .alloc div { font-size: 6.8pt; color: #ecfdf5; }
+  .alloc b { color: #86efac; font-weight: 800; margin-right: 1.2mm; }
+  .milestones { font-size: 6.8pt; line-height: 1.45; color: #ecfdf5; }
+  .milestones b { color: #fff; }
+  .contact { margin-top: 1.6mm; font-size: 6.4pt; color: #a7f3d0; line-height: 1.4; }
+
+  .legal {
+    padding: 1.2mm 11mm 0; font-size: 5.9pt; color: #94a3b8;
+    display: flex; justify-content: space-between; gap: 4mm;
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="hero">
+    <div class="topline">
+      <div class="brand"><span class="mark">BC</span> BikeConciergerie</div>
+      <div class="doc">One-pager investisseur · France · Nov. 2026</div>
+    </div>
+    <h1>Le stationnement vélo sécurisé,<br><em>enfin réservable.</em></h1>
+    <p class="lede">
+      BikeConciergerie connecte les cyclistes aux places sécurisées des parkings, hôtels,
+      commerces, résidences et employeurs — et donne à leurs hôtes les outils pour les
+      monétiser : tarifs, réservation, paiement, accès, reporting.
+    </p>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><strong>420 k</strong><span>vélos volés par an en France, +8 % en 2024</span></div>
+    <div class="kpi"><strong>16 M</strong><span>cyclistes chaque semaine (24 % des Français)</span></div>
+    <div class="kpi"><strong>10 €</strong><span>prix public d'une place sécurisée, par mois</span></div>
+    <div class="kpi"><strong>~1 M</strong><span>urbains e-bike / cargo sans parking privé (est.)</span></div>
+  </div>
+
+  <main class="main">
+    <div class="col">
+
+      <section>
+        <h2><b>01</b> Problème</h2>
+        <ul>
+          <li><strong>Le vol freine la pratique.</strong> 420 000 vélos volés en 2024, dont des
+            VAE à 2 000 € : la peur du vol est le premier obstacle à l'usage quotidien.</li>
+          <li><strong>L'offre sécurisée est rare, non réservable et sous-exploitée.</strong>
+            Les places existent — arrière-cours, parkings, hôtels — mais restent vides, gratuites
+            ou gérées au téléphone.</li>
+          <li><strong>Les hôtes n'ont aucun outil.</strong> Ni tarification, ni capacité, ni
+            réservation, ni paiement, ni reporting : monétiser une place est un projet.</li>
+          <li><strong>Les employeurs doivent agir.</strong> Stationnement sécurisé obligatoire
+            dans certains bâtiments tertiaires (art. L113-20) et forfait mobilités durables
+            jusqu'à 700 €/an par salarié.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2><b>02</b> Solution</h2>
+        <ul>
+          <li><strong>Cycliste :</strong> réserve à l'heure, au jour ou au mois, paie par carte,
+            accède par QR / PIN, note la place. PWA, sans installation d'app.</li>
+          <li><strong>Hôte :</strong> tarifs et capacité, blocages de créneaux, check-in/out,
+            reversements Stripe Connect, agenda iCal, statistiques et revenus nets.</li>
+          <li><strong>Employeur :</strong> pass salariés, conformité, reporting RSE et facturation
+            centralisée.</li>
+        </ul>
+        <p class="note">
+          Produit livré (MVP+) : 3 rôles, paiement Stripe, 2FA, RGPD, grand-livre comptable,
+          PWA installable, CI et 547 tests automatisés.
+        </p>
+      </section>
+
+      <section>
+        <h2><b>03</b> Marché</h2>
+        <ul>
+          <li><strong>16 M de cyclistes hebdomadaires</strong> ; 560 000 vélos électriques vendus
+            en 2024 ; un parc qui vieillit et prend de la valeur.</li>
+          <li><strong>Prix public bas :</strong> 10 €/mois à Paris et en Île-de-France, souvent
+            gratuit avec Navigo. La différenciation passe par la proximité, la garantie de place
+            et les services.</li>
+          <li><strong>SAM :</strong> ~1 M d'urbains e-bike/cargo sans parking privé, soit
+            ~180 M€ de GMV par an. <strong>Beachhead :</strong> 2–3 opérateurs par ville et
+            10 employeurs.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2><b>04</b> Modèle économique</h2>
+        <ul>
+          <li><strong>Commission :</strong> 15 % + 0,50 € par réservation.</li>
+          <li><strong>SaaS hôte :</strong> 79 à 199 €/mois selon la taille du site.</li>
+          <li><strong>B2B :</strong> 2 500 à 6 000 €/site/an (pass salariés, conformité).</li>
+          <li><strong>Services :</strong> lavage, gonflage, petite réparation — marge additionnelle.</li>
+        </ul>
+        <div class="unit">
+          <b>Net plateforme :</b> 8 € / abonné / mois &nbsp;·&nbsp; 77 € / hôte SaaS / mois
+          &nbsp;·&nbsp; ~240 € / site B2B / mois. Le micro-paiement horaire (&lt; 1 € net) ne
+          finance pas l'acquisition : le modèle vise l'abonnement et le B2B.
+        </div>
+      </section>
+
+      <div class="box why">
+        <h3>Pourquoi nous</h3>
+        <ul>
+          <li><strong>Produit déjà construit</strong> — pas de capex matériel, mise en service
+            d'un site en 15 jours.</li>
+          <li><strong>Effet réseau local</strong> — chaque place ajoutée rend le service plus
+            utile au cycliste et plus rentable pour l'hôte.</li>
+          <li><strong>Revenus B2B récurrents</strong> — employeurs et opérateurs, avec un CAC
+            maîtrisé et la conformité intégrée.</li>
+        </ul>
+      </div>
+
+    </div>
+
+    <div class="col">
+
+      <section>
+        <h2><b>05</b> Fenêtre de marché</h2>
+        <ul>
+          <li>Vols +8 %, e-bike, obligations tertiaires, FMD : la demande de sécurité
+            <strong>solvable</strong> augmente.</li>
+          <li>Concurrence fragmentée : parkings publics (prix bas), Wheelskeep / Bikeep
+            (matériel), Indigo / Q-Park (places). Personne n'orchestre <strong>demande +
+            logiciel + paiement + B2B</strong>.</li>
+          <li>Collectivités sous tension budgétaire : le privé doit prendre le relais.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2><b>06</b> Go-to-market</h2>
+        <ul>
+          <li><strong>Land :</strong> 2–3 opérateurs par ville, 10 employeurs, 2 foncières.</li>
+          <li><strong>Expand :</strong> B2B2C via RH, assureurs et bailleurs.</li>
+          <li><strong>Cyclistes :</strong> SEO local / Google Maps, QR sur site, vélocistes,
+            Geovelo / Citymapper, parrainage.</li>
+          <li><strong>Funnel :</strong> 100 comptes → 30 RDV → 10 pilotes → 6 signés.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2><b>07</b> Trajectoire 12 mois</h2>
+        <div class="phases">
+          <div class="phase"><b>T1 2027</b><span>1 ville · 5 sites · 100 places · 50 abonnés</span></div>
+          <div class="phase"><b>T2 2027</b><span>3 villes · 1 000 places · 500 abonnés · 10 employeurs</span></div>
+          <div class="phase"><b>T3 2027</b><span>2 000 places · 1 500 abonnés · EBITDA à l'équilibre</span></div>
+        </div>
+      </section>
+
+      <section>
+        <h2><b>08</b> Scénario financier</h2>
+        <table class="fin">
+          <thead><tr><th></th><th>An 1</th><th>An 2</th><th>An 3</th></tr></thead>
+          <tbody>
+            <tr><td>Chiffre d'affaires</td><td>22 k€</td><td>146 k€</td><td>504 k€</td></tr>
+            <tr><td>EBITDA</td><td class="neg">−122 k€</td><td>−94 k€</td><td>+84 k€</td></tr>
+            <tr class="total"><td>Places payantes</td><td>80</td><td>500</td><td>1 650</td></tr>
+          </tbody>
+        </table>
+        <p class="note">
+          Hypothèses : 10 places/site, 50 % d'occupation, 18–22 €/place/mois, 15 % + 0,50 €,
+          SaaS 79 €, B2B 250 €/site/mois. Break-even : 1 500–1 800 places payantes.
+        </p>
+      </section>
+
+      <div class="box">
+        <h3>Statut & équipe</h3>
+        <p>
+          <strong>Produit prêt</strong>, aucun revenu à date : le financement sert à financer le
+          pilote et les 3 premiers contrats. Équipe : <strong>[Nom]</strong>, CEO ;
+          <strong>[Nom]</strong>, CTO ; <strong>[Nom]</strong>, growth — à compléter.
+        </p>
+      </div>
+
+    </div>
+  </main>
+
+  <div class="ask">
+    <div>
+      <div class="label">Levée</div>
+      <div class="big">750 k€</div>
+      <div class="sub">24 mois · pré-seed / seed</div>
+    </div>
+    <div class="alloc">
+      <div><b>45 %</b> Go-to-market</div>
+      <div><b>30 %</b> Produit &amp; tech</div>
+      <div><b>15 %</b> Assurance, juridique</div>
+      <div><b>10 %</b> Buffer</div>
+    </div>
+    <div>
+      <div class="milestones">
+        <b>Jalons :</b> 1 000 places · 500 abonnés · 10 contrats B2B · 3 villes
+      </div>
+      <div class="contact">
+        [Prénom Nom] · [email] · [LinkedIn] · [site]
+      </div>
+    </div>
+  </div>
+
+  <div class="legal">
+    <span>Sources : ministère de l'Intérieur 2024 · enquête pratique du vélo 2024 · tarifs Paris / Île-de-France Mobilités · art. L113-20 CCH.</span>
+    <span>Document confidentiel · scénario non audité</span>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,23 +1,27 @@
 import type { CommissionDTO } from '@/lib/apiTypes';
+import { describeStatus, type StatusTone } from './status';
 
 /**
- * Libellés des statuts de commission. `refunded` manquait aux tables locales des
- * pages admin, qui retombaient sur « En attente » : de l'argent remboursé était
- * présenté comme dû.
+ * Adaptateur : le libellé vient de `src/lib/status.ts`, source de vérité unique.
+ * Ce module ne garde que la traduction vers les variantes de `<Badge>` shadcn,
+ * que trois écrans admin et propriétaire consomment encore. Les écrans migrés
+ * utiliseront `<StatusPill domain="commission" …>` et ce module disparaîtra.
  */
-export const COMMISSION_STATUS: Record<
-  string,
-  { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }
-> = {
-  pending: { label: 'En attente', variant: 'outline' },
-  paid: { label: 'Payée', variant: 'default' },
-  refunded: { label: 'Remboursée', variant: 'destructive' },
-  cancelled: { label: 'Annulée', variant: 'secondary' },
+
+type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
+
+const VARIANT_OF_TONE: Record<StatusTone, BadgeVariant> = {
+  succes: 'default',
+  alerte: 'destructive',
+  attente: 'outline',
+  info: 'secondary',
+  neutre: 'secondary',
 };
 
-/** Repli si le serveur introduit un statut que la page ne connaît pas encore. */
-export const commissionStatus = (status: string) =>
-  COMMISSION_STATUS[status] ?? { label: status, variant: 'secondary' as const };
+export const commissionStatus = (status: string) => {
+  const { label, tone } = describeStatus('commission', status);
+  return { label, variant: VARIANT_OF_TONE[tone] };
+};
 
 /**
  * Une commission remboursée n'est plus une recette : `/admin/stats` et

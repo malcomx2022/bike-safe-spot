@@ -72,7 +72,11 @@ export default function HeroHome() {
                 key={label}
                 className="flex items-center gap-2 rounded-full bg-white/10 border border-white/20 backdrop-blur-md px-4 py-2 text-white"
               >
-                <Icon className="h-4 w-4 text-bike-green" />
+                {/* Variante claire du vert, et pas le vert d'action : ces pastilles
+                    sont posées sur le héro assombri, où le vert-conciergerie plafonne
+                    à 2:1. C'est la seule ligne de cet écran que le lot socle touche —
+                    le reste du héro appartient à son lot de migration. */}
+                <Icon className="h-4 w-4 text-bike-green-light" />
                 <span className="text-sm">{label}</span>
               </li>
             ))}

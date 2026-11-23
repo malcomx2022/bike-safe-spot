@@ -36,7 +36,7 @@ cp .env.example .env      # éditer les secrets
 npm install
 npm run prisma:generate
 docker compose up -d      # PostgreSQL local (ou votre instance)
-npx prisma db push
+npm run prisma:migrate    # applique les migrations versionnées
 npm run seed              # taux de commission + compte admin
 npm run dev               # http://localhost:4000
 ```
@@ -57,11 +57,11 @@ npm run dev               # http://localhost:8080
 | CRUD conciergerie + gestion de capacité (+ audit log) | owner | `/api/concierges/*` |
 | Workflow d'approbation (pending → approved/rejected) | admin | `/api/concierges/:id/approve\|reject` |
 | Réservation (prix calculé serveur) + QR/PIN | cycliste | `/api/reservations`, `/api/validation` |
-| Paiement (mock Stripe) + génération de commission | cycliste | `/api/payments/:id/pay` |
+| Paiement Stripe (intent/confirm/webhook) + commission, repli mock en dev | cycliste | `/api/payments/:id/intent\|confirm` |
 | Check-in (PIN/QR) & check-out (surcoûts de dépassement) | owner | `/api/validation/*` |
 | Notation (avis + moyenne) | cycliste | `/api/reviews/*` |
-| Commissions & reversements (unitaire / groupé, taux config.) | owner/admin | `/api/commissions`, `/api/commission-settings` |
-| Administration (dashboard, utilisateurs, rôles) | admin | `/api/admin/*` |
+| Commissions, lots de reversement, grand-livre comptable, litiges, audit | owner/admin | `/api/commissions`, `/api/payouts`, `/api/disputes`, `/api/admin/*` |
+| Administration (dashboard, validation, utilisateurs, reporting, grand-livre) | admin | `/api/admin/*` |
 
 ## API / services externes requis
 
@@ -73,10 +73,12 @@ npm run dev               # http://localhost:8080
 | **Stripe** | Paiements (Payment Intents + Elements + webhook) | ✅ intégré (mode réel si clés, sinon mock) |
 | **Resend** (email) | Reçus & confirmations automatiques | ✅ intégré (mode réel si clé, sinon log) |
 | **Mobile Money** | Paiement alternatif hors Stripe | ⏳ prévu |
-| Génération **PDF** (pdfkit) | Reçus (bordereaux de reversement à venir) | ✅ reçus |
+| Génération **PDF** (pdfkit) | Reçus + bordereaux de reversement | ✅ intégré |
 
 Aucune clé secrète tierce n'est requise pour lancer l'application en local : la
-carte utilise `VITE_MAPBOX_TOKEN` (ou une saisie manuelle), et le paiement est simulé.
+carte utilise `VITE_MAPBOX_TOKEN` (ou une saisie manuelle), et le paiement est simulé
+en dev/test. **En production, `STRIPE_SECRET_KEY` est obligatoire** : le serveur refuse
+de démarrer sans elle (sauf `ALLOW_MOCK_PAYMENTS=true` explicite pour une démo).
 Sans token Mapbox, la recherche texte, les filtres, le tri et la géolocalisation
 fonctionnent quand même (seuls la carte interactive et l'autocomplétion d'adresse
 nécessitent le token).

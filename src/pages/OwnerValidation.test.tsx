@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReservationDTO } from '@/lib/apiTypes';
 import { ApiError } from '@/lib/api';
@@ -7,14 +7,24 @@ import OwnerValidation from './OwnerValidation';
 
 const listReservations = vi.fn();
 
-vi.mock('@/hooks/useAuth', () => ({
-  useAuth: () => ({
-    user: { id: 'o1', email: 'owner@example.com', role: 'owner' },
-    userRole: 'owner',
-    loading: false,
-    signOut: vi.fn(),
-  }),
+// L'objet est construit UNE fois et renvoyé tel quel à chaque appel. C'est la
+// condition d'isolation de ce fichier : `OwnerValidation` recharge sur
+// `useEffect(..., [user, userRole])`, donc un mock qui renvoie un littéral neuf à
+// chaque rendu change l'identité de `user` et refait partir l'effet. Le second
+// chargement repasse par `setReservationsError(null)` avant de rejeter : entre les
+// deux, l'écran affiche « Aucun vélo actuellement déposé » alors qu'il vient
+// d'annoncer une erreur. Cette fenêtre est la cause des échecs intermittents du job
+// Frontend en CI. Mesuré : mock instable → 2 chargements, mock stable → 1, et la
+// fenêtre disparaît. Le vrai `useAuth` tient `user` dans un `useState` : il est déjà
+// stable en production, c'est bien le mock qui était en cause.
+const authValue = vi.hoisted(() => ({
+  user: { id: 'o1', email: 'owner@example.com', role: 'owner' },
+  userRole: 'owner',
+  loading: false,
+  signOut: () => {},
 }));
+
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => authValue }));
 vi.mock('@/hooks/useValidation', () => ({
   useValidation: () => ({
     validateByPin: vi.fn(),
@@ -93,7 +103,12 @@ describe('OwnerValidation', () => {
     listReservations.mockImplementation(() => Promise.reject(new ApiError(500, 'Serveur indisponible')));
     renderPage();
 
-    expect(await screen.findByText('Serveur indisponible')).toBeInTheDocument();
-    expect(screen.queryByText('Aucun vélo actuellement déposé')).not.toBeInTheDocument();
+    // Les deux affirmations tiennent dans le même `waitFor` : ce que ce test défend,
+    // c'est qu'annoncer une panne et annoncer « rien à clôturer » s'excluent, et une
+    // assertion capturée hors de l'attente peut tomber sur un rendu intermédiaire.
+    await waitFor(() => {
+      expect(screen.getByText('Serveur indisponible')).toBeInTheDocument();
+      expect(screen.queryByText('Aucun vélo actuellement déposé')).not.toBeInTheDocument();
+    });
   });
 });
