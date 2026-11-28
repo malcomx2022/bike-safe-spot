@@ -11,6 +11,7 @@ import type {
   CommissionDTO,
   PayoutDTO,
   CommissionSettingsDTO,
+  PlatformSettingsDTO,
   BlockDTO,
   DisputeDTO,
   ReviewDTO,
@@ -682,6 +683,14 @@ export const api = {
   },
   commissionSettingsHistory() {
     return request<CommissionSettingsDTO[]>('/commission-settings/history');
+  },
+  /** Réglages plateforme publics : flags et tarifs proposés. */
+  getConfig() {
+    return request<PlatformSettingsDTO>('/config', { auth: false });
+  },
+  /** Admin : modifie un ou plusieurs réglages (tracé au journal d'audit). */
+  updateConfig(changes: Partial<PlatformSettingsDTO>) {
+    return request<PlatformSettingsDTO>('/config', { method: 'PATCH', body: changes });
   },
   /** Admin: refund a paid reservation (Stripe refund if configured). */
   /** Remboursement total (admin). Le motif est exigé et consigné au journal d'audit. */

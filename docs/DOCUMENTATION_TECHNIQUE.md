@@ -129,6 +129,11 @@ amount (signé), owner_id?, reservation_id?, payout_id?, reference, description,
 **commission_settings** — versions du barème de commission (une seule `is_active`)
 `id, commission_rate (0..1), fixed_fee, description, is_active, created_at, updated_at`
 
+**platform_settings** — réglages plateforme clé/valeur (flags, tarifs proposés)
+`key (PK), value (JSON), updated_at` — clé absente = défaut de `src/platformSettings.ts`
+(`passes_enabled`, `hourly_enabled`, `suggested_monthly_rate`, `suggested_daily_rate`) ;
+historique dans `audit_logs` (`settings.update`). **Public** via `GET /api/config` : aucun secret.
+
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
 
@@ -358,6 +363,12 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/commission-settings/history` | admin | Historique des versions |
 | POST | `/commission-settings` | admin | Crée une nouvelle version active (versioning) |
 
+### Réglages plateforme
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/config` | public | Réglages effectifs : `passes_enabled`, `hourly_enabled`, `suggested_monthly_rate`, `suggested_daily_rate` (aucun secret) |
+| PATCH | `/config` | admin | Modifie un ou plusieurs réglages (clé inconnue, valeur hors bornes ou corps vide ⇒ 400) ; tracé `settings.update` (`from`/`to`) |
+
 ### Litiges
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
@@ -426,7 +437,8 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   `< 30 j` → `ceil(jours/7) × weekly_rate` ; `≥ 30 j` → `ceil(jours/30) × monthly_rate`.
   Quand un tarif (`weekly_rate`/`monthly_rate`) est absent, le calcul retombe sur le
   palier inférieur disponible (mensuel→hebdo→journalier). Le client n'envoie jamais le
-  montant.
+  montant. Si le réglage `hourly_enabled` est désactivé, une réservation qui tomberait au
+  palier horaire (`heures < 24`) est refusée (`403`) ; un pass de 30 jours reste possible.
 - **Annulation cycliste** (`reservations.ts`, `/reservations/:id/cancel`) : refusée si
   `in_progress`/`completed`/`cancelled`. Une réservation `pending` non payée est annulée
   sans frais. Pour une réservation payée : `heures_avant_début = (début − now)/1h` ;

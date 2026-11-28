@@ -95,7 +95,8 @@ server/
   src/
     index.ts            # app Express + montage des routes
     routes/             # auth, profiles, concierges, reservations, payments, validation, reviews,
-                        # commissions, payouts, disputes, settings, admin, owner (stats), uploads, push
+                        # commissions, payouts, disputes, settings, config, admin, owner (stats), uploads, push
+    platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
     middleware/         # authenticate, authorize, validate, error
@@ -119,6 +120,12 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Prix de réservation** calculé **côté serveur** à partir des tarifs de la
   conciergerie et de la durée (voir `server/src/routes/reservations.ts`). Le client
   n'envoie jamais le montant.
+- **Réglages plateforme** (`server/src/platformSettings.ts`, table `platform_settings`) :
+  flags (`passes_enabled`, `hourly_enabled`) et tarifs proposés, lus par `getSettings()`
+  (clé absente = défaut). Publics via `GET /api/config` — **n'y mettre aucun secret** ;
+  modifiés par `PATCH /api/config` (admin, tracé `settings.update`). `hourly_enabled` off ⇒
+  `POST /reservations` refuse (403) toute réservation au tarif horaire (< 24 h entamées).
+  La commission n'y est **pas** : elle reste dans `commission_settings` (versionnée).
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).

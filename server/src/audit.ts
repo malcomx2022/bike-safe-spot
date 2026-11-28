@@ -21,6 +21,8 @@ export type AuditAction =
   | 'commission.rate_change'
   // Remboursement total décidé par un administrateur (hors litige).
   | 'payment.refund'
+  // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.
+  | 'settings.update'
   // Owner (or admin acting on a concierge) actions:
   | 'concierge.create'
   | 'concierge.update'
@@ -54,6 +56,7 @@ export interface AuditInput {
     | 'payout'
     | 'commission'
     | 'commission_settings'
+    | 'platform_settings'
     | 'reservation'
     | 'block'
     | 'auth';

@@ -346,6 +346,18 @@ model CommissionSetting {
   @@map("commission_settings")
 }
 
+/// Réglages plateforme (feature flags, tarifs proposés), clé/valeur. Une clé absente
+/// vaut sa valeur par défaut (src/platformSettings.ts). L'historique des changements
+/// vit dans `audit_logs` (`settings.update`). Servis publiquement par GET /api/config :
+/// n'y stocker aucun secret.
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
+
 /// Append-only accounting journal (grand-livre). Each financial event writes one
 /// row per affected account with a signed amount, enabling per-account balances
 /// and reconciliation. Immutable: rows are never updated or deleted.

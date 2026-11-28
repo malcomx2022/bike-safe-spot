@@ -21,6 +21,7 @@ import commissionRoutes from './routes/commissions.js';
 import payoutRoutes from './routes/payouts.js';
 import disputeRoutes from './routes/disputes.js';
 import settingsRoutes from './routes/settings.js';
+import configRoutes from './routes/config.js';
 import adminRoutes from './routes/admin.js';
 import ownerRoutes from './routes/owner.js';
 import uploadRoutes from './routes/uploads.js';
@@ -79,6 +80,7 @@ export function createApp() {
   app.use('/api/payouts', payoutRoutes);
   app.use('/api/disputes', disputeRoutes);
   app.use('/api/commission-settings', settingsRoutes);
+  app.use('/api/config', configRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/owner', ownerRoutes);
   app.use('/api/uploads', uploadRoutes);

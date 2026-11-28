@@ -146,6 +146,14 @@ export interface CommissionSettingsDTO {
   created_at: string;
 }
 
+/** Réglages plateforme publics (GET /api/config). */
+export interface PlatformSettingsDTO {
+  passes_enabled: boolean;
+  hourly_enabled: boolean;
+  suggested_monthly_rate: number;
+  suggested_daily_rate: number;
+}
+
 export interface BlockDTO {
   id: string;
   concierge_id: string;

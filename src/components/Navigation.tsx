@@ -23,6 +23,7 @@ import {
   CalendarDaysIcon,
   BookOpenIcon,
   ClipboardDocumentListIcon,
+  AdjustmentsHorizontalIcon,
   ArrowRightOnRectangleIcon,
   EllipsisHorizontalIcon,
   ChevronDownIcon,
@@ -73,6 +74,7 @@ const secondaryItems: Record<NavRole, NavItem[]> = {
     { icon: BookOpenIcon, label: "Grand-livre", id: "ledger", path: "/admin/ledger" },
     { icon: ChartBarIcon, label: "Reporting", id: "reports", path: "/admin/reports" },
     { icon: ClipboardDocumentListIcon, label: "Audit", id: "audit", path: "/admin/audit" },
+    { icon: AdjustmentsHorizontalIcon, label: "Réglages", id: "settings", path: "/admin/settings" },
   ],
 };
 

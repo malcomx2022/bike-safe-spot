@@ -6,6 +6,7 @@ import OwnerConciergeForm from './OwnerConciergeForm';
 
 const createConcierge = vi.fn();
 const getConcierge = vi.fn();
+const getConfig = vi.fn();
 
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
@@ -27,6 +28,7 @@ vi.mock('@/lib/api', async () => {
     api: {
       createConcierge: (...a: unknown[]) => createConcierge(...a),
       getConcierge: (...a: unknown[]) => getConcierge(...a),
+      getConfig: () => getConfig(),
       updateConcierge: vi.fn(),
       uploadImages: vi.fn(),
     },
@@ -50,7 +52,24 @@ async function fillBasics(user: ReturnType<typeof userEvent.setup>) {
 
 describe('OwnerConciergeForm', () => {
   // Les compteurs d'appels, pas les implémentations : les tests posent la leur.
-  beforeEach(() => createConcierge.mockClear());
+  beforeEach(() => {
+    createConcierge.mockClear();
+    // Par défaut, réglages indisponibles : le formulaire garde ses valeurs locales.
+    getConfig.mockReset().mockRejectedValue(new Error('offline'));
+  });
+
+  it('propose les tarifs plateforme à la création', async () => {
+    getConfig.mockResolvedValue({
+      passes_enabled: true,
+      hourly_enabled: true,
+      suggested_monthly_rate: 24.9,
+      suggested_daily_rate: 6,
+    });
+    renderForm();
+
+    await vi.waitFor(() => expect(screen.getByLabelText(/Tarif mensuel/)).toHaveValue(24.9));
+    expect(screen.getByLabelText(/Tarif journalier/)).toHaveValue(6);
+  });
 
   it('no longer defaults every new concierge to the middle of Paris', async () => {
     const user = userEvent.setup();
