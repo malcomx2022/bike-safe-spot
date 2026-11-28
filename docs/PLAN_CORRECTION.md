@@ -42,7 +42,8 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 | Q-3 | Rafraîchir `DOCUMENTATION_FONCTIONNELLE.md` (§7 et §8 périmés), README, compteurs du `PLANNING.md` | ✅ lot 1 (voir ces fichiers) |
 | Q-4 | Factoriser les gardes de rôle front (`ProtectedRoute`) et le calcul de prix partagé | ⏳ |
 | Q-5 | Accessibilité : `lang="fr"`, modale de réservation (`role="dialog"`, focus, Échap), étoiles et badges clavier | ⏳ |
-| Q-6 | Épingler `TZ=UTC` pour les tests front : `OwnerCommissions` attend un format `fr-FR` calculé en UTC et échoue sur un poste en Africa/Lagos. | ⏳ |
+| Q-6 | Épingler `TZ=UTC` pour les tests front : `OwnerCommissions` attend un format `fr-FR` calculé en UTC et échoue sur un poste en Africa/Lagos. | ✅ `vitest.config.ts` (`process.env.TZ = "UTC"`) |
+| Q-7 | Tests front instables en local : 7 à 30 dépassements du délai de 5 s selon les passages (même avec `--maxWorkers=4`) ; chaque fichier fautif passe isolé. | ⏳ Décider : `testTimeout` relevé ou tests allégés. |
 
 ## Invariants issus de ce plan (à ne pas régresser)
 
