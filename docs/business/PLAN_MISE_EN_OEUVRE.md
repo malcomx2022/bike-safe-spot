@@ -1,0 +1,109 @@
+# Plan de mise en œuvre — « Pass & Operations »
+
+**Date** : 2026-11-28 · **Statut** : validé le 2026-11-28, recommandations D1–D8 retenues ·
+A1 livré sur `feat/a1-reglages-flags` · **Sources** :
+[`CONFIGURATION_APPLICATION.md`](./CONFIGURATION_APPLICATION.md),
+[`PROMPTS_CLAUDE_CODE.md`](./PROMPTS_CLAUDE_CODE.md), [`../PLAN_CORRECTION.md`](../PLAN_CORRECTION.md).
+
+## Principes retenus
+
+1. **Lot A sans nouveau flux d'argent** : un pass mensuel = une réservation de 30 jours au
+   `monthly_rate` du site (`computeTotal`, `server/src/routes/reservations.ts:87`). Paiement,
+   commission, grand-livre, QR et versements existants servent tels quels. Pas de
+   renouvellement automatique avant le lot B.
+2. **Pas de nouvelle valeur dans l'enum `Role`** : `owner` reste en base (libellé « Host » à
+   l'écran) ; operator/employer = `Organization.type` + `OrganizationMember.role`, lus en base
+   à chaque requête, jamais dans le token.
+3. **Pas de table `Site`** : `concierge_services.org_id` (nullable) rattache un site à une
+   organisation. Une seule source pour l'adresse, la capacité et la disponibilité.
+4. **Un flag n'existe que s'il masque quelque chose** : le lot A crée `passes` et `hourly`
+   (défaut `true` jusqu'au lot B) ; `employer_portal`, `multi_site`, `services` arrivent avec
+   leur lot.
+5. **Le lot B attend la fin des P1 argent** (P1-9, P1-10, P1-13, P1-14, P1-7b).
+
+## Lot A — Configuration
+
+### A1 · Réglages et flags (prompt 1)
+
+| Élément | Détail |
+|---|---|
+| Schéma | `PlatformSetting { key @id, value Json, updatedById?, updatedAt }`, migration `platform_settings`. L'historique passe par `audit_logs` (`settings.update`, from/to) : pas de table de versions. |
+| Commission | Aucun code : 18 % + 0,90 € = une nouvelle version via `POST /api/commission-settings` (D2). |
+| Back (livré) | `server/src/platformSettings.ts` (défauts, schéma zod, `getSettings()`) ; `routes/config.ts` : `GET /api/config` (public, aucun secret) et `PATCH /api/config` (admin ; 400/401/403 ; audit), monté dans `app.ts`. `POST /api/reservations` : palier horaire avec `hourly_enabled` off ⇒ 403. `requireFlag()` reporté au premier endpoint entièrement soumis à un flag. |
+| Front (livré) | `src/lib/api.ts` (`getConfig`, `updateConfig`) ; `src/pages/AdminSettings.tsx` (`/admin/settings`, garde admin) ; lien « Réglages » dans `Navigation.tsx` ; `OwnerConciergeForm.tsx` pré-remplit 24,90 €/mois et 6 €/jour à la création (D1). Pas de hook `useConfig` : A2 le créera s'il en a l'usage. |
+| Tests (livrés) | `server/test/platform-settings.test.ts` : défauts, 401/403, 400, audit `from`/`to`, flag off ⇒ 403 mais pass 30 j accepté, prix inchangé. Front : `AdminSettings.test.tsx`, `OwnerConciergeForm.test.tsx`. |
+
+### A2 · Accueil et tunnel pass-first (prompt 2, aucun backend)
+
+- `src/components/home/HeroHome.tsx` : CTA « Prendre un pass » → `/pass` ; « Accès ponctuel » en secondaire.
+- `src/pages/Pass.tsx` (`/pass`, public) : comparatif mensuel / journée, FAQ (`Accordion`), CTA vers la carte.
+- `src/components/ConciergeDetail.tsx` : onglets « Pass » (par défaut : début choisi, fin = début + 30 j)
+  et « Ponctuel » (masqué si `hourly` off). Paiement : `StripePaymentDialog` existant ;
+  confirmation : `/reservation/:id/qr` existant.
+- Tests : `Pass.test.tsx`, `ConciergeDetail.test.tsx` (fin = début + 30 j, onglet masqué si flag
+  off, états chargement/erreur/vide) ; un e2e `e2e/pass.spec.ts` en mode mock.
+
+### A3 · Landing employeur et leads (prompt 3)
+
+- Schéma : `EmployerLead { company, siret?, contactName, email, phone?, employees, sites?, message?,
+  status (new|contacted|qualified|lost), source, createdAt }`, migration `employer_leads`.
+- Back `routes/employerLeads.ts` : `POST /api/employer-leads` (public, limiteur dédié ; honeypot ou
+  doublon email + entreprise < 24 h ⇒ 201 sans nouvelle ligne, donc pas d'énumération) ;
+  `GET /api/admin/employer-leads`, `/export.csv` (via `csv.ts`) et `PATCH /:id` du statut (admin,
+  audit). Emails via `email.ts` + `escapeHtml`.
+- Front : `src/pages/Employers.tsx` (`/employeurs`, simulateur alimenté par `/api/config`) ;
+  `src/pages/AdminLeads.tsx`.
+- Tests : `server/test/employer-leads.test.ts` (400, honeypot, doublon, 403, CSV, email échappé,
+  aucune donnée personnelle dans la réponse publique).
+- RGPD : mention d'information sur le formulaire ; durée de conservation (D4).
+
+## Lot B — B2B MVP (après les P1 argent)
+
+| Étape | Schéma / back | Front | Tests clés |
+|---|---|---|---|
+| B1 schéma (prompt 4) | `Organization`, `OrganizationMember`, `PassPlan`, `Pass`, `Contract`, `Invoice`, `AccessCredential` ; colonnes `concierge_services.org_id?`, `reservations.pass_id?`, `profiles.stripe_customer_id?`. Seed idempotent (plans, organisation démo). `gdpr.ts` : export et anonymisation des nouvelles tables. | — | migration sur base vierge, seed rejoué deux fois |
+| B2 RBAC (prompt 5) | `server/src/middleware/orgRole.ts` (`requireOrgRole`, lecture en base, non-membre ⇒ 404) ; `routes/organizations.ts` : `POST /api/organizations`, `GET /me`, `POST /:id/members`, `GET /:id/sites` ; validation admin d'une organisation. | `useAuth` expose les organisations ; sélecteur d'espace | IDOR entre organisations, membre retiré en cours de session, auto-promotion refusée |
+| B3 pass + Billing (prompt 6) | `routes/passes.ts` : `POST /api/passes` ⇒ abonnement Stripe + `client_secret` ; `POST /:id/cancel` (fin de période) ; `GET /mine`. Webhook (`payments.ts`) : `invoice.paid` ⇒ une réservation-période réglée (commission + grand-livre, idempotent sur l'id de facture) ; `invoice.payment_failed`, `customer.subscription.deleted` ⇒ pass suspendu ou expiré, accès révoqué. | « Mon pass » | webhook rejoué ⇒ 1 commission ; double activation 409 ; annulation ; échec de paiement ; accès révoqué (SDK Stripe mocké, Q-2) |
+| B4 portail employeur (prompt 7) | `routes/employer.ts` : import CSV des salariés, invitations (jeton haché, modèle `emailVerification.ts`), budget, factures ; job mensuel (`scheduler.ts`) ⇒ `Invoice` + Stripe Invoice (SEPA) + PDF (`pdf.ts`), TVA 20 %. | `src/pages/employer/*` (`/employer`) | quota, subvention, dépassement, total TVA, accès entre employeurs ⇒ 404 |
+
+## Lot C — Opérations
+
+| Étape | Back | Front | Tests |
+|---|---|---|---|
+| C1 console opérateur (prompt 8) | `routes/operator.ts` : vue d'ensemble, sites, détail ; agrégats `groupBy` scopés organisation, pagination ; stats de `routes/owner.ts` réutilisées par liste de sites. | `src/pages/operator/*` ; occupation via le flux SSE global existant | scoping, états vides, < 300 ms sur 1 000 réservations |
+| C2 accès hors-ligne (prompt 9) | `server/src/access.ts` : QR signé **Ed25519** (`node:crypto` ; `{passId, siteId, exp, kid}`), PIN dérivé de `auth/totp.ts` ; `POST /api/access/verify` (staff du site) ; `GET /api/access/revocations?site=` pour l'appareil de contrôle. | vérificateur PWA : clé publique + liste de révocation en cache | rejeu, expiration, mauvais site, révocation, QR falsifié |
+
+## Ordre d'exécution
+
+1. Q-7 (décision) → A1 → A2 → A3 (A3 ne dépend pas de A2) → reversement mensuel si D8.
+2. P1-13 → P1-9 → P1-10 → P1-14 → P1-7b (lot 2 du plan de correction).
+3. B1 → B2 → B3 → B4.
+4. C1 → C2 (C2 suppose B3).
+
+Chaque étape met à jour `docs/DOCUMENTATION_TECHNIQUE.md`, et `CLAUDE.md` quand un invariant
+change (flags, organisations, accès).
+
+## Risques
+
+- **Prix calculé deux fois** : le front recopie `computeTotal` (`src/components/ConciergeDetail.tsx:77-89`).
+  Si D3 change le prix, renvoyer le devis serveur dans `/availability` et supprimer la copie
+  (la moitié de Q-4).
+- **QR à usage unique** (`server/src/routes/validation.ts:42`) : un pass de 30 jours n'a qu'un
+  check-in ; les entrées répétées ne sont tracées qu'en C2.
+- **Dépassement** : un pass rendu un jour en retard ajoute 24 × `hourly_rate` à `total_amount`
+  sans l'encaisser (P1-8, `validation.ts:138`).
+- **Pass annuel** : 249 € n'est pas exprimable (`ceil(365/30)` × mensuel = 13 mois) ⇒ lot B (`PassPlan`).
+- **Scheduler mono-instance** pour la facturation mensuelle, comme pour les versements.
+
+## Décisions produit à valider
+
+| # | Question | Recommandation |
+|---|---|---|
+| D1 | Prix du pass : tarif du site (`monthly_rate`) ou prix plateforme unique de 24,90 € ? | Tarif du site ; 24,90 € proposé par défaut dans le formulaire owner |
+| D2 | Commission 18 % + 0,90 € dès maintenant ? | Oui, par une nouvelle version de `commission_settings` |
+| D3 | Minimum 5 € / 2 h sur l'accès ponctuel ? | Plus tard : change le prix et oblige à supprimer la copie front |
+| D4 | Durée de conservation des leads ? | 3 ans sans contact (repère CNIL pour la prospection), à confirmer |
+| D5 | Revenu des pass : une réservation-période par facture payée, ou commission sans réservation ? | Réservation-période : `Commission` reste 1-1 et les versements ne changent pas |
+| D6 | Flux d'argent employeur → plateforme → host pour un pass à 0 € pour le salarié ? | À trancher avant B4, avec les contrats |
+| D7 | Factures B2B : Stripe Invoice suffit-il face à la facturation électronique ? | Faire valider par l'expert-comptable avant B4 |
+| D8 | Reversement mensuel avec seuil de 50 € ? | Étape séparée après A1, relue par un humain (touche `runPayouts`) |

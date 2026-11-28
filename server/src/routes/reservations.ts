@@ -14,6 +14,7 @@ import { sendEmail, newReservationOwnerEmailHtml } from '../email.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { env } from '../env.js';
+import { getSettings } from '../platformSettings.js';
 
 /** Formats a Date for emails (French locale, date + time). */
 function fmtDate(d: Date): string {
@@ -197,6 +198,11 @@ router.post(
     const start = new Date(body.start_date);
     const end = new Date(body.end_date);
     if (end <= start) throw new ApiError(400, 'La date de fin doit être après la date de début');
+    // Même seuil que `computeTotal` : moins de 24 heures entamées = tarif horaire.
+    const billedHours = Math.ceil((end.getTime() - start.getTime()) / 3_600_000);
+    if (billedHours < 24 && !(await getSettings()).hourly_enabled) {
+      throw new ApiError(403, "La réservation à l'heure est désactivée");
+    }
 
     const concierge = await prisma.conciergeService.findUnique({ where: { id: body.concierge_id } });
     if (!concierge || !concierge.isActive || concierge.approvalStatus !== 'approved') {

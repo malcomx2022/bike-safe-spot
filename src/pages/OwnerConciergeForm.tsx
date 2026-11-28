@@ -95,6 +95,25 @@ const AMENITIES_OPTIONS = [
   "Recharge vélo électrique",
 ];
 
+const INITIAL_FORM = {
+  name: '',
+  address: '',
+  city: '',
+  postal_code: '',
+  description: '',
+  capacity: 5,
+  hourly_rate: 2,
+  daily_rate: 10,
+  weekly_rate: 0,
+  monthly_rate: 0,
+  cancellation_cutoff_hours: 24,
+  cancellation_fee_rate_pct: 0,
+  // Volontairement vides : les pré-remplir avec Paris plaçait toutes les
+  // conciergeries créées place du Châtelet, quelle que soit leur adresse.
+  latitude: null as number | null,
+  longitude: null as number | null,
+};
+
 export default function OwnerConciergeForm() {
   const { id } = useParams();
   const { user, userRole, loading: authLoading } = useAuth();
@@ -103,24 +122,7 @@ export default function OwnerConciergeForm() {
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(!!id);
   
-  const [formData, setFormData] = useState({
-    name: '',
-    address: '',
-    city: '',
-    postal_code: '',
-    description: '',
-    capacity: 5,
-    hourly_rate: 2,
-    daily_rate: 10,
-    weekly_rate: 0,
-    monthly_rate: 0,
-    cancellation_cutoff_hours: 24,
-    cancellation_fee_rate_pct: 0,
-    // Volontairement vides : les pré-remplir avec Paris plaçait toutes les
-    // conciergeries créées place du Châtelet, quelle que soit leur adresse.
-    latitude: null as number | null,
-    longitude: null as number | null,
-  });
+  const [formData, setFormData] = useState(INITIAL_FORM);
   
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
   const [images, setImages] = useState<string[]>([]);
@@ -140,6 +142,22 @@ export default function OwnerConciergeForm() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, userId]);
+
+  // Création : propose les tarifs plateforme (pass mensuel, journée) sur les champs
+  // que le propriétaire n'a pas encore touchés. Sans réponse, les valeurs locales restent.
+  useEffect(() => {
+    if (id) return;
+    api.getConfig().then(
+      (c) =>
+        setFormData((prev) => ({
+          ...prev,
+          daily_rate: prev.daily_rate === INITIAL_FORM.daily_rate ? c.suggested_daily_rate : prev.daily_rate,
+          monthly_rate:
+            prev.monthly_rate === INITIAL_FORM.monthly_rate ? c.suggested_monthly_rate : prev.monthly_rate,
+        })),
+      () => {},
+    );
+  }, [id]);
 
   // Avertissement natif à la fermeture de l'onglet tant qu'une saisie n'est pas
   // enregistrée (photos envoyées, équipements cochés, tarifs saisis).
