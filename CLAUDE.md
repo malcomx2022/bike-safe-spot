@@ -126,6 +126,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   modifiés par `PATCH /api/config` (admin, tracé `settings.update`). `hourly_enabled` off ⇒
   `POST /reservations` refuse (403) toute réservation au tarif horaire (< 24 h entamées).
   La commission n'y est **pas** : elle reste dans `commission_settings` (versionnée).
+- **Pass (lot A)** : un pass est une **réservation ordinaire** de durée fixe — 30 jours (palier
+  mensuel de `computeTotal`, proposé seulement si le site a un `monthly_rate`) ou 24 h —
+  choisie dans `ConciergeDetail.tsx`. Aucun flux d'argent propre, pas de renouvellement
+  automatique avant le lot B (`docs/business/PLAN_MISE_EN_OEUVRE.md`).
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).

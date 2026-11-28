@@ -112,7 +112,13 @@ par la plateforme (validé côté serveur).
    de passe sans être connecté ; toutes les sessions existantes sont alors révoquées.
 
 ### 4.2 Réservation (cyclist)
-1. Le cycliste sélectionne une conciergerie approuvée et un créneau (début/fin).
+1. Le cycliste sélectionne une conciergerie approuvée et une **formule** : **pass mensuel**
+   (30 jours, proposé par défaut si le site publie un tarif mensuel), **pass journée** (24 h)
+   ou **sur mesure** (début/fin libres). Un pass ne demande que la date de début ; il ne se
+   renouvelle pas automatiquement et enchaîne directement sur le paiement (`/payments`).
+   L'accueil met le pass en avant (« Prendre un pass » → `/pass`, comparatif des formules et
+   FAQ). Flags admin : sans `passes_enabled`, seul le sur-mesure reste ; sans
+   `hourly_enabled`, le sur-mesure exige au moins 24 h.
 2. Le **prix est calculé par le serveur** selon les tarifs et la durée.
 3. La réservation est créée au statut **pending** ; un **QR/PIN** est généré. Le
    **propriétaire est alerté par email** de la nouvelle réservation.

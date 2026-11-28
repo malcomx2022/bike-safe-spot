@@ -1,14 +1,17 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CalendarIcon, MapPin, Clock, Euro, Shield, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Concierge } from '@/hooks/useConcierges';
+import { useConfig } from '@/hooks/useConfig';
 import { api, assetUrl } from '@/lib/api';
 import { useReservations } from '@/hooks/useReservations';
 import { useReviews } from '@/hooks/useReviews';
@@ -20,7 +23,27 @@ interface ConciergeDetailProps {
   onClose: () => void;
 }
 
+type Formula = 'monthly' | 'day' | 'custom';
+
+/**
+ * Un pass est une réservation de durée fixe : 30 jours tombent au palier mensuel de
+ * `computeTotal` (serveur), 24 h au palier journalier. Pas de renouvellement automatique.
+ */
+const PASS_DAYS: Record<Exclude<Formula, 'custom'>, number> = { monthly: 30, day: 1 };
+const DAY_MS = 86_400_000;
+
+const formatDateTime = (d: Date) =>
+  new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(d);
+
 export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailProps) {
+  const navigate = useNavigate();
+  const config = useConfig();
+  const passesEnabled = config?.passes_enabled !== false;
+  const hourlyEnabled = config?.hourly_enabled !== false;
+  // Sans tarif mensuel, 30 jours seraient facturés au jour : ce ne serait pas un pass.
+  const hasMonthly = Number(concierge.monthly_rate) > 0;
+
+  const [chosen, setChosen] = useState<Formula>(hasMonthly ? 'monthly' : 'custom');
   const [startDate, setStartDate] = useState<Date>();
   const [endDate, setEndDate] = useState<Date>();
   const [specialRequests, setSpecialRequests] = useState('');
@@ -38,6 +61,26 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const [checkingAvail, setCheckingAvail] = useState(false);
   const [availVersion, setAvailVersion] = useState(0);
 
+  // Pass coupé par l'admin, ou formule absente de ce site : retour au sur-mesure.
+  const formula: Formula =
+    !passesEnabled || (chosen === 'monthly' && !hasMonthly) ? 'custom' : chosen;
+  const end =
+    formula === 'custom'
+      ? endDate
+      : startDate && new Date(startDate.getTime() + PASS_DAYS[formula] * DAY_MS);
+  const endMs = end?.getTime();
+  const validWindow = !!startDate && endMs !== undefined && endMs > startDate.getTime();
+  const billedHours = validWindow ? Math.ceil((endMs - startDate.getTime()) / 3_600_000) : 0;
+  // Même seuil que le serveur, qui refuserait ce créneau (403).
+  const hourlyBlocked = validWindow && !hourlyEnabled && billedHours < 24;
+
+  // Échap ferme le modal, comme le bouton « Fermer ».
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   // Live push: refresh availability when the server signals a change (SSE).
   useEffect(() => {
     const es = new EventSource(api.availabilityStreamUrl(concierge.id));
@@ -48,14 +91,14 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
   // Live availability check for the selected window (anti-overbooking).
   useEffect(() => {
-    if (!startDate || !endDate || endDate <= startDate) {
+    if (!startDate || endMs === undefined || endMs <= startDate.getTime()) {
       setAvailability(null);
       return;
     }
     let cancelled = false;
     setCheckingAvail(true);
     api
-      .getAvailability(concierge.id, startDate.toISOString(), endDate.toISOString())
+      .getAvailability(concierge.id, startDate.toISOString(), new Date(endMs).toISOString())
       .then((a) => {
         if (!cancelled) setAvailability(a);
       })
@@ -68,15 +111,15 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
     return () => {
       cancelled = true;
     };
-  }, [startDate, endDate, concierge.id, availVersion]);
+  }, [startDate, endMs, concierge.id, availVersion]);
 
   const isFull = availability !== null && availability.available <= 0;
 
   // Estimation client (le serveur fait foi). Mêmes paliers que le backend.
   const calculatePrice = () => {
-    if (!startDate || !endDate || endDate <= startDate) return 0;
+    if (!validWindow) return 0;
     const r2 = (n: number) => Math.round(n * 100) / 100;
-    const hours = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / 3_600_000));
+    const hours = Math.max(1, billedHours);
     const weekly = concierge.weekly_rate ? Number(concierge.weekly_rate) : 0;
     const monthly = concierge.monthly_rate ? Number(concierge.monthly_rate) : 0;
 
@@ -91,29 +134,45 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!startDate || !endDate) {
+
+    if (!startDate || !end) {
       return;
     }
 
     setIsSubmitting(true);
-    
+
     const { error } = await createReservation({
       concierge_id: concierge.id,
       start_date: startDate.toISOString(),
-      end_date: endDate.toISOString(),
+      end_date: end.toISOString(),
       total_amount: calculatePrice(),
       special_requests: specialRequests,
     });
 
     setIsSubmitting(false);
-    
+
     if (!error) {
-      onClose();
+      // Un pass enchaîne sur le paiement ; le QR suit le règlement.
+      if (formula === 'custom') onClose();
+      else navigate('/payments');
     }
   };
 
   const totalPrice = calculatePrice();
+
+  const formulas = [
+    hasMonthly && {
+      value: 'monthly' as const,
+      label: 'Pass mensuel',
+      detail: `${concierge.monthly_rate} € · 30 jours, une place réservée`,
+    },
+    { value: 'day' as const, label: 'Pass journée', detail: `${concierge.daily_rate} € · 24 h` },
+    {
+      value: 'custom' as const,
+      label: 'Sur mesure',
+      detail: hourlyEnabled ? 'Dates libres' : 'Dates libres, 24 h minimum',
+    },
+  ].filter((f): f is { value: Formula; label: string; detail: string } => Boolean(f));
 
   // Date <-> <input type="datetime-local"> value (local time, minute precision).
   const toInputValue = (d?: Date) => {
@@ -124,7 +183,12 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const fromInputValue = (v: string) => (v ? new Date(v) : undefined);
 
   return (
-    <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="concierge-detail-title"
+    >
       <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto">
         <CardHeader className="relative">
           <Button
@@ -136,7 +200,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
           >
             <X className="h-4 w-4" />
           </Button>
-          <CardTitle className="text-2xl">{concierge.name}</CardTitle>
+          <CardTitle id="concierge-detail-title" className="text-2xl">{concierge.name}</CardTitle>
           <div className="flex flex-col gap-2 mt-2">
             <div className="flex items-center text-muted-foreground">
               <MapPin className="h-4 w-4 mr-1" />
@@ -189,13 +253,16 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
           {/* Tarifs */}
           <div className="grid grid-cols-2 gap-4">
-            <div className="p-4 rounded-lg bg-secondary/50">
-              <div className="flex items-center gap-2 mb-1">
-                <Clock className="h-4 w-4 text-bike-blue" />
-                <span className="text-sm font-medium">Tarif horaire</span>
+            {/* Accès à l'heure coupé : afficher un tarif horaire inutilisable induirait en erreur. */}
+            {hourlyEnabled && (
+              <div className="p-4 rounded-lg bg-secondary/50">
+                <div className="flex items-center gap-2 mb-1">
+                  <Clock className="h-4 w-4 text-bike-blue" />
+                  <span className="text-sm font-medium">Tarif horaire</span>
+                </div>
+                <p className="text-2xl font-bold text-bike-blue">{concierge.hourly_rate}€/h</p>
               </div>
-              <p className="text-2xl font-bold text-bike-blue">{concierge.hourly_rate}€/h</p>
-            </div>
+            )}
             <div className="p-4 rounded-lg bg-secondary/50">
               <div className="flex items-center gap-2 mb-1">
                 <CalendarIcon className="h-4 w-4 text-bike-green" />
@@ -255,6 +322,34 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
           {/* Formulaire de réservation */}
           <form onSubmit={handleSubmit} className="space-y-4 pt-4 border-t">
+            {passesEnabled && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium mb-2">Formule</legend>
+                <RadioGroup
+                  value={formula}
+                  onValueChange={(v) => setChosen(v as Formula)}
+                  className="grid gap-2 sm:grid-cols-3"
+                >
+                  {formulas.map((f) => (
+                    <Label
+                      key={f.value}
+                      htmlFor={`formula-${f.value}`}
+                      className={cn(
+                        'flex items-start gap-3 rounded-lg border p-3 cursor-pointer font-normal',
+                        formula === f.value && 'border-primary bg-primary/5',
+                      )}
+                    >
+                      <RadioGroupItem id={`formula-${f.value}`} value={f.value} className="mt-0.5" />
+                      <span>
+                        <span className="block font-medium">{f.label}</span>
+                        <span className="block text-xs text-muted-foreground">{f.detail}</span>
+                      </span>
+                    </Label>
+                  ))}
+                </RadioGroup>
+              </fieldset>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="start-date">Début</Label>
@@ -266,17 +361,26 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                   required
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="end-date">Fin</Label>
-                <Input
-                  id="end-date"
-                  type="datetime-local"
-                  value={toInputValue(endDate)}
-                  min={toInputValue(startDate)}
-                  onChange={(e) => setEndDate(fromInputValue(e.target.value))}
-                  required
-                />
-              </div>
+              {formula === 'custom' ? (
+                <div className="space-y-2">
+                  <Label htmlFor="end-date">Fin</Label>
+                  <Input
+                    id="end-date"
+                    type="datetime-local"
+                    value={toInputValue(endDate)}
+                    min={toInputValue(startDate)}
+                    onChange={(e) => setEndDate(fromInputValue(e.target.value))}
+                    required
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">Fin</p>
+                  <p className="text-sm text-muted-foreground" aria-live="polite">
+                    {end ? formatDateTime(end) : 'Choisissez le début du pass'}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -289,7 +393,13 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               />
             </div>
 
-            {startDate && endDate && endDate > startDate && (
+            {hourlyBlocked && (
+              <p className="text-sm text-destructive" role="alert">
+                Les réservations de moins de 24 h ne sont pas proposées : choisissez au moins une journée.
+              </p>
+            )}
+
+            {validWindow && !hourlyBlocked && (
               <div className="flex items-center justify-between rounded-lg bg-secondary/50 p-4">
                 <div className="flex items-center gap-2">
                   <Euro className="h-4 w-4 text-bike-blue" />
@@ -299,7 +409,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               </div>
             )}
 
-            {startDate && endDate && endDate > startDate && (
+            {validWindow && !hourlyBlocked && (
               <p className={cn('text-sm', isFull ? 'text-destructive' : 'text-bike-green')}>
                 {checkingAvail
                   ? 'Vérification de la disponibilité…'
@@ -315,9 +425,15 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               type="submit"
               className="w-full"
               size="lg"
-              disabled={!startDate || !endDate || endDate <= startDate || isSubmitting || checkingAvail || isFull}
+              disabled={!validWindow || hourlyBlocked || isSubmitting || checkingAvail || isFull}
             >
-              {isSubmitting ? 'Réservation en cours...' : isFull ? 'Complet' : 'Réserver maintenant'}
+              {isSubmitting
+                ? 'Réservation en cours...'
+                : isFull
+                  ? 'Complet'
+                  : formula === 'custom'
+                    ? 'Réserver maintenant'
+                    : 'Prendre ce pass'}
             </Button>
           </form>
         </TabsContent>

@@ -37,11 +37,14 @@ A1 livré sur `feat/a1-reglages-flags` · **Sources** :
 
 - `src/components/home/HeroHome.tsx` : CTA « Prendre un pass » → `/pass` ; « Accès ponctuel » en secondaire.
 - `src/pages/Pass.tsx` (`/pass`, public) : comparatif mensuel / journée, FAQ (`Accordion`), CTA vers la carte.
-- `src/components/ConciergeDetail.tsx` : onglets « Pass » (par défaut : début choisi, fin = début + 30 j)
-  et « Ponctuel » (masqué si `hourly` off). Paiement : `StripePaymentDialog` existant ;
-  confirmation : `/reservation/:id/qr` existant.
-- Tests : `Pass.test.tsx`, `ConciergeDetail.test.tsx` (fin = début + 30 j, onglet masqué si flag
-  off, états chargement/erreur/vide) ; un e2e `e2e/pass.spec.ts` en mode mock.
+- `src/components/ConciergeDetail.tsx` : choix de formule (`RadioGroup`) — pass mensuel (par défaut
+  si le site a un `monthly_rate`, fin = début + 30 j), pass journée (24 h), sur mesure. Un pass
+  enchaîne sur `/payments` ; le QR suit le paiement. Flag `hourly_enabled` off : le sur-mesure
+  reste mais exige 24 h (même seuil que le serveur) plutôt que d'être masqué, sinon les
+  réservations à la journée disparaîtraient aussi. Modal : `role="dialog"`, Échap.
+- `src/hooks/useConfig.tsx` (react-query, flag absent = actif) ; `Index.tsx` défile vers `#map-section`.
+- Tests : `Pass.test.tsx`, `ConciergeDetail.test.tsx`, `HeroHome.test.tsx` ; e2e `e2e/pass.spec.ts`.
+- **Livré** sur `feat/a2-pass-first`. Q-7 réglé au passage (`testTimeout: 15000`).
 
 ### A3 · Landing employeur et leads (prompt 3)
 

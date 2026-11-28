@@ -1,6 +1,8 @@
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Shield, ChevronRight, QrCode, CreditCard, CalendarCheck } from "lucide-react";
+import { useConfig } from "@/hooks/useConfig";
 import heroImage from "@/assets/hero-bike-concierge.jpg";
 
 // Repères factuels, adossés à des fonctionnalités réellement implémentées
@@ -14,7 +16,16 @@ const highlights = [
 const scrollTo = (id: string) =>
   document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
 
+const primaryClass =
+  "text-lg px-8 py-6 bg-bike-green hover:bg-bike-green/90 text-white shadow-lg transition-all hover:scale-105";
+const secondaryClass =
+  "text-lg px-8 py-6 bg-white/10 border-white/30 text-white hover:bg-white/20 hover:text-white backdrop-blur-md";
+
 export default function HeroHome() {
+  const navigate = useNavigate();
+  // Le pass est le produit principal ; l'accès ponctuel passe au second plan.
+  const passesEnabled = useConfig()?.passes_enabled !== false;
+
   return (
     <section className="relative min-h-[80vh] flex items-center overflow-hidden">
       {/* Image de fond + voile de lisibilité */}
@@ -43,27 +54,33 @@ export default function HeroHome() {
           </h1>
 
           <p className="text-lg md:text-xl text-white/90 mb-8 max-w-2xl mx-auto">
-            Réservez un emplacement chez une conciergerie partenaire, payez en ligne
-            et déposez votre vélo en présentant votre QR code.
+            {passesEnabled
+              ? "Prenez un pass chez une conciergerie partenaire : une place vous attend pendant 30 jours, payée en ligne, accessible avec votre QR code."
+              : "Réservez un emplacement chez une conciergerie partenaire, payez en ligne et déposez votre vélo en présentant votre QR code."}
           </p>
 
           <div className="flex flex-col sm:flex-row gap-4 justify-center mb-12">
-            <Button
-              size="lg"
-              className="text-lg px-8 py-6 bg-bike-green hover:bg-bike-green/90 text-white shadow-lg transition-all hover:scale-105"
-              onClick={() => scrollTo("map-section")}
-            >
-              Trouver une conciergerie
-              <ChevronRight className="ml-2 h-5 w-5" />
-            </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              className="text-lg px-8 py-6 bg-white/10 border-white/30 text-white hover:bg-white/20 hover:text-white backdrop-blur-md"
-              onClick={() => scrollTo("how-it-works")}
-            >
-              Comment ça marche
-            </Button>
+            {passesEnabled ? (
+              <>
+                <Button size="lg" className={primaryClass} onClick={() => navigate("/pass")}>
+                  Prendre un pass
+                  <ChevronRight className="ml-2 h-5 w-5" />
+                </Button>
+                <Button size="lg" variant="outline" className={secondaryClass} onClick={() => scrollTo("map-section")}>
+                  Accès ponctuel
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="lg" className={primaryClass} onClick={() => scrollTo("map-section")}>
+                  Trouver une conciergerie
+                  <ChevronRight className="ml-2 h-5 w-5" />
+                </Button>
+                <Button size="lg" variant="outline" className={secondaryClass} onClick={() => scrollTo("how-it-works")}>
+                  Comment ça marche
+                </Button>
+              </>
+            )}
           </div>
 
           <ul className="flex flex-wrap justify-center gap-3">
