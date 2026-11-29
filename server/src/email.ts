@@ -100,6 +100,58 @@ export function passwordResetEmailHtml(params: {
 }
 
 /** Builds the "new reservation" alert sent to a concierge owner. */
+/** Accusé de réception envoyé au prospect employeur (landing /employeurs). */
+export function employerLeadConfirmationEmailHtml(params: { contactName: string; company: string }): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Offre entreprise</p>
+      <p>Bonjour ${escapeHtml(params.contactName)},</p>
+      <p>Nous avons bien reçu votre demande pour <strong>${escapeHtml(params.company)}</strong>.
+        Un membre de l'équipe vous recontacte pour étudier vos besoins.</p>
+      <p style="color:#6b7280;font-size:12px">Vos coordonnées servent uniquement à traiter cette demande ;
+        elles sont conservées au plus 3 ans sans échange.</p>
+    </div>`;
+}
+
+/** Alerte de l'équipe commerciale : tous les champs viennent du formulaire public, donc échappés. */
+export function employerLeadTeamEmailHtml(lead: {
+  company: string;
+  siret: string | null;
+  contactName: string;
+  email: string;
+  phone: string | null;
+  employees: number;
+  sites: string | null;
+  message: string | null;
+}): string {
+  const rows: [string, string | number | null][] = [
+    ['Entreprise', lead.company],
+    ['SIRET', lead.siret],
+    ['Contact', lead.contactName],
+    ['Email', lead.email],
+    ['Téléphone', lead.phone],
+    ['Effectif', lead.employees],
+    ['Sites', lead.sites],
+    ['Message', lead.message],
+  ];
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Nouveau prospect employeur</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0">
+        ${rows
+          .map(
+            ([label, value]) =>
+              `<tr><td style="padding:6px 0;color:#6b7280;vertical-align:top">${label}</td>` +
+              `<td style="text-align:right">${escapeHtml(String(value ?? '—'))}</td></tr>`,
+          )
+          .join('')}
+      </table>
+      <p style="color:#6b7280;font-size:12px">Suivez ce prospect depuis l'espace admin, rubrique Prospects.</p>
+    </div>`;
+}
+
 export function newReservationOwnerEmailHtml(params: {
   ownerName: string;
   conciergeName: string;

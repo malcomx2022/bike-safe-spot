@@ -34,6 +34,8 @@ const config = {
   hourly_enabled: true,
   suggested_monthly_rate: 24.9,
   suggested_daily_rate: 6,
+  employer_per_employee_price: 3,
+  employer_min_employees: 50,
 };
 
 const renderPage = () =>

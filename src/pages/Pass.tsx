@@ -1,4 +1,4 @@
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { CalendarCheck, Clock, QrCode } from "lucide-react";
 import Navigation from "@/components/Navigation";
 import Footer from "@/components/Footer";
@@ -124,6 +124,13 @@ export default function Pass() {
               </AccordionItem>
             ))}
           </Accordion>
+          <p className="mt-6 text-sm text-muted-foreground">
+            Vous êtes employeur ?{" "}
+            <Link to="/employeurs" className="underline">
+              Offrez le pass à vos salariés
+            </Link>
+            .
+          </p>
         </section>
       </main>
       <Footer />

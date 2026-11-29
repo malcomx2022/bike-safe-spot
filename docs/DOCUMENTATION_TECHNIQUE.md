@@ -131,8 +131,14 @@ amount (signé), owner_id?, reservation_id?, payout_id?, reference, description,
 
 **platform_settings** — réglages plateforme clé/valeur (flags, tarifs proposés)
 `key (PK), value (JSON), updated_at` — clé absente = défaut de `src/platformSettings.ts`
-(`passes_enabled`, `hourly_enabled`, `suggested_monthly_rate`, `suggested_daily_rate`) ;
+(`passes_enabled`, `hourly_enabled`, `suggested_monthly_rate`, `suggested_daily_rate`,
+`employer_per_employee_price`, `employer_min_employees`) ;
 historique dans `audit_logs` (`settings.update`). **Public** via `GET /api/config` : aucun secret.
+
+**employer_leads** — prospects employeurs de la landing `/employeurs` (données personnelles de prospection)
+`id, company, siret?, contact_name, email, phone?, employees, sites?, message?, status
+(new|contacted|qualified|lost), source (déf. landing), created_at, updated_at` — réservés à l'admin ;
+**purgés après 3 ans sans contact** (`updated_at`), à chaque dépôt et à chaque consultation admin.
 
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
@@ -366,8 +372,16 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 ### Réglages plateforme
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| GET | `/config` | public | Réglages effectifs : `passes_enabled`, `hourly_enabled`, `suggested_monthly_rate`, `suggested_daily_rate` (aucun secret) |
+| GET | `/config` | public | Réglages effectifs : flags, tarifs proposés, offre employeur (aucun secret) |
 | PATCH | `/config` | admin | Modifie un ou plusieurs réglages (clé inconnue, valeur hors bornes ou corps vide ⇒ 400) ; tracé `settings.update` (`from`/`to`) |
+
+### Prospects employeurs
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| POST | `/employer-leads` | public | Demande depuis `/employeurs` (limiteur dédié, 10/fenêtre/IP). Toujours `201 { ok: true }` : un pot de miel rempli (`website`) ou un doublon (même email + entreprise < 24 h) n'écrit rien. Accusé de réception au prospect ; alerte à `LEADS_NOTIFY_EMAIL` si défini |
+| GET | `/employer-leads?status=` | admin | Prospects, du plus récent (1 000 max) |
+| GET | `/employer-leads/export.csv?status=` | admin | Même liste en CSV |
+| PATCH | `/employer-leads/:id` | admin | Statut `new\|contacted\|qualified\|lost` ; tracé `lead.status_change` (`from`/`to`) |
 
 ### Litiges
 | Méthode | Route | Auth | Description |
@@ -575,6 +589,9 @@ seraient enregistrés. `ALLOW_MOCK_PAYMENTS` est réservé aux démos/staging as
 `APP_URL` (défaut `CORS_ORIGIN`) sert aux liens de retour de l'onboarding Stripe Connect
 (versements propriétaires).
 
+Prospects employeurs : `LEADS_NOTIFY_EMAIL` (boîte alertée à chaque demande ; vide = aucune
+alerte, les prospects restent dans `/admin/leads`).
+
 Email (optionnel — sans `RESEND_API_KEY`, les emails sont journalisés au lieu d'être
 envoyés) : `RESEND_API_KEY, EMAIL_FROM`. Emails transactionnels (best-effort, via
 `email.ts` ; Resend en prod, journalisés en dev, capturés en test) : confirmation de
@@ -704,6 +721,9 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   (`images.ts`, `sharp`) avant stockage — rejette les non-images/polyglotes, supprime les
   métadonnées (EXIF/GPS) et refuse les SVG (vecteur XSS). Le format stocké est celui détecté
   dans les octets, jamais le MIME déclaré par le client (T — tampering).
+- **CSV anti-injection de formule** (`csv.ts`) : une cellule commençant par `= + - @` (ou une
+  tabulation) est préfixée d'une apostrophe pour ne pas s'exécuter dans Excel ; les montants
+  négatifs (`-12.50`) restent intacts. Tous les exports passent par `toCsv`.
 - **Emails anti-injection** : toute donnée utilisateur (noms, nom de conciergerie)
   interpolée dans le HTML des emails est **échappée** (`escapeHtml`, `email.ts`) — empêche
   l'injection HTML / le phishing via ces champs.
