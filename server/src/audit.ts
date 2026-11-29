@@ -36,6 +36,9 @@ export type AuditAction =
   | 'organization.member_remove'
   | 'organization.site_attach'
   | 'organization.site_detach'
+  // Pass en abonnement (lot B3) : souscription et résiliation par le cycliste.
+  | 'pass.subscribe'
+  | 'pass.cancel'
   // Suivi commercial d'un prospect employeur (landing /employeurs).
   | 'lead.status_change'
   // Owner (or admin acting on a concierge) actions:
@@ -74,6 +77,7 @@ export interface AuditInput {
     | 'platform_settings'
     | 'employer_lead'
     | 'organization'
+    | 'pass'
     | 'reservation'
     | 'block'
     | 'auth';

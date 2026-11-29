@@ -1,0 +1,62 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { asyncHandler } from '../http.js';
+import { authenticate } from '../middleware/authenticate.js';
+import { validateBody } from '../middleware/validate.js';
+import { serializePass } from '../serializers.js';
+import { recordAudit } from '../audit.js';
+import { cancelPass, listMyPasses, startPass } from '../passes.js';
+
+/** Pass du cycliste connecté (lot B3). Le prix et l'activation sont décidés côté serveur. */
+const router = Router();
+
+// POST /api/passes — souscrit un pass mensuel ou annuel sur un site.
+router.post(
+  '/',
+  authenticate,
+  validateBody(z.object({ plan_code: z.enum(['monthly', 'yearly']), concierge_id: z.string().uuid() })),
+  asyncHandler(async (req, res) => {
+    const { pass, clientSecret, amount } = await startPass(req.user!.id, {
+      planCode: req.body.plan_code,
+      conciergeId: req.body.concierge_id,
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'pass.subscribe',
+      targetType: 'pass',
+      targetId: pass.id,
+      metadata: { plan: req.body.plan_code, concierge_id: req.body.concierge_id, amount },
+      ip: req.ip,
+    });
+    res.status(201).json({ pass: serializePass(pass), client_secret: clientSecret, amount });
+  }),
+);
+
+// GET /api/passes/mine
+router.get(
+  '/mine',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.json((await listMyPasses(req.user!.id)).map(serializePass));
+  }),
+);
+
+// POST /api/passes/:id/cancel — fin de période (immédiate si jamais payé).
+router.post(
+  '/:id/cancel',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const pass = await cancelPass(req.user!.id, req.params.id);
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'pass.cancel',
+      targetType: 'pass',
+      targetId: pass.id,
+      metadata: { status: pass.status },
+      ip: req.ip,
+    });
+    res.json(serializePass(pass));
+  }),
+);
+
+export default router;

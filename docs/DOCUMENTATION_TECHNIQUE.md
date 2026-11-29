@@ -158,7 +158,8 @@ historique dans `audit_logs` (`settings.update`). **Public** via `GET /api/confi
   vat_rate (déf. 0,20), vat_amount, status (draft|open|paid|void), stripe_invoice_id? (unique),
   issued_at?, paid_at?`.
 - Colonnes facultatives ajoutées : `concierge_services.org_id` (set null), `reservations.pass_id`
-  (set null ; D5 : réservation-période d'un pass), `profiles.stripe_customer_id` (unique).
+  (set null ; D5 : réservation-période d'un pass), `reservations.stripe_invoice_id` (unique,
+  B3 : facture Stripe de la période), `profiles.stripe_customer_id` (unique).
 - RGPD : l'export inclut appartenances et pass ; l'effacement supprime les appartenances,
   efface `stripe_customer_id` et est refusé (409) tant qu'un pass est `active`/`past_due`.
 
@@ -422,6 +423,22 @@ ou organisation `suspended` ⇒ **403**. Toutes les écritures sont tracées (`o
 | GET | `/organizations/:id/sites` | membre | Sites (conciergeries) rattachés |
 | POST | `/organizations/:id/sites` | owner, manager | Rattache une conciergerie **dont l'appelant est propriétaire** (409 si déjà rattachée ailleurs) |
 | DELETE | `/organizations/:id/sites/:conciergeId` | owner, manager | Détache un site |
+
+### Pass en abonnement (lot B3)
+Un pass mensuel ou annuel est un **abonnement Stripe** au prix du site (D1 : mensuel =
+`monthly_rate`, annuel = 10 × `monthly_rate`). Chaque **facture payée** crée une
+**réservation-période** (`reservations.pass_id`, `stripe_invoice_id` **unique**) réglée par
+`recordSale` (`settlement.ts`) — commission + grand-livre, comme une réservation ponctuelle —
+avec son code de validation (l'accès). Webhooks : `invoice.paid` (période écrite une seule
+fois), `invoice.payment_failed` (pass `past_due`, aucune nouvelle période),
+`customer.subscription.deleted` (pass `cancelled`). **Activer ces trois événements** sur
+l'endpoint Stripe. Mode mock (dev/test) : la première période est payée à la souscription.
+
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| POST | `/passes` | connecté | `{ plan_code: monthly\|yearly, concierge_id }` ⇒ abonnement `default_incomplete` + `client_secret` de la 1re facture (`null` en mock) ; 409 si un pass est déjà ouvert sur ce site ; 400 si le site n'a pas de `monthly_rate` |
+| GET | `/passes/mine` | connecté | Mes pass (formule, site, statut, période, `auto_renew`) |
+| POST | `/passes/:id/cancel` | titulaire | Fin de période (`cancel_at_period_end`) ; immédiate si jamais payé ; 404 pour un autre compte |
 
 ### Litiges
 | Méthode | Route | Auth | Description |

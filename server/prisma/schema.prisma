@@ -292,6 +292,8 @@ model Reservation {
   reminderSentAt  DateTime? @map("reminder_sent_at")
   // D5 : une réservation-période par facture de pass payée (B3). Null : réservation ponctuelle.
   passId          String?   @map("pass_id") @db.Uuid
+  /// Facture Stripe d'une période de pass (B3) : clé d'idempotence du webhook invoice.paid.
+  stripeInvoiceId String?   @unique @map("stripe_invoice_id")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 

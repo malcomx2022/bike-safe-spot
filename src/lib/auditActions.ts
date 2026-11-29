@@ -63,6 +63,8 @@ export const AUDIT_ACTIONS: Record<
   'organization.member_remove': { label: 'Membre d’organisation retiré', variant: 'outline', group: 'Modération' },
   'organization.site_attach': { label: 'Site rattaché à une organisation', variant: 'outline', group: 'Modération' },
   'organization.site_detach': { label: 'Site détaché d’une organisation', variant: 'outline', group: 'Modération' },
+  'pass.subscribe': { label: 'Pass souscrit', variant: 'outline', group: 'Argent' },
+  'pass.cancel': { label: 'Pass résilié', variant: 'secondary', group: 'Argent' },
 
   // Conciergeries (propriétaire, ou admin agissant dessus)
   'concierge.create': { label: 'Conciergerie créée', variant: 'secondary', group: 'Conciergeries' },
@@ -122,6 +124,7 @@ export const AUDIT_TARGET_TYPES: Record<string, string> = {
   platform_settings: 'Réglages plateforme',
   employer_lead: 'Prospect employeur',
   organization: 'Organisation',
+  pass: 'Pass',
   reservation: 'Réservation',
   block: 'Blocage',
   auth: 'Authentification',
