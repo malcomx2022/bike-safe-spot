@@ -156,7 +156,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (`pending|failed → processing`), clé d'idempotence Stripe `payout_<id>`, `stripe_transfer_id`
   persisté avant la finalisation. `runPayouts` rattache les commissions avec une garde
   `payoutId IS NULL` et supprime un lot vide. Ne jamais écrire un versement sans passer par
-  ces deux fonctions.
+  ces deux fonctions. Une commission ne passe `paid` **que** par `processPayout` : pas de route
+  de marquage manuel (retirée, P1-13).
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
   personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis.
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`

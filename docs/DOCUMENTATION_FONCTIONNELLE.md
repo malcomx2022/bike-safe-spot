@@ -71,7 +71,7 @@ par la plateforme (validé côté serveur).
   Un administrateur ne peut pas suspendre son propre compte.
 - Configuration du **barème de commission** : taux (%) + **frais fixe** par réservation ;
   chaque modification crée une **nouvelle version** (l'historique des taux est conservé).
-- **Reversements** aux propriétaires : marquage payé unitaire ou groupé, historique.
+- **Reversements** aux propriétaires : par lots uniquement (§4.7) ; une commission ne passe « payée » qu'au versement effectif de son lot.
 - **Remboursements** : rembourser une réservation payée (refund Stripe si configuré) ;
   la commission associée est annulée.
 - **Journal d'audit** : consultation de l'historique horodaté des actions sensibles —
@@ -138,7 +138,7 @@ par la plateforme (validé côté serveur).
 
 ### 4.6 Commissions & reversements
 1. Chaque paiement crée une écriture de commission (part plateforme + net owner).
-2. L'admin marque les commissions comme **payées** (reversement), à l'unité ou en lot.
+2. Les commissions dues sont reversées **par lots** (§4.7) : une commission ne passe **payée** qu'au versement effectif du lot, jamais par marquage manuel.
 3. L'owner suit ses montants en attente et payés.
 
 ### 4.7 Reversements automatiques (lots)
