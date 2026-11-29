@@ -14,6 +14,10 @@ import type {
   PlatformSettingsDTO,
   EmployerLeadDTO,
   AdminOrganizationDTO,
+  MyOrganizationDTO,
+  OperatorOverviewDTO,
+  OperatorSitesPageDTO,
+  OperatorSiteDetailDTO,
   OrganizationDTO,
   OrganizationStatus,
   EmployerLeadInput,
@@ -701,6 +705,19 @@ export const api = {
   },
   updateEmployerLeadStatus(id: string, status: EmployerLeadStatus) {
     return request<EmployerLeadDTO>(`/employer-leads/${id}`, { method: 'PATCH', body: { status } });
+  },
+  // ---- Console opérateur (lot C1) ----
+  listMyOrganizations() {
+    return request<MyOrganizationDTO[]>('/organizations/me');
+  },
+  getOperatorOverview(orgId: string) {
+    return request<OperatorOverviewDTO>(`/operator/${orgId}/overview`);
+  },
+  listOperatorSites(orgId: string, page: { limit: number; offset: number }) {
+    return request<OperatorSitesPageDTO>(`/operator/${orgId}/sites?limit=${page.limit}&offset=${page.offset}`);
+  },
+  getOperatorSite(orgId: string, siteId: string) {
+    return request<OperatorSiteDetailDTO>(`/operator/${orgId}/sites/${siteId}`);
   },
   // ---- Organisations B2B (lot B2) ----
   listOrganizations(status?: OrganizationStatus) {

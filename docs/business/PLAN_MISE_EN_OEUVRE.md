@@ -76,7 +76,7 @@ A1 livré sur `feat/a1-reglages-flags` · **Sources** :
 
 | Étape | Back | Front | Tests |
 |---|---|---|---|
-| C1 console opérateur (prompt 8) | `routes/operator.ts` : vue d'ensemble, sites, détail ; agrégats `groupBy` scopés organisation, pagination ; stats de `routes/owner.ts` réutilisées par liste de sites. | `src/pages/operator/*` ; occupation via le flux SSE global existant | scoping, états vides, < 300 ms sur 1 000 réservations |
+| C1 console opérateur (prompt 8) — **livré** | `routes/operator.ts` : `GET /:id/overview`, `/:id/sites` (paginé), `/:id/sites/:siteId` ; organisation `operator` + `requireOrgRole` ; agrégats sans N+1 ; index `reservations(concierge_id, start_date)` (migration). Écarts : « incidents » = litiges ouverts (pas de table `Incident`) ; « prochains versements » = commissions `pending` ; horaires et type d'accès non modélisés (pas de colonnes) ; occupation rafraîchie toutes les 30 s (interrogation, pas de SSE par site). | `/operator` (indicateurs, sites paginés, choix d'organisation), `/operator/:orgId/sites/:siteId` ; entrée « Console opérateur » (menu hôte) | `operator.test.ts` : agrégats, pagination, périmètre (non-membre, employeur, site étranger ⇒ 404), vide, équipe selon le rôle, **< 300 ms sur 1 000 réservations** ; `OperatorHome.test.tsx` |
 | C2 accès hors-ligne (prompt 9) | `server/src/access.ts` : QR signé **Ed25519** (`node:crypto` ; `{passId, siteId, exp, kid}`), PIN dérivé de `auth/totp.ts` ; `POST /api/access/verify` (staff du site) ; `GET /api/access/revocations?site=` pour l'appareil de contrôle. | vérificateur PWA : clé publique + liste de révocation en cache | rejeu, expiration, mauvais site, révocation, QR falsifié |
 
 ## Ordre d'exécution
