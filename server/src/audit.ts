@@ -28,6 +28,14 @@ export type AuditAction =
   | 'payment.chargeback_closed'
   // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.
   | 'settings.update'
+  // Organisations B2B (lot B2) : création, validation admin, membres et sites rattachés.
+  | 'organization.create'
+  | 'organization.status_change'
+  | 'organization.member_add'
+  | 'organization.member_role_change'
+  | 'organization.member_remove'
+  | 'organization.site_attach'
+  | 'organization.site_detach'
   // Suivi commercial d'un prospect employeur (landing /employeurs).
   | 'lead.status_change'
   // Owner (or admin acting on a concierge) actions:
@@ -65,6 +73,7 @@ export interface AuditInput {
     | 'commission_settings'
     | 'platform_settings'
     | 'employer_lead'
+    | 'organization'
     | 'reservation'
     | 'block'
     | 'auth';

@@ -158,6 +158,26 @@ export interface PlatformSettingsDTO {
 
 export type EmployerLeadStatus = 'new' | 'contacted' | 'qualified' | 'lost';
 
+/** Organisation B2B (lot B2) : opérateur multi-sites ou employeur. */
+export type OrganizationType = 'operator' | 'employer';
+export type OrganizationStatus = 'pending' | 'active' | 'suspended';
+export interface OrganizationDTO {
+  id: string;
+  name: string;
+  type: OrganizationType;
+  siret: string | null;
+  vat_number: string | null;
+  billing_email: string | null;
+  status: OrganizationStatus;
+  created_at: string;
+  updated_at: string;
+}
+/** Vue admin : avec le nombre de membres et de sites rattachés. */
+export interface AdminOrganizationDTO extends OrganizationDTO {
+  member_count: number;
+  site_count: number;
+}
+
 /** Prospect employeur (admin uniquement). */
 export interface EmployerLeadDTO {
   id: string;

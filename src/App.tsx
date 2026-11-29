@@ -42,6 +42,7 @@ const AdminSettings = lazy(() => import("./pages/AdminSettings"));
 const Pass = lazy(() => import("./pages/Pass"));
 const Employers = lazy(() => import("./pages/Employers"));
 const AdminLeads = lazy(() => import("./pages/AdminLeads"));
+const AdminOrganizations = lazy(() => import("./pages/AdminOrganizations"));
 const Payments = lazy(() => import("./pages/Payments"));
 const Receipt = lazy(() => import("./pages/Receipt"));
 const Profile = lazy(() => import("./pages/Profile"));
@@ -91,6 +92,7 @@ const App = () => (
           <Route path="/admin/audit" element={<AdminAudit />} />
           <Route path="/admin/settings" element={<AdminSettings />} />
           <Route path="/admin/leads" element={<AdminLeads />} />
+          <Route path="/admin/organizations" element={<AdminOrganizations />} />
             <Route path="/owner" element={<OwnerDashboard />} />
             <Route path="/owner/stats" element={<OwnerStats />} />
           <Route path="/owner/agenda" element={<OwnerAgenda />} />

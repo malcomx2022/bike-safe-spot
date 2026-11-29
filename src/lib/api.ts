@@ -13,6 +13,9 @@ import type {
   CommissionSettingsDTO,
   PlatformSettingsDTO,
   EmployerLeadDTO,
+  AdminOrganizationDTO,
+  OrganizationDTO,
+  OrganizationStatus,
   EmployerLeadInput,
   EmployerLeadStatus,
   BlockDTO,
@@ -698,6 +701,13 @@ export const api = {
   },
   updateEmployerLeadStatus(id: string, status: EmployerLeadStatus) {
     return request<EmployerLeadDTO>(`/employer-leads/${id}`, { method: 'PATCH', body: { status } });
+  },
+  // ---- Organisations B2B (lot B2) ----
+  listOrganizations(status?: OrganizationStatus) {
+    return request<AdminOrganizationDTO[]>(`/organizations${status ? `?status=${status}` : ''}`);
+  },
+  setOrganizationStatus(id: string, status: 'active' | 'suspended') {
+    return request<OrganizationDTO>(`/organizations/${id}/status`, { method: 'PATCH', body: { status } });
   },
   exportEmployerLeadsCsv(status?: EmployerLeadStatus) {
     return downloadBlob(`/employer-leads/export.csv${status ? `?status=${status}` : ''}`, 'Export CSV impossible');
