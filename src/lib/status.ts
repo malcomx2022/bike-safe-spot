@@ -98,6 +98,8 @@ const TABLE: Record<StatusDomain, Record<string, StatusDescriptor>> = {
     pending: { label: 'En attente', tone: 'attente', icon: Clock },
     paid: { label: 'Payée', tone: 'succes', icon: CheckCircle2 },
     refunded: { label: 'Remboursée', tone: 'alerte', icon: RotateCcw },
+    // Contestation bancaire ouverte (P1-7b) : hors des lots jusqu'à son issue.
+    on_hold: { label: 'Gelée (contestation)', tone: 'alerte', icon: AlertTriangle },
     cancelled: { label: 'Annulée', tone: 'neutre', icon: Ban },
   },
   dispute: {

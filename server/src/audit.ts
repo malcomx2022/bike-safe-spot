@@ -21,6 +21,11 @@ export type AuditAction =
   | 'commission.rate_change'
   // Remboursement total décidé par un administrateur (hors litige).
   | 'payment.refund'
+  // Synchronisation Stripe (P1-7b) : remboursement fait hors application, contestation
+  // bancaire ouverte (commission gelée) puis close (gagnée : dégelée ; perdue : remboursée).
+  | 'payment.external_refund'
+  | 'payment.chargeback_opened'
+  | 'payment.chargeback_closed'
   // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.
   | 'settings.update'
   // Owner (or admin acting on a concierge) actions:

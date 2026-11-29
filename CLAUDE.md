@@ -102,6 +102,7 @@ server/
     middleware/         # authenticate, authorize, validate, error
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
     refunds.ts          # écriture unique des remboursements (recordRefund, règles prorata/owner_first)
+    stripeSync.ts       # webhook : remboursements faits dans Stripe, contestations (gel/dégel/perte)
     audit.ts            # journal des actions sensibles admin (table audit_logs)
     email.ts            # emails transactionnels (Resend/mock) + builders HTML
     reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run ; email + push)
@@ -131,12 +132,14 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).
 - **Remboursements** : une seule écriture, `recordRefund` (`server/src/refunds.ts`), pour
-  l'annulation, le litige et le remboursement admin (bientôt le webhook) — statut de
+  l'annulation, le litige, le remboursement admin et le webhook (`stripeSync.ts`) — statut de
   paiement, commission et grand-livre dans la même transaction, après l'appel Stripe.
   Annulation tardive : frais partagés **au prorata** (part plateforme en `cancellation_fee`) ;
   il reste quelque chose d'acquis ⇒ `partially_refunded` (jamais `refunded`), reçu conservé.
   Part hôte déjà versée ⇒ `clawbackOwnerShare` la reprend sur le transfert Stripe du lot
   **avant** le remboursement (idempotent) ; refus Stripe ⇒ 409, rien n'est émis.
+  Tout `stripe.refunds.create` de l'application porte `metadata: APP_REFUND_METADATA` : sans
+  cette marque, le webhook `charge.refunded` le prendrait pour un remboursement externe.
   Une commission remboursée sort de son lot non versé (lot recalculé) : un lot ne verse
   jamais un montant figé avant le remboursement.
 - **Rôle admin** : jamais auto-attribué depuis le client. `admin` exige

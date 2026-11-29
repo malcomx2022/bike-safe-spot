@@ -167,6 +167,10 @@ par la plateforme (validé côté serveur).
    Si la part du propriétaire a déjà été versée, elle est reprise sur son virement Stripe
    avant le remboursement ; si Stripe refuse (solde insuffisant), rien n'est remboursé et le
    cas se traite à la main.
+4. Un remboursement fait directement dans Stripe, ou une **contestation bancaire**
+   (chargeback), est repris automatiquement : le remboursement est écrit comme les autres ;
+   une contestation gèle la commission et alerte les administrateurs par email, puis la
+   dégèle (gagnée) ou l'écrit comme remboursement (perdue).
 3. Le cycliste voit le litige passer à **Résolu** (avec le montant remboursé) ou **Rejeté**
    (avec la décision).
 
@@ -223,7 +227,8 @@ sans frais).
 
 **Conciergerie (approbation)** : `pending` → `approved` ou `rejected`.
 
-**Commission** : `pending` → `paid` (au reversement), ou `refunded` (si la réservation
+**Commission** : `pending` → `paid` (au reversement), `on_hold` (gelée pendant une
+contestation bancaire, hors des reversements jusqu'à son issue), ou `refunded` (si la réservation
 est remboursée — la commission est alors exclue des reversements). Un remboursement partiel
 réduit ses montants (au prorata pour une annulation, part du propriétaire d'abord pour un
 litige) ; elle reste due pour le reste.

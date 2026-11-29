@@ -9,7 +9,14 @@ import { getStripe } from '../stripe.js';
 import { serializeReservation } from '../serializers.js';
 import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
 import { recordLedger } from '../ledger.js';
-import { acquiredAmount, assertRefundable, clawbackOwnerShare, recordRefund } from '../refunds.js';
+import {
+  APP_REFUND_METADATA,
+  acquiredAmount,
+  assertRefundable,
+  clawbackOwnerShare,
+  recordRefund,
+} from '../refunds.js';
+import { syncExternalRefunds, holdForChargeback, closeChargeback, type ChargebackLike } from '../stripeSync.js';
 import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
 import { sendPushToUser } from '../push.js';
@@ -324,6 +331,7 @@ router.post(
         await stripe.refunds.create({
           payment_intent: reservation.paymentIntentId,
           amount: Math.round(refundAmount * 100),
+          metadata: APP_REFUND_METADATA,
         });
       } catch {
         throw new ApiError(502, 'Le remboursement Stripe a échoué');
@@ -449,6 +457,30 @@ export const stripeWebhookHandler = [
           }
           return res.status(500).json({ error: 'Settlement failed' });
         }
+      }
+    } else if (
+      event.type === 'charge.refunded' ||
+      event.type === 'charge.dispute.created' ||
+      event.type === 'charge.dispute.closed'
+    ) {
+      // P1-7b : remboursements et contestations faits hors application. Un échec répond 5xx
+      // pour que Stripe rejoue ; chaque écriture est dédupliquée par sa référence Stripe.
+      try {
+        if (event.type === 'charge.refunded') {
+          const intent = (event.data.object as { payment_intent?: string | { id: string } | null }).payment_intent;
+          const intentId = typeof intent === 'string' ? intent : intent?.id;
+          if (intentId) await syncExternalRefunds(intentId);
+        } else if (event.type === 'charge.dispute.created') {
+          await holdForChargeback(event.data.object as unknown as ChargebackLike);
+        } else {
+          await closeChargeback(event.data.object as unknown as ChargebackLike);
+        }
+      } catch (err) {
+        logger.error('stripe.webhook_sync_failed', {
+          type: event.type,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return res.status(500).json({ error: 'Sync failed' });
       }
     } else if (event.type === 'account.updated') {
       // Keep the owner's cached payout readiness in sync with their Connect account.

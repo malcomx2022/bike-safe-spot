@@ -10,7 +10,13 @@ import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
 import { env } from '../env.js';
 import { sendEmail } from '../email.js';
-import { acquiredAmount, assertRefundable, clawbackOwnerShare, recordRefund } from '../refunds.js';
+import {
+  APP_REFUND_METADATA,
+  acquiredAmount,
+  assertRefundable,
+  clawbackOwnerShare,
+  recordRefund,
+} from '../refunds.js';
 import { recordAudit } from '../audit.js';
 
 const router = Router();
@@ -162,6 +168,7 @@ router.post(
         await stripe.refunds.create({
           payment_intent: reservation.paymentIntentId,
           amount: Math.round(refund * 100),
+          metadata: APP_REFUND_METADATA,
         });
       } catch {
         throw new ApiError(502, 'Le remboursement Stripe a échoué');
