@@ -108,7 +108,7 @@ validated_by, created_at, updated_at`
 
 **commissions** — grand-livre des commissions (1-1 avec reservation)
 `id, reservation_id (unique), owner_id, commission_amount, platform_amount,
-owner_payout_amount, commission_rate, fixed_fee, status (pending|paid|refunded),
+owner_payout_amount, commission_rate, fixed_fee, status (pending|on_hold|paid|refunded),
 paid_at, payout_id (FK -> payouts, nullable), created_at, updated_at`
 
 **payouts** — lots de reversement regroupant les commissions dues d'un owner
@@ -317,7 +317,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/payments/:reservationId/pay` | cycliste(own)/admin | Règlement direct (mode mock uniquement) |
 | POST | `/payments/:reservationId/refund` | admin | Remboursement (refund Stripe si configuré) |
 | GET | `/payments/:reservationId/receipt` | cycliste(own)/admin | Reçu PDF (réservation `paid` ou `partially_refunded`, avec le montant remboursé) |
-| POST | `/payments/webhook` | signature Stripe | Webhooks Stripe : `payment_intent.succeeded` → règle la réservation (idempotent) ; `account.updated` → met à jour le cache `payouts_enabled` du propriétaire |
+| POST | `/payments/webhook` | signature Stripe | Webhooks Stripe : `payment_intent.succeeded` → règle la réservation (idempotent) ; `account.updated` → met à jour le cache `payouts_enabled` du propriétaire ; `charge.refunded` → écrit un remboursement fait dans Stripe ; `charge.dispute.created` / `charge.dispute.closed` → gèle puis dégèle ou rembourse (P1-7b, `stripeSync.ts`). **Activer ces cinq événements** sur l'endpoint dans le tableau de bord Stripe. |
 
 Le paiement fonctionne en **mode réel** (clés Stripe configurées) ou en **mode mock**
 (aucune clé : `intent` renvoie `{ mock:true }`, le front appelle directement `confirm`).
@@ -465,6 +465,17 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   `clawback_<commission>_<reste acquis>_<montant>`) **avant** le remboursement du cycliste ;
   refus de Stripe ou lot sans transfert ⇒ 409, aucun remboursement émis (traitement manuel).
   Mode mock : la reprise ne vit qu'au grand-livre (`owner_paid −`).
+- **Synchronisation Stripe** (`stripeSync.ts`, P1-7b) : les remboursements émis par
+  l'application portent `metadata.source = bikeconciergerie` (`APP_REFUND_METADATA`).
+  `charge.refunded` ⇒ `syncExternalRefunds` écrit, via `recordRefund` (règle `prorata`,
+  reprise de la part hôte si versée — un refus est signalé, pas bloquant), le montant
+  manquant = min(remboursements Stripe non marqués − déjà synchronisés, total Stripe −
+  total écrit, reste acquis), référence `STRIPE-<payment_intent>`. `charge.dispute.created`
+  ⇒ commission `pending` → `on_hold` (détachée de son lot non versé, exclue de
+  `runPayouts`), audit + email aux admins. `charge.dispute.closed` : gagnée ⇒ `pending` ;
+  perdue ⇒ remboursement du montant contesté, référence `DISPUTE-<id>`. Chaque écriture se
+  fait sous `pg_advisory_xact_lock` par réservation : un webhook rejoué n'écrit jamais deux
+  fois. Échec ⇒ 500, Stripe rejoue. Les frais de contestation Stripe ne sont pas comptabilisés.
 - **Paiement / settlement** (`payments.ts`) : `settleReservation` est idempotent pour une
   réservation déjà payée (une seule commission, une seule écriture), mais **refuse (409)**
   une réservation `cancelled` ou `refunded`/`partially_refunded` : le settlement ne

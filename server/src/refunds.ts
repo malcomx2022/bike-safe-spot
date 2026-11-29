@@ -6,6 +6,13 @@ import { getStripe } from './stripe.js';
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
+ * Posé sur chaque remboursement Stripe émis par l'application. La synchronisation des
+ * remboursements faits hors application (P1-7b, `stripeSync.ts`) les ignore : la route les
+ * écrit elle-même, parfois après l'arrivée du webhook `charge.refunded`.
+ */
+export const APP_REFUND_METADATA = { source: 'bikeconciergerie' };
+
+/**
  * Qui rend quoi quand on rembourse une partie de ce qui reste acquis :
  * - `prorata` : plateforme et hôte rendent la même proportion de leur part. Les frais
  *   d'une annulation tardive se partagent donc comme une vente (décision P1-9).
@@ -117,6 +124,34 @@ export interface RefundInput {
   description: string;
   /** Id de la reprise Stripe sur le transfert de l'hôte (P1-14), tracé au grand-livre. */
   clawbackId?: string | null;
+  /** Référence au grand-livre (défaut `RES-xxxxxxxx`). Les synchronisations Stripe (P1-7b)
+   *  y mettent l'objet Stripe d'origine pour ne jamais écrire deux fois le même mouvement. */
+  reference?: string;
+}
+
+/**
+ * Le montant d'un lot est figé au rattachement : une commission dont le montant change (ou
+ * qui est gelée) ne doit pas y rester, sinon le lot verserait l'ancien montant. On la
+ * détache d'un lot pas encore versé (le lot suivant reprendra ce qui reste dû) et on
+ * recalcule le lot ; vide, il est annulé.
+ * ponytail: un lot passé « processing » entre assertRefundable et ici n'est pas revérifié
+ * (fenêtre de quelques ms) ; verrouiller la ligne du lot si cela arrive un jour.
+ */
+export async function detachFromUnpaidPayout(tx: Prisma.TransactionClient, c: CommissionRow) {
+  if (!c.payoutId || !c.payout || !['pending', 'failed'].includes(c.payout.status)) return;
+  await tx.commission.update({ where: { id: c.id }, data: { payoutId: null } });
+  const rest = await tx.commission.aggregate({
+    where: { payoutId: c.payoutId },
+    _sum: { ownerPayoutAmount: true },
+    _count: { _all: true },
+  });
+  await tx.payout.update({
+    where: { id: c.payoutId },
+    data:
+      rest._count._all === 0
+        ? { status: 'cancelled', amount: 0, commissionCount: 0 }
+        : { amount: rest._sum.ownerPayoutAmount ?? 0, commissionCount: rest._count._all },
+  });
 }
 
 /**
@@ -162,26 +197,7 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
     });
   }
 
-  // Le montant d'un lot est figé au rattachement : une commission remboursée qui y resterait
-  // serait versée à son ancien montant. On la détache d'un lot pas encore versé (le lot
-  // suivant reprendra ce qui reste dû) et on recalcule le lot ; vide, il est annulé.
-  // ponytail: un lot passé « processing » entre assertRefundable et ici n'est pas revérifié
-  // (fenêtre de quelques ms) ; verrouiller la ligne du lot si cela arrive un jour.
-  if (c?.payoutId && refund > 0 && c.payout && ['pending', 'failed'].includes(c.payout.status)) {
-    await tx.commission.update({ where: { id: c.id }, data: { payoutId: null } });
-    const rest = await tx.commission.aggregate({
-      where: { payoutId: c.payoutId },
-      _sum: { ownerPayoutAmount: true },
-      _count: { _all: true },
-    });
-    await tx.payout.update({
-      where: { id: c.payoutId },
-      data:
-        rest._count._all === 0
-          ? { status: 'cancelled', amount: 0, commissionCount: 0 }
-          : { amount: rest._sum.ownerPayoutAmount ?? 0, commissionCount: rest._count._all },
-    });
-  }
+  if (c && refund > 0) await detachFromUnpaidPayout(tx, c);
 
   // Annulation : ce que la plateforme garde n'est plus une commission sur une prestation
   // rendue mais des frais d'annulation — même montant, autre compte.
@@ -191,7 +207,7 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
     {
       entryType: cancellation ? 'cancellation' : 'refund',
       occurredAt: new Date(),
-      reference: `RES-${reservation.id.slice(0, 8)}`,
+      reference: input.reference ?? `RES-${reservation.id.slice(0, 8)}`,
       description,
       ownerId: c?.ownerId ?? null,
       reservationId: reservation.id,
