@@ -22,10 +22,10 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 |---|---|---|---|
 | P1-6 | **Refus de payer une réservation annulée/remboursée** (`/intent`, `/confirm`, `/pay`) et settlement idempotent conservé. | ✅ | `server/src/routes/payments.ts`, `server/test/payment-guards.test.ts` |
 | P1-7 | **Webhook : ne plus avaler les échecs.** Erreur transitoire ⇒ 500 (Stripe rejoue) ; refus métier (résa annulée) ⇒ 200 + log, remboursement manuel. | ✅ | `server/src/routes/payments.ts` |
-| P1-7b | **Synchroniser les remboursements faits hors API** (`charge.refunded`, `charge.dispute.created`). | ⏳ | Nécessite de factoriser l'écriture de remboursement (route admin, litige, webhook). |
+| P1-7b | **Synchroniser les remboursements faits hors API** (`charge.refunded`, `charge.dispute.created`). | ⏳ | Factorisation faite (P1-9/10) : le webhook appellera `recordRefund` (`refunds.ts`). |
 | P1-8 | **Surcoût de dépassement** : soit l'encaisser (intent + commission + grand-livre), soit le sortir du montant facturé. | 🧭 | Décision produit : le montant affiché doit être le montant payé. |
-| P1-9 | **Annulation à 100 % de frais** : écrire `cancellation_fee` et solder la commission (aujourd'hui aucune écriture, owner payé en entier). | ⏳ | `server/src/routes/reservations.ts`. |
-| P1-10 | **Statut de remboursement partiel** : écrire `partially_refunded` sur annulation partielle, garder le reçu lisible, autoriser l'arbitrage d'un litige partiel (ou l'interdire franchement). | ⏳ | `reservations.ts`, `disputes.ts`, `payments.ts` (reçu). |
+| P1-9 | **Annulation à 100 % de frais** : écrire `cancellation_fee` et solder la commission (aujourd'hui aucune écriture, owner payé en entier). | ✅ | Décision : frais partagés **au prorata** (l'hôte garde sa part nette, la part plateforme passe en `cancellation_fee`), une seule règle de 0 à 100 %. `server/src/refunds.ts` (`recordRefund`), `server/test/cancellation-refunds.test.ts`. |
+| P1-10 | **Statut de remboursement partiel** : écrire `partially_refunded` sur annulation partielle, garder le reçu lisible, autoriser l'arbitrage d'un litige partiel (ou l'interdire franchement). | ✅ | Arbitrage **autorisé** sur le reste payé ; reçu PDF avec « Remboursé / Net payé » ; annulation et remboursement admin d'une réservation `partially_refunded`. `cancellation-refunds.test.ts`, `pricing-cancellation.test.ts`, `Receipt.test.tsx`. |
 | P1-11 | **Expiration des réservations `pending`** (TTL 15–30 min) + annulation/no-show côté owner. | ⏳ | Scheduler + colonne `expires_at`, décision sur la fenêtre. |
 | P1-12 | **Re-validation après modification matérielle** d'une fiche approuvée (adresse, tarifs, photos). | ⏳ | `server/src/routes/concierges.ts` (PATCH). |
 | P1-13 | **Retirer les routes « marquer une commission payée »** (sans virement ni écriture) et le hook mort. | ✅ | `commissions.ts`, `useCommissions.tsx`, `api.ts` ; `server/test/commissions-settlement.test.ts` (routes 404, lot annulé repris par le suivant). |
@@ -55,3 +55,4 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 6. **Une réservation annulée ou remboursée ne peut plus être payée.**
 7. **Un échec de settlement dans le webhook n'est jamais silencieux** (5xx ou log + skip métier).
 8. **Une commission ne passe `paid` que par un versement réel** (`processPayout`) : aucune route de marquage manuel.
+9. **Un remboursement ne s'écrit que par `recordRefund`** (`refunds.ts`) : statut, commission et grand-livre ensemble ; `partially_refunded` dès qu'il reste quelque chose d'acquis.

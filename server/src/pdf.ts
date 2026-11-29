@@ -11,6 +11,8 @@ export interface ReceiptData {
   endDate: Date;
   total: number;
   currency: string;
+  /** Déjà rendu au cycliste (annulation avec frais, litige partiel). */
+  refunded?: number;
 }
 
 function fmtDate(d: Date): string {
@@ -66,8 +68,20 @@ export function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
     doc.moveDown(0.6);
     doc.fillColor('#111827').fontSize(14).text('Total payé', 50, doc.y, { continued: true });
     doc.fillColor(green).text(`   ${fmtMoney(data.total, data.currency)}`, { align: 'right' });
+    const refunded = data.refunded ?? 0;
+    if (refunded > 0) {
+      doc.moveDown(0.3);
+      doc.fillColor('#111827').fontSize(11).text('Remboursé', 50, doc.y, { continued: true });
+      doc.text(`   −${fmtMoney(refunded, data.currency)}`, { align: 'right' });
+      doc.fontSize(12).text('Net payé', 50, doc.y, { continued: true });
+      doc.fillColor(green).text(`   ${fmtMoney(Math.round((data.total - refunded) * 100) / 100, data.currency)}`, {
+        align: 'right',
+      });
+    }
     doc.moveDown(0.3);
-    doc.fillColor(gray).fontSize(9).text('Statut : Payé', { align: 'right' });
+    doc.fillColor(gray).fontSize(9).text(refunded > 0 ? 'Statut : Partiellement remboursé' : 'Statut : Payé', {
+      align: 'right',
+    });
 
     // Footer
     doc.moveDown(4);

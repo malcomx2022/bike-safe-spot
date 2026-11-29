@@ -61,7 +61,7 @@ function formatDuration(startIso: string, endIso: string): string {
 /** Rappelle la politique d'annulation réelle de la conciergerie réservée. */
 function cancellationNotice(reservation: Reservation): string {
   const concierge = reservation.concierge_services;
-  if (reservation.payment_status !== 'paid') {
+  if (!['paid', 'partially_refunded'].includes(reservation.payment_status)) {
     return "Cette réservation n'a pas encore été payée : son annulation est sans frais.";
   }
   if (!concierge) {

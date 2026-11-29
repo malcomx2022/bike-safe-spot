@@ -10,7 +10,7 @@ import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
 import { env } from '../env.js';
 import { sendEmail } from '../email.js';
-import { recordLedger } from '../ledger.js';
+import { acquiredAmount, recordRefund } from '../refunds.js';
 import { recordAudit } from '../audit.js';
 
 const router = Router();
@@ -136,7 +136,9 @@ router.post(
     if (dispute.status !== 'open') throw new ApiError(400, 'Ce litige est déjà tranché');
 
     const reservation = dispute.reservation;
-    if (reservation.paymentStatus !== 'paid') {
+    // P1-10 : un litige peut viser une réservation déjà remboursée en partie ; il se tranche
+    // alors sur ce qui reste payé (avant, `resolve` exigeait `paid` : impasse).
+    if (!['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
       throw new ApiError(400, 'La réservation n’est pas dans un état remboursable');
     }
     const commission = reservation.commission;
@@ -144,12 +146,12 @@ router.post(
       throw new ApiError(400, 'La commission a déjà été reversée au propriétaire ; remboursement à traiter manuellement');
     }
 
-    const total = Number(reservation.totalAmount);
+    const remaining = acquiredAmount(reservation);
     const refund = round2(req.body.refund_amount);
-    if (refund > total) {
-      throw new ApiError(400, `Le remboursement ne peut pas dépasser le montant payé (${total} €)`);
+    if (refund > remaining) {
+      throw new ApiError(400, `Le remboursement ne peut pas dépasser le montant restant payé (${remaining} €)`);
     }
-    const isFull = refund >= total;
+    const isFull = refund >= remaining;
 
     // Issue the Stripe refund first; only mutate state if it succeeds.
     const stripe = getStripe();
@@ -165,63 +167,15 @@ router.post(
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      if (isFull) {
-        await tx.reservation.update({
-          where: { id: reservation.id },
-          data: { paymentStatus: 'refunded', status: 'cancelled' },
-        });
-        if (commission && commission.status !== 'refunded') {
-          await tx.commission.update({ where: { id: commission.id }, data: { status: 'refunded' } });
-        }
-      } else {
-        await tx.reservation.update({
-          where: { id: reservation.id },
-          data: { paymentStatus: 'partially_refunded' },
-        });
-        if (commission) {
-          // Refund comes out of the owner's payout first, then the platform commission.
-          const ownerPayout = Number(commission.ownerPayoutAmount);
-          const platform = Number(commission.platformAmount);
-          const newOwnerPayout = round2(Math.max(0, ownerPayout - refund));
-          const excess = round2(Math.max(0, refund - ownerPayout));
-          const newPlatform = round2(Math.max(0, platform - excess));
-          await tx.commission.update({
-            where: { id: commission.id },
-            data: {
-              ownerPayoutAmount: newOwnerPayout,
-              platformAmount: newPlatform,
-              commissionAmount: newPlatform,
-            },
-          });
-        }
-      }
-
-      // Ledger: money back out + reversal of the same split the commission adjustment used.
-      // (Resolve is blocked when the commission is already paid out, so the owner's share
-      // is always reversed from `owner_payable`.)
-      const ledgerMovements: { account: 'refund' | 'platform_commission' | 'owner_payable'; amount: number }[] = [
-        { account: 'refund', amount: refund },
-      ];
-      if (commission) {
-        const ownerPayout = Number(commission.ownerPayoutAmount);
-        const platform = Number(commission.platformAmount);
-        const ownerCut = isFull ? ownerPayout : round2(Math.min(refund, ownerPayout));
-        const platformCut = isFull ? platform : round2(Math.max(0, refund - ownerPayout));
-        ledgerMovements.push({ account: 'owner_payable', amount: -ownerCut });
-        ledgerMovements.push({ account: 'platform_commission', amount: -platformCut });
-      }
-      await recordLedger(
-        tx,
-        {
-          entryType: 'refund',
-          occurredAt: new Date(),
-          reference: `RES-${reservation.id.slice(0, 8)}`,
-          description: isFull ? 'Remboursement de litige (total)' : 'Remboursement de litige (partiel)',
-          ownerId: commission?.ownerId ?? null,
-          reservationId: reservation.id,
-        },
-        ledgerMovements,
-      );
+      // L'hôte rend d'abord sa part, la plateforme ensuite ; un remboursement du reste
+      // annule la réservation et libère le créneau.
+      await recordRefund(tx, {
+        reservation,
+        refund,
+        rule: 'owner_first',
+        cancellation: false,
+        description: isFull ? 'Remboursement de litige (total)' : 'Remboursement de litige (partiel)',
+      });
 
       return tx.dispute.update({
         where: { id: dispute.id },

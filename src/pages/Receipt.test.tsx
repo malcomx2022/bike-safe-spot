@@ -58,6 +58,14 @@ describe('Receipt', () => {
     expect(screen.queryByText(/15\s*%/)).not.toBeInTheDocument();
   });
 
+  it('keeps the receipt of a partially refunded reservation (late cancellation)', async () => {
+    getReservation.mockResolvedValue(reservation({ payment_status: 'partially_refunded', status: 'cancelled' }));
+    renderReceipt();
+
+    expect(await screen.findByText('Total payé')).toBeInTheDocument();
+    expect(screen.getByText(/Partiellement remboursé/)).toBeInTheDocument();
+  });
+
   it('refuses to present a receipt for an unpaid reservation', async () => {
     getReservation.mockResolvedValue(reservation({ payment_status: 'pending', status: 'pending' }));
     renderReceipt();
