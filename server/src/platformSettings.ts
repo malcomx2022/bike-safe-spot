@@ -17,6 +17,9 @@ export const settingsSchema = z.object({
   /** Tarifs proposés à la création d'un site ; le propriétaire reste libre de les changer. */
   suggested_monthly_rate: z.number().min(0).max(10000),
   suggested_daily_rate: z.number().min(1).max(200),
+  /** Offre employeur (landing /employeurs) : prix mensuel par salarié et effectif minimum facturé. */
+  employer_per_employee_price: z.number().min(0).max(1000),
+  employer_min_employees: z.number().int().min(1).max(100000),
 });
 
 export type PlatformSettings = z.infer<typeof settingsSchema>;
@@ -26,6 +29,8 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
   hourly_enabled: true,
   suggested_monthly_rate: 24.9,
   suggested_daily_rate: 6,
+  employer_per_employee_price: 3,
+  employer_min_employees: 50,
 };
 
 /**

@@ -152,6 +152,41 @@ export interface PlatformSettingsDTO {
   hourly_enabled: boolean;
   suggested_monthly_rate: number;
   suggested_daily_rate: number;
+  employer_per_employee_price: number;
+  employer_min_employees: number;
+}
+
+export type EmployerLeadStatus = 'new' | 'contacted' | 'qualified' | 'lost';
+
+/** Prospect employeur (admin uniquement). */
+export interface EmployerLeadDTO {
+  id: string;
+  company: string;
+  siret: string | null;
+  contact_name: string;
+  email: string;
+  phone: string | null;
+  employees: number;
+  sites: string | null;
+  message: string | null;
+  status: EmployerLeadStatus;
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Demande envoyée par le formulaire public /employeurs. */
+export interface EmployerLeadInput {
+  company: string;
+  siret?: string;
+  contact_name: string;
+  email: string;
+  phone?: string;
+  employees: number;
+  sites?: string;
+  message?: string;
+  /** Pot de miel : laissé vide par un humain. */
+  website?: string;
 }
 
 export interface BlockDTO {

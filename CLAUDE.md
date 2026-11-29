@@ -95,7 +95,7 @@ server/
   src/
     index.ts            # app Express + montage des routes
     routes/             # auth, profiles, concierges, reservations, payments, validation, reviews,
-                        # commissions, payouts, disputes, settings, config, admin, owner (stats), uploads, push
+                        # commissions, payouts, disputes, settings, config, employerLeads, admin, owner (stats), uploads, push
     platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
@@ -126,6 +126,15 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   modifiés par `PATCH /api/config` (admin, tracé `settings.update`). `hourly_enabled` off ⇒
   `POST /reservations` refuse (403) toute réservation au tarif horaire (< 24 h entamées).
   La commission n'y est **pas** : elle reste dans `commission_settings` (versionnée).
+- **Pass (lot A)** : un pass est une **réservation ordinaire** de durée fixe — 30 jours (palier
+  mensuel de `computeTotal`, proposé seulement si le site a un `monthly_rate`) ou 24 h —
+  choisie dans `ConciergeDetail.tsx`. Aucun flux d'argent propre, pas de renouvellement
+  automatique avant le lot B (`docs/business/PLAN_MISE_EN_OEUVRE.md`).
+- **Prospects employeurs** (`server/src/routes/employerLeads.ts`, table `employer_leads`) :
+  données personnelles de prospection, **jamais exposées publiquement** (le `POST` public
+  répond toujours `201 { ok: true }`, sans écho), purgées après 3 ans sans contact. Emails
+  échappés, objet fixe (aucune saisie publique dans un en-tête). Les exports CSV passent par
+  `toCsv` (`csv.ts`), qui neutralise l'injection de formule.
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).

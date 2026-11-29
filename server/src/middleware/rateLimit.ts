@@ -46,6 +46,19 @@ export const globalLimiter: RequestHandler =
         message: { error: 'Trop de requêtes, veuillez réessayer plus tard' },
       });
 
+/** Formulaire public de prospects employeurs : quelques envois par IP et par fenêtre (anti-spam). */
+export const leadLimiter: RequestHandler =
+  env.nodeEnv === 'test'
+    ? passthrough
+    : rateLimit({
+        windowMs: env.rateLimitWindowMs,
+        max: 10,
+        standardHeaders: true,
+        legacyHeaders: false,
+        store: makeStore('rl:lead:'),
+        message: { error: 'Trop de demandes, veuillez réessayer plus tard' },
+      });
+
 /** Stricter limiter for authentication (login/signup) to slow credential attacks. */
 export const authLimiter: RequestHandler =
   env.nodeEnv === 'test'

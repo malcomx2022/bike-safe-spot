@@ -1,7 +1,7 @@
 // Convert Prisma (camelCase, Decimal, Date) records into the snake_case JSON
 // shape the React frontend already expects — keeping the former Supabase/PostgREST
 // response contract intact so the client needs minimal changes.
-import { Prisma } from '@prisma/client';
+import { Prisma, type EmployerLead } from '@prisma/client';
 import { primaryRole } from './auth/roles.js';
 
 type Dec = Prisma.Decimal | number | null | undefined;
@@ -13,6 +13,25 @@ function num(value: Dec): number | null {
 
 function iso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
+}
+
+/** Prospect employeur : réservé à l'admin, jamais servi par une route publique. */
+export function serializeEmployerLead(l: EmployerLead) {
+  return {
+    id: l.id,
+    company: l.company,
+    siret: l.siret,
+    contact_name: l.contactName,
+    email: l.email,
+    phone: l.phone,
+    employees: l.employees,
+    sites: l.sites,
+    message: l.message,
+    status: l.status,
+    source: l.source,
+    created_at: l.createdAt,
+    updated_at: l.updatedAt,
+  };
 }
 
 export function serializeProfile(p: any) {

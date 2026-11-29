@@ -358,6 +358,30 @@ model PlatformSetting {
   @@map("platform_settings")
 }
 
+/// Prospect employeur capté par la landing /employeurs (avant le portail B2B). Données
+/// personnelles de prospection : jamais exposées publiquement, purgées après 3 ans sans
+/// contact (`updated_at`, voir src/routes/employerLeads.ts).
+model EmployerLead {
+  id          String   @id @default(uuid()) @db.Uuid
+  company     String
+  siret       String?
+  contactName String   @map("contact_name")
+  email       String
+  phone       String?
+  employees   Int
+  sites       String?
+  message     String?
+  status      String   @default("new") // new | contacted | qualified | lost
+  source      String   @default("landing")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@index([status])
+  @@index([updatedAt])
+  @@map("employer_leads")
+}
+
 /// Append-only accounting journal (grand-livre). Each financial event writes one
 /// row per affected account with a signed amount, enabling per-account balances
 /// and reconciliation. Immutable: rows are never updated or deleted.

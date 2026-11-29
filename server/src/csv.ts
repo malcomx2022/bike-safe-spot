@@ -9,7 +9,11 @@ export interface CsvColumn<T> {
 
 function escape(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const s = String(value);
+  let s = String(value);
+  // Injection de formule : une cellule commençant par = + - @ (ou tabulation) s'exécute dans
+  // Excel. Les exports reprennent des saisies libres (noms, formulaire public) : on la
+  // neutralise par une apostrophe, sauf pour un montant négatif.
+  if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }

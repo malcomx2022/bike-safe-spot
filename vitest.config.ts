@@ -14,6 +14,10 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     exclude: ["e2e/**", "node_modules/**"],
+    // Le premier test de chaque fichier paie le démarrage de jsdom, Radix et user-event :
+    // jusqu'à ~6 s sur un poste chargé, au-delà des 5 s par défaut (Q-7). Le backend
+    // fixe déjà 30 s.
+    testTimeout: 15000,
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },

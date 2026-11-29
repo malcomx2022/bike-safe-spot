@@ -37,25 +37,31 @@ A1 livré sur `feat/a1-reglages-flags` · **Sources** :
 
 - `src/components/home/HeroHome.tsx` : CTA « Prendre un pass » → `/pass` ; « Accès ponctuel » en secondaire.
 - `src/pages/Pass.tsx` (`/pass`, public) : comparatif mensuel / journée, FAQ (`Accordion`), CTA vers la carte.
-- `src/components/ConciergeDetail.tsx` : onglets « Pass » (par défaut : début choisi, fin = début + 30 j)
-  et « Ponctuel » (masqué si `hourly` off). Paiement : `StripePaymentDialog` existant ;
-  confirmation : `/reservation/:id/qr` existant.
-- Tests : `Pass.test.tsx`, `ConciergeDetail.test.tsx` (fin = début + 30 j, onglet masqué si flag
-  off, états chargement/erreur/vide) ; un e2e `e2e/pass.spec.ts` en mode mock.
+- `src/components/ConciergeDetail.tsx` : choix de formule (`RadioGroup`) — pass mensuel (par défaut
+  si le site a un `monthly_rate`, fin = début + 30 j), pass journée (24 h), sur mesure. Un pass
+  enchaîne sur `/payments` ; le QR suit le paiement. Flag `hourly_enabled` off : le sur-mesure
+  reste mais exige 24 h (même seuil que le serveur) plutôt que d'être masqué, sinon les
+  réservations à la journée disparaîtraient aussi. Modal : `role="dialog"`, Échap.
+- `src/hooks/useConfig.tsx` (react-query, flag absent = actif) ; `Index.tsx` défile vers `#map-section`.
+- Tests : `Pass.test.tsx`, `ConciergeDetail.test.tsx`, `HeroHome.test.tsx` ; e2e `e2e/pass.spec.ts`.
+- **Livré** sur `feat/a2-pass-first`. Q-7 réglé au passage (`testTimeout: 15000`).
 
 ### A3 · Landing employeur et leads (prompt 3)
 
 - Schéma : `EmployerLead { company, siret?, contactName, email, phone?, employees, sites?, message?,
   status (new|contacted|qualified|lost), source, createdAt }`, migration `employer_leads`.
-- Back `routes/employerLeads.ts` : `POST /api/employer-leads` (public, limiteur dédié ; honeypot ou
-  doublon email + entreprise < 24 h ⇒ 201 sans nouvelle ligne, donc pas d'énumération) ;
-  `GET /api/admin/employer-leads`, `/export.csv` (via `csv.ts`) et `PATCH /:id` du statut (admin,
-  audit). Emails via `email.ts` + `escapeHtml`.
-- Front : `src/pages/Employers.tsx` (`/employeurs`, simulateur alimenté par `/api/config`) ;
-  `src/pages/AdminLeads.tsx`.
-- Tests : `server/test/employer-leads.test.ts` (400, honeypot, doublon, 403, CSV, email échappé,
-  aucune donnée personnelle dans la réponse publique).
-- RGPD : mention d'information sur le formulaire ; durée de conservation (D4).
+- Back `routes/employerLeads.ts`, un seul montage `/api/employer-leads` : `POST /` (public,
+  limiteur dédié ; honeypot ou doublon email + entreprise < 24 h ⇒ 201 sans nouvelle ligne, donc
+  pas d'énumération) ; `GET /`, `GET /export.csv`, `PATCH /:id` (admin, audit `lead.status_change`).
+  Emails via `email.ts` + `escapeHtml` ; alerte d'équipe vers `LEADS_NOTIFY_EMAIL` (pas un email
+  par admin). `csv.ts` neutralise désormais l'injection de formule pour **tous** les exports.
+- Offre employeur dans les réglages : `employer_per_employee_price` (3 €), `employer_min_employees` (50).
+- Front : `src/pages/Employers.tsx` (`/employeurs`, estimation alimentée par `/api/config`, lien
+  depuis `/pass`) ; `src/pages/AdminLeads.tsx` (`/admin/leads`, entrée « Prospects »).
+- RGPD : mention d'information sur le formulaire ; purge à 3 ans sans contact (D4), exécutée à
+  chaque dépôt et à chaque consultation admin (pas de scheduler).
+- **Livré** sur `feat/a3-employeurs`. Reste hors code : compléter la politique de confidentialité
+  (`Privacy.tsx`) pour ce traitement, avec relecture juridique et hausse de `TERMS_VERSION`.
 
 ## Lot B — B2B MVP (après les P1 argent)
 

@@ -1,4 +1,5 @@
-import { Navigate } from "react-router-dom";
+import { useEffect } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import Navigation from "@/components/Navigation";
 import Footer from "@/components/Footer";
@@ -10,6 +11,12 @@ import MapSection from "@/components/MapSection";
 
 const Index = () => {
   const { user, loading, userRole } = useAuth();
+  const { hash } = useLocation();
+
+  // `/#map-section` (CTA de la page /pass) : React Router ne défile pas vers l'ancre.
+  useEffect(() => {
+    if (hash && !loading) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth" });
+  }, [hash, loading]);
 
   if (loading) {
     return (
