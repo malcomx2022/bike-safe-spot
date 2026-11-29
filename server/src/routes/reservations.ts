@@ -9,7 +9,7 @@ import { serializeReservation } from '../serializers.js';
 import { computeOccupancy } from '../availability.js';
 import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
-import { acquiredAmount, clawbackOwnerShare, recordRefund } from '../refunds.js';
+import { acquiredAmount, assertRefundable, clawbackOwnerShare, recordRefund } from '../refunds.js';
 import { sendEmail, newReservationOwnerEmailHtml } from '../email.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
@@ -330,6 +330,7 @@ router.post(
     const feeRate = hoursUntilStart >= cutoff ? 0 : Math.min(1, Number(reservation.concierge.cancellationFeeRate));
     const refundAmount = Math.round(acquiredAmount(reservation) * (1 - feeRate) * 100) / 100;
 
+    assertRefundable(reservation);
     // P1-14 : part hôte déjà versée ⇒ reprise sur son transfert avant de rembourser.
     const clawbackId = await clawbackOwnerShare(reservation, refundAmount, 'prorata');
     const stripe = getStripe();

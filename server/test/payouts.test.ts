@@ -71,7 +71,7 @@ describe('automatic payouts (batch reversements)', () => {
     expect(payout.status).toBe('paid');
   });
 
-  it('fails a payout when a batched commission was refunded, then allows cancel', async () => {
+  it('takes a refunded commission out of its unpaid batch; the rest still disburses', async () => {
     const { concierge, owner, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     const r1 = await bookAndPay(concierge.id, cyclist.token, window(330));
@@ -81,22 +81,15 @@ describe('automatic payouts (batch reversements)', () => {
     const payout = run.body.payouts.find((p: any) => p.owner_id === owner.userId);
     expect(payout.commission_count).toBe(2);
 
-    // Refund one reservation after batching -> its commission is no longer due.
+    // Refund one reservation after batching. Avant : le lot échouait en entier et il fallait
+    // l'annuler puis le régénérer ; la commission remboursée en sort, le lot est recalculé.
     await api().post(`/api/payments/${r1}/refund`).set(auth(admin.token)).send({ reason: 'Remboursement de test' });
 
     const processed = await api().post(`/api/payouts/${payout.id}/process`).set(auth(admin.token));
     expect(processed.status).toBe(200);
-    expect(processed.body.status).toBe('failed');
-    expect(processed.body.attempts).toBe(1);
-    expect(processed.body.failure_reason).toBeTruthy();
-
-    // Cancelling releases the still-due commission so it can be re-batched.
-    const cancelled = await api().post(`/api/payouts/${payout.id}/cancel`).set(auth(admin.token));
-    expect(cancelled.body.status).toBe('cancelled');
-
-    const rerun = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
-    const rebuilt = rerun.body.payouts.find((p: any) => p.owner_id === owner.userId);
-    expect(rebuilt.commission_count).toBe(1); // only the non-refunded one remains
+    expect(processed.body.status).toBe('paid');
+    expect(processed.body.commission_count).toBe(1);
+    expect(processed.body.amount).toBeCloseTo(payout.amount / 2, 5); // deux réservations identiques
   });
 
   it('retries only a failed payout', async () => {

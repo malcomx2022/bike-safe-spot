@@ -22,7 +22,7 @@ const reservation = (status = 'paid', stripeTransferId: string | null = 'tr_1') 
     status,
     platformAmount: 0.6,
     ownerPayoutAmount: 3.4,
-    payout: { stripeTransferId },
+    payout: { status: 'paid', stripeTransferId },
   },
 });
 

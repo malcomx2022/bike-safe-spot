@@ -9,7 +9,7 @@ import { getStripe } from '../stripe.js';
 import { serializeReservation } from '../serializers.js';
 import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
 import { recordLedger } from '../ledger.js';
-import { acquiredAmount, clawbackOwnerShare, recordRefund } from '../refunds.js';
+import { acquiredAmount, assertRefundable, clawbackOwnerShare, recordRefund } from '../refunds.js';
 import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
 import { sendPushToUser } from '../push.js';
@@ -313,6 +313,7 @@ router.post(
       throw new ApiError(400, 'Seules les réservations payées peuvent être remboursées');
     }
     const refundAmount = acquiredAmount(reservation);
+    assertRefundable(reservation);
     // P1-14 : part hôte déjà versée ⇒ reprise sur son transfert avant de rembourser.
     const clawbackId = await clawbackOwnerShare(reservation, refundAmount, 'prorata');
 

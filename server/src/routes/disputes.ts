@@ -10,7 +10,7 @@ import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
 import { env } from '../env.js';
 import { sendEmail } from '../email.js';
-import { acquiredAmount, clawbackOwnerShare, recordRefund } from '../refunds.js';
+import { acquiredAmount, assertRefundable, clawbackOwnerShare, recordRefund } from '../refunds.js';
 import { recordAudit } from '../audit.js';
 
 const router = Router();
@@ -150,6 +150,7 @@ router.post(
     }
     const isFull = refund >= remaining;
 
+    assertRefundable(reservation);
     // P1-14 : une commission déjà versée ne bloque plus l'arbitrage — la part hôte est
     // reprise sur son transfert Stripe avant de rembourser (refus Stripe ⇒ 409, rien émis).
     const clawbackId = await clawbackOwnerShare(reservation, refund, 'owner_first');

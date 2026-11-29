@@ -137,6 +137,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   il reste quelque chose d'acquis ⇒ `partially_refunded` (jamais `refunded`), reçu conservé.
   Part hôte déjà versée ⇒ `clawbackOwnerShare` la reprend sur le transfert Stripe du lot
   **avant** le remboursement (idempotent) ; refus Stripe ⇒ 409, rien n'est émis.
+  Une commission remboursée sort de son lot non versé (lot recalculé) : un lot ne verse
+  jamais un montant figé avant le remboursement.
 - **Rôle admin** : jamais auto-attribué depuis le client. `admin` exige
   `ADMIN_SIGNUP_CODE` (variable serveur) **et** est **désactivé en production** par défaut
   (`ADMIN_SIGNUP_ENABLED`, opt-in). Provisionner les admins hors-bande (seed).
