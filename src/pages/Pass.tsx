@@ -15,16 +15,16 @@ const lowest = (values: (number | null | undefined)[]) => {
   return published.length ? Math.min(...published) : null;
 };
 
-// Réponses fidèles au fonctionnement actuel : pas de renouvellement automatique,
-// politique d'annulation propre à chaque site, prix fixé par le site.
+// Réponses fidèles au fonctionnement actuel : pass mensuel / annuel en abonnement
+// résiliable (lot B3), pass journée ponctuel, prix fixé par le site.
 const faq = [
   {
     q: "Comment fonctionne le pass ?",
-    a: "Vous choisissez un site et une date de début : une place vous est réservée pendant 30 jours (24 h pour le pass journée). Vous payez en ligne, puis présentez votre QR code pour déposer votre vélo.",
+    a: "Vous choisissez un site et souscrivez : le pass mensuel (ou annuel) démarre au paiement et vous réserve une place. Le pass journée vaut 24 h à la date de votre choix. Vous présentez ensuite votre QR code pour déposer votre vélo.",
   },
   {
     q: "Le pass se renouvelle-t-il automatiquement ?",
-    a: "Non. À la fin de la période, vous reprenez un pass si vous le souhaitez : aucun prélèvement n'a lieu sans votre action.",
+    a: "Oui pour le pass mensuel et le pass annuel : il est prélevé à chaque échéance, sans engagement. Vous le résiliez à tout moment depuis « Mes pass » et il reste valable jusqu'à la fin de la période payée. Le pass journée ne se renouvelle pas.",
   },
   {
     q: "Puis-je annuler ?",
@@ -56,7 +56,7 @@ export default function Pass() {
     {
       icon: CalendarCheck,
       title: "Pass mensuel",
-      description: "30 jours, une place réservée pour votre vélo.",
+      description: "Une place réservée, renouvelée chaque mois, sans engagement.",
       price: priceLabel(lowest(concierges.map((c) => c.monthly_rate))),
       highlight: true,
     },

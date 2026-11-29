@@ -158,6 +158,26 @@ export interface PlatformSettingsDTO {
 
 export type EmployerLeadStatus = 'new' | 'contacted' | 'qualified' | 'lost';
 
+/** Pass en abonnement (lot B3) du cycliste connecté. */
+export type PassStatus = 'pending' | 'active' | 'past_due' | 'cancelled' | 'expired';
+export interface PassDTO {
+  id: string;
+  status: PassStatus;
+  auto_renew: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  created_at: string | null;
+  plan: { code: string; name: string; duration_days: number };
+  concierge_services: { id: string; name: string; address: string; city: string } | null;
+}
+/** Réponse de souscription : `client_secret` nul en mode mock (pass déjà actif). */
+export interface PassSubscription {
+  pass: PassDTO;
+  client_secret: string | null;
+  publishable_key: string | null;
+  amount: number;
+}
+
 /** Organisation B2B (lot B2) : opérateur multi-sites ou employeur. */
 export type OrganizationType = 'operator' | 'employer';
 export type OrganizationStatus = 'pending' | 'active' | 'suspended';
