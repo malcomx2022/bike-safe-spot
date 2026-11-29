@@ -24,6 +24,7 @@ import {
   BookOpenIcon,
   ClipboardDocumentListIcon,
   AdjustmentsHorizontalIcon,
+  BriefcaseIcon,
   ArrowRightOnRectangleIcon,
   EllipsisHorizontalIcon,
   ChevronDownIcon,
@@ -74,6 +75,7 @@ const secondaryItems: Record<NavRole, NavItem[]> = {
     { icon: BookOpenIcon, label: "Grand-livre", id: "ledger", path: "/admin/ledger" },
     { icon: ChartBarIcon, label: "Reporting", id: "reports", path: "/admin/reports" },
     { icon: ClipboardDocumentListIcon, label: "Audit", id: "audit", path: "/admin/audit" },
+    { icon: BriefcaseIcon, label: "Prospects", id: "leads", path: "/admin/leads" },
     { icon: AdjustmentsHorizontalIcon, label: "Réglages", id: "settings", path: "/admin/settings" },
   ],
 };

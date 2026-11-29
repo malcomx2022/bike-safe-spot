@@ -23,6 +23,8 @@ export type AuditAction =
   | 'payment.refund'
   // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.
   | 'settings.update'
+  // Suivi commercial d'un prospect employeur (landing /employeurs).
+  | 'lead.status_change'
   // Owner (or admin acting on a concierge) actions:
   | 'concierge.create'
   | 'concierge.update'
@@ -57,6 +59,7 @@ export interface AuditInput {
     | 'commission'
     | 'commission_settings'
     | 'platform_settings'
+    | 'employer_lead'
     | 'reservation'
     | 'block'
     | 'auth';

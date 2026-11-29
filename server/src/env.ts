@@ -87,6 +87,8 @@ export const env = {
   appUrl: process.env.APP_URL ?? process.env.CORS_ORIGIN ?? 'http://localhost:8080',
   resendApiKey: process.env.RESEND_API_KEY ?? '',
   emailFrom: process.env.EMAIL_FROM ?? 'BikeConciergerie <onboarding@resend.dev>',
+  // Boîte de l'équipe commerciale prévenue à chaque prospect employeur (vide = aucune alerte).
+  leadsNotifyEmail: process.env.LEADS_NOTIFY_EMAIL ?? '',
   // Local disk storage for uploaded images. Absolute path; defaults to <server>/uploads.
   uploadDir: process.env.UPLOAD_DIR
     ? path.resolve(process.env.UPLOAD_DIR)

@@ -26,8 +26,10 @@ const FLAGS = [
 ] as const;
 
 const RATES = [
-  { key: 'suggested_monthly_rate', label: 'Tarif mensuel proposé (€)', min: 0, max: 10000 },
-  { key: 'suggested_daily_rate', label: 'Tarif journalier proposé (€)', min: 1, max: 200 },
+  { key: 'suggested_monthly_rate', label: 'Tarif mensuel proposé (€)', min: 0, max: 10000, step: 0.01 },
+  { key: 'suggested_daily_rate', label: 'Tarif journalier proposé (€)', min: 1, max: 200, step: 0.01 },
+  { key: 'employer_per_employee_price', label: 'Employeur : prix par salarié et par mois (€)', min: 0, max: 1000, step: 0.01 },
+  { key: 'employer_min_employees', label: 'Employeur : effectif minimum facturé', min: 1, max: 100000, step: 1 },
 ] as const;
 
 export default function AdminSettings() {
@@ -125,17 +127,18 @@ export default function AdminSettings() {
               <CardHeader>
                 <CardTitle>Tarifs proposés</CardTitle>
                 <CardDescription>
-                  Pré-remplis à la création d’un site ; chaque propriétaire reste libre de ses prix.
+                  Pré-remplis à la création d’un site et repris par l’estimation de la page Employeurs ;
+                  chaque propriétaire reste libre de ses prix.
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2">
-                {RATES.map(({ key, label, min, max }) => (
+                {RATES.map(({ key, label, min, max, step }) => (
                   <div key={key} className="space-y-2">
                     <Label htmlFor={key}>{label}</Label>
                     <Input
                       id={key}
                       type="number"
-                      step="0.01"
+                      step={step}
                       min={min}
                       max={max}
                       value={form[key]}

@@ -52,6 +52,7 @@ export const AUDIT_ACTIONS: Record<
   'commission.rate_change': { label: 'Taux de commission modifié', variant: 'destructive', group: 'Argent' },
   'payment.refund': { label: 'Réservation remboursée', variant: 'destructive', group: 'Argent' },
   'settings.update': { label: 'Réglages plateforme modifiés', variant: 'secondary', group: 'Modération' },
+  'lead.status_change': { label: 'Prospect employeur suivi', variant: 'outline', group: 'Modération' },
 
   // Conciergeries (propriétaire, ou admin agissant dessus)
   'concierge.create': { label: 'Conciergerie créée', variant: 'secondary', group: 'Conciergeries' },
@@ -109,6 +110,7 @@ export const AUDIT_TARGET_TYPES: Record<string, string> = {
   commission: 'Commission',
   commission_settings: 'Taux de commission',
   platform_settings: 'Réglages plateforme',
+  employer_lead: 'Prospect employeur',
   reservation: 'Réservation',
   block: 'Blocage',
   auth: 'Authentification',

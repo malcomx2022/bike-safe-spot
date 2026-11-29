@@ -12,6 +12,9 @@ import type {
   PayoutDTO,
   CommissionSettingsDTO,
   PlatformSettingsDTO,
+  EmployerLeadDTO,
+  EmployerLeadInput,
+  EmployerLeadStatus,
   BlockDTO,
   DisputeDTO,
   ReviewDTO,
@@ -691,6 +694,19 @@ export const api = {
   /** Admin : modifie un ou plusieurs réglages (tracé au journal d'audit). */
   updateConfig(changes: Partial<PlatformSettingsDTO>) {
     return request<PlatformSettingsDTO>('/config', { method: 'PATCH', body: changes });
+  },
+  /** Formulaire public /employeurs : la réponse ne renvoie aucune donnée. */
+  createEmployerLead(input: EmployerLeadInput) {
+    return request<{ ok: true }>('/employer-leads', { method: 'POST', body: input, auth: false });
+  },
+  listEmployerLeads(status?: EmployerLeadStatus) {
+    return request<EmployerLeadDTO[]>(`/employer-leads${status ? `?status=${status}` : ''}`);
+  },
+  updateEmployerLeadStatus(id: string, status: EmployerLeadStatus) {
+    return request<EmployerLeadDTO>(`/employer-leads/${id}`, { method: 'PATCH', body: { status } });
+  },
+  exportEmployerLeadsCsv(status?: EmployerLeadStatus) {
+    return downloadBlob(`/employer-leads/export.csv${status ? `?status=${status}` : ''}`, 'Export CSV impossible');
   },
   /** Admin: refund a paid reservation (Stripe refund if configured). */
   /** Remboursement total (admin). Le motif est exigé et consigné au journal d'audit. */

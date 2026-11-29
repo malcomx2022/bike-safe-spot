@@ -189,6 +189,14 @@ par la plateforme (validé côté serveur).
    frais d'annulation) et un **indicateur de réconciliation** confirment que les comptes
    sont équilibrés.
 
+### 4.11 Prospects employeurs (landing + admin)
+1. Un employeur visite `/employeurs` : il **estime son budget** (salariés × prix par salarié,
+   minimum facturé, part des pass prise en charge — tarifs issus des réglages admin) et laisse
+   ses coordonnées. Un accusé de réception lui est envoyé.
+2. L'admin suit les demandes dans `/admin/leads` (statut nouveau → contacté → qualifié / perdu,
+   tracé à l'audit) et les exporte en CSV.
+3. Les prospects sans contact depuis **3 ans** sont supprimés automatiquement.
+
 ## 5. Règles métier
 
 - **Tarification** : paliers dégressifs choisis par le serveur selon la durée —

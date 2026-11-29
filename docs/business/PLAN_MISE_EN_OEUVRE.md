@@ -50,15 +50,18 @@ A1 livré sur `feat/a1-reglages-flags` · **Sources** :
 
 - Schéma : `EmployerLead { company, siret?, contactName, email, phone?, employees, sites?, message?,
   status (new|contacted|qualified|lost), source, createdAt }`, migration `employer_leads`.
-- Back `routes/employerLeads.ts` : `POST /api/employer-leads` (public, limiteur dédié ; honeypot ou
-  doublon email + entreprise < 24 h ⇒ 201 sans nouvelle ligne, donc pas d'énumération) ;
-  `GET /api/admin/employer-leads`, `/export.csv` (via `csv.ts`) et `PATCH /:id` du statut (admin,
-  audit). Emails via `email.ts` + `escapeHtml`.
-- Front : `src/pages/Employers.tsx` (`/employeurs`, simulateur alimenté par `/api/config`) ;
-  `src/pages/AdminLeads.tsx`.
-- Tests : `server/test/employer-leads.test.ts` (400, honeypot, doublon, 403, CSV, email échappé,
-  aucune donnée personnelle dans la réponse publique).
-- RGPD : mention d'information sur le formulaire ; durée de conservation (D4).
+- Back `routes/employerLeads.ts`, un seul montage `/api/employer-leads` : `POST /` (public,
+  limiteur dédié ; honeypot ou doublon email + entreprise < 24 h ⇒ 201 sans nouvelle ligne, donc
+  pas d'énumération) ; `GET /`, `GET /export.csv`, `PATCH /:id` (admin, audit `lead.status_change`).
+  Emails via `email.ts` + `escapeHtml` ; alerte d'équipe vers `LEADS_NOTIFY_EMAIL` (pas un email
+  par admin). `csv.ts` neutralise désormais l'injection de formule pour **tous** les exports.
+- Offre employeur dans les réglages : `employer_per_employee_price` (3 €), `employer_min_employees` (50).
+- Front : `src/pages/Employers.tsx` (`/employeurs`, estimation alimentée par `/api/config`, lien
+  depuis `/pass`) ; `src/pages/AdminLeads.tsx` (`/admin/leads`, entrée « Prospects »).
+- RGPD : mention d'information sur le formulaire ; purge à 3 ans sans contact (D4), exécutée à
+  chaque dépôt et à chaque consultation admin (pas de scheduler).
+- **Livré** sur `feat/a3-employeurs`. Reste hors code : compléter la politique de confidentialité
+  (`Privacy.tsx`) pour ce traitement, avec relecture juridique et hausse de `TERMS_VERSION`.
 
 ## Lot B — B2B MVP (après les P1 argent)
 
