@@ -135,7 +135,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   facture payée (`invoice.paid`) crée **une réservation-période** réglée (`passes.ts`,
   `reservations.stripe_invoice_id` unique ⇒ jamais deux fois). Toute vente encaissée —
   ponctuelle ou période de pass — écrit sa commission et son grand-livre par `recordSale`
-  (`settlement.ts`) ; ne pas recopier ce calcul.
+  (`settlement.ts`) ; ne pas recopier ce calcul. Anti-surbooking : `startPass` refuse (409)
+  un site complet sur la première période, dans une transaction sérialisable ; un pass
+  `pending` retient sa place 30 min (`countPassHolds`, compté par `computeOccupancy` et
+  `getAvailability`). Le renouvellement ne revérifie pas la capacité.
 - **Formules dans la fiche** (`ConciergeDetail.tsx`) : pass **mensuel** et **annuel** =
   abonnements (`api.subscribePass` ⇒ 1re facture réglée par `StripePaymentDialog`, ou
   active d'emblée en mock), proposés seulement si le site a un `monthly_rate` ; pass
