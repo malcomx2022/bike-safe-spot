@@ -346,8 +346,6 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
 | GET | `/commissions?scope=owner\|admin` | owner/admin | Liste |
-| POST | `/commissions/:id/pay` | admin | Marque payée |
-| POST | `/commissions/pay` | admin | Paiement groupé (`ids[]`) |
 | GET | `/commissions/export.csv?scope=&status=` | owner/admin | Export CSV du grand-livre des commissions |
 | GET | `/payouts?scope=owner\|admin&status=` | owner/admin | Liste des lots de reversement |
 | GET | `/payouts/export.csv?scope=&status=&from=&to=` | owner/admin | Export CSV des lots de reversement |

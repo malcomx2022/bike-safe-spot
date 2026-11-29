@@ -590,12 +590,6 @@ export const api = {
     if (params.offset !== undefined) q.set('offset', String(params.offset));
     return request<OwnerCommissionsDTO>(`/commissions/mine?${q.toString()}`);
   },
-  payCommission(id: string) {
-    return request<CommissionDTO>(`/commissions/${id}/pay`, { method: 'POST' });
-  },
-  payCommissions(ids: string[]) {
-    return request<{ updated: number }>('/commissions/pay', { method: 'POST', body: { ids } });
-  },
   // ---- Payouts (batch reversements) ----
   listPayouts(scope: 'owner' | 'admin' = 'owner', status?: string) {
     const q = new URLSearchParams({ scope });

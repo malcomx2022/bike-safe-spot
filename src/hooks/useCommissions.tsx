@@ -92,16 +92,6 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     }
   };
 
-  const markAsPaid = async (commissionId: string) => {
-    try {
-      await api.payCommission(commissionId);
-      toast({ title: 'Succès', description: 'Commission marquée comme payée' });
-      fetchCommissions();
-    } catch (error) {
-      toast({ variant: 'destructive', title: 'Erreur', description: 'Impossible de mettre à jour la commission' });
-    }
-  };
-
   const refund = async (reservationId: string, reason: string) => {
     try {
       await api.refundReservation(reservationId, reason);
@@ -124,7 +114,6 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     error,
     settingsError,
     updateSettings,
-    markAsPaid,
     refund,
     loadHistory,
     refetch: fetchCommissions,
