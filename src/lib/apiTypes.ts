@@ -192,6 +192,63 @@ export interface OrganizationDTO {
   created_at: string;
   updated_at: string;
 }
+/** Mon appartenance : l'organisation et mon rôle (owner | manager | staff | billing). */
+export interface MyOrganizationDTO extends OrganizationDTO {
+  role: string;
+}
+
+/** Console opérateur (lot C1) : indicateurs consolidés, sur les 30 derniers jours pour l'argent. */
+export interface OperatorOverviewDTO {
+  organization: MyOrganizationDTO;
+  site_count: number;
+  capacity: number;
+  occupied: number;
+  active_passes: number;
+  open_disputes: number;
+  revenue_days: number;
+  revenue_net: number;
+  revenue_gross: number;
+  payout_due: number;
+}
+export interface OperatorSiteRowDTO {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  capacity: number;
+  is_active: boolean;
+  approval_status: string;
+  occupied: number;
+  active_passes: number;
+  revenue_net: number;
+}
+export interface OperatorSitesPageDTO {
+  total: number;
+  limit: number;
+  offset: number;
+  sites: OperatorSiteRowDTO[];
+}
+export interface OperatorSiteDetailDTO {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  postal_code: string;
+  capacity: number;
+  is_active: boolean;
+  approval_status: string;
+  rates: { hourly: number; daily: number; weekly: number | null; monthly: number | null };
+  cancellation: { cutoff_hours: number; fee_rate: number };
+  occupied: number;
+  active_passes: number;
+  open_disputes: number;
+  upcoming_reservations: number;
+  revenue_days: number;
+  revenue_net: number;
+  /** Null pour staff / billing : l'équipe est réservée à ceux qui la gèrent. */
+  team: { user_id: string; full_name: string | null; email: string; role: string }[] | null;
+}
+
 /** Vue admin : avec le nombre de membres et de sites rattachés. */
 export interface AdminOrganizationDTO extends OrganizationDTO {
   member_count: number;

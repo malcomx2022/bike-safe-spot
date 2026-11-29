@@ -95,7 +95,7 @@ server/
   src/
     index.ts            # app Express + montage des routes
     routes/             # auth, profiles, concierges, reservations, payments, validation, reviews,
-                        # commissions, payouts, disputes, settings, config, employerLeads, organizations, passes, admin, owner (stats), uploads, push
+                        # commissions, payouts, disputes, settings, config, employerLeads, organizations, passes, operator, admin, owner (stats), uploads, push
     platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
     passPlans.ts        # formules de pass de référence (ensurePassPlans, rejouable)
     passes.ts           # abonnements de pass (startPass, recordPassPeriod, webhooks invoice.*)
@@ -153,7 +153,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `profiles.stripe_customer_id` sont couverts par `gdpr.ts`. Toute route `/organizations/:id/*`
   passe par `requireOrgRole` (`middleware/orgRole.ts`) : non-membre ⇒ 404 (pas d'IDOR), rôle
   insuffisant ou organisation suspendue ⇒ 403 ; seul un owner nomme un owner, personne ne
-  change son propre rôle, le dernier owner reste.
+  change son propre rôle, le dernier owner reste. La console opérateur (`routes/operator.ts`,
+  C1) suit les mêmes règles et calcule chaque indicateur en une requête pour tous les sites
+  (pas de N+1) ; l'équipe n'y est servie qu'aux owners et managers.
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).

@@ -25,6 +25,7 @@ import configRoutes from './routes/config.js';
 import employerLeadRoutes from './routes/employerLeads.js';
 import organizationRoutes from './routes/organizations.js';
 import passRoutes from './routes/passes.js';
+import operatorRoutes from './routes/operator.js';
 import adminRoutes from './routes/admin.js';
 import ownerRoutes from './routes/owner.js';
 import uploadRoutes from './routes/uploads.js';
@@ -87,6 +88,7 @@ export function createApp() {
   app.use('/api/employer-leads', employerLeadRoutes);
   app.use('/api/organizations', organizationRoutes);
   app.use('/api/passes', passRoutes);
+  app.use('/api/operator', operatorRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/owner', ownerRoutes);
   app.use('/api/uploads', uploadRoutes);

@@ -220,6 +220,17 @@ par la plateforme (validé côté serveur).
 4. Un membre retiré perd l'accès immédiatement ; une organisation dont on n'est pas membre
    est introuvable.
 
+### 4.13 Console opérateur
+1. Un membre d'une organisation **opérateur** ouvre `/operator` (« Console opérateur » dans le
+   menu hôte) : occupation actuelle sur l'ensemble des sites, pass actifs, revenu net des 30
+   derniers jours, montant restant à verser aux hôtes, litiges ouverts. Les chiffres se
+   rafraîchissent toutes les 30 secondes.
+2. La liste des sites (paginée) donne, pour chacun, l'occupation, les pass actifs et le revenu ;
+   la fiche d'un site détaille tarifs, conditions d'annulation et activité. L'équipe n'est
+   visible que des owners et managers.
+3. Une organisation en attente de validation est signalée ; un site d'une autre organisation
+   est introuvable.
+
 ## 5. Règles métier
 
 - **Tarification** : paliers dégressifs choisis par le serveur selon la durée —

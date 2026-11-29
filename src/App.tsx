@@ -43,6 +43,8 @@ const Pass = lazy(() => import("./pages/Pass"));
 const Employers = lazy(() => import("./pages/Employers"));
 const AdminLeads = lazy(() => import("./pages/AdminLeads"));
 const AdminOrganizations = lazy(() => import("./pages/AdminOrganizations"));
+const OperatorHome = lazy(() => import("./pages/operator/OperatorHome"));
+const OperatorSite = lazy(() => import("./pages/operator/OperatorSite"));
 const MyPasses = lazy(() => import("./pages/MyPasses"));
 const Payments = lazy(() => import("./pages/Payments"));
 const Receipt = lazy(() => import("./pages/Receipt"));
@@ -94,6 +96,8 @@ const App = () => (
           <Route path="/admin/settings" element={<AdminSettings />} />
           <Route path="/admin/leads" element={<AdminLeads />} />
           <Route path="/admin/organizations" element={<AdminOrganizations />} />
+          <Route path="/operator" element={<OperatorHome />} />
+          <Route path="/operator/:orgId/sites/:siteId" element={<OperatorSite />} />
           <Route path="/passes" element={<MyPasses />} />
             <Route path="/owner" element={<OwnerDashboard />} />
             <Route path="/owner/stats" element={<OwnerStats />} />

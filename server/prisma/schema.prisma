@@ -306,6 +306,8 @@ model Reservation {
   pass           Pass?            @relation(fields: [passId], references: [id], onDelete: SetNull)
 
   @@index([passId])
+  // Occupation et disponibilité filtrent par site puis par dates (console opérateur, C1).
+  @@index([conciergeId, startDate])
   @@map("reservations")
 }
 

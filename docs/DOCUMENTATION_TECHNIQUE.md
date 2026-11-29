@@ -440,6 +440,18 @@ l'endpoint Stripe. Mode mock (dev/test) : la première période est payée à la
 | GET | `/passes/mine` | connecté | Mes pass (formule, site, statut, période, `auto_renew`) |
 | POST | `/passes/:id/cancel` | titulaire | Fin de période (`cancel_at_period_end`) ; immédiate si jamais payé ; 404 pour un autre compte |
 
+### Console opérateur (lot C1)
+Organisation de type `operator` uniquement (sinon 404), membre requis (`requireOrgRole`, non-membre ⇒ 404).
+Chaque indicateur est **une requête pour tous les sites** (agrégats, pas de N+1). Occupation = réservations
+`confirmed`/`in_progress` en cours maintenant ; revenu net = part hôte des commissions des 30 derniers jours,
+remboursements exclus ; « à verser » = commissions `pending`. Index `reservations(concierge_id, start_date)`.
+
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/operator/:id/overview` | membre | Sites, capacité, occupation actuelle, pass actifs, litiges ouverts, revenu net/brut 30 j, montant à verser |
+| GET | `/operator/:id/sites?limit=&offset=` | membre | Sites paginés (≤ 100) avec occupation, pass actifs, revenu net 30 j |
+| GET | `/operator/:id/sites/:siteId` | membre | Fiche : tarifs, annulation, activité ; `team` (avec emails) **seulement pour owner/manager** ; site d'une autre organisation ⇒ 404 |
+
 ### Litiges
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|

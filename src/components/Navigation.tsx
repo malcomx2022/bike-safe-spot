@@ -54,6 +54,7 @@ const primaryItems: Record<NavRole, NavItem[]> = {
     { icon: BuildingStorefrontIcon, label: "Mes conciergeries", id: "concierges", path: "/owner/concierges" },
     { icon: CalendarDaysIcon, label: "Agenda", id: "agenda", path: "/owner/agenda" },
     { icon: BanknotesIcon, label: "Revenus", id: "earnings", path: "/owner/commissions" },
+    { icon: BuildingOffice2Icon, label: "Console opérateur", id: "operator", path: "/operator" },
   ],
   admin: [
     { icon: CogIcon, label: "Dashboard", id: "dash", path: "/admin" },
