@@ -56,6 +56,8 @@ export const AUDIT_ACTIONS: Record<
   'payment.chargeback_closed': { label: 'Contestation bancaire close', variant: 'secondary', group: 'Argent' },
   'settings.update': { label: 'Réglages plateforme modifiés', variant: 'secondary', group: 'Modération' },
   'lead.status_change': { label: 'Prospect employeur suivi', variant: 'outline', group: 'Modération' },
+  'pass.subscribe': { label: 'Pass souscrit', variant: 'outline', group: 'Argent' },
+  'pass.cancel': { label: 'Pass résilié', variant: 'secondary', group: 'Argent' },
 
   // Conciergeries (propriétaire, ou admin agissant dessus)
   'concierge.create': { label: 'Conciergerie créée', variant: 'secondary', group: 'Conciergeries' },
@@ -114,6 +116,7 @@ export const AUDIT_TARGET_TYPES: Record<string, string> = {
   commission_settings: 'Taux de commission',
   platform_settings: 'Réglages plateforme',
   employer_lead: 'Prospect employeur',
+  pass: 'Pass',
   reservation: 'Réservation',
   block: 'Blocage',
   auth: 'Authentification',

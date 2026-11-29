@@ -15,6 +15,29 @@ function iso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
 }
 
+/** Pass d'un cycliste (lot B3), avec sa formule et son site. */
+export function serializePass(p: {
+  id: string;
+  status: string;
+  autoRenew: boolean;
+  startsAt: Date | null;
+  endsAt: Date | null;
+  createdAt: Date;
+  plan: { code: string; name: string; durationDays: number };
+  concierge: { id: string; name: string; address: string; city: string } | null;
+}) {
+  return {
+    id: p.id,
+    status: p.status,
+    auto_renew: p.autoRenew,
+    starts_at: iso(p.startsAt),
+    ends_at: iso(p.endsAt),
+    created_at: iso(p.createdAt),
+    plan: { code: p.plan.code, name: p.plan.name, duration_days: p.plan.durationDays },
+    concierge_services: p.concierge,
+  };
+}
+
 /** Prospect employeur : réservé à l'admin, jamais servi par une route publique. */
 export function serializeEmployerLead(l: EmployerLead) {
   return {

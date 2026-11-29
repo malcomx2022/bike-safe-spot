@@ -58,3 +58,4 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 9. **Un remboursement ne s'écrit que par `recordRefund`** (`refunds.ts`) : statut, commission et grand-livre ensemble ; `partially_refunded` dès qu'il reste quelque chose d'acquis.
 10. **Une part hôte déjà versée n'est jamais remboursée sans être reprise** : reversal Stripe idempotent avant le remboursement ; refus ⇒ rien n'est émis.
 11. **Un mouvement fait dans Stripe hors application s'écrit une seule fois** (référence Stripe + verrou par réservation) ; une contestation bancaire gèle la commission jusqu'à son issue.
+12. **Une vente encaissée n'écrit sa commission et son grand-livre que par `recordSale`** (`settlement.ts`) ; une période de pass n'est écrite qu'une fois (`stripe_invoice_id` unique).

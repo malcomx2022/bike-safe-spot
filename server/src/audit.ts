@@ -28,6 +28,9 @@ export type AuditAction =
   | 'payment.chargeback_closed'
   // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.
   | 'settings.update'
+  // Pass en abonnement (lot B3) : souscription et résiliation par le cycliste.
+  | 'pass.subscribe'
+  | 'pass.cancel'
   // Suivi commercial d'un prospect employeur (landing /employeurs).
   | 'lead.status_change'
   // Owner (or admin acting on a concierge) actions:
@@ -65,6 +68,7 @@ export interface AuditInput {
     | 'commission_settings'
     | 'platform_settings'
     | 'employer_lead'
+    | 'pass'
     | 'reservation'
     | 'block'
     | 'auth';

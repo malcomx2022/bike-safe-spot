@@ -37,7 +37,7 @@ function fmtMoney(amount: number): string {
  * a duplicate is then still possible but astronomically unlikely, and refusing
  * the booking outright would be a worse outcome than a rare ambiguity.
  */
-async function pickPinCode(conciergeId: string): Promise<string> {
+export async function pickPinCode(conciergeId: string): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const candidate = String(Math.floor(1000 + Math.random() * 9000));
     const clash = await prisma.validationCode.findFirst({

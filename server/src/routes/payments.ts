@@ -8,7 +8,8 @@ import { env, stripeEnabled } from '../env.js';
 import { getStripe } from '../stripe.js';
 import { serializeReservation } from '../serializers.js';
 import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
-import { recordLedger } from '../ledger.js';
+import { commissionTerms, recordSale } from '../settlement.js';
+import { onInvoicePaid, onInvoicePaymentFailed, onSubscriptionDeleted } from '../passes.js';
 import {
   APP_REFUND_METADATA,
   acquiredAmount,
@@ -119,13 +120,7 @@ async function settleReservation(reservationId: string) {
       throw new ApiError(409, 'Cette réservation ne peut plus être payée');
     }
   }
-  const settings = await prisma.commissionSetting.findFirst({ where: { isActive: true } });
-  const rate = settings ? Number(settings.commissionRate) : env.defaultCommissionRate;
-  const fixedFee = settings ? Number(settings.fixedFee) : 0;
-  const total = Number(reservation.totalAmount);
-  // Commission = rate × total + fixed fee, capped at the total so payout stays ≥ 0.
-  const commissionAmount = Math.min(total, Math.round((total * rate + fixedFee) * 100) / 100);
-  const ownerPayout = Math.round((total - commissionAmount) * 100) / 100;
+  const terms = await commissionTerms();
 
   const result = await prisma.$transaction(async (tx) => {
     const r = alreadyPaid
@@ -136,35 +131,14 @@ async function settleReservation(reservationId: string) {
           include: reservationInclude,
         });
     if (!reservation.commission) {
-      await tx.commission.create({
-        data: {
-          reservationId: reservation.id,
-          ownerId: reservation.concierge.ownerId,
-          commissionAmount,
-          platformAmount: commissionAmount,
-          ownerPayoutAmount: ownerPayout,
-          commissionRate: rate,
-          fixedFee,
-          status: 'pending',
-        },
+      // Commission + grand-livre : même écriture que les périodes de pass (settlement.ts).
+      await recordSale(tx, {
+        reservationId: reservation.id,
+        ownerId: reservation.concierge.ownerId,
+        total: Number(reservation.totalAmount),
+        terms,
+        description: 'Paiement réservation',
       });
-      // Ledger: money in split into platform commission + owner payable.
-      await recordLedger(
-        tx,
-        {
-          entryType: 'payment',
-          occurredAt: new Date(),
-          reference: `RES-${reservation.id.slice(0, 8)}`,
-          description: 'Paiement réservation',
-          ownerId: reservation.concierge.ownerId,
-          reservationId: reservation.id,
-        },
-        [
-          { account: 'gmv', amount: total },
-          { account: 'platform_commission', amount: commissionAmount },
-          { account: 'owner_payable', amount: ownerPayout },
-        ],
-      );
     }
     return r;
   });
@@ -481,6 +455,24 @@ export const stripeWebhookHandler = [
           error: err instanceof Error ? err.message : String(err),
         });
         return res.status(500).json({ error: 'Sync failed' });
+      }
+    } else if (
+      event.type === 'invoice.paid' ||
+      event.type === 'invoice.payment_failed' ||
+      event.type === 'customer.subscription.deleted'
+    ) {
+      // Lot B3 : abonnements de pass. Chaque période payée est écrite une seule fois
+      // (stripe_invoice_id unique) ; un échec répond 5xx pour que Stripe rejoue.
+      try {
+        if (event.type === 'invoice.paid') await onInvoicePaid(event.data.object);
+        else if (event.type === 'invoice.payment_failed') await onInvoicePaymentFailed(event.data.object);
+        else await onSubscriptionDeleted(event.data.object);
+      } catch (err) {
+        logger.error('stripe.webhook_pass_failed', {
+          type: event.type,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return res.status(500).json({ error: 'Pass sync failed' });
       }
     } else if (event.type === 'account.updated') {
       // Keep the owner's cached payout readiness in sync with their Connect account.

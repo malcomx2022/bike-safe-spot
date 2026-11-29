@@ -95,9 +95,11 @@ server/
   src/
     index.ts            # app Express + montage des routes
     routes/             # auth, profiles, concierges, reservations, payments, validation, reviews,
-                        # commissions, payouts, disputes, settings, config, employerLeads, admin, owner (stats), uploads, push
+                        # commissions, payouts, disputes, settings, config, employerLeads, passes, admin, owner (stats), uploads, push
     platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
     passPlans.ts        # formules de pass de référence (ensurePassPlans, rejouable)
+    passes.ts           # abonnements de pass (startPass, recordPassPeriod, webhooks invoice.*)
+    settlement.ts       # écriture unique d'une vente encaissée (recordSale : commission + grand-livre)
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
     middleware/         # authenticate, authorize, validate, error
@@ -129,6 +131,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   modifiés par `PATCH /api/config` (admin, tracé `settings.update`). `hourly_enabled` off ⇒
   `POST /reservations` refuse (403) toute réservation au tarif horaire (< 24 h entamées).
   La commission n'y est **pas** : elle reste dans `commission_settings` (versionnée).
+- **Pass en abonnement (lot B3)** : `POST /api/passes` crée un abonnement Stripe ; chaque
+  facture payée (`invoice.paid`) crée **une réservation-période** réglée (`passes.ts`,
+  `reservations.stripe_invoice_id` unique ⇒ jamais deux fois). Toute vente encaissée —
+  ponctuelle ou période de pass — écrit sa commission et son grand-livre par `recordSale`
+  (`settlement.ts`) ; ne pas recopier ce calcul.
 - **Pass (lot A)** : un pass est une **réservation ordinaire** de durée fixe — 30 jours (palier
   mensuel de `computeTotal`, proposé seulement si le site a un `monthly_rate`) ou 24 h —
   choisie dans `ConciergeDetail.tsx`. Aucun flux d'argent propre, pas de renouvellement
