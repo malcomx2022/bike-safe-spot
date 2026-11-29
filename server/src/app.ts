@@ -23,6 +23,7 @@ import disputeRoutes from './routes/disputes.js';
 import settingsRoutes from './routes/settings.js';
 import configRoutes from './routes/config.js';
 import employerLeadRoutes from './routes/employerLeads.js';
+import organizationRoutes from './routes/organizations.js';
 import passRoutes from './routes/passes.js';
 import adminRoutes from './routes/admin.js';
 import ownerRoutes from './routes/owner.js';
@@ -84,6 +85,7 @@ export function createApp() {
   app.use('/api/commission-settings', settingsRoutes);
   app.use('/api/config', configRoutes);
   app.use('/api/employer-leads', employerLeadRoutes);
+  app.use('/api/organizations', organizationRoutes);
   app.use('/api/passes', passRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/owner', ownerRoutes);

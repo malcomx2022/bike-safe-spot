@@ -404,6 +404,26 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/employer-leads/export.csv?status=` | admin | Même liste en CSV |
 | PATCH | `/employer-leads/:id` | admin | Statut `new\|contacted\|qualified\|lost` ; tracé `lead.status_change` (`from`/`to`) |
 
+### Organisations (lot B2)
+Rôle d'organisation lu en base à chaque requête par `requireOrgRole` (`middleware/orgRole.ts`),
+jamais dans le token. Routes `/:id/*` : non-membre ou id invalide ⇒ **404** ; rôle insuffisant
+ou organisation `suspended` ⇒ **403**. Toutes les écritures sont tracées (`organization.*`).
+
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| POST | `/organizations` | connecté | Crée une organisation `operator\|employer` (`pending`) ; le créateur en est `owner` |
+| GET | `/organizations/me` | connecté | Mes organisations, avec mon rôle |
+| GET | `/organizations?status=` | admin | File de validation / annuaire (nombre de membres et de sites) |
+| PATCH | `/organizations/:id/status` | admin | `active` (validation) ou `suspended` ; `from`/`to` audités |
+| GET | `/organizations/:id` | membre | Détail + mon rôle |
+| GET | `/organizations/:id/members` | owner, manager | Membres (email, nom, rôle) |
+| POST | `/organizations/:id/members` | owner, manager | Ajoute un **compte existant** par email (404 sinon, 409 si déjà membre) ; seul un owner nomme un owner |
+| PATCH | `/organizations/:id/members/:userId` | owner | Change un rôle — jamais le sien (400) ; le dernier owner reste owner (400) |
+| DELETE | `/organizations/:id/members/:userId` | membre (soi) / owner, manager | Retire un membre ; un manager ne retire pas un owner ; le dernier owner ne part pas |
+| GET | `/organizations/:id/sites` | membre | Sites (conciergeries) rattachés |
+| POST | `/organizations/:id/sites` | owner, manager | Rattache une conciergerie **dont l'appelant est propriétaire** (409 si déjà rattachée ailleurs) |
+| DELETE | `/organizations/:id/sites/:conciergeId` | owner, manager | Détache un site |
+
 ### Pass en abonnement (lot B3)
 Un pass mensuel ou annuel est un **abonnement Stripe** au prix du site (D1 : mensuel =
 `monthly_rate`, annuel = 10 × `monthly_rate`). Chaque **facture payée** crée une

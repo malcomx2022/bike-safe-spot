@@ -28,6 +28,14 @@ export type AuditAction =
   | 'payment.chargeback_closed'
   // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.
   | 'settings.update'
+  // Organisations B2B (lot B2) : création, validation admin, membres et sites rattachés.
+  | 'organization.create'
+  | 'organization.status_change'
+  | 'organization.member_add'
+  | 'organization.member_role_change'
+  | 'organization.member_remove'
+  | 'organization.site_attach'
+  | 'organization.site_detach'
   // Pass en abonnement (lot B3) : souscription et résiliation par le cycliste.
   | 'pass.subscribe'
   | 'pass.cancel'
@@ -68,6 +76,7 @@ export interface AuditInput {
     | 'commission_settings'
     | 'platform_settings'
     | 'employer_lead'
+    | 'organization'
     | 'pass'
     | 'reservation'
     | 'block'

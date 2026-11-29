@@ -1,7 +1,7 @@
 // Convert Prisma (camelCase, Decimal, Date) records into the snake_case JSON
 // shape the React frontend already expects — keeping the former Supabase/PostgREST
 // response contract intact so the client needs minimal changes.
-import { Prisma, type EmployerLead } from '@prisma/client';
+import { Prisma, type EmployerLead, type Organization } from '@prisma/client';
 import { primaryRole } from './auth/roles.js';
 
 type Dec = Prisma.Decimal | number | null | undefined;
@@ -35,6 +35,21 @@ export function serializePass(p: {
     created_at: iso(p.createdAt),
     plan: { code: p.plan.code, name: p.plan.name, duration_days: p.plan.durationDays },
     concierge_services: p.concierge,
+  };
+}
+
+/** Organisation B2B (lot B) : servie à ses membres et à l'admin. */
+export function serializeOrganization(o: Organization) {
+  return {
+    id: o.id,
+    name: o.name,
+    type: o.type,
+    siret: o.siret,
+    vat_number: o.vatNumber,
+    billing_email: o.billingEmail,
+    status: o.status,
+    created_at: o.createdAt,
+    updated_at: o.updatedAt,
   };
 }
 
