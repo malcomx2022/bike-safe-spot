@@ -51,6 +51,9 @@ export const AUDIT_ACTIONS: Record<
   'commission.mark_paid': { label: 'Commission marquée payée', variant: 'secondary', group: 'Argent' },
   'commission.rate_change': { label: 'Taux de commission modifié', variant: 'destructive', group: 'Argent' },
   'payment.refund': { label: 'Réservation remboursée', variant: 'destructive', group: 'Argent' },
+  'payment.external_refund': { label: 'Remboursement fait dans Stripe', variant: 'destructive', group: 'Argent' },
+  'payment.chargeback_opened': { label: 'Contestation bancaire ouverte', variant: 'destructive', group: 'Argent' },
+  'payment.chargeback_closed': { label: 'Contestation bancaire close', variant: 'secondary', group: 'Argent' },
   'settings.update': { label: 'Réglages plateforme modifiés', variant: 'secondary', group: 'Modération' },
   'lead.status_change': { label: 'Prospect employeur suivi', variant: 'outline', group: 'Modération' },
 

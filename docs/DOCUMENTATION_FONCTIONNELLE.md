@@ -170,6 +170,13 @@ par la plateforme (validé côté serveur).
 2. L'admin **arbitre** : **rembourser** (montant total ou partiel, émis via Stripe) ou
    **rejeter**. Un remboursement réduit d'abord la part du propriétaire, puis, si besoin,
    la commission de la plateforme ; un remboursement total annule et libère la réservation.
+   Si la part du propriétaire a déjà été versée, elle est reprise sur son virement Stripe
+   avant le remboursement ; si Stripe refuse (solde insuffisant), rien n'est remboursé et le
+   cas se traite à la main.
+4. Un remboursement fait directement dans Stripe, ou une **contestation bancaire**
+   (chargeback), est repris automatiquement : le remboursement est écrit comme les autres ;
+   une contestation gèle la commission et alerte les administrateurs par email, puis la
+   dégèle (gagnée) ou l'écrit comme remboursement (perdue).
 3. Le cycliste voit le litige passer à **Résolu** (avec le montant remboursé) ou **Rejeté**
    (avec la décision).
 
@@ -218,7 +225,9 @@ par la plateforme (validé côté serveur).
   frais) comme une réservation confirmée (payée). Chaque conciergerie définit un **délai
   d'annulation gratuite** (heures avant le début) et un **taux de frais** appliqué en cas
   d'annulation tardive ; le remboursement (total ou partiel) est calculé côté serveur et
-  émis via Stripe le cas échéant.
+  émis via Stripe le cas échéant. Les **frais retenus se partagent au prorata** : le
+  propriétaire garde sa part nette, la plateforme sa commission (comptée en frais
+  d'annulation). Le reçu reste disponible et indique le montant remboursé.
 - **Visibilité** : seules les conciergeries **approuvées et actives** sont publiques.
 
 ## 6. Cycles de vie (états)
@@ -226,13 +235,17 @@ par la plateforme (validé côté serveur).
 **Réservation** : `pending` → `confirmed` (paiement) → `in_progress` (check-in) →
 `completed` (check-out). `cancelled` possible depuis `pending` ou `confirmed`.
 
-**Paiement** : `pending` → `paid` → `refunded` (remboursement par l'admin ou lors de
-l'annulation d'une réservation payée, total ou partiel selon la politique).
+**Paiement** : `pending` → `paid` → `partially_refunded` (annulation avec frais, litige
+partiel) → `refunded` (plus rien n'est acquis : remboursement admin, litige ou annulation
+sans frais).
 
 **Conciergerie (approbation)** : `pending` → `approved` ou `rejected`.
 
-**Commission** : `pending` → `paid` (au reversement), ou `refunded` (si la réservation
-est remboursée — la commission est alors exclue des reversements).
+**Commission** : `pending` → `paid` (au reversement), `on_hold` (gelée pendant une
+contestation bancaire, hors des reversements jusqu'à son issue), ou `refunded` (si la réservation
+est remboursée — la commission est alors exclue des reversements). Un remboursement partiel
+réduit ses montants (au prorata pour une annulation, part du propriétaire d'abord pour un
+litige) ; elle reste due pour le reste.
 
 **Lot de reversement (Payout)** : `pending` → `processing` → `paid`, ou `failed` (retry
 possible), ou `cancelled` (les commissions rattachées sont libérées).
@@ -280,8 +293,6 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
   encaissé** ni intégré à la commission / au grand-livre (lot 2 du plan de correction).
 - **Réservations impayées** : aucune expiration automatique pour l'instant — une réservation
   `pending` immobilise la place tant qu'elle n'est pas annulée (lot 2).
-- **Annulations** : la règle de frais doit être harmonisée (100 % de frais = aujourd'hui
-  aucune écriture comptable) et le statut `partially_refunded` généralisé (lot 2).
 - **2FA** : disponible, mais sans anti-rejeu ni verrouillage des échecs (lot 2).
 - **RGPD** : export/suppression en place ; l'effacement doit encore couvrir les textes libres
   et les PII du journal d'audit (lot 2).

@@ -8,7 +8,15 @@ import { env, stripeEnabled } from '../env.js';
 import { getStripe } from '../stripe.js';
 import { serializeReservation } from '../serializers.js';
 import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
-import { recordLedger, ownerReversalAccount } from '../ledger.js';
+import { recordLedger } from '../ledger.js';
+import {
+  APP_REFUND_METADATA,
+  acquiredAmount,
+  assertRefundable,
+  clawbackOwnerShare,
+  recordRefund,
+} from '../refunds.js';
+import { syncExternalRefunds, holdForChargeback, closeChargeback, type ChargebackLike } from '../stripeSync.js';
 import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
 import { sendPushToUser } from '../push.js';
@@ -304,57 +312,42 @@ router.post(
   asyncHandler(async (req, res) => {
     const reservation = await prisma.reservation.findUnique({
       where: { id: req.params.reservationId },
-      include: { concierge: true, commission: true, cyclist: { include: { profile: true } } },
+      include: { concierge: true, commission: { include: { payout: true } }, cyclist: { include: { profile: true } } },
     });
     if (!reservation) throw new ApiError(404, 'Réservation introuvable');
-    if (reservation.paymentStatus !== 'paid') {
+    // Une réservation déjà remboursée en partie se rembourse pour ce qui reste payé.
+    if (!['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
       throw new ApiError(400, 'Seules les réservations payées peuvent être remboursées');
     }
+    const refundAmount = acquiredAmount(reservation);
+    assertRefundable(reservation);
+    // P1-14 : part hôte déjà versée ⇒ reprise sur son transfert avant de rembourser.
+    const clawbackId = await clawbackOwnerShare(reservation, refundAmount, 'prorata');
 
     // Issue the Stripe refund first (if configured); only mutate our state if it succeeds.
     const stripe = getStripe();
     if (stripe && reservation.paymentIntentId) {
       try {
-        await stripe.refunds.create({ payment_intent: reservation.paymentIntentId });
+        await stripe.refunds.create({
+          payment_intent: reservation.paymentIntentId,
+          amount: Math.round(refundAmount * 100),
+          metadata: APP_REFUND_METADATA,
+        });
       } catch {
         throw new ApiError(502, 'Le remboursement Stripe a échoué');
       }
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      const r = await tx.reservation.update({
-        where: { id: reservation.id },
-        data: { paymentStatus: 'refunded', status: 'cancelled' },
-        include: reservationInclude,
+      await recordRefund(tx, {
+        reservation,
+        refund: refundAmount,
+        rule: 'prorata',
+        cancellation: false,
+        description: 'Remboursement total (admin)',
+        clawbackId,
       });
-      if (reservation.commission && reservation.commission.status !== 'refunded') {
-        // Reverse the commission so it is excluded from owner payouts.
-        await tx.commission.update({ where: { id: reservation.commission.id }, data: { status: 'refunded' } });
-      }
-      // Ledger: money back out + reversal of the commission split.
-      const total = Number(reservation.totalAmount);
-      const c = reservation.commission;
-      await recordLedger(
-        tx,
-        {
-          entryType: 'refund',
-          occurredAt: new Date(),
-          reference: `RES-${reservation.id.slice(0, 8)}`,
-          description: 'Remboursement total (admin)',
-          ownerId: c?.ownerId ?? null,
-          reservationId: reservation.id,
-        },
-        [
-          { account: 'refund', amount: total },
-          ...(c
-            ? [
-                { account: 'platform_commission' as const, amount: -Number(c.platformAmount) },
-                { account: ownerReversalAccount(c.status), amount: -Number(c.ownerPayoutAmount) },
-              ]
-            : []),
-        ],
-      );
-      return r;
+      return tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: reservationInclude });
     });
 
     emitAvailabilityChanged(reservation.conciergeId);
@@ -367,7 +360,7 @@ router.post(
       targetType: 'reservation',
       targetId: reservation.id,
       metadata: {
-        amount: Number(reservation.totalAmount),
+        amount: refundAmount,
         reason: req.body.reason,
         commission_id: reservation.commission?.id ?? null,
         commission_was_paid_out: reservation.commission?.status === 'paid',
@@ -381,7 +374,7 @@ router.post(
       const amount = new Intl.NumberFormat('fr-FR', {
         style: 'currency',
         currency: env.stripeCurrency.toUpperCase(),
-      }).format(Number(reservation.totalAmount));
+      }).format(refundAmount);
       await sendEmail({
         to: email,
         subject: 'Remboursement de votre réservation BikeConciergerie',
@@ -408,10 +401,19 @@ router.get(
     if (reservation.cyclistId !== req.user!.id && req.user!.role !== 'admin') {
       throw new ApiError(403, 'Accès refusé');
     }
-    if (reservation.paymentStatus !== 'paid') {
+    // P1-10 : une annulation avec frais ou un litige partiel laisse `partially_refunded` ;
+    // le reçu reste dû et indique ce qui a été rendu.
+    if (!['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
       throw new ApiError(400, "Le reçu n'est disponible qu'après paiement");
     }
-    const pdf = await generateReceiptPdf(buildReceiptData(reservation));
+    const refunded = await prisma.ledgerEntry.aggregate({
+      where: { reservationId: reservation.id, account: 'refund' },
+      _sum: { amount: true },
+    });
+    const pdf = await generateReceiptPdf({
+      ...buildReceiptData(reservation),
+      refunded: Number(refunded._sum.amount ?? 0),
+    });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="recu-${reservation.id}.pdf"`);
     res.send(pdf);
@@ -455,6 +457,30 @@ export const stripeWebhookHandler = [
           }
           return res.status(500).json({ error: 'Settlement failed' });
         }
+      }
+    } else if (
+      event.type === 'charge.refunded' ||
+      event.type === 'charge.dispute.created' ||
+      event.type === 'charge.dispute.closed'
+    ) {
+      // P1-7b : remboursements et contestations faits hors application. Un échec répond 5xx
+      // pour que Stripe rejoue ; chaque écriture est dédupliquée par sa référence Stripe.
+      try {
+        if (event.type === 'charge.refunded') {
+          const intent = (event.data.object as { payment_intent?: string | { id: string } | null }).payment_intent;
+          const intentId = typeof intent === 'string' ? intent : intent?.id;
+          if (intentId) await syncExternalRefunds(intentId);
+        } else if (event.type === 'charge.dispute.created') {
+          await holdForChargeback(event.data.object as unknown as ChargebackLike);
+        } else {
+          await closeChargeback(event.data.object as unknown as ChargebackLike);
+        }
+      } catch (err) {
+        logger.error('stripe.webhook_sync_failed', {
+          type: event.type,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return res.status(500).json({ error: 'Sync failed' });
       }
     } else if (event.type === 'account.updated') {
       // Keep the owner's cached payout readiness in sync with their Connect account.

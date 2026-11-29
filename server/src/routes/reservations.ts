@@ -9,7 +9,13 @@ import { serializeReservation } from '../serializers.js';
 import { computeOccupancy } from '../availability.js';
 import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
-import { recordLedger, ownerReversalAccount } from '../ledger.js';
+import {
+  APP_REFUND_METADATA,
+  acquiredAmount,
+  assertRefundable,
+  clawbackOwnerShare,
+  recordRefund,
+} from '../refunds.js';
 import { sendEmail, newReservationOwnerEmailHtml } from '../email.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
@@ -300,7 +306,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const reservation = await prisma.reservation.findUnique({
       where: { id: req.params.id },
-      include: { concierge: true, commission: true },
+      include: { concierge: true, commission: { include: { payout: true } } },
     });
     if (!reservation) throw new ApiError(404, 'Réservation introuvable');
 
@@ -311,8 +317,9 @@ router.post(
       throw new ApiError(400, 'Cette réservation ne peut plus être annulée');
     }
 
-    // Unpaid (pending) reservations cancel for free — no payment involved.
-    if (reservation.paymentStatus !== 'paid') {
+    // Unpaid (pending) reservations cancel for free — no payment involved. Une réservation
+    // déjà remboursée en partie (litige) reste payée pour le reste : la politique s'y applique.
+    if (!['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
       const updated = await prisma.reservation.update({
         where: { id: reservation.id },
         data: { status: 'cancelled' },
@@ -322,63 +329,43 @@ router.post(
       return res.json({ ...serializeReservation(updated), refund_amount: 0, cancellation_fee: 0 });
     }
 
-    // Paid reservation: apply the policy. Free (full refund) before the cutoff,
-    // otherwise the owner's cancellation fee rate is retained.
+    // Paid reservation: apply the policy to what is still acquired. Free (full refund)
+    // before the cutoff, otherwise the owner's cancellation fee rate is retained.
     const hoursUntilStart = (reservation.startDate.getTime() - Date.now()) / 3_600_000;
     const cutoff = reservation.concierge.cancellationCutoffHours;
     const feeRate = hoursUntilStart >= cutoff ? 0 : Math.min(1, Number(reservation.concierge.cancellationFeeRate));
-    const total = Number(reservation.totalAmount);
-    const refundAmount = Math.round(total * (1 - feeRate) * 100) / 100;
+    const refundAmount = Math.round(acquiredAmount(reservation) * (1 - feeRate) * 100) / 100;
 
+    assertRefundable(reservation);
+    // P1-14 : part hôte déjà versée ⇒ reprise sur son transfert avant de rembourser.
+    const clawbackId = await clawbackOwnerShare(reservation, refundAmount, 'prorata');
     const stripe = getStripe();
     if (stripe && reservation.paymentIntentId && refundAmount > 0) {
       try {
         await stripe.refunds.create({
           payment_intent: reservation.paymentIntentId,
           amount: Math.round(refundAmount * 100),
+          metadata: APP_REFUND_METADATA,
         });
       } catch {
         throw new ApiError(502, 'Le remboursement Stripe a échoué');
       }
     }
 
-    const cancellationFee = Math.round((total - refundAmount) * 100) / 100;
-    const updated = await prisma.$transaction(async (tx) => {
-      const r = await tx.reservation.update({
-        where: { id: reservation.id },
-        data: { status: 'cancelled', paymentStatus: refundAmount > 0 ? 'refunded' : 'paid' },
-        include: reservationInclude,
+    // P1-9/P1-10 : une seule règle de 0 à 100 % de frais. Les frais retenus se partagent
+    // au prorata (l'hôte garde sa part nette), la part plateforme est écrite en
+    // `cancellation_fee`, et un remboursement partiel laisse `partially_refunded`.
+    const { updated, cancellationFee } = await prisma.$transaction(async (tx) => {
+      const result = await recordRefund(tx, {
+        reservation,
+        refund: refundAmount,
+        rule: 'prorata',
+        cancellation: true,
+        clawbackId,
+        description: refundAmount > 0 ? 'Annulation avec remboursement' : 'Annulation sans remboursement (frais 100 %)',
       });
-      const commission = reservation.commission;
-      if (refundAmount > 0 && commission && commission.status !== 'refunded') {
-        await tx.commission.update({ where: { id: commission.id }, data: { status: 'refunded' } });
-      }
-      // Ledger: refund to the cyclist, reversal of the commission split, and the
-      // retained cancellation fee (kept as platform revenue).
-      if (refundAmount > 0) {
-        await recordLedger(
-          tx,
-          {
-            entryType: 'cancellation',
-            occurredAt: new Date(),
-            reference: `RES-${reservation.id.slice(0, 8)}`,
-            description: 'Annulation avec remboursement',
-            ownerId: commission?.ownerId ?? null,
-            reservationId: reservation.id,
-          },
-          [
-            { account: 'refund', amount: refundAmount },
-            ...(commission
-              ? [
-                  { account: 'platform_commission' as const, amount: -Number(commission.platformAmount) },
-                  { account: ownerReversalAccount(commission.status), amount: -Number(commission.ownerPayoutAmount) },
-                ]
-              : []),
-            { account: 'cancellation_fee' as const, amount: cancellationFee },
-          ],
-        );
-      }
-      return r;
+      const r = await tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: reservationInclude });
+      return { updated: r, cancellationFee: result.cancellationFee };
     });
     emitAvailabilityChanged(updated.conciergeId);
     res.json({

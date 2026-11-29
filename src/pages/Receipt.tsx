@@ -38,8 +38,10 @@ export default function Receipt() {
         if (cancelled) return;
         // Le serveur ne délivre le PDF qu'après paiement : la page à l'écran
         // doit appliquer la même règle plutôt qu'annoncer un « total payé ».
+        // Une annulation avec frais ou un litige partiel laisse `partially_refunded` : le
+        // paiement a bien eu lieu et le reçu reste dû.
         setState(
-          reservation.payment_status === 'paid'
+          ['paid', 'partially_refunded'].includes(reservation.payment_status)
             ? { kind: 'ready', reservation }
             : { kind: 'unpaid', reservation },
         );
@@ -180,6 +182,11 @@ export default function Receipt() {
               <span>Total payé</span>
               <span>{formatMoney(data.total_amount)}</span>
             </div>
+            {data.payment_status === 'partially_refunded' && (
+              <p className="text-sm text-muted-foreground">
+                Partiellement remboursé : le montant rendu et le net payé figurent sur le reçu PDF.
+              </p>
+            )}
           </div>
 
           <div className="text-xs text-muted-foreground border-t pt-4">

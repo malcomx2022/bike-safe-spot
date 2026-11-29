@@ -99,7 +99,7 @@ describe('cancellation policy', () => {
     expect(cancel.status).toBe(200);
     expect(cancel.body.refund_amount).toBeCloseTo(2, 5);
     expect(cancel.body.cancellation_fee).toBeCloseTo(2, 5);
-    expect(cancel.body.payment_status).toBe('refunded');
+    expect(cancel.body.payment_status).toBe('partially_refunded');
   });
 
   it('cancels a pending (unpaid) reservation for free', async () => {
