@@ -8,6 +8,7 @@ import { logger } from './logger.js';
 import { emitAvailabilityChanged } from './events.js';
 import { commissionTerms, recordSale } from './settlement.js';
 import { pickPinCode } from './routes/reservations.js';
+import { computeOccupancy } from './availability.js';
 
 /**
  * Lot B3 — pass vendus en abonnement Stripe.
@@ -67,6 +68,10 @@ async function ensureProduct(stripe: Stripe, plan: PassPlan): Promise<string> {
 /**
  * Souscrit un pass. Un seul pass ouvert par cycliste et par site (409 sinon), vérifié sous
  * verrou pour qu'un double clic ne crée pas deux abonnements.
+ * Anti-surbooking : la première période ([maintenant, + durée de la formule)) doit avoir une
+ * place libre (409 sinon). Contrôle et création dans une transaction sérialisable, comme
+ * `POST /reservations` ; le pass `pending` retient ensuite sa place (`countPassHolds`)
+ * jusqu'à sa réservation-période.
  * - Stripe : abonnement `default_incomplete` ⇒ `client_secret` de la première facture ; le
  *   pass devient actif au webhook `invoice.paid`.
  * - Mock (dev/test seulement, interdit en production) : première période payée tout de suite.
@@ -78,12 +83,28 @@ export async function startPass(userId: string, input: { planCode: string; conci
   if (!site || !site.isActive || site.approvalStatus !== 'approved') throw new ApiError(404, 'Conciergerie introuvable');
   const amount = passPrice(plan, site.monthlyRate === null ? null : Number(site.monthlyRate));
 
-  const pass = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`pass:${userId}:${site.id}`}))`;
-    const open = await tx.pass.findFirst({ where: { userId, conciergeId: site.id, status: { in: OPEN_STATUSES } } });
-    if (open) throw new ApiError(409, 'Vous avez déjà un pass en cours sur ce site');
-    return tx.pass.create({ data: { userId, planId: plan.id, conciergeId: site.id, status: 'pending', autoRenew: true } });
-  });
+  const pass = await prisma
+    .$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`pass:${userId}:${site.id}`}))`;
+        const open = await tx.pass.findFirst({ where: { userId, conciergeId: site.id, status: { in: OPEN_STATUSES } } });
+        if (open) throw new ApiError(409, 'Vous avez déjà un pass en cours sur ce site');
+        const start = new Date();
+        const end = new Date(start.getTime() + plan.durationDays * 86_400_000);
+        if ((await computeOccupancy(site.id, start, end, tx)) >= site.availableCapacity) {
+          throw new ApiError(409, 'Plus de place disponible sur ce site pour ce pass');
+        }
+        return tx.pass.create({ data: { userId, planId: plan.id, conciergeId: site.id, status: 'pending', autoRenew: true } });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    )
+    .catch((err) => {
+      // Deux demandes concurrentes pour la dernière place : une seule passe, l'autre réessaie.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2034') {
+        throw new ApiError(409, 'Ce site vient de recevoir une autre demande : réessayez');
+      }
+      throw err;
+    });
 
   const stripe = getStripe();
   if (!stripe) {
@@ -133,8 +154,8 @@ export async function startPass(userId: string, input: { planCode: string; conci
  * commission et grand-livre, pass actif jusqu'à la fin de la période. Idempotent par
  * facture (contrôle puis contrainte unique). Retourne null si déjà écrite.
  *
- * ponytail: la capacité n'est pas revérifiée — le titulaire d'un pass garde sa place au
- * renouvellement ; si cela crée du surbooking, réserver la période suivante dès le paiement.
+ * ponytail: la capacité est vérifiée à la souscription (`startPass`), pas ici — le titulaire
+ * d'un pass garde sa place au renouvellement ; si cela crée du surbooking, réserver la période suivante dès le paiement.
  */
 export async function recordPassPeriod(p: {
   passId: string;

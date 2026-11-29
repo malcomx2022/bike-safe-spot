@@ -47,24 +47,50 @@ export async function sumBlockedSpots(
   return res._sum.spots ?? 0;
 }
 
-/** Total occupancy (active reservations + blocked spots) over [start, end). */
+/**
+ * Durée pendant laquelle un pass souscrit mais pas encore payé retient une place. Stripe
+ * confirme d'ordinaire en quelques secondes ; passé ce délai, une demande abandonnée ne
+ * bloque plus le site.
+ */
+export const PASS_HOLD_MS = 30 * 60_000;
+
+/**
+ * Places retenues par des pass en attente de paiement (lot B3) : leur première
+ * réservation-période n'existe qu'au webhook `invoice.paid`, donc `countOverlapping` ne les
+ * voit pas encore. Un pass commence à sa souscription et dure une période de sa formule.
+ */
+export async function countPassHolds(
+  conciergeId: string,
+  start: Date,
+  end: Date,
+  client: Db = prisma,
+): Promise<number> {
+  const pending = await client.pass.findMany({
+    where: { conciergeId, status: 'pending', createdAt: { gt: new Date(Date.now() - PASS_HOLD_MS), lt: end } },
+    select: { createdAt: true, plan: { select: { durationDays: true } } },
+  });
+  return pending.filter((p) => p.createdAt.getTime() + p.plan.durationDays * 86_400_000 > start.getTime()).length;
+}
+
+/** Total occupancy (active reservations + pass holds + blocked spots) over [start, end). */
 export async function computeOccupancy(
   conciergeId: string,
   start: Date,
   end: Date,
   client: Db = prisma,
 ): Promise<number> {
-  const [booked, blocked] = await Promise.all([
+  const [booked, held, blocked] = await Promise.all([
     countOverlapping(conciergeId, start, end, client),
+    countPassHolds(conciergeId, start, end, client),
     sumBlockedSpots(conciergeId, start, end, client),
   ]);
-  return booked + blocked;
+  return booked + held + blocked;
 }
 
 export interface Availability {
   capacity: number; // physical max
   available_capacity: number; // owner-managed open spots (pool size)
-  booked: number; // active reservations overlapping the window
+  booked: number; // active reservations (and pass holds) overlapping the window
   blocked: number; // spots reserved by owner blocks overlapping the window
   available: number; // spots free for the window
 }
@@ -78,10 +104,12 @@ export async function getAvailability(
 ): Promise<Availability | null> {
   const concierge = await client.conciergeService.findUnique({ where: { id: conciergeId } });
   if (!concierge) return null;
-  const [booked, blocked] = await Promise.all([
+  const [reserved, held, blocked] = await Promise.all([
     countOverlapping(conciergeId, start, end, client),
+    countPassHolds(conciergeId, start, end, client),
     sumBlockedSpots(conciergeId, start, end, client),
   ]);
+  const booked = reserved + held;
   return {
     capacity: concierge.capacity,
     available_capacity: concierge.availableCapacity,

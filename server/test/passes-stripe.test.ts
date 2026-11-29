@@ -17,13 +17,13 @@ import { prisma } from '../src/prisma.js';
 import { ensurePassPlans } from '../src/passPlans.js';
 import { startPass, onInvoicePaid, onInvoicePaymentFailed, onSubscriptionDeleted, cancelPass } from '../src/passes.js';
 
-async function setup() {
+async function setup(capacity = 5) {
   stripeState.enabled = false;
   const admin = await signup('admin', { adminCode: ADMIN_CODE });
   const owner = await signup('owner');
   const c = await api().post('/api/concierges').set(auth(owner.token)).send({
     name: `Stripe-${Date.now()}`, address: '2 rue du Pass', city: 'Lyon', postal_code: '69001',
-    hourly_rate: 2, daily_rate: 6, monthly_rate: 24.9, capacity: 5,
+    hourly_rate: 2, daily_rate: 6, monthly_rate: 24.9, capacity,
   });
   await api().post(`/api/concierges/${c.body.id}/approve`).set(auth(admin.token));
   const cyclist = await signup('cyclist');
@@ -49,6 +49,40 @@ describe('passes with Stripe (B3)', () => {
     stub.products.retrieve.mockReset().mockResolvedValue({ id: 'bikeconciergerie_pass_monthly' });
     stub.subscriptions.update.mockReset().mockResolvedValue({});
     stub.subscriptions.cancel.mockReset().mockResolvedValue({});
+  });
+
+  it('holds the spot of an unpaid pass: no other pass or reservation takes it, until the hold lapses', async () => {
+    const { siteId, cyclist } = await setup(1);
+    stub.subscriptions.create.mockReset().mockImplementation(async () => ({
+      id: `sub_${Math.random().toString(36).slice(2)}`,
+      latest_invoice: { confirmation_secret: { client_secret: 'cs_test_secret' } },
+    }));
+    const subscribe = (token: string) =>
+      api().post('/api/passes').set(auth(token)).send({ plan_code: 'monthly', concierge_id: siteId });
+
+    const first = await subscribe(cyclist.token);
+    expect(first.status).toBe(201);
+    expect(first.body.pass.status).toBe('pending'); // pas encore de réservation-période
+
+    // La place est retenue : ni un autre pass, ni une réservation, et la fiche l'affiche complète.
+    const other = await signup('cyclist');
+    expect((await subscribe(other.token)).status).toBe(409);
+    const start = new Date(Date.now() + 86_400_000);
+    const end = new Date(start.getTime() + 86_400_000);
+    const booking = { concierge_id: siteId, start_date: start.toISOString(), end_date: end.toISOString() };
+    expect((await api().post('/api/reservations').set(auth(other.token)).send(booking)).status).toBe(409);
+    const avail = await api().get(`/api/concierges/${siteId}/availability`).query({ start: start.toISOString(), end: end.toISOString() });
+    expect(avail.body.available).toBe(0);
+    // Au-delà de la période du pass, le site reste réservable.
+    const later = new Date(Date.now() + 40 * 86_400_000);
+    const after = await api().post('/api/reservations').set(auth(other.token)).send({
+      concierge_id: siteId, start_date: later.toISOString(), end_date: new Date(later.getTime() + 86_400_000).toISOString(),
+    });
+    expect(after.status).toBe(201);
+
+    // Demande abandonnée : passé le délai de retenue, la place se libère.
+    await prisma.pass.update({ where: { id: first.body.pass.id }, data: { createdAt: new Date(Date.now() - 31 * 60_000) } });
+    expect((await subscribe(other.token)).status).toBe(201);
   });
 
   it('creates an incomplete subscription at the site price and returns the first invoice secret', async () => {
