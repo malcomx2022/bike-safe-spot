@@ -436,7 +436,7 @@ l'endpoint Stripe. Mode mock (dev/test) : la première période est payée à la
 
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| POST | `/passes` | connecté | `{ plan_code: monthly\|yearly, concierge_id }` ⇒ abonnement `default_incomplete` + `client_secret` de la 1re facture (`null` en mock) ; 409 si un pass est déjà ouvert sur ce site ; 400 si le site n'a pas de `monthly_rate` |
+| POST | `/passes` | connecté | `{ plan_code: monthly\|yearly, concierge_id }` ⇒ abonnement `default_incomplete` + `client_secret` de la 1re facture et `publishable_key` (`null` en mock) ; 409 si un pass est déjà ouvert sur ce site ; 400 si le site n'a pas de `monthly_rate` |
 | GET | `/passes/mine` | connecté | Mes pass (formule, site, statut, période, `auto_renew`) |
 | POST | `/passes/:id/cancel` | titulaire | Fin de période (`cancel_at_period_end`) ; immédiate si jamais payé ; 404 pour un autre compte |
 

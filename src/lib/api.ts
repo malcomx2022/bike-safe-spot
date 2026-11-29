@@ -18,6 +18,8 @@ import type {
   OperatorOverviewDTO,
   OperatorSitesPageDTO,
   OperatorSiteDetailDTO,
+  PassDTO,
+  PassSubscription,
   OrganizationDTO,
   OrganizationStatus,
   EmployerLeadInput,
@@ -718,6 +720,16 @@ export const api = {
   },
   getOperatorSite(orgId: string, siteId: string) {
     return request<OperatorSiteDetailDTO>(`/operator/${orgId}/sites/${siteId}`);
+  },
+  // ---- Pass en abonnement (lot B3) ----
+  subscribePass(plan_code: 'monthly' | 'yearly', concierge_id: string) {
+    return request<PassSubscription>('/passes', { method: 'POST', body: { plan_code, concierge_id } });
+  },
+  listMyPasses() {
+    return request<PassDTO[]>('/passes/mine');
+  },
+  cancelPass(id: string) {
+    return request<PassDTO>(`/passes/${id}/cancel`, { method: 'POST' });
   },
   // ---- Organisations B2B (lot B2) ----
   listOrganizations(status?: OrganizationStatus) {

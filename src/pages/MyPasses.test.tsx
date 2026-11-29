@@ -1,0 +1,95 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { PassDTO } from '@/lib/apiTypes';
+import { ApiError } from '@/lib/api';
+import MyPasses from './MyPasses';
+
+const listMyPasses = vi.fn();
+const cancelPass = vi.fn();
+const authState = vi.hoisted(() => ({ loggedIn: true }));
+
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({
+    user: authState.loggedIn ? { id: 'u1', email: 'c@example.com', role: 'cyclist' } : null,
+    userRole: 'cyclist',
+    loading: false,
+    signOut: vi.fn(),
+  }),
+}));
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+  return {
+    ...actual,
+    api: {
+      listMyPasses: (...a: unknown[]) => listMyPasses(...a),
+      cancelPass: (...a: unknown[]) => cancelPass(...a),
+    },
+  };
+});
+
+const pass = (over: Partial<PassDTO> = {}): PassDTO => ({
+  id: 'p1',
+  status: 'active',
+  auto_renew: true,
+  starts_at: '2026-11-01T09:00:00.000Z',
+  ends_at: '2026-12-01T09:00:00.000Z',
+  created_at: '2026-11-01T09:00:00.000Z',
+  plan: { code: 'monthly', name: 'Pass mensuel', duration_days: 30 },
+  concierge_services: { id: 'c1', name: 'Abri Part-Dieu', address: '1 rue Test', city: 'Lyon' },
+  ...over,
+});
+
+const renderPage = () =>
+  render(
+    <MemoryRouter initialEntries={['/passes']}>
+      <Routes>
+        <Route path="/passes" element={<MyPasses />} />
+        <Route path="/auth" element={<p>Connexion</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+describe('MyPasses', () => {
+  beforeEach(() => {
+    authState.loggedIn = true;
+    listMyPasses.mockReset().mockResolvedValue([pass()]);
+    cancelPass.mockReset();
+  });
+
+  it('shows the active pass, its period and its renewal date', async () => {
+    renderPage();
+    expect(await screen.findByText('Pass mensuel')).toBeInTheDocument();
+    expect(screen.getByText('Actif')).toBeInTheDocument();
+    expect(screen.getByText(/Abri Part-Dieu/)).toBeInTheDocument();
+    expect(screen.getByText(/Renouvelé automatiquement le 1 décembre 2026/)).toBeInTheDocument();
+  });
+
+  it('cancels after confirmation; the pass then ends at the end of the paid period', async () => {
+    cancelPass.mockResolvedValue(pass({ auto_renew: false }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Résilier' }));
+    await user.click(screen.getByRole('button', { name: 'Résilier' }));
+    expect(cancelPass).toHaveBeenCalledWith('p1');
+    expect(await screen.findByText(/Se termine le 1 décembre 2026, sans renouvellement/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Résilier' })).not.toBeInTheDocument();
+  });
+
+  it('offers the pass page when there is none, and a retry on error', async () => {
+    listMyPasses.mockRejectedValueOnce(new ApiError(500, 'Serveur indisponible')).mockResolvedValueOnce([]);
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Serveur indisponible');
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByRole('link', { name: 'Découvrir les pass' })).toHaveAttribute('href', '/pass');
+  });
+
+  it('sends a visitor to the login page', async () => {
+    authState.loggedIn = false;
+    renderPage();
+    expect(await screen.findByText('Connexion')).toBeInTheDocument();
+    expect(listMyPasses).not.toHaveBeenCalled();
+  });
+});

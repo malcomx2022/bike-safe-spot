@@ -30,12 +30,13 @@ test('pass-first : du CTA de l’accueil à un pass mensuel payé', async ({ pag
   await page.locator('.cursor-pointer', { hasText: tag }).first().getByRole('button', { name: 'Réserver' }).click();
   await expect(page.getByRole('radio', { name: /Pass mensuel/ })).toBeChecked();
 
-  await page.locator('#start-date').fill('2031-02-01T09:00');
+  // Abonnement (lot B3) : pas de date à choisir, il démarre au paiement.
+  await expect(page.locator('#start-date')).toHaveCount(0);
   await expect(page.locator('form')).toContainText('25 €');
-  await page.getByRole('button', { name: 'Prendre ce pass' }).click();
+  await page.getByRole('button', { name: 'Souscrire ce pass' }).click();
 
-  // Le pass enchaîne sur le paiement (Stripe mocké en e2e).
-  await page.waitForURL('**/payments');
-  await page.getByRole('button', { name: 'Payer' }).first().click();
-  await expect(page.getByText('Payé', { exact: true }).first()).toBeVisible();
+  // Stripe mocké en e2e : la 1re période est payée à la souscription, le pass est actif.
+  await page.waitForURL('**/passes');
+  await expect(page.getByText('Pass mensuel')).toBeVisible();
+  await expect(page.getByText('Actif', { exact: true })).toBeVisible();
 });
