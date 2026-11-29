@@ -456,6 +456,10 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   et grand-livre dans la transaction de l'appelant, après l'appel Stripe. Règles :
   `prorata` (plateforme et hôte rendent la même proportion ; annulation, admin) ou
   `owner_first` (litige). Reste acquis nul ⇒ `refunded` ; sinon `partially_refunded`.
+  Une commission remboursée rattachée à un lot **pas encore versé** (`pending`/`failed`) en
+  est détachée et le lot recalculé (montant figé au rattachement), annulé s'il se vide ; le
+  lot suivant reprend ce qui reste dû. Lot en cours de virement (`processing`) ⇒ 409 avant
+  tout appel Stripe (`assertRefundable`).
 - **Paiement / settlement** (`payments.ts`) : `settleReservation` est idempotent pour une
   réservation déjà payée (une seule commission, une seule écriture), mais **refuse (409)**
   une réservation `cancelled` ou `refunded`/`partially_refunded` : le settlement ne

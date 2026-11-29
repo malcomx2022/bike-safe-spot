@@ -29,7 +29,7 @@ async function lateBooking(feeRate: number) {
       end_date: new Date(startMs + 2 * 3_600_000).toISOString(),
     });
   await api().post(`/api/payments/${r.body.id}/confirm`).set(auth(cyclist.token));
-  return { admin, cyclist, reservationId: r.body.id as string };
+  return { admin, owner, cyclist, reservationId: r.body.id as string };
 }
 
 async function ledgerOf(adminToken: string, reservationId: string) {
@@ -140,6 +140,26 @@ describe('late cancellation (P1-9 / P1-10)', () => {
     const led = await ledgerOf(admin.token, reservationId);
     expect(led.reconciled).toBe(true);
     expect(led.sum('refund')).toBeCloseTo(4, 5);
+  });
+
+  it('takes a refunded commission out of its unpaid batch; the next batch pays what is left', async () => {
+    const { admin, owner, cyclist, reservationId } = await lateBooking(0.5);
+    const run = () => api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: false });
+    const mine = (body: { payouts: { id: string; owner_id: string; amount: number }[] }) =>
+      body.payouts.find((p) => p.owner_id === owner.userId);
+
+    const first = mine((await run()).body);
+    expect(first?.amount).toBeCloseTo(3.4, 5);
+
+    await api().post(`/api/reservations/${reservationId}/cancel`).set(auth(cyclist.token));
+
+    // Le montant du lot était figé : sans détachement, il aurait versé 3,40 € au lieu de 1,70 €.
+    const payouts = await api().get('/api/payouts').query({ scope: 'admin' }).set(auth(admin.token));
+    expect(payouts.body.find((p: { id: string }) => p.id === first!.id).status).toBe('cancelled');
+    expect((await commissionOf(admin.token, reservationId)).payout_reference).toBeUndefined();
+
+    const second = mine((await run()).body);
+    expect(second?.amount).toBeCloseTo(1.7, 5);
   });
 
   it('lets an admin refund what is left of a partially refunded booking', async () => {

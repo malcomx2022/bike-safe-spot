@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { recordLedger, ownerReversalAccount } from './ledger.js';
+import { ApiError } from './http.js';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -29,7 +30,20 @@ type CommissionRow = {
   status: string;
   platformAmount: Prisma.Decimal | number;
   ownerPayoutAmount: Prisma.Decimal | number;
+  payoutId?: string | null;
+  /** Lot de versement de la commission (inclure `payout` dans la requête). */
+  payout?: { status: string } | null;
 };
+
+/**
+ * À appeler avant tout appel Stripe : une commission dont le lot est en cours de virement
+ * ne peut pas changer de montant sans fausser ce virement. 409, réessayer ensuite.
+ */
+export function assertRefundable(reservation: { commission: CommissionRow | null }) {
+  if (reservation.commission?.payout?.status === 'processing') {
+    throw new ApiError(409, 'Un versement contenant cette réservation est en cours : réessayez dans quelques minutes');
+  }
+}
 
 /**
  * Ce qui reste acquis sur une réservation payée : la commission courante (plateforme +
@@ -95,6 +109,27 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
               commissionAmount: round2(platform - platformCut),
               ownerPayoutAmount: round2(owner - ownerCut),
             },
+    });
+  }
+
+  // Le montant d'un lot est figé au rattachement : une commission remboursée qui y resterait
+  // serait versée à son ancien montant. On la détache d'un lot pas encore versé (le lot
+  // suivant reprendra ce qui reste dû) et on recalcule le lot ; vide, il est annulé.
+  // ponytail: un lot passé « processing » entre assertRefundable et ici n'est pas revérifié
+  // (fenêtre de quelques ms) ; verrouiller la ligne du lot si cela arrive un jour.
+  if (c?.payoutId && refund > 0 && c.payout && ['pending', 'failed'].includes(c.payout.status)) {
+    await tx.commission.update({ where: { id: c.id }, data: { payoutId: null } });
+    const rest = await tx.commission.aggregate({
+      where: { payoutId: c.payoutId },
+      _sum: { ownerPayoutAmount: true },
+      _count: { _all: true },
+    });
+    await tx.payout.update({
+      where: { id: c.payoutId },
+      data:
+        rest._count._all === 0
+          ? { status: 'cancelled', amount: 0, commissionCount: 0 }
+          : { amount: rest._sum.ownerPayoutAmount ?? 0, commissionCount: rest._count._all },
     });
   }
 

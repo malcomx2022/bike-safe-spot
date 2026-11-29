@@ -10,7 +10,7 @@ import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
 import { env } from '../env.js';
 import { sendEmail } from '../email.js';
-import { acquiredAmount, recordRefund } from '../refunds.js';
+import { acquiredAmount, assertRefundable, recordRefund } from '../refunds.js';
 import { recordAudit } from '../audit.js';
 
 const router = Router();
@@ -130,7 +130,9 @@ router.post(
   asyncHandler(async (req, res) => {
     const dispute = await prisma.dispute.findUnique({
       where: { id: req.params.id },
-      include: { reservation: { include: { commission: true, cyclist: { include: { profile: true } } } } },
+      include: {
+        reservation: { include: { commission: { include: { payout: true } }, cyclist: { include: { profile: true } } } },
+      },
     });
     if (!dispute) throw new ApiError(404, 'Litige introuvable');
     if (dispute.status !== 'open') throw new ApiError(400, 'Ce litige est déjà tranché');
@@ -153,6 +155,7 @@ router.post(
     }
     const isFull = refund >= remaining;
 
+    assertRefundable(reservation);
     // Issue the Stripe refund first; only mutate state if it succeeds.
     const stripe = getStripe();
     if (stripe && reservation.paymentIntentId) {

@@ -9,7 +9,7 @@ import { getStripe } from '../stripe.js';
 import { serializeReservation } from '../serializers.js';
 import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
 import { recordLedger } from '../ledger.js';
-import { acquiredAmount, recordRefund } from '../refunds.js';
+import { acquiredAmount, assertRefundable, recordRefund } from '../refunds.js';
 import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
 import { sendPushToUser } from '../push.js';
@@ -305,7 +305,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const reservation = await prisma.reservation.findUnique({
       where: { id: req.params.reservationId },
-      include: { concierge: true, commission: true, cyclist: { include: { profile: true } } },
+      include: { concierge: true, commission: { include: { payout: true } }, cyclist: { include: { profile: true } } },
     });
     if (!reservation) throw new ApiError(404, 'Réservation introuvable');
     // Une réservation déjà remboursée en partie se rembourse pour ce qui reste payé.
@@ -313,6 +313,7 @@ router.post(
       throw new ApiError(400, 'Seules les réservations payées peuvent être remboursées');
     }
     const refundAmount = acquiredAmount(reservation);
+    assertRefundable(reservation);
 
     // Issue the Stripe refund first (if configured); only mutate our state if it succeeds.
     const stripe = getStripe();

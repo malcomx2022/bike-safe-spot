@@ -9,7 +9,7 @@ import { serializeReservation } from '../serializers.js';
 import { computeOccupancy } from '../availability.js';
 import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
-import { acquiredAmount, recordRefund } from '../refunds.js';
+import { acquiredAmount, assertRefundable, recordRefund } from '../refunds.js';
 import { sendEmail, newReservationOwnerEmailHtml } from '../email.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
@@ -300,7 +300,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const reservation = await prisma.reservation.findUnique({
       where: { id: req.params.id },
-      include: { concierge: true, commission: true },
+      include: { concierge: true, commission: { include: { payout: true } } },
     });
     if (!reservation) throw new ApiError(404, 'Réservation introuvable');
 
@@ -330,6 +330,7 @@ router.post(
     const feeRate = hoursUntilStart >= cutoff ? 0 : Math.min(1, Number(reservation.concierge.cancellationFeeRate));
     const refundAmount = Math.round(acquiredAmount(reservation) * (1 - feeRate) * 100) / 100;
 
+    assertRefundable(reservation);
     const stripe = getStripe();
     if (stripe && reservation.paymentIntentId && refundAmount > 0) {
       try {
