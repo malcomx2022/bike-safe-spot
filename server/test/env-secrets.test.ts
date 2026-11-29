@@ -30,6 +30,12 @@ describe('assertProductionSecrets (S2)', () => {
     ).toThrow(/must differ/);
   });
 
+  it('checks ACCESS_SECRET (C2) only when it is set', () => {
+    const jwt = { nodeEnv: 'production', jwtAccessSecret: strongA, jwtRefreshSecret: strongB };
+    expect(() => assertProductionSecrets({ ...jwt, accessSecret: 'change-me' })).toThrow(/ACCESS_SECRET is too weak/);
+    expect(() => assertProductionSecrets({ ...jwt, accessSecret: '' })).not.toThrow();
+  });
+
   it('accepts strong, distinct secrets in production', () => {
     expect(() =>
       assertProductionSecrets({ nodeEnv: 'production', jwtAccessSecret: strongA, jwtRefreshSecret: strongB }),

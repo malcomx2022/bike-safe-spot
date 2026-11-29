@@ -99,6 +99,7 @@ server/
     platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
     passPlans.ts        # formules de pass de référence (ensurePassPlans, rejouable)
     passes.ts           # abonnements de pass (startPass, recordPassPeriod, webhooks invoice.*)
+    access.ts           # accès aux sites par pass (QR Ed25519 + TOTP, PIN, hors ligne, révocation)
     settlement.ts       # écriture unique d'une vente encaissée (recordSale : commission + grand-livre)
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
@@ -160,6 +161,12 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   change son propre rôle, le dernier owner reste. La console opérateur (`routes/operator.ts`,
   C1) suit les mêmes règles et calcule chaque indicateur en une requête pour tous les sites
   (pas de N+1) ; l'équipe n'y est servie qu'aux owners et managers.
+- **Accès aux sites (lot C2)** : `access.ts` — QR = jeton **Ed25519** `{pass, site, exp, kid}` + code
+  TOTP 30 s ; PIN = ce code tapé. **Aucun secret dans le QR** ; clés dérivées (HKDF) de `ACCESS_SECRET`
+  (à défaut `JWT_ACCESS_SECRET`). Une entrée ne s'écrit **que** par `verifyAccess` (`access_entries`,
+  `(pass_id, totp_counter)` unique = anti-rejeu) ; une entrée acceptée hors ligne est revalidée à la
+  resynchronisation (`occurred_at`), jamais crue sur parole. Habilitation relue en base (hôte, admin,
+  membre owner/manager/staff de l'organisation du site). `access_entries` est couverte par `gdpr.ts`.
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).

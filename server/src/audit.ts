@@ -39,6 +39,10 @@ export type AuditAction =
   // Pass en abonnement (lot B3) : souscription et résiliation par le cycliste.
   | 'pass.subscribe'
   | 'pass.cancel'
+  // Accès aux sites (lot C2) : coupure sur incident, entrée hors ligne refusée à la resynchronisation.
+  | 'access.revoke'
+  | 'access.restore'
+  | 'access.offline_rejected'
   // Suivi commercial d'un prospect employeur (landing /employeurs).
   | 'lead.status_change'
   // Owner (or admin acting on a concierge) actions:

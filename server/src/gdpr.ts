@@ -14,7 +14,7 @@ const OPEN_PASS_STATUSES = ['active', 'past_due'];
  * secret, recovery codes and raw tokens are never part of an export.
  */
 export async function exportUserData(userId: string) {
-  const [user, profile, reservations, reviews, disputes, concierges, commissions, payouts, pushSubs, memberships, passes] =
+  const [user, profile, reservations, reviews, disputes, concierges, commissions, payouts, pushSubs, memberships, passes, accessEntries] =
     await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -52,6 +52,12 @@ export async function exportUserData(userId: string) {
         orderBy: { createdAt: 'desc' },
         include: { plan: { select: { code: true, name: true } }, concierge: { select: { name: true } } },
       }),
+      // Passages sur les sites (lot C2) : historique de déplacements, donnée personnelle.
+      prisma.accessEntry.findMany({
+        where: { pass: { userId } },
+        orderBy: { occurredAt: 'desc' },
+        select: { occurredAt: true, method: true, offline: true, passId: true, concierge: { select: { name: true } } },
+      }),
     ]);
 
   if (!user) return null;
@@ -81,6 +87,7 @@ export async function exportUserData(userId: string) {
     payouts,
     organizations: memberships,
     passes,
+    access_entries: accessEntries,
   };
 }
 
@@ -127,6 +134,8 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.emailVerificationToken.deleteMany({ where: { userId } }),
     // Appartenances B2B : aucune valeur comptable, l'organisation garde ses autres membres.
     prisma.organizationMember.deleteMany({ where: { userId } }),
+    // Historique des passages : aucune valeur comptable, effacé avec le compte (lot C2).
+    prisma.accessEntry.deleteMany({ where: { pass: { userId } } }),
     // Reviews carry free text written by the user: unlink rather than keep it attributed.
     prisma.review.deleteMany({ where: { cyclistId: userId } }),
     // Owner listings must stop being bookable.

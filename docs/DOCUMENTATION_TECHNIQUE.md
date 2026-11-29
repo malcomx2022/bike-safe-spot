@@ -452,6 +452,31 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/operator/:id/sites?limit=&offset=` | membre | Sites paginés (≤ 100) avec occupation, pass actifs, revenu net 30 j |
 | GET | `/operator/:id/sites/:siteId` | membre | Fiche : tarifs, annulation, activité ; `team` (avec emails) **seulement pour owner/manager** ; site d'une autre organisation ⇒ 404 |
 
+### Accès aux sites par pass (lot C2)
+`server/src/access.ts` — entrée sur un site avec un pass, **y compris sans réseau**. Rien de secret dans le QR :
+- **QR** = jeton signé **Ed25519** `BC1.<charge>.<signature>` + code TOTP du moment (`BC1.<charge>.<signature>.<123456>`).
+  Charge `{pass, site, exp, kid}`, `exp` = fin de la période payée du pass. Le code TOTP (6 chiffres, 30 s,
+  `auth/totp.ts`) rend une capture d'écran inutilisable.
+- **PIN** = ce même code, tapé à la main. Secret du pass = `HMAC-SHA256(clé PIN du site, pass_id)[0..20]` ; clé du
+  site = `HMAC(clé PIN maître, site_id)`. Le cycliste reçoit le secret de **son** pass, l'appareil de contrôle la
+  clé du **site** (il retrouve n'importe quel pass du site hors ligne).
+- **Clés** dérivées par HKDF de `ACCESS_SECRET` (optionnel ; à défaut `JWT_ACCESS_SECRET`) : stables entre
+  redémarrages, rien à provisionner. Une seule clé (`kid`) : changer le secret invalide tous les QR jusqu'au
+  prochain rafraîchissement en ligne.
+- **Le serveur reste juge** : `verifyAccess` est la seule écriture d'une entrée (`access_entries`) ; une entrée
+  acceptée hors ligne est **revalidée** à la resynchronisation (`occurred_at`, 7 jours au plus). Unicité
+  `(pass_id, totp_counter)` ⇒ un même QR/PIN ne sert qu'une fois (rejeu), même entre deux appareils.
+- **Habilitation** (relue en base) : admin, hôte du site, ou membre `owner`/`manager`/`staff` de l'organisation
+  non suspendue du site ; révocation : admin, hôte, `owner`/`manager`. Ailleurs ⇒ 403.
+- **Ouvre la porte** : pass `active` ou `past_due`, dans `[starts_at, ends_at)`, sans `access_revoked_at` antérieur.
+
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/access/passes/:passId/credential` | titulaire | `token` signé, `pin_secret` (base64url), `expires_at` ; pass sans accès ⇒ 409 |
+| POST | `/access/verify` | personnel du site | `{site_id, qr \| pin, occurred_at?}` ⇒ `{granted, entry_id, pass_id, method, offline}`. 400 QR falsifié/illisible ou horodatage hors fenêtre, 404 PIN inconnu, 409 mauvais site / expiré / révoqué ou inactif / code périmé / rejeu. Un refus à la resynchronisation est tracé `access.offline_rejected` |
+| GET | `/access/sites/:siteId/offline` | personnel du site | Paquet hors ligne : `public_key`, `kid`, `site_pin_key`, `passes` valides, `revoked` (révoqués ou résiliés non expirés), `refresh_before` (24 h) |
+| POST | `/access/passes/:passId/revoke` \| `/restore` | gestionnaire du site | Coupe / rétablit l'accès sur incident (`reason` obligatoire, audit `access.revoke` / `access.restore`) |
+
 ### Litiges
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
