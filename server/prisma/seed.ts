@@ -1,6 +1,10 @@
 import { prisma } from '../src/prisma.js';
 import { hashPassword } from '../src/auth/password.js';
 import { env } from '../src/env.js';
+import { ensurePassPlans } from '../src/passPlans.js';
+
+/** Id fixe : l'organisation de démonstration se met à jour au lieu de se dupliquer. */
+const DEMO_ORG_ID = '00000000-0000-4000-8000-00000000b2b1';
 
 /**
  * Seeds baseline data: the active commission setting and a default admin account.
@@ -34,6 +38,20 @@ async function main() {
       },
     });
     console.log(`✔ Admin account created (${adminEmail})`);
+  }
+
+  // Formules de pass de référence (B1), dans tous les environnements.
+  const plans = await ensurePassPlans();
+  if (plans > 0) console.log(`✔ ${plans} pass plan(s) created`);
+
+  // Organisation de démonstration (B1) : jamais en production.
+  if (env.nodeEnv !== 'production') {
+    await prisma.organization.upsert({
+      where: { id: DEMO_ORG_ID },
+      update: {},
+      create: { id: DEMO_ORG_ID, name: 'Opérateur démo', type: 'operator', status: 'active' },
+    });
+    console.log('✔ Demo organization ready');
   }
 }
 
