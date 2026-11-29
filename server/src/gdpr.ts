@@ -5,6 +5,8 @@ import { revokeAllForUser } from './auth/refreshTokens.js';
 
 /** Reservation statuses that must be settled before an account can be erased. */
 const OPEN_RESERVATION_STATUSES = ['pending', 'confirmed', 'in_progress'];
+/** Pass encore facturés : à résilier avant l'effacement (B1). */
+const OPEN_PASS_STATUSES = ['active', 'past_due'];
 
 /**
  * Everything we hold about one user, for the GDPR right of access (art. 15) and
@@ -12,7 +14,7 @@ const OPEN_RESERVATION_STATUSES = ['pending', 'confirmed', 'in_progress'];
  * secret, recovery codes and raw tokens are never part of an export.
  */
 export async function exportUserData(userId: string) {
-  const [user, profile, reservations, reviews, disputes, concierges, commissions, payouts, pushSubs] =
+  const [user, profile, reservations, reviews, disputes, concierges, commissions, payouts, pushSubs, memberships, passes] =
     await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -41,6 +43,15 @@ export async function exportUserData(userId: string) {
       prisma.commission.findMany({ where: { ownerId: userId }, orderBy: { createdAt: 'desc' } }),
       prisma.payout.findMany({ where: { ownerId: userId }, orderBy: { createdAt: 'desc' } }),
       prisma.pushSubscription.findMany({ where: { userId }, select: { createdAt: true } }),
+      prisma.organizationMember.findMany({
+        where: { userId },
+        select: { role: true, createdAt: true, org: { select: { name: true, type: true } } },
+      }),
+      prisma.pass.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        include: { plan: { select: { code: true, name: true } }, concierge: { select: { name: true } } },
+      }),
     ]);
 
   if (!user) return null;
@@ -68,6 +79,8 @@ export async function exportUserData(userId: string) {
     concierges,
     commissions,
     payouts,
+    organizations: memberships,
+    passes,
   };
 }
 
@@ -98,6 +111,11 @@ export async function anonymizeUser(userId: string): Promise<void> {
     );
   }
 
+  const openPasses = await prisma.pass.count({ where: { userId, status: { in: OPEN_PASS_STATUSES } } });
+  if (openPasses > 0) {
+    throw new AccountDeletionBlocked('Vous avez un pass en cours. Résiliez-le avant de supprimer votre compte.');
+  }
+
   // An unusable random password: the row must stay referenceable, never usable.
   const deadPassword = await hashPassword(`${randomUUID()}${randomUUID()}Aa1`);
 
@@ -107,6 +125,8 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.mfaRecoveryCode.deleteMany({ where: { userId } }),
     prisma.passwordResetToken.deleteMany({ where: { userId } }),
     prisma.emailVerificationToken.deleteMany({ where: { userId } }),
+    // Appartenances B2B : aucune valeur comptable, l'organisation garde ses autres membres.
+    prisma.organizationMember.deleteMany({ where: { userId } }),
     // Reviews carry free text written by the user: unlink rather than keep it attributed.
     prisma.review.deleteMany({ where: { cyclistId: userId } }),
     // Owner listings must stop being bookable.
@@ -118,6 +138,7 @@ export async function anonymizeUser(userId: string): Promise<void> {
         fullName: 'Compte supprimé',
         phone: null,
         stripeAccountId: null,
+        stripeCustomerId: null,
         payoutsEnabled: false,
       },
     }),

@@ -52,7 +52,7 @@ npm run prisma:generate
 docker compose up -d      # PostgreSQL local (port défini dans server/.env)
 npm run prisma:migrate    # applique les migrations versionnées (dev) — prisma migrate dev
 # (prod/CI : npm run prisma:deploy = prisma migrate deploy)
-npm run seed              # compte admin + taux de commission
+npm run seed              # admin, taux de commission, formules de pass (+ organisation démo hors prod)
 npm run dev               # http://localhost:4000
 npx tsc --noEmit          # typecheck backend
 npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)
@@ -97,6 +97,7 @@ server/
     routes/             # auth, profiles, concierges, reservations, payments, validation, reviews,
                         # commissions, payouts, disputes, settings, config, employerLeads, admin, owner (stats), uploads, push
     platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
+    passPlans.ts        # formules de pass de référence (ensurePassPlans, rejouable)
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
     middleware/         # authenticate, authorize, validate, error
@@ -137,6 +138,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   répond toujours `201 { ok: true }`, sans écho), purgées après 3 ans sans contact. Emails
   échappés, objet fixe (aucune saisie publique dans un en-tête). Les exports CSV passent par
   `toCsv` (`csv.ts`), qui neutralise l'injection de formule.
+- **Organisations B2B (lot B)** : opérateur / employeur = `organizations.type` +
+  `organization_members.role`, **lus en base à chaque requête**, jamais dans le token ni
+  dans l'enum `Role` (`owner` reste l'hôte). Pas de table `Site` : un site est une
+  conciergerie (`concierge_services.org_id`). `passes`, `organization_members` et
+  `profiles.stripe_customer_id` sont couverts par `gdpr.ts`.
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).

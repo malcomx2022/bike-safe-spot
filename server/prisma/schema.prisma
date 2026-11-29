@@ -20,9 +20,9 @@ enum Role {
 
 /// Authentication identity (replaces Supabase auth.users).
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String   @unique
-  passwordHash String   @map("password_hash")
+  id                  String    @id @default(uuid()) @db.Uuid
+  email               String    @unique
+  passwordHash        String    @map("password_hash")
   // Brute-force protection: consecutive failed logins and a temporary lock window.
   failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
   lockedUntil         DateTime? @map("locked_until")
@@ -43,8 +43,8 @@ model User {
   // GDPR erasure: the row survives because accounting records reference it,
   // but every identifying field has been scrubbed (see src/gdpr.ts).
   deletedAt           DateTime? @map("deleted_at")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
 
   profile            Profile?
   roles              UserRole[]
@@ -53,19 +53,21 @@ model User {
   emailVerifications EmailVerificationToken[]
   notificationPrefs  NotificationPreference[]
   mfaRecoveryCodes   MfaRecoveryCode[]
-  concierges      ConciergeService[]  @relation("OwnerConcierges")
-  reservations    Reservation[]       @relation("CyclistReservations")
-  commissions     Commission[]        @relation("OwnerCommissions")
-  payouts         Payout[]            @relation("OwnerPayouts")
-  reviews         Review[]            @relation("CyclistReviews")
-  disputes        Dispute[]           @relation("CyclistDisputes")
-  resolvedDisputes Dispute[]          @relation("ResolvedDisputes")
-  approvedServices ConciergeService[] @relation("ApprovedBy")
-  validatedCodes  ValidationCode[]    @relation("ValidatedBy")
-  capacityChanges CapacityAuditLog[]  @relation("ChangedBy")
-  capacityBlocks  CapacityBlock[]     @relation("BlockCreatedBy")
-  auditLogs       AuditLog[]          @relation("AuditActor")
-  pushSubscriptions PushSubscription[]
+  concierges         ConciergeService[]       @relation("OwnerConcierges")
+  reservations       Reservation[]            @relation("CyclistReservations")
+  commissions        Commission[]             @relation("OwnerCommissions")
+  payouts            Payout[]                 @relation("OwnerPayouts")
+  reviews            Review[]                 @relation("CyclistReviews")
+  disputes           Dispute[]                @relation("CyclistDisputes")
+  resolvedDisputes   Dispute[]                @relation("ResolvedDisputes")
+  approvedServices   ConciergeService[]       @relation("ApprovedBy")
+  validatedCodes     ValidationCode[]         @relation("ValidatedBy")
+  capacityChanges    CapacityAuditLog[]       @relation("ChangedBy")
+  capacityBlocks     CapacityBlock[]          @relation("BlockCreatedBy")
+  auditLogs          AuditLog[]               @relation("AuditActor")
+  pushSubscriptions  PushSubscription[]
+  memberships        OrganizationMember[]
+  passes             Pass[]                   @relation("CyclistPasses")
 
   @@map("users")
 }
@@ -198,16 +200,18 @@ model EmailVerificationToken {
 }
 
 model Profile {
-  id              String   @id @db.Uuid
-  email           String
-  fullName        String?  @map("full_name")
-  phone           String?
+  id               String   @id @db.Uuid
+  email            String
+  fullName         String?  @map("full_name")
+  phone            String?
   // Stripe Connect account for receiving payouts (owners). Null until onboarded.
-  stripeAccountId String?  @map("stripe_account_id")
+  stripeAccountId  String?  @map("stripe_account_id")
   // Cached Connect `payouts_enabled`, kept fresh by the account.updated webhook.
-  payoutsEnabled  Boolean  @default(false) @map("payouts_enabled")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  payoutsEnabled   Boolean  @default(false) @map("payouts_enabled")
+  // Client Stripe du cycliste pour les abonnements de pass (B3). Null jusqu'au premier pass.
+  stripeCustomerId String?  @unique @map("stripe_customer_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [id], references: [id], onDelete: Cascade)
 
@@ -227,35 +231,37 @@ model UserRole {
 }
 
 model ConciergeService {
-  id                String   @id @default(uuid()) @db.Uuid
-  ownerId           String   @map("owner_id") @db.Uuid
-  name              String
-  description       String?
-  address           String
-  city              String
-  postalCode        String   @map("postal_code")
-  latitude          Decimal? @db.Decimal(10, 8)
-  longitude         Decimal? @db.Decimal(11, 8)
-  hourlyRate        Decimal  @map("hourly_rate") @db.Decimal(10, 2)
-  dailyRate         Decimal  @map("daily_rate") @db.Decimal(10, 2)
-  weeklyRate        Decimal? @map("weekly_rate") @db.Decimal(10, 2)
-  monthlyRate       Decimal? @map("monthly_rate") @db.Decimal(10, 2)
-  cancellationCutoffHours Int     @default(24) @map("cancellation_cutoff_hours")
-  cancellationFeeRate     Decimal @default(0) @map("cancellation_fee_rate") @db.Decimal
-  capacity          Int      @default(1)
-  availableCapacity Int      @default(0) @map("available_capacity")
-  amenities         String[]
-  images            String[]
-  isActive          Boolean  @default(true) @map("is_active")
-  approvalStatus    String   @default("pending") @map("approval_status")
-  approvedAt        DateTime? @map("approved_at")
-  approvedById      String?  @map("approved_by") @db.Uuid
-  rejectionReason   String?  @map("rejection_reason")
+  id                      String    @id @default(uuid()) @db.Uuid
+  ownerId                 String    @map("owner_id") @db.Uuid
+  name                    String
+  description             String?
+  address                 String
+  city                    String
+  postalCode              String    @map("postal_code")
+  latitude                Decimal?  @db.Decimal(10, 8)
+  longitude               Decimal?  @db.Decimal(11, 8)
+  hourlyRate              Decimal   @map("hourly_rate") @db.Decimal(10, 2)
+  dailyRate               Decimal   @map("daily_rate") @db.Decimal(10, 2)
+  weeklyRate              Decimal?  @map("weekly_rate") @db.Decimal(10, 2)
+  monthlyRate             Decimal?  @map("monthly_rate") @db.Decimal(10, 2)
+  cancellationCutoffHours Int       @default(24) @map("cancellation_cutoff_hours")
+  cancellationFeeRate     Decimal   @default(0) @map("cancellation_fee_rate") @db.Decimal
+  capacity                Int       @default(1)
+  availableCapacity       Int       @default(0) @map("available_capacity")
+  amenities               String[]
+  images                  String[]
+  isActive                Boolean   @default(true) @map("is_active")
+  approvalStatus          String    @default("pending") @map("approval_status")
+  approvedAt              DateTime? @map("approved_at")
+  approvedById            String?   @map("approved_by") @db.Uuid
+  rejectionReason         String?   @map("rejection_reason")
   /// Secret du flux iCal, propre à cette conciergerie : le régénérer révoque le
   /// lien d'agenda partagé sans toucher aux sessions des utilisateurs.
-  calendarSecret    String   @default(uuid()) @map("calendar_secret") @db.Uuid
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  calendarSecret          String    @default(uuid()) @map("calendar_secret") @db.Uuid
+  /// Organisation (opérateur) qui exploite ce site. Null : site d'un hôte indépendant.
+  orgId                   String?   @map("org_id") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
 
   owner        User               @relation("OwnerConcierges", fields: [ownerId], references: [id], onDelete: Cascade)
   approvedBy   User?              @relation("ApprovedBy", fields: [approvedById], references: [id])
@@ -263,33 +269,41 @@ model ConciergeService {
   reviews      Review[]
   auditLogs    CapacityAuditLog[]
   blocks       CapacityBlock[]
+  org          Organization?      @relation(fields: [orgId], references: [id], onDelete: SetNull)
+  passes       Pass[]
+  contracts    Contract[]
 
+  @@index([orgId])
   @@map("concierge_services")
 }
 
 model Reservation {
-  id              String   @id @default(uuid()) @db.Uuid
-  cyclistId       String   @map("cyclist_id") @db.Uuid
-  conciergeId     String   @map("concierge_id") @db.Uuid
-  startDate       DateTime @map("start_date")
-  endDate         DateTime @map("end_date")
-  totalAmount     Decimal  @map("total_amount") @db.Decimal(10, 2)
-  status          String   @default("pending")
-  paymentStatus   String   @default("pending") @map("payment_status")
-  paymentIntentId String?  @map("payment_intent_id")
-  specialRequests String?  @map("special_requests")
+  id              String    @id @default(uuid()) @db.Uuid
+  cyclistId       String    @map("cyclist_id") @db.Uuid
+  conciergeId     String    @map("concierge_id") @db.Uuid
+  startDate       DateTime  @map("start_date")
+  endDate         DateTime  @map("end_date")
+  totalAmount     Decimal   @map("total_amount") @db.Decimal(10, 2)
+  status          String    @default("pending")
+  paymentStatus   String    @default("pending") @map("payment_status")
+  paymentIntentId String?   @map("payment_intent_id")
+  specialRequests String?   @map("special_requests")
   // Set when the "upcoming reservation" reminder email has been sent (once).
   reminderSentAt  DateTime? @map("reminder_sent_at")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  // D5 : une réservation-période par facture de pass payée (B3). Null : réservation ponctuelle.
+  passId          String?   @map("pass_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  cyclist        User            @relation("CyclistReservations", fields: [cyclistId], references: [id], onDelete: Cascade)
+  cyclist        User             @relation("CyclistReservations", fields: [cyclistId], references: [id], onDelete: Cascade)
   concierge      ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Cascade)
   validationCode ValidationCode?
   commission     Commission?
   review         Review?
   disputes       Dispute[]
+  pass           Pass?            @relation(fields: [passId], references: [id], onDelete: SetNull)
 
+  @@index([passId])
   @@map("reservations")
 }
 
@@ -389,7 +403,7 @@ model LedgerEntry {
   id            String   @id @default(uuid()) @db.Uuid
   occurredAt    DateTime @map("occurred_at")
   entryType     String   @map("entry_type") // payment | payout | refund | cancellation
-  account       String   // gmv | platform_commission | owner_payable | owner_paid | refund | cancellation_fee
+  account       String // gmv | platform_commission | owner_payable | owner_paid | refund | cancellation_fee
   amount        Decimal  @db.Decimal(12, 2) // signed
   ownerId       String?  @map("owner_id") @db.Uuid
   reservationId String?  @map("reservation_id") @db.Uuid
@@ -429,22 +443,22 @@ model Commission {
 /// A batch payout: groups an owner's due commissions into a single disbursement
 /// with a lifecycle (pending -> processing -> paid | failed) and retry support.
 model Payout {
-  id              String    @id @default(uuid()) @db.Uuid
-  reference       String    @unique
-  ownerId         String    @map("owner_id") @db.Uuid
-  amount          Decimal   @db.Decimal
-  commissionCount Int       @map("commission_count")
-  status          String    @default("pending") // pending | processing | paid | failed | cancelled
-  periodStart     DateTime? @map("period_start")
-  periodEnd       DateTime? @map("period_end")
-  attempts        Int       @default(0)
-  failureReason   String?   @map("failure_reason")
+  id               String    @id @default(uuid()) @db.Uuid
+  reference        String    @unique
+  ownerId          String    @map("owner_id") @db.Uuid
+  amount           Decimal   @db.Decimal
+  commissionCount  Int       @map("commission_count")
+  status           String    @default("pending") // pending | processing | paid | failed | cancelled
+  periodStart      DateTime? @map("period_start")
+  periodEnd        DateTime? @map("period_end")
+  attempts         Int       @default(0)
+  failureReason    String?   @map("failure_reason")
   /// Stripe Connect transfer id once the money has left. Stored to make a retry
   /// idempotent even if the process crashes before the batch is marked paid.
-  stripeTransferId String?  @map("stripe_transfer_id")
-  processedAt     DateTime? @map("processed_at")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
+  stripeTransferId String?   @map("stripe_transfer_id")
+  processedAt      DateTime? @map("processed_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
 
   owner       User         @relation("OwnerPayouts", fields: [ownerId], references: [id])
   commissions Commission[]
@@ -505,4 +519,141 @@ model Review {
   @@index([conciergeId])
   @@index([cyclistId])
   @@map("reviews")
+}
+
+// ---------------------------------------------------------------------------
+// Lot B (B1) — socle B2B. Voir docs/business/PLAN_MISE_EN_OEUVRE.md.
+// Pas de table Site : un site est une conciergerie (concierge_services.org_id).
+// Pas de nouveau rôle : opérateur / employeur = Organization.type + OrganizationMember.role,
+// lus en base à chaque requête, jamais dans le token.
+// ---------------------------------------------------------------------------
+
+/// Organisation B2B : opérateur multi-sites ou employeur.
+model Organization {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  type         String // operator | employer
+  siret        String?
+  vatNumber    String?  @map("vat_number")
+  billingEmail String?  @map("billing_email")
+  status       String   @default("pending") // pending | active | suspended (validation admin, B2)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  members   OrganizationMember[]
+  sites     ConciergeService[]
+  passes    Pass[]               @relation("EmployerPasses")
+  contracts Contract[]
+  invoices  Invoice[]
+
+  @@index([type])
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String // owner | manager | staff | billing
+  createdAt DateTime @default(now()) @map("created_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+/// Formule de pass. `price` nul : prix dérivé du site (D1 — mensuel = `monthly_rate`,
+/// journée = `daily_rate`, annuel = 10 × `monthly_rate`).
+model PassPlan {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique // monthly | day | yearly
+  name         String
+  durationDays Int      @map("duration_days")
+  price        Decimal? @db.Decimal(10, 2)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  passes Pass[]
+
+  @@map("pass_plans")
+}
+
+/// Pass d'un cycliste (abonnement Stripe en B3). Son revenu passe par une
+/// réservation-période par facture payée (D5, `reservations.pass_id`).
+model Pass {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @map("user_id") @db.Uuid
+  planId               String    @map("plan_id") @db.Uuid
+  conciergeId          String?   @map("concierge_id") @db.Uuid
+  employerOrgId        String?   @map("employer_org_id") @db.Uuid
+  status               String    @default("pending") // pending | active | past_due | cancelled | expired
+  startsAt             DateTime? @map("starts_at")
+  endsAt               DateTime? @map("ends_at")
+  autoRenew            Boolean   @default(false) @map("auto_renew")
+  stripeSubscriptionId String?   @unique @map("stripe_subscription_id")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  user         User              @relation("CyclistPasses", fields: [userId], references: [id], onDelete: Restrict)
+  plan         PassPlan          @relation(fields: [planId], references: [id], onDelete: Restrict)
+  concierge    ConciergeService? @relation(fields: [conciergeId], references: [id], onDelete: SetNull)
+  employerOrg  Organization?     @relation("EmployerPasses", fields: [employerOrgId], references: [id], onDelete: SetNull)
+  reservations Reservation[]
+
+  @@index([userId])
+  @@index([planId])
+  @@index([conciergeId])
+  @@index([employerOrgId])
+  @@index([status])
+  @@map("passes")
+}
+
+/// Contrat employeur ↔ site (B4) : places, prix par salarié, part prise en charge.
+model Contract {
+  id            String    @id @default(uuid()) @db.Uuid
+  employerOrgId String    @map("employer_org_id") @db.Uuid
+  conciergeId   String    @map("concierge_id") @db.Uuid
+  seats         Int
+  perEmployee   Decimal   @map("per_employee") @db.Decimal(10, 2)
+  subsidyRate   Decimal   @map("subsidy_rate") @db.Decimal(5, 4)
+  startsAt      DateTime  @map("starts_at")
+  endsAt        DateTime? @map("ends_at")
+  status        String    @default("draft") // draft | active | ended
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  employerOrg Organization     @relation(fields: [employerOrgId], references: [id], onDelete: Restrict)
+  concierge   ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Restrict)
+
+  @@index([employerOrgId])
+  @@index([conciergeId])
+  @@map("contracts")
+}
+
+/// Facture B2B (B4). Numérotation et mentions légales à valider (D7).
+model Invoice {
+  id              String    @id @default(uuid()) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  number          String?   @unique // attribué à l'émission (séquence continue)
+  periodStart     DateTime  @map("period_start")
+  periodEnd       DateTime  @map("period_end")
+  amountHt        Decimal   @map("amount_ht") @db.Decimal(10, 2)
+  vatRate         Decimal   @default(0.2) @map("vat_rate") @db.Decimal(5, 4)
+  vatAmount       Decimal   @map("vat_amount") @db.Decimal(10, 2)
+  status          String    @default("draft") // draft | open | paid | void
+  stripeInvoiceId String?   @unique @map("stripe_invoice_id")
+  issuedAt        DateTime? @map("issued_at")
+  paidAt          DateTime? @map("paid_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Restrict)
+
+  @@index([orgId])
+  @@index([status])
+  @@map("invoices")
 }

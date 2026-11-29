@@ -39,7 +39,7 @@ stationnement sécurisé de vélos. Elle a été migrée d'une architecture Supa
   src/components/        Composants (ui/ = shadcn)
 server/                 Backend
   prisma/schema.prisma  Source de vérité du schéma
-  prisma/seed.ts        Données initiales
+  prisma/seed.ts        Données initiales (admin, commission, formules de pass ; organisation démo hors prod)
   src/index.ts          App Express
   src/routes/           Routes par domaine
   src/middleware/        authenticate, authorize, validate, error
@@ -139,6 +139,28 @@ historique dans `audit_logs` (`settings.update`). **Public** via `GET /api/confi
 `id, company, siret?, contact_name, email, phone?, employees, sites?, message?, status
 (new|contacted|qualified|lost), source (déf. landing), created_at, updated_at` — réservés à l'admin ;
 **purgés après 3 ans sans contact** (`updated_at`), à chaque dépôt et à chaque consultation admin.
+
+**Socle B2B (lot B, B1)** — tables posées, routes en B2–B4. Un *site* reste une conciergerie.
+- **organizations** — `id, name, type (operator|employer), siret?, vat_number?, billing_email?,
+  status (pending|active|suspended, déf. pending), created_at, updated_at`.
+- **organization_members** — `id, org_id → organizations (cascade), user_id → users (cascade),
+  role (owner|manager|staff|billing), created_at` ; unique `(org_id, user_id)`. Le rôle
+  d'organisation est lu en base à chaque requête, jamais porté par le token.
+- **pass_plans** — `id, code (unique : monthly|day|yearly), name, duration_days, price?, is_active` ;
+  `price` nul = prix dérivé du site (D1 : mensuel = `monthly_rate`, journée = `daily_rate`,
+  annuel = 10 × `monthly_rate`). Créées par le seed (`ensurePassPlans`, sans écraser un prix).
+- **passes** — `id, user_id → users (restrict), plan_id → pass_plans (restrict), concierge_id?
+  (set null), employer_org_id? (set null), status (pending|active|past_due|cancelled|expired),
+  starts_at?, ends_at?, auto_renew (déf. false), stripe_subscription_id? (unique)`.
+- **contracts** — `id, employer_org_id (restrict), concierge_id (restrict), seats, per_employee,
+  subsidy_rate, starts_at, ends_at?, status (draft|active|ended, déf. draft)`.
+- **invoices** — `id, org_id (restrict), number? (unique), period_start, period_end, amount_ht,
+  vat_rate (déf. 0,20), vat_amount, status (draft|open|paid|void), stripe_invoice_id? (unique),
+  issued_at?, paid_at?`.
+- Colonnes facultatives ajoutées : `concierge_services.org_id` (set null), `reservations.pass_id`
+  (set null ; D5 : réservation-période d'un pass), `profiles.stripe_customer_id` (unique).
+- RGPD : l'export inclut appartenances et pass ; l'effacement supprime les appartenances,
+  efface `stripe_customer_id` et est refusé (409) tant qu'un pass est `active`/`past_due`.
 
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
