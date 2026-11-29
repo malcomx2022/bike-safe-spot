@@ -11,7 +11,7 @@ const Terms = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Conditions générales d'utilisation</h1>
-        <p className="text-sm text-muted-foreground">Version du 18 août 2026</p>
+        <p className="text-sm text-muted-foreground">Version du 29 novembre 2026</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -65,6 +65,15 @@ const Terms = () => (
             demandée. Le montant affiché avant paiement fait foi. Une réservation n'est confirmée
             qu'après paiement ; la disponibilité est vérifiée au moment de la validation et une
             demande peut être refusée si l'emplacement n'est plus disponible.
+          </p>
+          <p>
+            Le <strong>pass mensuel</strong> et le <strong>pass annuel</strong> sont des abonnements
+            à durée indéterminée, au tarif publié par le site (le pass annuel est facturé dix
+            mensualités). Ils prennent effet au paiement et sont reconduits automatiquement à
+            chaque échéance, par prélèvement sur le moyen de paiement enregistré. Vous pouvez les
+            résilier à tout moment et sans frais depuis la page « Mes pass » : la résiliation prend
+            effet à la fin de la période déjà payée, qui n'est pas remboursée. Si un prélèvement
+            échoue, aucune nouvelle période n'est ouverte tant qu'il n'est pas régularisé.
           </p>
         </section>
 
