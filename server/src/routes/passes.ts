@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../http.js';
+import { env } from '../env.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializePass } from '../serializers.js';
@@ -28,7 +29,13 @@ router.post(
       metadata: { plan: req.body.plan_code, concierge_id: req.body.concierge_id, amount },
       ip: req.ip,
     });
-    res.status(201).json({ pass: serializePass(pass), client_secret: clientSecret, amount });
+    // La clé publique accompagne le client_secret : le front paie la 1re facture avec Elements.
+    res.status(201).json({
+      pass: serializePass(pass),
+      client_secret: clientSecret,
+      publishable_key: clientSecret ? env.stripePublishableKey : null,
+      amount,
+    });
   }),
 );
 

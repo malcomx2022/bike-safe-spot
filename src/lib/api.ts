@@ -14,6 +14,8 @@ import type {
   PlatformSettingsDTO,
   EmployerLeadDTO,
   AdminOrganizationDTO,
+  PassDTO,
+  PassSubscription,
   OrganizationDTO,
   OrganizationStatus,
   EmployerLeadInput,
@@ -701,6 +703,16 @@ export const api = {
   },
   updateEmployerLeadStatus(id: string, status: EmployerLeadStatus) {
     return request<EmployerLeadDTO>(`/employer-leads/${id}`, { method: 'PATCH', body: { status } });
+  },
+  // ---- Pass en abonnement (lot B3) ----
+  subscribePass(plan_code: 'monthly' | 'yearly', concierge_id: string) {
+    return request<PassSubscription>('/passes', { method: 'POST', body: { plan_code, concierge_id } });
+  },
+  listMyPasses() {
+    return request<PassDTO[]>('/passes/mine');
+  },
+  cancelPass(id: string) {
+    return request<PassDTO>(`/passes/${id}/cancel`, { method: 'POST' });
   },
   // ---- Organisations B2B (lot B2) ----
   listOrganizations(status?: OrganizationStatus) {

@@ -136,10 +136,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `reservations.stripe_invoice_id` unique ⇒ jamais deux fois). Toute vente encaissée —
   ponctuelle ou période de pass — écrit sa commission et son grand-livre par `recordSale`
   (`settlement.ts`) ; ne pas recopier ce calcul.
-- **Pass (lot A)** : un pass est une **réservation ordinaire** de durée fixe — 30 jours (palier
-  mensuel de `computeTotal`, proposé seulement si le site a un `monthly_rate`) ou 24 h —
-  choisie dans `ConciergeDetail.tsx`. Aucun flux d'argent propre, pas de renouvellement
-  automatique avant le lot B (`docs/business/PLAN_MISE_EN_OEUVRE.md`).
+- **Formules dans la fiche** (`ConciergeDetail.tsx`) : pass **mensuel** et **annuel** =
+  abonnements (`api.subscribePass` ⇒ 1re facture réglée par `StripePaymentDialog`, ou
+  active d'emblée en mock), proposés seulement si le site a un `monthly_rate` ; pass
+  **journée** = réservation ordinaire de 24 h. Le cycliste gère ses pass dans « Mes pass »
+  (`/passes`).
 - **Prospects employeurs** (`server/src/routes/employerLeads.ts`, table `employer_leads`) :
   données personnelles de prospection, **jamais exposées publiquement** (le `POST` public
   répond toujours `201 { ok: true }`, sans écho), purgées après 3 ans sans contact. Emails

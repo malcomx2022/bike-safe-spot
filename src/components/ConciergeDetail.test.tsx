@@ -6,6 +6,7 @@ import type { Concierge } from '@/hooks/useConcierges';
 import ConciergeDetail from './ConciergeDetail';
 
 const createReservation = vi.fn();
+const subscribePass = vi.fn();
 const getAvailability = vi.fn();
 const config = vi.hoisted(() => ({ current: undefined as Record<string, unknown> | undefined }));
 
@@ -23,10 +24,16 @@ vi.mock('@/lib/api', async () => {
     assetUrl: (p: string) => p,
     api: {
       getAvailability: (...a: unknown[]) => getAvailability(...a),
+      subscribePass: (...a: unknown[]) => subscribePass(...a),
       availabilityStreamUrl: () => 'http://localhost/stream',
     },
   };
 });
+
+// Stripe.js n'est pas chargé en test : le dialogue de paiement est remplacé par un témoin.
+vi.mock('@/components/StripePaymentDialog', () => ({
+  StripePaymentDialog: ({ amountLabel }: { amountLabel: string }) => <p>Paiement Stripe {amountLabel}</p>,
+}));
 
 // jsdom n'implémente pas EventSource (flux SSE de disponibilité).
 class FakeEventSource {
@@ -59,6 +66,7 @@ const renderDetail = (concierge = site()) =>
       <Routes>
         <Route path="/" element={<ConciergeDetail concierge={concierge} onClose={onClose} />} />
         <Route path="/payments" element={<p>Page paiements</p>} />
+        <Route path="/passes" element={<p>Page mes pass</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -73,28 +81,64 @@ describe('ConciergeDetail', () => {
     onClose.mockReset();
     createReservation.mockReset().mockResolvedValue({ data: { id: 'r1' }, error: null });
     getAvailability.mockReset().mockResolvedValue({ available: 2 });
+    subscribePass
+      .mockReset()
+      .mockResolvedValue({ pass: { id: 'p1' }, client_secret: null, publishable_key: null, amount: 25 });
   });
 
-  it('propose le pass mensuel par défaut : 30 jours au tarif mensuel, puis le paiement', async () => {
+  it('propose le pass mensuel par défaut : un abonnement sans date, au tarif mensuel', async () => {
     const user = userEvent.setup();
     renderDetail();
 
     expect(screen.getByRole('radio', { name: /Pass mensuel/ })).toBeChecked();
-    expect(document.getElementById('end-date')).toBeNull();
-
-    setDate('start-date', '2031-02-01T09:00');
+    // L'abonnement démarre au paiement : aucune date à choisir.
+    expect(document.getElementById('start-date')).toBeNull();
     expect(await screen.findByText('25 €')).toBeInTheDocument();
+
+    const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
+    await vi.waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+
+    expect(subscribePass).toHaveBeenCalledWith('monthly', 'c1');
+    expect(createReservation).not.toHaveBeenCalled();
+    expect(await screen.findByText('Page mes pass')).toBeInTheDocument(); // mode mock : déjà actif
+  });
+
+  it('propose le pass annuel à 10 × le tarif mensuel', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(screen.getByRole('radio', { name: /Pass annuel/ }));
+    expect(await screen.findByText('250 €')).toBeInTheDocument();
+
+    const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
+    await vi.waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    expect(subscribePass).toHaveBeenCalledWith('yearly', 'c1');
+  });
+
+  it('avec Stripe, ouvre le paiement de la première facture au lieu de quitter la fiche', async () => {
+    subscribePass.mockResolvedValueOnce({ pass: { id: 'p1' }, client_secret: 'cs_x', publishable_key: 'pk_x', amount: 25 });
+    const user = userEvent.setup();
+    renderDetail();
+    const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
+    await vi.waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    expect(await screen.findByText(/Paiement Stripe/)).toBeInTheDocument();
+    expect(screen.queryByText('Page mes pass')).not.toBeInTheDocument();
+  });
+
+  it('le pass journée reste une réservation de 24 h, réglée ensuite', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(screen.getByRole('radio', { name: /Pass journée/ }));
+    setDate('start-date', '2031-02-01T09:00');
+    expect(await screen.findByText('8 €')).toBeInTheDocument();
 
     const submit = screen.getByRole('button', { name: 'Prendre ce pass' });
     await vi.waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
-
     expect(createReservation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        concierge_id: 'c1',
-        start_date: '2031-02-01T09:00:00.000Z',
-        end_date: '2031-03-03T09:00:00.000Z',
-      }),
+      expect.objectContaining({ start_date: '2031-02-01T09:00:00.000Z', end_date: '2031-02-02T09:00:00.000Z' }),
     );
     expect(await screen.findByText('Page paiements')).toBeInTheDocument();
   });
