@@ -8,6 +8,9 @@ import type {
   AdminConciergesDTO,
   OwnerCommissionsDTO,
   ReservationDTO,
+  PassDTO,
+  PassPlanCode,
+  PassSubscriptionDTO,
   CommissionDTO,
   PayoutDTO,
   CommissionSettingsDTO,
@@ -497,6 +500,19 @@ export const api = {
   },
   cancelReservation(id: string) {
     return request<ReservationDTO>(`/reservations/${id}/cancel`, { method: 'POST' });
+  },
+
+  // ---- Pass en abonnement (lot B3) ----
+  /** Souscrit un pass : le prix est fixé par le serveur, renvoyé dans `amount`. */
+  subscribePass(input: { plan_code: PassPlanCode; concierge_id: string }) {
+    return request<PassSubscriptionDTO>('/passes', { method: 'POST', body: input });
+  },
+  listMyPasses() {
+    return request<PassDTO[]>('/passes/mine');
+  },
+  /** Résilie en fin de période ; immédiatement si le pass n'a jamais été payé. */
+  cancelPass(id: string) {
+    return request<PassDTO>(`/passes/${id}/cancel`, { method: 'POST' });
   },
 
   // ---- Payments ----

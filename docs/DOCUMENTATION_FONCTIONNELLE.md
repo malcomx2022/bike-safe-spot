@@ -113,9 +113,14 @@ par la plateforme (validé côté serveur).
 
 ### 4.2 Réservation (cyclist)
 1. Le cycliste sélectionne une conciergerie approuvée et une **formule** : **pass mensuel**
-   (30 jours, proposé par défaut si le site publie un tarif mensuel), **pass journée** (24 h)
-   ou **sur mesure** (début/fin libres). Un pass ne demande que la date de début ; il ne se
-   renouvelle pas automatiquement et enchaîne directement sur le paiement (`/payments`).
+   ou **pass annuel** (abonnements, proposés si le site publie un tarif mensuel ; l'annuel
+   coûte dix mensualités), **pass journée** (24 h) ou **sur mesure** (début/fin libres).
+   Un **abonnement** commence au paiement, sans date à choisir : la carte est saisie dans la
+   fiche, puis **« Mon pass »** (`/mon-pass`) affiche le pass, son QR code et le prochain
+   prélèvement. Il se renouvelle automatiquement — c'est annoncé avant le paiement — et se
+   résilie à tout moment depuis « Mon pass » : la place reste acquise jusqu'à la fin de la
+   période payée, sans remboursement de celle-ci. Le pass journée ne demande que la date de
+   début, ne se renouvelle pas et enchaîne sur le paiement (`/payments`).
    L'accueil met le pass en avant (« Prendre un pass » → `/pass`, comparatif des formules et
    FAQ). Flags admin : sans `passes_enabled`, seul le sur-mesure reste ; sans
    `hourly_enabled`, le sur-mesure exige au moins 24 h.

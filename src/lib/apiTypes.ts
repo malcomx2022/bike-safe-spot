@@ -156,6 +156,30 @@ export interface PlatformSettingsDTO {
   employer_min_employees: number;
 }
 
+/** Pass en abonnement d'un cycliste (lot B3) : mensuel ou annuel, sur un site. */
+export type PassStatus = 'pending' | 'active' | 'past_due' | 'cancelled' | 'expired';
+export type PassPlanCode = 'monthly' | 'yearly';
+export interface PassDTO {
+  id: string;
+  status: PassStatus;
+  /** Faux une fois résilié : le pass reste actif jusqu'à `ends_at`, sans nouveau prélèvement. */
+  auto_renew: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  created_at: string;
+  plan: { code: string; name: string; duration_days: number };
+  concierge_services: { id: string; name: string; address: string; city: string } | null;
+  /** Dernière période payée : sa réservation porte le QR code d'accès. */
+  last_period: { reservation_id: string; status: string; amount: number } | null;
+}
+/** Réponse de souscription. `client_secret` nul : première période déjà réglée (mode mock). */
+export interface PassSubscriptionDTO {
+  pass: PassDTO;
+  client_secret: string | null;
+  publishable_key: string | null;
+  amount: number;
+}
+
 export type EmployerLeadStatus = 'new' | 'contacted' | 'qualified' | 'lost';
 
 /** Organisation B2B (lot B2) : opérateur multi-sites ou employeur. */

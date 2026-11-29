@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -12,25 +12,38 @@ import { CalendarIcon, MapPin, Clock, Euro, Shield, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Concierge } from '@/hooks/useConcierges';
 import { useConfig } from '@/hooks/useConfig';
-import { api, assetUrl } from '@/lib/api';
+import { api, ApiError, assetUrl } from '@/lib/api';
+import { formatMoney } from '@/lib/money';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
 import { useReservations } from '@/hooks/useReservations';
 import { useReviews } from '@/hooks/useReviews';
 import RatingDisplay from '@/components/RatingDisplay';
 import ReviewsList from '@/components/ReviewsList';
+
+// Stripe.js ne se charge qu'au paiement d'un pass : cette fiche vit sur la page d'accueil.
+const StripePaymentDialog = lazy(() =>
+  import('@/components/StripePaymentDialog').then((m) => ({ default: m.StripePaymentDialog })),
+);
 
 interface ConciergeDetailProps {
   concierge: Concierge;
   onClose: () => void;
 }
 
-type Formula = 'monthly' | 'day' | 'custom';
+type Formula = 'monthly' | 'yearly' | 'day' | 'custom';
+type Subscription = 'monthly' | 'yearly';
 
 /**
- * Un pass est une réservation de durée fixe : 30 jours tombent au palier mensuel de
- * `computeTotal` (serveur), 24 h au palier journalier. Pas de renouvellement automatique.
+ * Pass mensuel et annuel : abonnements Stripe (lot B3), qui commencent tout de suite et se
+ * renouvellent jusqu'à résiliation (`POST /api/passes`, prix fixé par le serveur).
+ * Pass journée : réservation ordinaire de 24 h, au palier journalier de `computeTotal`.
  */
-const PASS_DAYS: Record<Exclude<Formula, 'custom'>, number> = { monthly: 30, day: 1 };
+const PASS_DAYS: Record<Exclude<Formula, 'custom'>, number> = { monthly: 30, yearly: 365, day: 1 };
+/** Mensualités facturées par période — même règle que `passPrice` côté serveur (D1). */
+const PASS_MONTHS: Record<Subscription, number> = { monthly: 1, yearly: 10 };
 const DAY_MS = 86_400_000;
+const isSubscription = (f: Formula): f is Subscription => f === 'monthly' || f === 'yearly';
 
 const formatDateTime = (d: Date) =>
   new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(d);
@@ -44,10 +57,19 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const hasMonthly = Number(concierge.monthly_rate) > 0;
 
   const [chosen, setChosen] = useState<Formula>(hasMonthly ? 'monthly' : 'custom');
-  const [startDate, setStartDate] = useState<Date>();
+  // Un abonnement commence à la souscription : instant figé à l'ouverture de la fiche.
+  const [openedAt] = useState(() => new Date());
+  const [pickedStart, setStartDate] = useState<Date>();
   const [endDate, setEndDate] = useState<Date>();
   const [specialRequests, setSpecialRequests] = useState('');
   const { createReservation } = useReservations();
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [passPayment, setPassPayment] = useState<{
+    clientSecret: string;
+    publishableKey: string;
+    amountLabel: string;
+  } | null>(null);
   const {
     reviews,
     averageRating,
@@ -63,7 +85,9 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
   // Pass coupé par l'admin, ou formule absente de ce site : retour au sur-mesure.
   const formula: Formula =
-    !passesEnabled || (chosen === 'monthly' && !hasMonthly) ? 'custom' : chosen;
+    !passesEnabled || (isSubscription(chosen) && !hasMonthly) ? 'custom' : chosen;
+  const subscription = isSubscription(formula) ? formula : null;
+  const startDate = subscription ? openedAt : pickedStart;
   const end =
     formula === 'custom'
       ? endDate
@@ -75,11 +99,14 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const hourlyBlocked = validWindow && !hourlyEnabled && billedHours < 24;
 
   // Échap ferme le modal, comme le bouton « Fermer ».
+  // Pendant le paiement, Échap appartient au formulaire de carte.
+  const paying = passPayment !== null;
   useEffect(() => {
+    if (paying) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, paying]);
 
   // Live push: refresh availability when the server signals a change (SSE).
   useEffect(() => {
@@ -119,6 +146,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const calculatePrice = () => {
     if (!validWindow) return 0;
     const r2 = (n: number) => Math.round(n * 100) / 100;
+    if (subscription) return r2(Number(concierge.monthly_rate) * PASS_MONTHS[subscription]);
     const hours = Math.max(1, billedHours);
     const weekly = concierge.weekly_rate ? Number(concierge.weekly_rate) : 0;
     const monthly = concierge.monthly_rate ? Number(concierge.monthly_rate) : 0;
@@ -132,8 +160,44 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
     return r2(days * concierge.daily_rate);
   };
 
+  const subscribe = async (plan: Subscription) => {
+    if (!user) {
+      toast({
+        variant: 'destructive',
+        title: 'Non authentifié',
+        description: 'Vous devez être connecté pour prendre un pass',
+      });
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const res = await api.subscribePass({ plan_code: plan, concierge_id: concierge.id });
+      if (res.client_secret && res.publishable_key) {
+        // Le montant débité est celui du serveur, pas l'estimation affichée.
+        setPassPayment({
+          clientSecret: res.client_secret,
+          publishableKey: res.publishable_key,
+          amountLabel: formatMoney(res.amount),
+        });
+      } else {
+        // Sans formulaire de carte (mode mock), « Mon pass » montre l'état réel du pass.
+        navigate('/mon-pass');
+      }
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Pass non souscrit',
+        description: error instanceof ApiError ? error.message : 'Impossible de souscrire ce pass',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (subscription) return subscribe(subscription);
 
     if (!startDate || !end) {
       return;
@@ -164,7 +228,12 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
     hasMonthly && {
       value: 'monthly' as const,
       label: 'Pass mensuel',
-      detail: `${concierge.monthly_rate} € · 30 jours, une place réservée`,
+      detail: `${formatMoney(Number(concierge.monthly_rate))} / mois · sans engagement`,
+    },
+    hasMonthly && {
+      value: 'yearly' as const,
+      label: 'Pass annuel',
+      detail: `${formatMoney(Number(concierge.monthly_rate) * PASS_MONTHS.yearly)} / an · 2 mois offerts`,
     },
     { value: 'day' as const, label: 'Pass journée', detail: `${concierge.daily_rate} € · 24 h` },
     {
@@ -328,7 +397,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                 <RadioGroup
                   value={formula}
                   onValueChange={(v) => setChosen(v as Formula)}
-                  className="grid gap-2 sm:grid-cols-3"
+                  className="grid gap-2 sm:grid-cols-2"
                 >
                   {formulas.map((f) => (
                     <Label
@@ -350,13 +419,20 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               </fieldset>
             )}
 
+            {subscription ? (
+              <p className="text-sm text-muted-foreground">
+                Votre place est réservée dès le paiement. Le pass se renouvelle automatiquement chaque{' '}
+                {subscription === 'yearly' ? 'année' : 'mois'} ; vous le résiliez à tout moment depuis
+                « Mon pass », sans frais, et gardez votre place jusqu'à la fin de la période payée.
+              </p>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="start-date">Début</Label>
                 <Input
                   id="start-date"
                   type="datetime-local"
-                  value={toInputValue(startDate)}
+                  value={toInputValue(pickedStart)}
                   onChange={(e) => setStartDate(fromInputValue(e.target.value))}
                   required
                 />
@@ -368,7 +444,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                     id="end-date"
                     type="datetime-local"
                     value={toInputValue(endDate)}
-                    min={toInputValue(startDate)}
+                    min={toInputValue(pickedStart)}
                     onChange={(e) => setEndDate(fromInputValue(e.target.value))}
                     required
                   />
@@ -382,7 +458,9 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                 </div>
               )}
             </div>
+            )}
 
+            {!subscription && (
             <div className="space-y-2">
               <Label htmlFor="special-requests">Demandes particulières (optionnel)</Label>
               <Textarea
@@ -392,6 +470,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                 placeholder="Ex. vélo électrique, cadenas fourni…"
               />
             </div>
+            )}
 
             {hourlyBlocked && (
               <p className="text-sm text-destructive" role="alert">
@@ -403,7 +482,9 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               <div className="flex items-center justify-between rounded-lg bg-secondary/50 p-4">
                 <div className="flex items-center gap-2">
                   <Euro className="h-4 w-4 text-bike-blue" />
-                  <span className="text-sm font-medium">Total estimé</span>
+                  <span className="text-sm font-medium">
+                    {subscription ? (subscription === 'yearly' ? 'Par an' : 'Par mois') : 'Total estimé'}
+                  </span>
                 </div>
                 <span className="text-xl font-bold text-bike-blue">{totalPrice} €</span>
               </div>
@@ -428,7 +509,9 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               disabled={!validWindow || hourlyBlocked || isSubmitting || checkingAvail || isFull}
             >
               {isSubmitting
-                ? 'Réservation en cours...'
+                ? subscription
+                  ? 'Souscription en cours...'
+                  : 'Réservation en cours...'
                 : isFull
                   ? 'Complet'
                   : formula === 'custom'
@@ -453,6 +536,33 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
       </Tabs>
     </CardContent>
       </Card>
+
+      {passPayment && (
+        <Suspense fallback={null}>
+          <StripePaymentDialog
+            open
+            onOpenChange={(open) => {
+              if (open) return;
+              // Fermé sans payer : la demande reste ouverte côté serveur, « Mon pass » permet de l'annuler.
+              setPassPayment(null);
+              toast({
+                title: 'Paiement non finalisé',
+                description: 'Votre demande de pass est en attente : annulez-la depuis « Mon pass » pour recommencer.',
+              });
+              navigate('/mon-pass');
+            }}
+            clientSecret={passPayment.clientSecret}
+            publishableKey={passPayment.publishableKey}
+            amountLabel={passPayment.amountLabel}
+            description="Réglez la première période de votre pass par carte bancaire via Stripe."
+            onPaid={() => {
+              // L'activation suit le webhook Stripe : « Mon pass » l'attend et l'affiche.
+              toast({ title: 'Paiement accepté', description: 'Votre pass est en cours d\'activation.' });
+              navigate('/mon-pass');
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

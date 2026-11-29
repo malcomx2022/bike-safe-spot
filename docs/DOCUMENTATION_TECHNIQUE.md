@@ -436,9 +436,15 @@ l'endpoint Stripe. Mode mock (dev/test) : la première période est payée à la
 
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| POST | `/passes` | connecté | `{ plan_code: monthly\|yearly, concierge_id }` ⇒ abonnement `default_incomplete` + `client_secret` de la 1re facture (`null` en mock) ; 409 si un pass est déjà ouvert sur ce site ; 400 si le site n'a pas de `monthly_rate` |
-| GET | `/passes/mine` | connecté | Mes pass (formule, site, statut, période, `auto_renew`) |
+| POST | `/passes` | connecté | `{ plan_code: monthly\|yearly, concierge_id }` ⇒ abonnement `default_incomplete` + `client_secret` de la 1re facture et `publishable_key` (`null` en mock), `amount` ; 409 si un pass est déjà ouvert sur ce site ; 400 si le site n'a pas de `monthly_rate` |
+| GET | `/passes/mine` | connecté | Mes pass (formule, site, statut, période, `auto_renew`, `last_period` : réservation de la dernière période payée — son QR code est l'accès — et montant) |
 | POST | `/passes/:id/cancel` | titulaire | Fin de période (`cancel_at_period_end`) ; immédiate si jamais payé ; 404 pour un autre compte |
+
+Front (B3b) : `ConciergeDetail.tsx` souscrit le pass mensuel ou annuel (pas de date : il
+commence au paiement) et règle la 1re facture dans `StripePaymentDialog` ; `/mon-pass`
+(`pages/MyPasses.tsx`) interroge `/passes/mine` toutes les 3 s tant qu'un pass souscrit depuis
+moins de 2 min est `pending` (activation par webhook), affiche l'état, mène au QR code de la
+période et résilie. Le pass journée reste une réservation de 24 h.
 
 ### Litiges
 | Méthode | Route | Auth | Description |

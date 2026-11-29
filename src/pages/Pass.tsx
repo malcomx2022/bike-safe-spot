@@ -1,5 +1,5 @@
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { CalendarCheck, Clock, QrCode } from "lucide-react";
+import { CalendarCheck, CalendarRange, Clock, QrCode } from "lucide-react";
 import Navigation from "@/components/Navigation";
 import Footer from "@/components/Footer";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,20 +15,20 @@ const lowest = (values: (number | null | undefined)[]) => {
   return published.length ? Math.min(...published) : null;
 };
 
-// Réponses fidèles au fonctionnement actuel : pas de renouvellement automatique,
-// politique d'annulation propre à chaque site, prix fixé par le site.
+// Réponses fidèles au fonctionnement actuel : pass mensuel et annuel en abonnement
+// (renouvelés jusqu'à résiliation), pass journée ponctuel, prix fixé par le site.
 const faq = [
   {
     q: "Comment fonctionne le pass ?",
-    a: "Vous choisissez un site et une date de début : une place vous est réservée pendant 30 jours (24 h pour le pass journée). Vous payez en ligne, puis présentez votre QR code pour déposer votre vélo.",
+    a: "Vous choisissez un site et payez en ligne : une place vous y est réservée tout de suite, pour un mois ou un an (24 h, à la date de votre choix, pour le pass journée). Vous présentez votre QR code pour déposer votre vélo.",
   },
   {
     q: "Le pass se renouvelle-t-il automatiquement ?",
-    a: "Non. À la fin de la période, vous reprenez un pass si vous le souhaitez : aucun prélèvement n'a lieu sans votre action.",
+    a: "Oui pour le pass mensuel et le pass annuel : ils sont reconduits et prélevés à chaque échéance, jusqu'à ce que vous les résiliiez. Le pass journée, lui, ne se renouvelle pas.",
   },
   {
-    q: "Puis-je annuler ?",
-    a: "Oui, selon la politique du site, affichée avant la réservation : l'annulation est gratuite jusqu'à un délai fixé par le site, puis une partie du montant peut être retenue.",
+    q: "Puis-je résilier ?",
+    a: "Oui, à tout moment et sans frais depuis « Mon pass » : vous gardez votre place jusqu'à la fin de la période déjà payée, puis plus rien n'est prélevé. Le pass journée suit la politique d'annulation du site, affichée avant la réservation.",
   },
   {
     q: "Qui fixe le prix ?",
@@ -52,13 +52,23 @@ export default function Pass() {
           ? "Aucun site ne le propose encore"
           : `dès ${formatMoney(amount)}`;
 
+  const lowestMonthly = lowest(concierges.map((c) => c.monthly_rate));
+
   const plans = [
     {
       icon: CalendarCheck,
       title: "Pass mensuel",
-      description: "30 jours, une place réservée pour votre vélo.",
-      price: priceLabel(lowest(concierges.map((c) => c.monthly_rate))),
+      description: "Une place réservée, renouvelée chaque mois, sans engagement.",
+      price: priceLabel(lowestMonthly),
       highlight: true,
+    },
+    {
+      icon: CalendarRange,
+      title: "Pass annuel",
+      description: "Un an de stationnement, 2 mois offerts.",
+      // Même règle que le serveur : 10 mensualités du site (D1).
+      price: priceLabel(lowestMonthly === null ? null : lowestMonthly * 10),
+      highlight: false,
     },
     {
       icon: QrCode,
@@ -93,7 +103,7 @@ export default function Pass() {
           </p>
         </section>
 
-        <section aria-label="Formules" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <section aria-label="Formules" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {plans.map(({ icon: Icon, title, description, price, highlight }) => (
             <Card key={title} className={highlight ? "border-primary" : undefined}>
               <CardHeader>

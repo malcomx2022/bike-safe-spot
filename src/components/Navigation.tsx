@@ -21,6 +21,7 @@ import {
   ShieldCheckIcon,
   ChartBarIcon,
   CalendarDaysIcon,
+  TicketIcon,
   BookOpenIcon,
   ClipboardDocumentListIcon,
   AdjustmentsHorizontalIcon,
@@ -46,6 +47,7 @@ const primaryItems: Record<NavRole, NavItem[]> = {
   user: [
     { icon: MapIcon, label: "Carte", id: "map", path: "/" },
     { icon: CalendarDaysIcon, label: "Mes réservations", id: "bookings", path: "/reservations" },
+    { icon: TicketIcon, label: "Mon pass", id: "passes", path: "/mon-pass" },
   ],
   owner: [
     { icon: CogIcon, label: "Dashboard", id: "dash", path: "/owner" },

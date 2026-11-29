@@ -25,7 +25,9 @@ export function serializePass(p: {
   createdAt: Date;
   plan: { code: string; name: string; durationDays: number };
   concierge: { id: string; name: string; address: string; city: string } | null;
+  reservations: { id: string; status: string; totalAmount: unknown }[];
 }) {
+  const period = p.reservations[0];
   return {
     id: p.id,
     status: p.status,
@@ -35,6 +37,9 @@ export function serializePass(p: {
     created_at: iso(p.createdAt),
     plan: { code: p.plan.code, name: p.plan.name, duration_days: p.plan.durationDays },
     concierge_services: p.concierge,
+    last_period: period
+      ? { reservation_id: period.id, status: period.status, amount: Number(period.totalAmount) }
+      : null,
   };
 }
 

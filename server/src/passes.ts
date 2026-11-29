@@ -41,6 +41,13 @@ export function passPrice(plan: Pick<PassPlan, 'code' | 'price'>, monthlyRate: n
 const passInclude = {
   plan: true,
   concierge: { select: { id: true, name: true, address: true, city: true } },
+  // Dernière période payée : son code de validation est l'accès affiché dans « Mon pass ».
+  reservations: {
+    where: { paymentStatus: 'paid' },
+    orderBy: { startDate: 'desc' },
+    take: 1,
+    select: { id: true, status: true, totalAmount: true },
+  },
 } as const;
 
 async function ensureCustomer(stripe: Stripe, userId: string): Promise<string> {

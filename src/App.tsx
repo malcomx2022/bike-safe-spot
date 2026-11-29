@@ -40,6 +40,7 @@ const AdminLedger = lazy(() => import("./pages/AdminLedger"));
 const AdminAudit = lazy(() => import("./pages/AdminAudit"));
 const AdminSettings = lazy(() => import("./pages/AdminSettings"));
 const Pass = lazy(() => import("./pages/Pass"));
+const MyPasses = lazy(() => import("./pages/MyPasses"));
 const Employers = lazy(() => import("./pages/Employers"));
 const AdminLeads = lazy(() => import("./pages/AdminLeads"));
 const AdminOrganizations = lazy(() => import("./pages/AdminOrganizations"));
@@ -75,6 +76,7 @@ const App = () => (
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/verify-email" element={<VerifyEmail />} />
             <Route path="/pass" element={<Pass />} />
+            <Route path="/mon-pass" element={<MyPasses />} />
             <Route path="/employeurs" element={<Employers />} />
             <Route path="/cgu" element={<Terms />} />
             <Route path="/confidentialite" element={<Privacy />} />

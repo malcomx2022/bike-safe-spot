@@ -136,10 +136,14 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `reservations.stripe_invoice_id` unique ⇒ jamais deux fois). Toute vente encaissée —
   ponctuelle ou période de pass — écrit sa commission et son grand-livre par `recordSale`
   (`settlement.ts`) ; ne pas recopier ce calcul.
-- **Pass (lot A)** : un pass est une **réservation ordinaire** de durée fixe — 30 jours (palier
-  mensuel de `computeTotal`, proposé seulement si le site a un `monthly_rate`) ou 24 h —
-  choisie dans `ConciergeDetail.tsx`. Aucun flux d'argent propre, pas de renouvellement
-  automatique avant le lot B (`docs/business/PLAN_MISE_EN_OEUVRE.md`).
+  Front (B3b) : `ConciergeDetail.tsx` souscrit (mensuel / annuel, proposés seulement si le
+  site a un `monthly_rate`), paie la 1re facture dans `StripePaymentDialog` (montant et
+  `publishable_key` renvoyés par le serveur), puis `/mon-pass` (`pages/MyPasses.tsx`) attend
+  l'activation par webhook, donne le QR code de la période et résilie. Le renouvellement
+  automatique doit rester annoncé **avant** le paiement (fiche, `/pass`, CGU §5).
+- **Pass journée (lot A)** : **réservation ordinaire** de 24 h (palier journalier de
+  `computeTotal`), choisie dans `ConciergeDetail.tsx`. Aucun flux d'argent propre, pas de
+  renouvellement.
 - **Prospects employeurs** (`server/src/routes/employerLeads.ts`, table `employer_leads`) :
   données personnelles de prospection, **jamais exposées publiquement** (le `POST` public
   répond toujours `201 { ok: true }`, sans écho), purgées après 3 ans sans contact. Emails

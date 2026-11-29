@@ -5,6 +5,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializePass } from '../serializers.js';
 import { recordAudit } from '../audit.js';
+import { env } from '../env.js';
 import { cancelPass, listMyPasses, startPass } from '../passes.js';
 
 /** Pass du cycliste connecté (lot B3). Le prix et l'activation sont décidés côté serveur. */
@@ -28,7 +29,13 @@ router.post(
       metadata: { plan: req.body.plan_code, concierge_id: req.body.concierge_id, amount },
       ip: req.ip,
     });
-    res.status(201).json({ pass: serializePass(pass), client_secret: clientSecret, amount });
+    res.status(201).json({
+      pass: serializePass(pass),
+      client_secret: clientSecret,
+      // Clé publique : nécessaire au formulaire de carte, absente en mode mock.
+      publishable_key: clientSecret ? env.stripePublishableKey : null,
+      amount,
+    });
   }),
 );
 

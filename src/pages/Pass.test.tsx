@@ -50,7 +50,21 @@ describe('Pass', () => {
   it('dit qu’aucun site ne propose encore le pass mensuel', () => {
     concierges.current.concierges = [{ monthly_rate: null, daily_rate: 5, hourly_rate: 1 }];
     renderPage();
-    expect(screen.getByText('Aucun site ne le propose encore')).toBeInTheDocument();
+    // Mensuel et annuel dépendent tous deux du tarif mensuel des sites.
+    expect(screen.getAllByText('Aucun site ne le propose encore')).toHaveLength(2);
+  });
+
+  it('affiche le pass annuel à dix mensualités du site le moins cher', () => {
+    renderPage();
+    expect(screen.getByText('Pass annuel')).toBeInTheDocument();
+    expect(screen.getByText(/dès 199,00\s€/)).toBeInTheDocument();
+  });
+
+  it('annonce le renouvellement automatique et la résiliation depuis « Mon pass »', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole('button', { name: 'Le pass se renouvelle-t-il automatiquement ?' }));
+    expect(await screen.findByText(/reconduits et prélevés à chaque échéance/)).toBeInTheDocument();
   });
 
   it('montre le chargement puis l’indisponibilité des tarifs', () => {

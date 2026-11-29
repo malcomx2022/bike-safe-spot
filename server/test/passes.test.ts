@@ -35,6 +35,7 @@ describe('passes (B3, mock mode)', () => {
     expect(res.status).toBe(201);
     expect(res.body.amount).toBe(24.9);
     expect(res.body.client_secret).toBeNull();
+    expect(res.body.publishable_key).toBeNull();
     expect(res.body.pass.status).toBe('active');
     expect(res.body.pass.auto_renew).toBe(true);
     const days = (Date.parse(res.body.pass.ends_at) - Date.parse(res.body.pass.starts_at)) / 86_400_000;
@@ -47,6 +48,8 @@ describe('passes (B3, mock mode)', () => {
     expect(periods).toHaveLength(1);
     expect(periods[0].paymentStatus).toBe('paid');
     expect(periods[0].validationCode).not.toBeNull(); // accès : le code de la période
+    // « Mon pass » retrouve la période (et donc le QR code) sans autre appel.
+    expect(res.body.pass.last_period).toEqual({ reservation_id: periods[0].id, status: 'confirmed', amount: 24.9 });
     const c = periods[0].commission!;
     expect(Number(c.platformAmount) + Number(c.ownerPayoutAmount)).toBeCloseTo(24.9, 5);
     const gmv = await prisma.ledgerEntry.aggregate({ where: { reservationId: periods[0].id, account: 'gmv' }, _sum: { amount: true } });
