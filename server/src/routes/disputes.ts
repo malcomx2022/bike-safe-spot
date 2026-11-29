@@ -10,7 +10,7 @@ import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
 import { env } from '../env.js';
 import { sendEmail } from '../email.js';
-import { acquiredAmount, recordRefund } from '../refunds.js';
+import { acquiredAmount, clawbackOwnerShare, recordRefund } from '../refunds.js';
 import { recordAudit } from '../audit.js';
 
 const router = Router();
@@ -130,7 +130,9 @@ router.post(
   asyncHandler(async (req, res) => {
     const dispute = await prisma.dispute.findUnique({
       where: { id: req.params.id },
-      include: { reservation: { include: { commission: true, cyclist: { include: { profile: true } } } } },
+      include: {
+        reservation: { include: { commission: { include: { payout: true } }, cyclist: { include: { profile: true } } } },
+      },
     });
     if (!dispute) throw new ApiError(404, 'Litige introuvable');
     if (dispute.status !== 'open') throw new ApiError(400, 'Ce litige est déjà tranché');
@@ -141,17 +143,16 @@ router.post(
     if (!['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
       throw new ApiError(400, 'La réservation n’est pas dans un état remboursable');
     }
-    const commission = reservation.commission;
-    if (commission && commission.status === 'paid') {
-      throw new ApiError(400, 'La commission a déjà été reversée au propriétaire ; remboursement à traiter manuellement');
-    }
-
     const remaining = acquiredAmount(reservation);
     const refund = round2(req.body.refund_amount);
     if (refund > remaining) {
       throw new ApiError(400, `Le remboursement ne peut pas dépasser le montant restant payé (${remaining} €)`);
     }
     const isFull = refund >= remaining;
+
+    // P1-14 : une commission déjà versée ne bloque plus l'arbitrage — la part hôte est
+    // reprise sur son transfert Stripe avant de rembourser (refus Stripe ⇒ 409, rien émis).
+    const clawbackId = await clawbackOwnerShare(reservation, refund, 'owner_first');
 
     // Issue the Stripe refund first; only mutate state if it succeeds.
     const stripe = getStripe();
@@ -174,6 +175,7 @@ router.post(
         refund,
         rule: 'owner_first',
         cancellation: false,
+        clawbackId,
         description: isFull ? 'Remboursement de litige (total)' : 'Remboursement de litige (partiel)',
       });
 

@@ -164,6 +164,9 @@ par la plateforme (validé côté serveur).
 2. L'admin **arbitre** : **rembourser** (montant total ou partiel, émis via Stripe) ou
    **rejeter**. Un remboursement réduit d'abord la part du propriétaire, puis, si besoin,
    la commission de la plateforme ; un remboursement total annule et libère la réservation.
+   Si la part du propriétaire a déjà été versée, elle est reprise sur son virement Stripe
+   avant le remboursement ; si Stripe refuse (solde insuffisant), rien n'est remboursé et le
+   cas se traite à la main.
 3. Le cycliste voit le litige passer à **Résolu** (avec le montant remboursé) ou **Rejeté**
    (avec la décision).
 

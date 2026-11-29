@@ -456,6 +456,11 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   et grand-livre dans la transaction de l'appelant, après l'appel Stripe. Règles :
   `prorata` (plateforme et hôte rendent la même proportion ; annulation, admin) ou
   `owner_first` (litige). Reste acquis nul ⇒ `refunded` ; sinon `partially_refunded`.
+  **Clawback** (`clawbackOwnerShare`, P1-14) : si la part hôte a déjà été versée, elle est
+  reprise sur le transfert Stripe du lot (`transfers.createReversal`, clé d'idempotence
+  `clawback_<commission>_<reste acquis>_<montant>`) **avant** le remboursement du cycliste ;
+  refus de Stripe ou lot sans transfert ⇒ 409, aucun remboursement émis (traitement manuel).
+  Mode mock : la reprise ne vit qu'au grand-livre (`owner_paid −`).
 - **Paiement / settlement** (`payments.ts`) : `settleReservation` est idempotent pour une
   réservation déjà payée (une seule commission, une seule écriture), mais **refuse (409)**
   une réservation `cancelled` ou `refunded`/`partially_refunded` : le settlement ne
@@ -506,7 +511,8 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   et libère le créneau ; un remboursement **partiel** met la réservation en
   `partially_refunded` et ajuste les montants de la commission. Un litige sur une
   réservation déjà `partially_refunded` se tranche sur le reste payé (au-delà : 400).
-  Refus si la commission a déjà été **reversée** (`paid`) — traitement manuel requis.
+  Si la commission a déjà été **reversée** (`paid`), la part hôte est d'abord reprise sur le
+  transfert Stripe du lot (P1-14, voir Remboursements) ; refus de Stripe ⇒ 409, rien n'est émis.
 - **Grand-livre** (`ledger.ts`) : chaque événement financier écrit, dans sa transaction,
   une écriture signée par compte via `recordLedger`. Paiement : `gmv +total`,
   `platform_commission +commission`, `owner_payable +owner_payout`. Versement :

@@ -165,7 +165,7 @@ describe('disputes (litiges)', () => {
     expect(commission.owner_payout_amount).toBeCloseTo(3.4, 5);
   });
 
-  it('blocks a refund over the paid amount and once the commission is already paid out', async () => {
+  it('blocks a refund over the paid amount, and claws back an owner share already paid out (P1-14)', async () => {
     const { concierge, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     const rid = await bookAndPay(concierge.id, cyclist.token, window(406));
@@ -180,13 +180,24 @@ describe('disputes (litiges)', () => {
       .send({ refund_amount: 999 });
     expect(tooMuch.status).toBe(400);
 
-    // Pay out the commission, then the dispute can no longer be auto-refunded.
+    // Commission versée : l'arbitrage n'est plus bloqué, la part hôte est reprise (P1-14).
+    // En mode mock il n'y a pas de transfert Stripe : la reprise ne vit qu'au grand-livre,
+    // depuis `owner_paid` (le chemin Stripe est couvert par clawback.test.ts).
     await api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: true });
     const afterPayout = await api()
       .post(`/api/disputes/${dispute.body.id}/resolve`)
       .set(auth(admin.token))
       .send({ refund_amount: 1 });
-    expect(afterPayout.status).toBe(400);
+    expect(afterPayout.status).toBe(200);
+
+    const ledger = (await api().get('/api/admin/ledger').query({ limit: 500 }).set(auth(admin.token))).body;
+    const sum = (account: string) =>
+      ledger.entries
+        .filter((e: any) => e.reservation_id === rid && e.account === account)
+        .reduce((s: number, e: any) => s + Number(e.amount), 0);
+    expect(ledger.reconciled).toBe(true);
+    expect(sum('refund')).toBeCloseTo(1, 5);
+    expect(sum('owner_paid')).toBeCloseTo(-1, 5);
   });
 
   it('scopes listing (cyclist sees own, admin sees all) and forbids non-admin arbitration', async () => {

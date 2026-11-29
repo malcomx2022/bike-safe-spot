@@ -135,6 +135,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   paiement, commission et grand-livre dans la même transaction, après l'appel Stripe.
   Annulation tardive : frais partagés **au prorata** (part plateforme en `cancellation_fee`) ;
   il reste quelque chose d'acquis ⇒ `partially_refunded` (jamais `refunded`), reçu conservé.
+  Part hôte déjà versée ⇒ `clawbackOwnerShare` la reprend sur le transfert Stripe du lot
+  **avant** le remboursement (idempotent) ; refus Stripe ⇒ 409, rien n'est émis.
 - **Rôle admin** : jamais auto-attribué depuis le client. `admin` exige
   `ADMIN_SIGNUP_CODE` (variable serveur) **et** est **désactivé en production** par défaut
   (`ADMIN_SIGNUP_ENABLED`, opt-in). Provisionner les admins hors-bande (seed).

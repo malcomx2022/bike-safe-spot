@@ -29,7 +29,7 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 | P1-11 | **Expiration des réservations `pending`** (TTL 15–30 min) + annulation/no-show côté owner. | ⏳ | Scheduler + colonne `expires_at`, décision sur la fenêtre. |
 | P1-12 | **Re-validation après modification matérielle** d'une fiche approuvée (adresse, tarifs, photos). | ⏳ | `server/src/routes/concierges.ts` (PATCH). |
 | P1-13 | **Retirer les routes « marquer une commission payée »** (sans virement ni écriture) et le hook mort. | ✅ | `commissions.ts`, `useCommissions.tsx`, `api.ts` ; `server/test/commissions-settlement.test.ts` (routes 404, lot annulé repris par le suivant). |
-| P1-14 | **Clawback réel** : reversal Stripe ou créance explicite quand une commission déjà versée est remboursée. | ⏳ | `ledger.ts`, `payments.ts`, `payouts.ts`. |
+| P1-14 | **Clawback réel** : reversal Stripe ou créance explicite quand une commission déjà versée est remboursée. | ✅ | Décision : **reversal Stripe** du transfert du lot, avant le remboursement, idempotent ; refus ⇒ 409 sans rien émettre. Le litige n'est plus bloqué après versement. `refunds.ts` (`clawbackOwnerShare`), `server/test/clawback.test.ts` (SDK simulé), `disputes.test.ts`. |
 | P1-15 | **RGPD** : retirer `calendarSecret` de l'export, effacer `special_requests`, `disputes.reason/resolution`, les PII d'`audit_logs`; documenter les durées. | ⏳ | `server/src/gdpr.ts`, `docs/RELECTURE_JURIDIQUE.md`. |
 | P1-16 | **2FA** : échecs comptés dans le verrouillage, anti-rejeu du pas TOTP, mot de passe exigé pour activer/désactiver, révocation des autres sessions. | ⏳ | `routes/auth.ts`, `auth/totp.ts`, migration `last_totp_step`. |
 
@@ -56,3 +56,4 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 7. **Un échec de settlement dans le webhook n'est jamais silencieux** (5xx ou log + skip métier).
 8. **Une commission ne passe `paid` que par un versement réel** (`processPayout`) : aucune route de marquage manuel.
 9. **Un remboursement ne s'écrit que par `recordRefund`** (`refunds.ts`) : statut, commission et grand-livre ensemble ; `partially_refunded` dès qu'il reste quelque chose d'acquis.
+10. **Une part hôte déjà versée n'est jamais remboursée sans être reprise** : reversal Stripe idempotent avant le remboursement ; refus ⇒ rien n'est émis.

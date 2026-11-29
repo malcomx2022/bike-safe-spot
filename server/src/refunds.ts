@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { recordLedger, ownerReversalAccount } from './ledger.js';
+import { ApiError } from './http.js';
+import { getStripe } from './stripe.js';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -29,6 +31,8 @@ type CommissionRow = {
   status: string;
   platformAmount: Prisma.Decimal | number;
   ownerPayoutAmount: Prisma.Decimal | number;
+  /** Lot qui a versé la commission : son transfert Stripe porte la part à reprendre. */
+  payout?: { stripeTransferId: string | null } | null;
 };
 
 /**
@@ -39,6 +43,52 @@ type CommissionRow = {
 export function acquiredAmount(reservation: { totalAmount: Prisma.Decimal | number; commission: CommissionRow | null }) {
   const c = reservation.commission;
   return round2(c ? Number(c.platformAmount) + Number(c.ownerPayoutAmount) : Number(reservation.totalAmount));
+}
+
+/**
+ * P1-14 : quand la part hôte a déjà été versée, elle est reprise sur le transfert Stripe
+ * du lot **avant** de rembourser le cycliste. Si Stripe refuse (solde du compte connecté
+ * insuffisant, transfert introuvable), rien n'est remboursé : 409, traitement manuel.
+ *
+ * La clé d'idempotence dérive de l'état (commission, reste acquis, montant) : tant que le
+ * remboursement n'est pas écrit, un nouvel essai retombe sur la même reprise au lieu d'en
+ * créer une seconde. Mode mock (sans Stripe) : rien à reprendre, le grand-livre suffit.
+ *
+ * Retourne l'id de la reprise Stripe, ou null s'il n'y en a pas eu.
+ */
+export async function clawbackOwnerShare(
+  reservation: RefundInput['reservation'],
+  refund: number,
+  rule: RefundRule,
+): Promise<string | null> {
+  const c = reservation.commission;
+  if (!c || c.status !== 'paid' || refund <= 0) return null;
+  const { ownerCut } = splitRefund(Number(c.platformAmount), Number(c.ownerPayoutAmount), refund, rule);
+  if (ownerCut <= 0) return null;
+  const stripe = getStripe();
+  if (!stripe) return null;
+
+  const transferId = c.payout?.stripeTransferId;
+  if (!transferId) {
+    throw new ApiError(
+      409,
+      "La part de l'hôte a été versée sans transfert Stripe identifiable : remboursement à traiter manuellement",
+    );
+  }
+  const cents = (n: number) => Math.round(n * 100);
+  try {
+    const reversal = await stripe.transfers.createReversal(
+      transferId,
+      { amount: cents(ownerCut), metadata: { reservationId: reservation.id, commissionId: c.id } },
+      { idempotencyKey: `clawback_${c.id}_${cents(acquiredAmount(reservation))}_${cents(ownerCut)}` },
+    );
+    return reversal.id;
+  } catch {
+    throw new ApiError(
+      409,
+      "Stripe refuse de reprendre la part déjà versée à l'hôte (solde insuffisant ?) : aucun remboursement émis, traitement manuel requis",
+    );
+  }
 }
 
 export interface RefundInput {
@@ -54,6 +104,8 @@ export interface RefundInput {
    *  est reclassée de `platform_commission` en `cancellation_fee`. */
   cancellation: boolean;
   description: string;
+  /** Id de la reprise Stripe sur le transfert de l'hôte (P1-14), tracé au grand-livre. */
+  clawbackId?: string | null;
 }
 
 /**
@@ -66,7 +118,8 @@ export interface RefundInput {
  *   hôte depuis `owner_paid` si elle a déjà été versée, voir P1-14).
  */
 export async function recordRefund(tx: Prisma.TransactionClient, input: RefundInput) {
-  const { reservation, refund, rule, cancellation, description } = input;
+  const { reservation, refund, rule, cancellation, clawbackId } = input;
+  const description = clawbackId ? `${input.description} — part hôte reprise (${clawbackId})` : input.description;
   const c = reservation.commission;
   const acquired = acquiredAmount(reservation);
   if (refund < 0 || refund > acquired + 0.001) {
