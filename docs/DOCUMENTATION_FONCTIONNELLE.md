@@ -204,6 +204,19 @@ par la plateforme (validé côté serveur).
    tracé à l'audit) et les exporte en CSV.
 3. Les prospects sans contact depuis **3 ans** sont supprimés automatiquement.
 
+### 4.12 Organisations (opérateurs et employeurs)
+1. Tout compte peut créer une **organisation** (opérateur multi-sites ou employeur) : il en
+   devient **owner**. Elle reste **en attente** jusqu'à sa validation par un administrateur
+   (`/admin/organizations`), qui peut aussi la **suspendre** (accès coupé pour ses membres).
+2. Rôles dans l'organisation : **owner** (tout), **manager** (membres et sites, sans nommer
+   d'owner), **staff** et **billing** (consultation). Un membre ne change jamais son propre
+   rôle ; une organisation garde toujours au moins un owner.
+3. Un owner ou un manager ajoute un **compte existant** par son email (les invitations de
+   salariés arriveront avec le portail employeur) et rattache les **sites** dont il est
+   lui-même propriétaire.
+4. Un membre retiré perd l'accès immédiatement ; une organisation dont on n'est pas membre
+   est introuvable.
+
 ## 5. Règles métier
 
 - **Tarification** : paliers dégressifs choisis par le serveur selon la durée —

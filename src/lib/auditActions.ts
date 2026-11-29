@@ -56,6 +56,13 @@ export const AUDIT_ACTIONS: Record<
   'payment.chargeback_closed': { label: 'Contestation bancaire close', variant: 'secondary', group: 'Argent' },
   'settings.update': { label: 'Réglages plateforme modifiés', variant: 'secondary', group: 'Modération' },
   'lead.status_change': { label: 'Prospect employeur suivi', variant: 'outline', group: 'Modération' },
+  'organization.create': { label: 'Organisation créée', variant: 'outline', group: 'Modération' },
+  'organization.status_change': { label: 'Organisation validée ou suspendue', variant: 'secondary', group: 'Modération' },
+  'organization.member_add': { label: 'Membre d’organisation ajouté', variant: 'outline', group: 'Modération' },
+  'organization.member_role_change': { label: 'Rôle d’un membre modifié', variant: 'secondary', group: 'Modération' },
+  'organization.member_remove': { label: 'Membre d’organisation retiré', variant: 'outline', group: 'Modération' },
+  'organization.site_attach': { label: 'Site rattaché à une organisation', variant: 'outline', group: 'Modération' },
+  'organization.site_detach': { label: 'Site détaché d’une organisation', variant: 'outline', group: 'Modération' },
 
   // Conciergeries (propriétaire, ou admin agissant dessus)
   'concierge.create': { label: 'Conciergerie créée', variant: 'secondary', group: 'Conciergeries' },
@@ -114,6 +121,7 @@ export const AUDIT_TARGET_TYPES: Record<string, string> = {
   commission_settings: 'Taux de commission',
   platform_settings: 'Réglages plateforme',
   employer_lead: 'Prospect employeur',
+  organization: 'Organisation',
   reservation: 'Réservation',
   block: 'Blocage',
   auth: 'Authentification',

@@ -95,12 +95,12 @@ server/
   src/
     index.ts            # app Express + montage des routes
     routes/             # auth, profiles, concierges, reservations, payments, validation, reviews,
-                        # commissions, payouts, disputes, settings, config, employerLeads, admin, owner (stats), uploads, push
+                        # commissions, payouts, disputes, settings, config, employerLeads, organizations, admin, owner (stats), uploads, push
     platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
     passPlans.ts        # formules de pass de référence (ensurePassPlans, rejouable)
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
-    middleware/         # authenticate, authorize, validate, error
+    middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
     refunds.ts          # écriture unique des remboursements (recordRefund, règles prorata/owner_first)
     stripeSync.ts       # webhook : remboursements faits dans Stripe, contestations (gel/dégel/perte)
@@ -142,7 +142,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `organization_members.role`, **lus en base à chaque requête**, jamais dans le token ni
   dans l'enum `Role` (`owner` reste l'hôte). Pas de table `Site` : un site est une
   conciergerie (`concierge_services.org_id`). `passes`, `organization_members` et
-  `profiles.stripe_customer_id` sont couverts par `gdpr.ts`.
+  `profiles.stripe_customer_id` sont couverts par `gdpr.ts`. Toute route `/organizations/:id/*`
+  passe par `requireOrgRole` (`middleware/orgRole.ts`) : non-membre ⇒ 404 (pas d'IDOR), rôle
+  insuffisant ou organisation suspendue ⇒ 403 ; seul un owner nomme un owner, personne ne
+  change son propre rôle, le dernier owner reste.
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).
