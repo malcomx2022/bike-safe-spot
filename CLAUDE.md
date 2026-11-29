@@ -143,7 +143,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   abonnements (`api.subscribePass` ⇒ 1re facture réglée par `StripePaymentDialog`, ou
   active d'emblée en mock), proposés seulement si le site a un `monthly_rate` ; pass
   **journée** = réservation ordinaire de 24 h. Le cycliste gère ses pass dans « Mes pass »
-  (`/passes`).
+  (`/passes`). Le renouvellement automatique doit rester annoncé **avant** le paiement
+  (fiche, `/pass`, CGU §5).
 - **Prospects employeurs** (`server/src/routes/employerLeads.ts`, table `employer_leads`) :
   données personnelles de prospection, **jamais exposées publiquement** (le `POST` public
   répond toujours `201 { ok: true }`, sans écho), purgées après 3 ans sans contact. Emails
