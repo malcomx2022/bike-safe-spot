@@ -477,6 +477,26 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/access/sites/:siteId/offline` | personnel du site | Paquet hors ligne : `public_key`, `kid`, `site_pin_key`, `passes` valides, `revoked` (révoqués ou résiliés non expirés), `refresh_before` (24 h) |
 | POST | `/access/passes/:passId/revoke` \| `/restore` | gestionnaire du site | Coupe / rétablit l'accès sur incident (`reason` obligatoire, audit `access.revoke` / `access.restore`) |
 
+**Côté appareil (C2b)** — `src/lib/access.ts` (WebCrypto, sans dépendance) refait les calculs du serveur :
+- **`/acces`** (`PassAccess.tsx`, cycliste) : recharge en ligne les identifiants de chaque pass qui ouvre un site
+  (`opensNow`, même règle que `entitled`) et les garde en `localStorage` (`bc_access_cards`, par compte) ; affiche le
+  QR (`token` + code du moment, via `qrcode`) et le PIN, renouvelés toutes les 30 s, **sans réseau** ni session
+  restaurée. Un pass coupé (409 au rechargement) disparaît de l'appareil.
+- **`/controle`** (`AccessCheck.tsx`, personnel) : sites de l'hôte et de ses organisations opérateur (rôle
+  owner/manager/staff, première page de 100 sites) ; paquet hors ligne en cache (`bc_access_bundle:<site>`), rafraîchi
+  à chaque ouverture en ligne. En ligne, `POST /access/verify` décide. Sans réseau (`navigator.onLine` faux, ou requête
+  sans réponse sous 6 s), `checkOffline` vérifie la signature **Ed25519** (clé publique du paquet), le `kid`, le site, `exp`, la
+  liste `revoked` et le code (secret dérivé de `site_pin_key`) ; il refuse un paquet périmé (`refresh_before`) et un
+  rejeu local (même pass, même pas TOTP déjà en file). Un QR signé dont le pass est absent du paquet (souscrit après)
+  est accepté sur signature. L'entrée part en file (`bc_access_queue`) ; au retour du réseau (événement `online`,
+  ouverture de la page, bouton), chaque entrée est rejouée avec son `occurred_at` : succès ⇒ retirée ; 400/403/404/409
+  ⇒ listée « refusée par le serveur » (`bc_access_rejects`, 50 dernières) ; réseau, 401, 429, 5xx ⇒ réessai plus tard.
+  Après un contrôle réussi en ligne, un gestionnaire peut couper l'accès du pass (motif obligatoire).
+- **Déconnexion** (`signOut`) : `clearAccessSecrets` efface les secrets PIN des pass et les clés PIN des sites ; la
+  file (codes à usage unique déjà présentés) est gardée pour être synchronisée.
+- Le QR est lu comme du **texte** (douchette ou application de scan qui saisit son contenu, comme
+  `/owner/validation`) : pas de lecture caméra dans la page.
+
 ### Litiges
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|

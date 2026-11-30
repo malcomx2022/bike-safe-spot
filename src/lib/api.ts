@@ -20,6 +20,9 @@ import type {
   OperatorSiteDetailDTO,
   PassDTO,
   PassSubscription,
+  PassCredentialDTO,
+  OfflineBundleDTO,
+  AccessVerifyResult,
   OrganizationDTO,
   OrganizationStatus,
   EmployerLeadInput,
@@ -730,6 +733,23 @@ export const api = {
   },
   cancelPass(id: string) {
     return request<PassDTO>(`/passes/${id}/cancel`, { method: 'POST' });
+  },
+  // ---- Accès aux sites par pass (lot C2) ----
+  getPassCredential(passId: string) {
+    return request<PassCredentialDTO>(`/access/passes/${passId}/credential`);
+  },
+  getOfflineBundle(siteId: string) {
+    return request<OfflineBundleDTO>(`/access/sites/${siteId}/offline`);
+  },
+  /** Contrôle d'une entrée ; `occurred_at` resynchronise une entrée acceptée hors ligne. */
+  verifyAccess(body: { site_id: string; qr?: string; pin?: string; occurred_at?: string }) {
+    return request<AccessVerifyResult>('/access/verify', { method: 'POST', body });
+  },
+  revokePassAccess(passId: string, reason: string) {
+    return request<{ pass_id: string; access_revoked_at: string | null }>(`/access/passes/${passId}/revoke`, {
+      method: 'POST',
+      body: { reason },
+    });
   },
   // ---- Organisations B2B (lot B2) ----
   listOrganizations(status?: OrganizationStatus) {

@@ -67,6 +67,9 @@ export default function OperatorSite() {
                 {site.address}, {site.postal_code} {site.city}
                 {site.is_active ? '' : ' · désactivé'}
               </p>
+              <Button asChild size="sm" variant="outline" className="mt-2">
+                <Link to={`/controle?site=${site.id}`}>Contrôler les entrées</Link>
+              </Button>
             </div>
             <section aria-label="Activité" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-sm">
               <Stat label="Occupation actuelle" value={`${site.occupied} / ${site.capacity}`} />

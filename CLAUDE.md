@@ -167,6 +167,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `(pass_id, totp_counter)` unique = anti-rejeu) ; une entrée acceptée hors ligne est revalidée à la
   resynchronisation (`occurred_at`), jamais crue sur parole. Habilitation relue en base (hôte, admin,
   membre owner/manager/staff de l'organisation du site). `access_entries` est couverte par `gdpr.ts`.
+  Front (C2b) : `src/lib/access.ts` refait ces calculs en WebCrypto ; `/acces` (cycliste) garde ses
+  identifiants en `localStorage` pour présenter le pass sans réseau ; `/controle` (personnel) vérifie hors
+  ligne avec le paquet du site, met l'entrée en file et la rejoue avec `occurred_at`. `signOut` efface ces
+  secrets (`clearAccessSecrets`). Une décision hors ligne reste provisoire : le serveur tranche.
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).
