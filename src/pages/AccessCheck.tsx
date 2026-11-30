@@ -1,0 +1,403 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import { CheckCircle, Key, Loader2, QrCode, RefreshCw, WifiOff, XCircle } from 'lucide-react';
+import { format } from 'date-fns';
+import { fr } from 'date-fns/locale';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
+import Navigation from '@/components/Navigation';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { api, ApiError } from '@/lib/api';
+import {
+  cachedBundles,
+  checkOffline,
+  readBundle,
+  readQueue,
+  readRejects,
+  saveBundle,
+  saveQueue,
+  saveRejects,
+  type CachedBundle,
+} from '@/lib/access';
+
+type Site = { id: string; name: string };
+type Result = { granted: boolean; offline: boolean; message: string; passId?: string };
+
+const when = (iso: string) => format(new Date(iso), "d MMM 'à' HH:mm", { locale: fr });
+const SITE_STAFF = ['owner', 'manager', 'staff'];
+/** Refus définitifs du serveur ; le reste (réseau, session, 429, 5xx) se réessaie plus tard. */
+const FINAL = [400, 403, 404, 409];
+/**
+ * Réseau lent ou capté (portail Wi-Fi) : au-delà, l'appareil tranche seul plutôt que de bloquer
+ * l'entrée. ponytail: si la requête aboutit quand même côté serveur, l'entrée mise en file
+ * reviendra « déjà servi (rejeu) » à la synchronisation — fausse alerte, sans double entrée.
+ */
+const ONLINE_TIMEOUT_MS = 6000;
+const withTimeout = <T,>(p: Promise<T>) =>
+  Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ONLINE_TIMEOUT_MS))]);
+
+/** Sites que ce compte peut contrôler : les siens (hôte) et ceux de ses organisations opérateur. */
+async function loadSites(role: string | null): Promise<Site[]> {
+  const sites = new Map<string, string>();
+  if (role === 'owner' || role === 'admin') for (const c of await api.listMyConcierges()) sites.set(c.id, c.name);
+  const orgs = (await api.listMyOrganizations()).filter(
+    (o) => o.type === 'operator' && o.status !== 'suspended' && SITE_STAFF.includes(o.role),
+  );
+  // ponytail: première page (100 sites) par organisation ; paginer si un opérateur dépasse.
+  for (const o of orgs) {
+    for (const s of (await api.listOperatorSites(o.id, { limit: 100, offset: 0 })).sites) sites.set(s.id, s.name);
+  }
+  return [...sites].map(([id, name]) => ({ id, name }));
+}
+
+/**
+ * Contrôle d'entrée par pass (lot C2), pour l'hôte et le personnel du site. En ligne, le
+ * serveur décide. Sans réseau, l'appareil décide avec le paquet hors ligne du site, met
+ * l'entrée en file, et la fait revalider par le serveur dès le retour du réseau : les
+ * entrées refusées a posteriori sont listées ici (et tracées au journal d'audit).
+ */
+export default function AccessCheck() {
+  const { user, userRole, loading: authLoading } = useAuth();
+  const { toast } = useToast();
+  const [params, setParams] = useSearchParams();
+  const [sites, setSites] = useState<Site[] | null>(null);
+  const [bundle, setBundle] = useState<CachedBundle | null>(null);
+  const [bundleError, setBundleError] = useState<string | null>(null);
+  const [queue, setQueue] = useState(readQueue);
+  const [rejects, setRejects] = useState(readRejects);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const [result, setResult] = useState<Result | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [qr, setQr] = useState('');
+  const [pin, setPin] = useState('');
+  const [reason, setReason] = useState('');
+  const siteId = params.get('site') ?? sites?.[0]?.id ?? '';
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (authLoading) return;
+    const offlineSites = () => cachedBundles().map((b) => ({ id: b.site_id, name: b.site_name }));
+    if (!userId) return setSites(offlineSites());
+    loadSites(userRole)
+      .then(setSites)
+      .catch(() => setSites(offlineSites()));
+  }, [userId, userRole, authLoading]);
+
+  // Paquet hors ligne du site : celui en cache tout de suite, rafraîchi dès que possible.
+  useEffect(() => {
+    if (!siteId) return;
+    setBundle(readBundle(siteId));
+    setBundleError(null);
+    if (!userId) return;
+    let live = true;
+    api
+      .getOfflineBundle(siteId)
+      .then((b) => {
+        if (!live) return; // réponse d'une requête dépassée : ne pas écraser le cache
+        const fresh = { ...b, site_name: sites?.find((s) => s.id === siteId)?.name ?? readBundle(siteId)?.site_name ?? 'Site' };
+        saveBundle(fresh);
+        setBundle(fresh);
+      })
+      .catch((error) => live && error instanceof ApiError && setBundleError(error.message));
+    return () => {
+      live = false;
+    };
+  }, [siteId, userId, sites]);
+
+  const syncing = useRef(false);
+  const sync = useCallback(async () => {
+    if (syncing.current) return;
+    syncing.current = true;
+    try {
+      let pending = readQueue();
+      const refused = readRejects();
+      while (pending.length) {
+        const e = pending[0];
+        try {
+          await api.verifyAccess({ site_id: e.site_id, qr: e.qr, pin: e.pin, occurred_at: e.occurred_at });
+        } catch (error) {
+          if (!(error instanceof ApiError) || !FINAL.includes(error.status)) break;
+          refused.push({ site_id: e.site_id, pass_id: e.pass_id, method: e.qr ? 'qr' : 'pin', occurred_at: e.occurred_at, reason: error.message });
+          saveRejects(refused);
+        }
+        pending = pending.slice(1);
+        saveQueue(pending);
+      }
+      setQueue(pending);
+      setRejects(readRejects());
+    } finally {
+      syncing.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const up = () => {
+      setOnline(true);
+      sync();
+    };
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    if (navigator.onLine) sync();
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, [sync]);
+
+  if (authLoading || sites === null) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    );
+  }
+  if (!user && sites.length === 0) return <Navigate to="/auth" replace />;
+
+  /** Décision locale, sur le paquet en cache ; anti-rejeu local par (pass, pas TOTP). */
+  const decideOffline = async (input: { qr: string } | { pin: string }): Promise<Result> => {
+    if (!bundle) return { granted: false, offline: true, message: 'Aucun paquet hors ligne pour ce site : connectez l’appareil une fois.' };
+    const r = await checkOffline(bundle, input);
+    if ('reason' in r) return { granted: false, offline: true, message: r.reason };
+    const pending = readQueue();
+    if (pending.some((e) => e.pass_id === r.passId && e.counter === r.counter)) {
+      return { granted: false, offline: true, message: 'Ce code a déjà servi (rejeu)' };
+    }
+    const next = [...pending, { site_id: siteId, ...input, occurred_at: new Date().toISOString(), pass_id: r.passId, counter: r.counter }];
+    saveQueue(next);
+    setQueue(next);
+    return { granted: true, offline: true, passId: r.passId, message: 'Accès accordé hors ligne : confirmé à la prochaine synchronisation.' };
+  };
+
+  const submit = async (e: React.FormEvent, input: { qr: string } | { pin: string }) => {
+    e.preventDefault();
+    if (!siteId) return;
+    setBusy(true);
+    setResult(null);
+    try {
+      if (navigator.onLine) {
+        try {
+          const r = await withTimeout(api.verifyAccess({ site_id: siteId, ...input }));
+          const until = r.pass_ends_at ? ` — pass valable jusqu’au ${when(r.pass_ends_at)}` : '';
+          setResult({ granted: true, offline: false, passId: r.pass_id, message: `Accès accordé${until}.` });
+          return;
+        } catch (error) {
+          if (error instanceof ApiError) {
+            setResult({ granted: false, offline: false, message: error.message });
+            return;
+          }
+          // Réseau tombé en cours de route : décision locale.
+        }
+      }
+      setResult(await decideOffline(input));
+    } finally {
+      setBusy(false);
+      setQr('');
+      setPin('');
+    }
+  };
+
+  const revoke = async (passId: string) => {
+    try {
+      await api.revokePassAccess(passId, reason.trim());
+      setReason('');
+      toast({ title: 'Accès coupé', description: 'Ce pass n’ouvre plus le site, sur tous les appareils à jour.' });
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Coupure impossible',
+        description: error instanceof ApiError ? error.message : 'Réseau indisponible : réessayez en ligne.',
+      });
+    }
+  };
+
+  const expired = bundle && Date.now() >= Date.parse(bundle.refresh_before);
+  const navType = userRole === 'admin' ? 'admin' : userRole === 'owner' ? 'owner' : 'user';
+
+  return (
+    <div className="min-h-screen bg-background">
+      <Navigation userType={navType} />
+      <main className="container mx-auto px-4 py-8 max-w-2xl space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold">Contrôle des pass</h1>
+          <p className="text-sm text-muted-foreground">
+            Scannez le QR code du cycliste ou saisissez son code PIN. Sans réseau, l’appareil vérifie seul et
+            resynchronise ensuite.
+          </p>
+        </div>
+
+        {sites.length === 0 ? (
+          <p className="text-muted-foreground">Aucun site à contrôler avec ce compte.</p>
+        ) : (
+          <div className="space-y-2">
+            <Label htmlFor="site">Site</Label>
+            <select
+              id="site"
+              className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
+              value={siteId}
+              onChange={(e) => {
+                setResult(null);
+                setParams({ site: e.target.value });
+              }}
+            >
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <p className={`text-xs ${expired || bundleError ? 'text-destructive' : 'text-muted-foreground'}`}>
+              {!online && (
+                <span className="inline-flex items-center gap-1 mr-1">
+                  <WifiOff className="w-3 h-3" aria-hidden /> Hors ligne ·
+                </span>
+              )}
+              {bundleError
+                ? bundleError
+                : bundle
+                  ? `Paquet hors ligne : ${bundle.passes.length} pass, mis à jour le ${when(bundle.generated_at)}${
+                      expired ? ' — périmé, reconnectez l’appareil' : `, valable jusqu’au ${when(bundle.refresh_before)}`
+                    }.`
+                  : 'Pas encore de paquet hors ligne pour ce site.'}
+            </p>
+          </div>
+        )}
+
+        {siteId && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Entrée</CardTitle>
+              <CardDescription>Chaque code ne sert qu’une fois.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Tabs defaultValue="qr">
+                <TabsList className="grid w-full grid-cols-2">
+                  <TabsTrigger value="qr" className="flex items-center gap-2">
+                    <QrCode className="w-4 h-4" /> QR code
+                  </TabsTrigger>
+                  <TabsTrigger value="pin" className="flex items-center gap-2">
+                    <Key className="w-4 h-4" /> Code PIN
+                  </TabsTrigger>
+                </TabsList>
+                <TabsContent value="qr" className="mt-4">
+                  <form onSubmit={(e) => submit(e, { qr: qr.trim() })} className="space-y-3">
+                    <Label htmlFor="qr">QR code scanné</Label>
+                    <Input id="qr" value={qr} onChange={(e) => setQr(e.target.value)} placeholder="BC1.…" disabled={busy} autoComplete="off" />
+                    <Button type="submit" className="w-full" disabled={!qr.trim() || busy}>
+                      {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-2" />}
+                      Vérifier le QR code
+                    </Button>
+                  </form>
+                </TabsContent>
+                <TabsContent value="pin" className="mt-4">
+                  <form onSubmit={(e) => submit(e, { pin })} className="space-y-3">
+                    <Label htmlFor="pin">Code PIN (6 chiffres)</Label>
+                    <Input
+                      id="pin"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                      placeholder="000000"
+                      className="text-2xl text-center tracking-widest"
+                      disabled={busy}
+                      autoComplete="off"
+                    />
+                    <Button type="submit" className="w-full" disabled={pin.length !== 6 || busy}>
+                      {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-2" />}
+                      Vérifier le code PIN
+                    </Button>
+                  </form>
+                </TabsContent>
+              </Tabs>
+
+              <div role="status" aria-live="polite">
+                {result && (
+                  <div
+                    className={`rounded-md border p-4 space-y-3 ${
+                      result.granted ? 'border-bike-green/40 bg-bike-green/10' : 'border-destructive/40 bg-destructive/10'
+                    }`}
+                  >
+                    <p className="flex items-center gap-2 font-semibold">
+                      {result.granted ? <CheckCircle className="w-5 h-5 text-bike-green" /> : <XCircle className="w-5 h-5 text-destructive" />}
+                      {result.granted ? 'Entrée autorisée' : 'Entrée refusée'}
+                    </p>
+                    <p className="text-sm">{result.message}</p>
+                    {result.granted && result.passId && online && (
+                      <form
+                        className="flex flex-col sm:flex-row gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          revoke(result.passId!);
+                        }}
+                      >
+                        <Label htmlFor="revoke-reason" className="sr-only">
+                          Motif de la coupure
+                        </Label>
+                        <Input
+                          id="revoke-reason"
+                          value={reason}
+                          onChange={(e) => setReason(e.target.value)}
+                          placeholder="Incident : motif de la coupure"
+                          maxLength={500}
+                        />
+                        <Button type="submit" variant="outline" disabled={reason.trim().length < 3}>
+                          Couper l’accès de ce pass
+                        </Button>
+                      </form>
+                    )}
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+            <div>
+              <CardTitle className="text-lg">Synchronisation</CardTitle>
+              <CardDescription>
+                {queue.length === 0
+                  ? 'Aucune entrée hors ligne en attente.'
+                  : `${queue.length} entrée${queue.length > 1 ? 's' : ''} hors ligne à faire confirmer par le serveur.`}
+              </CardDescription>
+            </div>
+            <Button variant="outline" size="sm" onClick={sync} disabled={!online || queue.length === 0}>
+              <RefreshCw className="w-4 h-4 mr-2" /> Synchroniser
+            </Button>
+          </CardHeader>
+          {rejects.length > 0 && (
+            <CardContent className="space-y-3">
+              <p className="text-sm font-medium text-destructive">
+                Entrées laissées passer hors ligne puis refusées par le serveur
+              </p>
+              <ul className="space-y-2 text-sm">
+                {[...rejects].reverse().map((r) => (
+                  <li key={`${r.pass_id}-${r.occurred_at}`} className="border rounded-md p-2">
+                    <span className="font-medium">{when(r.occurred_at)}</span> · {r.method === 'qr' ? 'QR' : 'PIN'} · pass{' '}
+                    {r.pass_id.slice(0, 8)} — {r.reason}
+                  </li>
+                ))}
+              </ul>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  saveRejects([]);
+                  setRejects([]);
+                }}
+              >
+                Effacer la liste
+              </Button>
+            </CardContent>
+          )}
+        </Card>
+      </main>
+    </div>
+  );
+}

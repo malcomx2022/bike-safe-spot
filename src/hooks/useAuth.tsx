@@ -1,6 +1,7 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from 'react';
 import { api, tokenStore, ApiError, type AuthUser, type Profile } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
+import { clearAccessSecrets } from '@/lib/access';
 
 type Role = 'cyclist' | 'owner' | 'admin';
 
@@ -98,6 +99,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Best-effort server-side revocation of the refresh token before clearing local state.
     await api.logout();
     tokenStore.clear();
+    // Secrets d'accès hors ligne (lot C2) : ils ne survivent pas au compte qui les a reçus.
+    clearAccessSecrets();
     setUser(null);
     setProfile(null);
     toast({ title: 'Déconnexion', description: 'À bientôt !' });

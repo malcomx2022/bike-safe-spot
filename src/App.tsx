@@ -46,6 +46,8 @@ const AdminOrganizations = lazy(() => import("./pages/AdminOrganizations"));
 const OperatorHome = lazy(() => import("./pages/operator/OperatorHome"));
 const OperatorSite = lazy(() => import("./pages/operator/OperatorSite"));
 const MyPasses = lazy(() => import("./pages/MyPasses"));
+const PassAccess = lazy(() => import("./pages/PassAccess"));
+const AccessCheck = lazy(() => import("./pages/AccessCheck"));
 const Payments = lazy(() => import("./pages/Payments"));
 const Receipt = lazy(() => import("./pages/Receipt"));
 const Profile = lazy(() => import("./pages/Profile"));
@@ -99,6 +101,8 @@ const App = () => (
           <Route path="/operator" element={<OperatorHome />} />
           <Route path="/operator/:orgId/sites/:siteId" element={<OperatorSite />} />
           <Route path="/passes" element={<MyPasses />} />
+          <Route path="/acces" element={<PassAccess />} />
+          <Route path="/controle" element={<AccessCheck />} />
             <Route path="/owner" element={<OwnerDashboard />} />
             <Route path="/owner/stats" element={<OwnerStats />} />
           <Route path="/owner/agenda" element={<OwnerAgenda />} />

@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { api, ApiError } from '@/lib/api';
 import type { PassDTO, PassStatus } from '@/lib/apiTypes';
+import { opensNow } from '@/lib/access';
 
 const STATUS_LABELS: Record<PassStatus, string> = {
   pending: 'Paiement en attente',
@@ -153,6 +154,11 @@ export default function MyPasses() {
                         </p>
                       )}
                       {notice && <p className="text-muted-foreground">{notice}</p>}
+                      {opensNow(p) && (
+                        <Button asChild size="sm" className="mr-2">
+                          <Link to="/acces">Afficher mon accès</Link>
+                        </Button>
+                      )}
                       {cancellable && (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>

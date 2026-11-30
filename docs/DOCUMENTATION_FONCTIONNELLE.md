@@ -242,6 +242,14 @@ par la plateforme (validé côté serveur).
    un pass résilié ou **révoqué**. L'hôte ou un manager peut couper l'accès d'un pass sur incident
    (motif obligatoire, journalisé) et le rétablir.
 4. L'historique des passages figure dans l'export RGPD du cycliste et est effacé avec son compte.
+5. **Côté cycliste** : « Mon accès » (`/acces`, aussi depuis « Mes pass ») affiche le QR et le PIN
+   de chaque pass en cours. Il suffit d'ouvrir la page **une fois avec du réseau** : ensuite elle
+   fonctionne hors connexion. Ces identifiants sont effacés de l'appareil à la déconnexion.
+6. **Côté personnel** : « Contrôle des pass » (`/controle`, menu de l'hôte, ou « Contrôler les
+   entrées » sur la fiche d'un site de la console opérateur). On choisit le site, on scanne le QR
+   (douchette ou application de scan) ou on tape le PIN. Sans réseau, l'appareil tranche seul et
+   met l'entrée de côté ; au retour du réseau, il la fait confirmer et liste celles que le serveur
+   refuse après coup. Après un contrôle, un gestionnaire peut couper l'accès du pass sur incident.
 
 ## 5. Règles métier
 
