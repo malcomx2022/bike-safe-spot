@@ -68,6 +68,7 @@ model User {
   pushSubscriptions  PushSubscription[]
   memberships        OrganizationMember[]
   passes             Pass[]                   @relation("CyclistPasses")
+  accessChecks       AccessEntry[]            @relation("AccessVerifiedBy")
 
   @@map("users")
 }
@@ -271,6 +272,7 @@ model ConciergeService {
   blocks       CapacityBlock[]
   org          Organization?      @relation(fields: [orgId], references: [id], onDelete: SetNull)
   passes       Pass[]
+  entries      AccessEntry[]
   contracts    Contract[]
 
   @@index([orgId])
@@ -599,6 +601,8 @@ model Pass {
   endsAt               DateTime? @map("ends_at")
   autoRenew            Boolean   @default(false) @map("auto_renew")
   stripeSubscriptionId String?   @unique @map("stripe_subscription_id")
+  /// Accès coupé sur incident (lot C2), indépendamment du statut de facturation.
+  accessRevokedAt      DateTime? @map("access_revoked_at")
   createdAt            DateTime  @default(now()) @map("created_at")
   updatedAt            DateTime  @updatedAt @map("updated_at")
 
@@ -607,6 +611,7 @@ model Pass {
   concierge    ConciergeService? @relation(fields: [conciergeId], references: [id], onDelete: SetNull)
   employerOrg  Organization?     @relation("EmployerPasses", fields: [employerOrgId], references: [id], onDelete: SetNull)
   reservations Reservation[]
+  entries      AccessEntry[]
 
   @@index([userId])
   @@index([planId])
@@ -614,6 +619,28 @@ model Pass {
   @@index([employerOrgId])
   @@index([status])
   @@map("passes")
+}
+
+/// Passage accordé sur un site avec un pass (lot C2). (pass, pas TOTP) unique : un même
+/// QR/PIN ne sert qu'une fois (anti-rejeu), y compris pour les entrées hors ligne resynchronisées.
+model AccessEntry {
+  id           String   @id @default(uuid()) @db.Uuid
+  passId       String   @map("pass_id") @db.Uuid
+  conciergeId  String   @map("concierge_id") @db.Uuid
+  verifiedById String?  @map("verified_by") @db.Uuid
+  method       String // qr | pin
+  offline      Boolean  @default(false)
+  totpCounter  Int      @map("totp_counter")
+  occurredAt   DateTime @map("occurred_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  pass       Pass             @relation(fields: [passId], references: [id], onDelete: Cascade)
+  concierge  ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Cascade)
+  verifiedBy User?            @relation("AccessVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@unique([passId, totpCounter])
+  @@index([conciergeId, occurredAt])
+  @@map("access_entries")
 }
 
 /// Contrat employeur ↔ site (B4) : places, prix par salarié, part prise en charge.

@@ -5,7 +5,7 @@ const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const STEP_SECONDS = 30;
 const DIGITS = 6;
 
-function base32Encode(buf: Buffer): string {
+export function base32Encode(buf: Buffer): string {
   let bits = 0;
   let value = 0;
   let out = '';
@@ -69,15 +69,20 @@ export function generateTotp(secret: string, atMs: number = Date.now()): string 
  * drift. Constant-time comparison to avoid leaking timing.
  */
 export function verifyTotp(secret: string, token: string, atMs: number = Date.now()): boolean {
-  if (!/^\d{6}$/.test(token)) return false;
+  return matchTotpCounter(secret, token, atMs) !== null;
+}
+
+/** Like `verifyTotp`, but returns the matched time step (anti-replay key) or null. */
+export function matchTotpCounter(secret: string, token: string, atMs: number = Date.now()): number | null {
+  if (!/^\d{6}$/.test(token)) return null;
   const counter = Math.floor(atMs / 1000 / STEP_SECONDS);
   for (let w = -1; w <= 1; w++) {
     const expected = hotp(secret, counter + w);
     const a = Buffer.from(expected);
     const b = Buffer.from(token);
-    if (a.length === b.length && timingSafeEqual(a, b)) return true;
+    if (a.length === b.length && timingSafeEqual(a, b)) return counter + w;
   }
-  return false;
+  return null;
 }
 
 /** Builds the otpauth:// URI used by authenticator apps (and QR codes). */

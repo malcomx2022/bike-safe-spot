@@ -77,6 +77,9 @@ export const AUDIT_ACTIONS: Record<
   'concierge.calendar_secret.rotate': { label: 'Lien d’agenda révoqué', variant: 'outline', group: 'Conciergeries' },
   'block.create': { label: 'Créneau bloqué', variant: 'secondary', group: 'Conciergeries' },
   'block.delete': { label: 'Blocage retiré', variant: 'outline', group: 'Conciergeries' },
+  'access.revoke': { label: 'Accès d’un pass coupé', variant: 'destructive', group: 'Conciergeries' },
+  'access.restore': { label: 'Accès d’un pass rétabli', variant: 'secondary', group: 'Conciergeries' },
+  'access.offline_rejected': { label: 'Entrée hors ligne refusée', variant: 'destructive', group: 'Conciergeries' },
 
   // Sécurité du compte (tout utilisateur)
   'auth.signup': { label: 'Inscription', variant: 'secondary', group: 'Sécurité du compte' },

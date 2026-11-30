@@ -27,6 +27,8 @@ export const env = {
   databaseUrl: required('DATABASE_URL'),
   jwtAccessSecret: required('JWT_ACCESS_SECRET'),
   jwtRefreshSecret: required('JWT_REFRESH_SECRET'),
+  // Lot C2 : graine des clés d'accès (signature des QR, PIN). Vide ⇒ dérivée de JWT_ACCESS_SECRET.
+  accessSecret: process.env.ACCESS_SECRET ?? '',
   jwtAccessTtl: process.env.JWT_ACCESS_TTL ?? '15m',
   jwtRefreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
   port: Number(process.env.PORT ?? 4000),
@@ -153,12 +155,14 @@ export function assertProductionSecrets(cfg: {
   nodeEnv: string;
   jwtAccessSecret: string;
   jwtRefreshSecret: string;
+  accessSecret?: string;
 }): void {
   if (cfg.nodeEnv !== 'production') return;
   const weak = /^(change-?me|secret|dev|test|placeholder)/i;
   for (const [name, value] of [
     ['JWT_ACCESS_SECRET', cfg.jwtAccessSecret],
     ['JWT_REFRESH_SECRET', cfg.jwtRefreshSecret],
+    ...(cfg.accessSecret ? ([['ACCESS_SECRET', cfg.accessSecret]] as const) : []),
   ] as const) {
     if (value.length < 32 || weak.test(value)) {
       throw new Error(`${name} is too weak for production: use a random secret of at least 32 characters.`);

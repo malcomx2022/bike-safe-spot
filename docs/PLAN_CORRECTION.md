@@ -59,3 +59,4 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 10. **Une part hôte déjà versée n'est jamais remboursée sans être reprise** : reversal Stripe idempotent avant le remboursement ; refus ⇒ rien n'est émis.
 11. **Un mouvement fait dans Stripe hors application s'écrit une seule fois** (référence Stripe + verrou par réservation) ; une contestation bancaire gèle la commission jusqu'à son issue.
 12. **Une vente encaissée n'écrit sa commission et son grand-livre que par `recordSale`** (`settlement.ts`) ; une période de pass n'est écrite qu'une fois (`stripe_invoice_id` unique).
+13. **Une entrée sur un site ne s'écrit que par `verifyAccess`** (`access.ts`) : une entrée acceptée hors ligne est revalidée à la resynchronisation, et `(pass_id, totp_counter)` unique empêche le rejeu. Le QR ne porte aucun secret.

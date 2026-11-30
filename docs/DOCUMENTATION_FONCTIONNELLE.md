@@ -231,6 +231,18 @@ par la plateforme (validé côté serveur).
 3. Une organisation en attente de validation est signalée ; un site d'une autre organisation
    est introuvable.
 
+### 4.14 Accès aux sites avec un pass
+1. Le titulaire d'un pass actif présente un **QR code** dont le code à 6 chiffres change toutes les
+   30 secondes ; le même code peut être donné à voix haute ou tapé (**PIN**) quand le scan est
+   impossible. Son téléphone le génère même sans réseau, jusqu'à la fin de la période payée.
+2. Le personnel du site (hôte, ou owner/manager/staff de l'organisation du site) contrôle l'entrée :
+   en ligne, le serveur décide ; hors ligne, l'appareil vérifie avec un paquet téléchargé (valable
+   24 h) puis **renvoie les entrées au serveur**, qui les revalide et trace celles qu'il refuse.
+3. Un code ne sert qu'une fois. Sont refusés : un QR falsifié ou expiré, un pass d'un autre site,
+   un pass résilié ou **révoqué**. L'hôte ou un manager peut couper l'accès d'un pass sur incident
+   (motif obligatoire, journalisé) et le rétablir.
+4. L'historique des passages figure dans l'export RGPD du cycliste et est effacé avec son compte.
+
 ## 5. Règles métier
 
 - **Tarification** : paliers dégressifs choisis par le serveur selon la durée —
