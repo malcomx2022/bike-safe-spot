@@ -178,6 +178,40 @@ export interface PassSubscription {
   amount: number;
 }
 
+/** Accès par pass (lot C2) : jeton signé à présenter suivi du code TOTP, et secret de ce code. */
+export interface PassCredentialDTO {
+  pass_id: string;
+  site_id: string;
+  token: string;
+  /** Secret TOTP du pass (base64url) : reste sur l'appareil du cycliste. */
+  pin_secret: string;
+  expires_at: string;
+  step_seconds: number;
+  digits: number;
+}
+/** Paquet de l'appareil de contrôle pour vérifier sans réseau (à rafraîchir avant `refresh_before`). */
+export interface OfflineBundleDTO {
+  site_id: string;
+  kid: string;
+  public_key: string;
+  site_pin_key: string;
+  step_seconds: number;
+  digits: number;
+  passes: { id: string; starts_at: string | null; ends_at: string | null }[];
+  revoked: string[];
+  generated_at: string;
+  refresh_before: string;
+}
+export interface AccessVerifyResult {
+  granted: true;
+  entry_id: string;
+  pass_id: string;
+  method: 'qr' | 'pin';
+  offline: boolean;
+  occurred_at: string;
+  pass_ends_at: string | null;
+}
+
 /** Organisation B2B (lot B2) : opérateur multi-sites ou employeur. */
 export type OrganizationType = 'operator' | 'employer';
 export type OrganizationStatus = 'pending' | 'active' | 'suspended';

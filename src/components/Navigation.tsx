@@ -27,6 +27,7 @@ import {
   BriefcaseIcon,
   BuildingOffice2Icon,
   TicketIcon,
+  QrCodeIcon,
   ArrowRightOnRectangleIcon,
   EllipsisHorizontalIcon,
   ChevronDownIcon,
@@ -48,6 +49,7 @@ const primaryItems: Record<NavRole, NavItem[]> = {
     { icon: MapIcon, label: "Carte", id: "map", path: "/" },
     { icon: CalendarDaysIcon, label: "Mes réservations", id: "bookings", path: "/reservations" },
     { icon: TicketIcon, label: "Mes pass", id: "passes", path: "/passes" },
+    { icon: QrCodeIcon, label: "Mon accès", id: "access", path: "/acces" },
   ],
   owner: [
     { icon: CogIcon, label: "Dashboard", id: "dash", path: "/owner" },
@@ -72,6 +74,7 @@ const secondaryItems: Record<NavRole, NavItem[]> = {
   owner: [
     { icon: ChartBarIcon, label: "Statistiques", id: "stats", path: "/owner/stats" },
     { icon: ShieldCheckIcon, label: "Validation", id: "validation", path: "/owner/validation" },
+    { icon: QrCodeIcon, label: "Contrôle des pass", id: "access-check", path: "/controle" },
   ],
   admin: [
     { icon: BanknotesIcon, label: "Commissions", id: "commissions", path: "/admin/commissions" },
