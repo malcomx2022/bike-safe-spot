@@ -11,6 +11,15 @@ Index de la documentation du projet.
 | [DOCUMENTATION_FONCTIONNELLE.md](./DOCUMENTATION_FONCTIONNELLE.md) | Rôles, fonctionnalités, parcours, règles métier, écrans |
 | [CARTOGRAPHIE_CORRECTIONS_POINT_8.md](./CARTOGRAPHIE_CORRECTIONS_POINT_8.md) | Cartographie préalable des corrections documentaires, juridiques, production et CI du point 8 |
 
+### Business & juridique
+
+| Document | Contenu |
+|----------|---------|
+| [DECISIONS_JURIDIQUES.md](./business/DECISIONS_JURIDIQUES.md) | Arbitrages : annulation hôte, no-show, surcoût, pass employeur et factures |
+| [PROMPT_IMPLEMENTATION_JURIDIQUE.md](./business/PROMPT_IMPLEMENTATION_JURIDIQUE.md) | Prompts Claude Code prêts à coller pour implémenter ces décisions |
+| [CONFIGURATION_APPLICATION.md](./business/CONFIGURATION_APPLICATION.md) | Cible produit « Pass & Operations » (pricing, rôles, migration) |
+| [PROMPTS_CLAUDE_CODE.md](./business/PROMPTS_CLAUDE_CODE.md) | Pack de prompts pour les lots A/B/C |
+
 Voir aussi :
 - [`../CLAUDE.md`](../CLAUDE.md) — guide de contribution / conventions du dépôt.
 - [`../README.md`](../README.md) — démarrage rapide.
