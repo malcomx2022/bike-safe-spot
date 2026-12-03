@@ -1,5 +1,6 @@
 import { Router, raw } from 'express';
 import type { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
@@ -122,6 +123,7 @@ async function settleReservation(reservationId: string) {
   }
   const terms = await commissionTerms();
 
+  let lostRace = false;
   const result = await prisma.$transaction(async (tx) => {
     const r = alreadyPaid
       ? await tx.reservation.findUnique({ where: { id: reservationId }, include: reservationInclude })
@@ -141,7 +143,23 @@ async function settleReservation(reservationId: string) {
       });
     }
     return r;
+  }).catch(async (err) => {
+    // /confirm et le webhook Stripe (ou deux /confirm) arrivent parfois ensemble : la
+    // commission est unique par réservation, le perdant annule donc toute sa transaction.
+    // La vente est écrite une seule fois — il rend la réservation réglée, sans rien renvoyer.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      const settled = await prisma.reservation.findUnique({
+        where: { id: reservationId },
+        include: reservationInclude,
+      });
+      if (settled?.paymentStatus === 'paid') {
+        lostRace = true;
+        return settled;
+      }
+    }
+    throw err;
   });
+  if (lostRace) return result;
 
   // Only notify on the transition to paid, not on repeated (idempotent) calls.
   if (!alreadyPaid) {

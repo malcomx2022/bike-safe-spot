@@ -27,10 +27,11 @@ export default function ReviewsList({ reviews, onEdit, onDelete }: ReviewsListPr
 
   const renderStars = (rating: number) => {
     return (
-      <div className="flex gap-0.5">
+      <div className="flex gap-0.5" role="img" aria-label={`Note : ${rating} sur 5`}>
         {[1, 2, 3, 4, 5].map((star) => (
           <Star
             key={star}
+            aria-hidden="true"
             className={cn(
               "w-4 h-4",
               star <= rating ? "fill-yellow-400 text-yellow-400" : "text-gray-300"

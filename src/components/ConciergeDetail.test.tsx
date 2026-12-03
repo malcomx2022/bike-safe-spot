@@ -178,4 +178,27 @@ describe('ConciergeDetail', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('prend le focus à l’ouverture, le garde dans le modal, puis le rend à son déclencheur', async () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+
+    const { unmount } = renderDetail();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveFocus();
+
+    // Maj+Tab depuis l'entrée du modal mène au dernier élément, Tab en repart vers le premier.
+    const user = userEvent.setup();
+    await user.tab({ shift: true });
+    const last = document.activeElement as HTMLElement;
+    expect(dialog).toContainElement(last);
+    expect(last).not.toBe(dialog);
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Fermer' })).toHaveFocus();
+
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
 });

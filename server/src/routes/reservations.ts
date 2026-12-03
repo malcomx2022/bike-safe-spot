@@ -22,6 +22,9 @@ import { isNotificationEnabled } from '../notifications.js';
 import { env } from '../env.js';
 import { getSettings } from '../platformSettings.js';
 
+/** Tentatives d'une réservation prise dans un conflit de sérialisation (P2034). */
+const BOOKING_ATTEMPTS = 3;
+
 /** Formats a Date for emails (French locale, date + time). */
 function fmtDate(d: Date): string {
   return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeStyle: 'short' }).format(d);
@@ -228,7 +231,10 @@ router.post(
 
     // Anti-overbooking: count + create run in a serializable transaction so two
     // concurrent bookings for the last spot cannot both succeed.
-    const reservation = await prisma.$transaction(
+    // Two bookings racing for the same site make PostgreSQL abort one of them
+    // (serialization failure, P2034) even when room is left: replay it, so the
+    // cyclist gets a real answer — booked, or "no spot left" — never a server error.
+    const book = () => prisma.$transaction(
       async (tx) => {
         const occupied = await computeOccupancy(concierge.id, start, end, tx);
         if (occupied >= concierge.availableCapacity) {
@@ -257,6 +263,19 @@ router.post(
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    let reservation: Awaited<ReturnType<typeof book>> = null;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        reservation = await book();
+        break;
+      } catch (err) {
+        const conflict = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2034';
+        if (!conflict) throw err;
+        if (attempt >= BOOKING_ATTEMPTS) {
+          throw new ApiError(409, 'Ce créneau vient de recevoir une autre demande : réessayez');
+        }
+      }
+    }
 
     emitAvailabilityChanged(concierge.id);
 

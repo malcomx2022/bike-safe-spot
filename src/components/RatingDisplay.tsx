@@ -29,7 +29,7 @@ export default function RatingDisplay({
   if (rating === 0) {
     return (
       <div className="flex items-center gap-1 text-muted-foreground">
-        <Star className={cn(sizeClasses[size], "text-gray-300")} />
+        <Star aria-hidden="true" className={cn(sizeClasses[size], "text-gray-300")} />
         <span className={textSizeClasses[size]}>Pas encore d'avis</span>
       </div>
     );
@@ -38,10 +38,12 @@ export default function RatingDisplay({
   return (
     <div className="flex items-center gap-2">
       <div className="flex items-center gap-1">
-        <Star className={cn(sizeClasses[size], "fill-yellow-400 text-yellow-400")} />
+        <Star aria-hidden="true" className={cn(sizeClasses[size], "fill-yellow-400 text-yellow-400")} />
+        <span className="sr-only">Note moyenne :</span>
         {showNumber && (
           <span className={cn("font-semibold", textSizeClasses[size])}>
             {rating.toFixed(1)}
+            <span className="sr-only"> sur 5</span>
           </span>
         )}
       </div>

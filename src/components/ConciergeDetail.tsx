@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { StripePaymentDialog } from '@/components/StripePaymentDialog';
 import { formatMoney } from '@/lib/money';
@@ -35,6 +35,8 @@ type Formula = 'monthly' | 'yearly' | 'day' | 'custom';
  */
 const PASS_DAYS: Record<Exclude<Formula, 'custom'>, number> = { monthly: 30, yearly: 365, day: 1 };
 const DAY_MS = 86_400_000;
+/** Éléments atteignables au clavier dans le modal. */
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 const formatDateTime = (d: Date) =>
   new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(d);
@@ -93,6 +95,33 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  // Le focus entre dans le modal à l'ouverture et revient à son déclencheur à la fermeture.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.focus();
+    return () => opener?.focus();
+  }, []);
+
+  /** Tab et Maj+Tab tournent dans le modal : la page derrière reste hors d'atteinte. */
+  const keepFocusInside = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab' || !dialogRef.current) return;
+    const items = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+      (el) => !el.hasAttribute('disabled'),
+    );
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === dialogRef.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   // Live push: refresh availability when the server signals a change (SSE).
   useEffect(() => {
@@ -229,6 +258,9 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
       role="dialog"
       aria-modal="true"
       aria-labelledby="concierge-detail-title"
+      ref={dialogRef}
+      tabIndex={-1}
+      onKeyDown={keepFocusInside}
     >
       <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto">
         <CardHeader className="relative">
