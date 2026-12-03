@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { BlockDTO, ConciergeDTO, ReservationDTO } from '@/lib/apiTypes';
 import { ApiError } from '@/lib/api';
+import { Toaster } from '@/components/ui/toaster';
 import OwnerAgenda from './OwnerAgenda';
 
 const listMyConcierges = vi.fn();
@@ -13,6 +14,8 @@ const conciergeCalendarUrl = vi.fn();
 const regenerateConciergeCalendarUrl = vi.fn();
 const createBlock = vi.fn();
 const deleteBlock = vi.fn();
+const ownerCancelReservation = vi.fn();
+const markNoShow = vi.fn();
 
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
@@ -34,6 +37,8 @@ vi.mock('@/lib/api', async () => {
       regenerateConciergeCalendarUrl: (...a: unknown[]) => regenerateConciergeCalendarUrl(...a),
       createBlock: (...a: unknown[]) => createBlock(...a),
       deleteBlock: (...a: unknown[]) => deleteBlock(...a),
+      ownerCancelReservation: (...a: unknown[]) => ownerCancelReservation(...a),
+      markNoShow: (...a: unknown[]) => markNoShow(...a),
     },
   };
 });
@@ -108,6 +113,8 @@ const setup = (
   return render(
     <MemoryRouter>
       <OwnerAgenda />
+      {/* `App.tsx` monte le Toaster : sans lui, le résultat d'une décision reste invisible. */}
+      <Toaster />
     </MemoryRouter>,
   );
 };
@@ -130,7 +137,7 @@ describe('OwnerAgenda', () => {
     // Only Date is faked: timers stay real so `findBy*` and userEvent behave normally.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
-    for (const fn of [listMyConcierges, listReservations, listBlocks, conciergeCalendarUrl, regenerateConciergeCalendarUrl, createBlock, deleteBlock]) {
+    for (const fn of [listMyConcierges, listReservations, listBlocks, conciergeCalendarUrl, regenerateConciergeCalendarUrl, createBlock, deleteBlock, ownerCancelReservation, markNoShow]) {
       fn.mockReset();
     }
   });
@@ -328,5 +335,85 @@ describe('OwnerAgenda', () => {
     expect(await screen.findByText('Impossible de charger vos conciergeries.')).toBeInTheDocument();
     expect(screen.queryByText("Vous n'avez pas encore de conciergerie.")).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Réessayer/ })).toBeInTheDocument();
+  });
+
+  describe("décisions de l'hôte", () => {
+    it("annule une réservation avec un motif et annonce le remboursement", async () => {
+      // 14 h → 16 h : pas encore commencée à midi.
+      ownerCancelReservation.mockResolvedValue({ ...reservation(), refund_amount: 8, cancellation_fee: 0 });
+      const user = userEvent.setup();
+      setup([reservation({ start_date: at(14), end_date: at(16) })]);
+
+      await user.click(await screen.findByRole('button', { name: 'Annuler la réservation de Jean Cycliste' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/remboursé de tout ce qu'il a payé/)).toBeInTheDocument();
+
+      // Sans motif, rien ne part.
+      const confirm = within(dialog).getByRole('button', { name: 'Annuler la réservation' });
+      expect(confirm).toBeDisabled();
+      await user.type(within(dialog).getByLabelText("Motif de l'annulation"), 'Fermeture exceptionnelle');
+      await user.click(confirm);
+
+      expect(ownerCancelReservation).toHaveBeenCalledWith('r1', 'Fermeture exceptionnelle');
+      expect(await screen.findByText(/8,00\s€ remboursé\(s\) au cycliste/)).toBeInTheDocument();
+      // L'agenda est rechargé : la place libérée doit se voir.
+      await waitFor(() => expect(listReservations).toHaveBeenCalledTimes(2));
+    });
+
+    it("propose la non-présentation une fois le délai de grâce passé", async () => {
+      // 9 h → 11 h, il est midi : les 2 h de grâce sont écoulées.
+      markNoShow.mockResolvedValue({ ...reservation(), refund_amount: 3, cancellation_fee: 5 });
+      const user = userEvent.setup();
+      setup([reservation()]);
+
+      await user.click(
+        await screen.findByRole('button', { name: 'Déclarer la non-présentation de Jean Cycliste' }),
+      );
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Ce que vous avez constaté'), 'Personne ne s\'est présenté');
+      await user.click(within(dialog).getByRole('button', { name: 'Déclarer la non-présentation' }));
+
+      expect(markNoShow).toHaveBeenCalledWith('r1', "Personne ne s'est présenté");
+      expect(await screen.findByText(/5,00\s€ de frais retenus/)).toBeInTheDocument();
+    });
+
+    it("annonce la fin du délai de grâce au lieu d'un bouton voué au refus", async () => {
+      // Commencée à 11 h : constatable à 13 h seulement.
+      setup([reservation({ start_date: at(11), end_date: at(13) })]);
+
+      expect(await screen.findByText(/Non-présentation constatable à partir du .*13:00/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /non-présentation/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Annuler la réservation de Jean Cycliste' })).toBeInTheDocument();
+    });
+
+    it("ne propose ni annulation ni non-présentation une fois le vélo déposé, ni la non-présentation sur un pass", async () => {
+      setup([
+        reservation({ id: 'r1', status: 'in_progress' }),
+        reservation({
+          id: 'r2',
+          pass_id: 'p1',
+          profiles: { id: 'c2', email: 'm@example.com', full_name: 'Marie Pass', phone: null },
+        } as Partial<ReservationDTO>),
+      ]);
+
+      await cyclistRendered();
+      expect(screen.queryByRole('button', { name: /Jean Cycliste/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /non-présentation de Marie Pass/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Annuler la réservation de Marie Pass' })).toBeInTheDocument();
+    });
+
+    it("garde la fenêtre ouverte et affiche le refus du serveur", async () => {
+      ownerCancelReservation.mockRejectedValue(new ApiError(409, "Cette réservation ne peut plus être annulée par l'hôte"));
+      const user = userEvent.setup();
+      setup([reservation({ start_date: at(14), end_date: at(16) })]);
+
+      await user.click(await screen.findByRole('button', { name: 'Annuler la réservation de Jean Cycliste' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText("Motif de l'annulation"), 'Travaux');
+      await user.click(within(dialog).getByRole('button', { name: 'Annuler la réservation' }));
+
+      expect(await screen.findByText("Cette réservation ne peut plus être annulée par l'hôte")).toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
   });
 });

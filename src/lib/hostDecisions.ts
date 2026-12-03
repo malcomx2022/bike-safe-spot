@@ -1,0 +1,42 @@
+import type { ReservationDTO } from './apiTypes';
+
+/**
+ * Décisions de l'hôte sur une réservation : ce que l'écran propose.
+ * Ces règles reprennent celles de `server/src/routes/reservations.ts` pour ne pas
+ * offrir un bouton voué au refus — le serveur reste seul juge.
+ */
+
+const HOUR = 3_600_000;
+const DAY_HOURS = 24;
+
+type Decidable = Pick<ReservationDTO, 'status' | 'payment_status' | 'start_date' | 'end_date' | 'pass_id'>;
+
+/** L'hôte peut annuler tant que le vélo n'a pas été déposé. */
+export const canOwnerCancel = (r: Decidable) =>
+  (r.status === 'pending' || r.status === 'confirmed') && r.payment_status !== 'refunded';
+
+/** Fin du délai de grâce : 2 h après le début, 24 h pour une réservation de plus d'une journée. */
+export function noShowAvailableAt(r: Pick<ReservationDTO, 'start_date' | 'end_date'>): Date {
+  const start = new Date(r.start_date).getTime();
+  const bookedHours = (new Date(r.end_date).getTime() - start) / HOUR;
+  return new Date(start + (bookedHours <= DAY_HOURS ? 2 : 24) * HOUR);
+}
+
+/** Réservation payée, jamais déposée, hors période de pass : seule une telle réservation se clôt en non-présentation. */
+const noShowCandidate = (r: Decidable) =>
+  !r.pass_id &&
+  r.status === 'confirmed' &&
+  (r.payment_status === 'paid' || r.payment_status === 'partially_refunded');
+
+export const canMarkNoShow = (r: Decidable, now = new Date()) =>
+  noShowCandidate(r) && now >= noShowAvailableAt(r);
+
+/**
+ * Le créneau a commencé mais le délai de grâce court encore : l'heure à partir de
+ * laquelle la non-présentation pourra être constatée, sinon `null`.
+ */
+export function noShowPendingUntil(r: Decidable, now = new Date()): Date | null {
+  if (!noShowCandidate(r) || now < new Date(r.start_date)) return null;
+  const until = noShowAvailableAt(r);
+  return now < until ? until : null;
+}

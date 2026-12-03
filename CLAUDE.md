@@ -232,6 +232,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   porte que sur les frais. Les deux passent par `recordRefund` (`cancellation: true`,
   `prorata`), tracent `reservation.owner_cancel` / `reservation.no_show` et préviennent le
   cycliste. `cancellation_reason` est un texte libre : couvert par `gdpr.ts`.
+  Front : boutons dans l'agenda de l'hôte (`OwnerAgenda.tsx` + `HostDecisionDialog.tsx`) ;
+  `src/lib/hostDecisions.ts` reprend les conditions du serveur pour n'offrir que ce qu'il
+  acceptera — toute règle modifiée côté serveur doit l'être aussi là.
 - **Dépassement (P1-8)** : le check-out écrit `overstay_amount` / `overstay_hours` et **ne
   modifie jamais `total_amount`** — pas de commission ni d'écriture au grand-livre tant que le
   dépassement n'est pas encaissé. `total_amount` reste le montant payé, celui du reçu.

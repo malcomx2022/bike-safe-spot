@@ -259,6 +259,12 @@ describe('non-présentation', () => {
     });
     await prisma.reservation.update({ where: { id: b.id }, data: { passId: pass.id } });
     expect((await noShow(b.owner.token, b.id)).status).toBe(409);
+    // L'écran de l'hôte s'appuie sur `pass_id` pour ne pas proposer ce bouton.
+    const listed = await api()
+      .get('/api/reservations')
+      .query({ scope: 'owner', conciergeId: b.conciergeId })
+      .set('Authorization', `Bearer ${b.owner.token}`);
+    expect(listed.body.find((r: { id: string }) => r.id === b.id).pass_id).toBe(pass.id);
     await prisma.reservation.update({ where: { id: b.id }, data: { passId: null } });
     await prisma.pass.delete({ where: { id: pass.id } });
 

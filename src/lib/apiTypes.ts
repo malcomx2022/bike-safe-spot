@@ -70,6 +70,8 @@ export interface ReservationDTO {
   payment_status: string;
   payment_intent_id: string | null;
   special_requests: string | null;
+  /** Renseigné quand la réservation est une période de pass. */
+  pass_id?: string | null;
   /** `owner` : annulée par l'hôte, ou clôturée en non-présentation. */
   cancelled_by?: string | null;
   /** Motif saisi par l'hôte, ou `no_show`. */
