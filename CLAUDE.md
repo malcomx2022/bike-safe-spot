@@ -233,7 +233,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   zod partagé `server/src/auth/passwordPolicy.ts` ↔ `src/lib/password.ts`).
 - **Verrouillage de compte** après N échecs de connexion (`users.locked_until`).
 - **Refresh tokens persistés et à rotation** (`refresh_tokens` ; usage unique,
-  réutilisation ⇒ révocation de la famille). Voir `server/src/auth/refreshTokens.ts`.
+  réutilisation d'un jeton **déjà tourné** ⇒ révocation de la famille ; un jeton révoqué
+  par déconnexion ou changement de mot de passe est seulement refusé). Voir
+  `server/src/auth/refreshTokens.ts`.
   Changement de mot de passe et déconnexion révoquent les sessions.
 - **Mot de passe oublié** : jeton de reset à usage unique haché (`password_reset_tokens`),
   réponse anti-énumération (`/auth/forgot-password` renvoie toujours 200). Voir
@@ -244,6 +246,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Double authentification (TOTP)** opt-in (`users.totp_enabled/totp_secret`,
   `mfa_recovery_codes` hachés). Voir `server/src/auth/totp.ts` (RFC 6238 maison) et
   `mfa.ts`. `login` exige un `code` quand activée. Ne jamais logguer le secret TOTP.
+  Durcie (P1-16) : un code faux compte dans le verrouillage ; un pas TOTP ne sert qu'une
+  fois (`users.last_totp_step`, toujours passer par `consumeTotp` / `verifyMfaCode`) ;
+  activer ou désactiver exige le mot de passe et déconnecte les autres appareils.
 - JWT courts + refresh. Aucun secret committé (`.env` ignoré, `.env.example` fourni).
 - **Refresh token = cookie `httpOnly`** (`bsc_refresh`, `Path=/api/auth`), **jamais dans le
   corps JSON** (ni `localStorage`/JS) — anti-vol de session par XSS. Les réponses

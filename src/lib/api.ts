@@ -264,16 +264,16 @@ export const api = {
   mfaSetup() {
     return request<{ secret: string; otpauth_url: string }>('/auth/mfa/setup', { method: 'POST' });
   },
-  /** Confirm enrolment with a code; returns one-time recovery codes. */
-  mfaEnable(code: string) {
+  /** Confirm enrolment with a code and the account password; returns one-time recovery codes. */
+  mfaEnable(code: string, password: string) {
     return request<{ enabled: boolean; recovery_codes: string[] }>('/auth/mfa/enable', {
       method: 'POST',
-      body: { code },
+      body: { code, password },
     });
   },
-  /** Disable MFA with a valid TOTP / recovery code. */
-  mfaDisable(code: string) {
-    return request<{ enabled: boolean }>('/auth/mfa/disable', { method: 'POST', body: { code } });
+  /** Disable MFA with the account password and a valid TOTP / recovery code. Signs other devices out. */
+  mfaDisable(code: string, password: string) {
+    return request<{ enabled: boolean }>('/auth/mfa/disable', { method: 'POST', body: { code, password } });
   },
   me() {
     return request<{ user: AuthUser; profile: Profile | null }>('/auth/me');

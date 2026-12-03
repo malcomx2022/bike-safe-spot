@@ -33,6 +33,8 @@ model User {
   // active secret once `totpEnabled` is true.
   totpSecret          String?   @map("totp_secret")
   totpEnabled         Boolean   @default(false) @map("totp_enabled")
+  // Dernier pas TOTP (30 s) accepté : un code déjà utilisé, ou plus ancien, est refusé (P1-16).
+  lastTotpStep        Int?      @map("last_totp_step")
   // GDPR: proof of consent given at signup — when the terms were accepted and
   // which version of them. Null only for accounts created before this was required.
   termsAcceptedAt     DateTime? @map("terms_accepted_at")

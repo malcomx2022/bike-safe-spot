@@ -31,7 +31,7 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 | P1-13 | **Retirer les routes « marquer une commission payée »** (sans virement ni écriture) et le hook mort. | ✅ | `commissions.ts`, `useCommissions.tsx`, `api.ts` ; `server/test/commissions-settlement.test.ts` (routes 404, lot annulé repris par le suivant). |
 | P1-14 | **Clawback réel** : reversal Stripe ou créance explicite quand une commission déjà versée est remboursée. | ✅ | Décision : **reversal Stripe** du transfert du lot, avant le remboursement, idempotent ; refus ⇒ 409 sans rien émettre. Le litige n'est plus bloqué après versement. `refunds.ts` (`clawbackOwnerShare`), `server/test/clawback.test.ts` (SDK simulé), `disputes.test.ts`. |
 | P1-15 | **RGPD** : retirer `calendarSecret` de l'export, effacer `special_requests`, `disputes.reason/resolution`, les PII d'`audit_logs`; documenter les durées. | ⏳ | `server/src/gdpr.ts`, `docs/RELECTURE_JURIDIQUE.md`. |
-| P1-16 | **2FA** : échecs comptés dans le verrouillage, anti-rejeu du pas TOTP, mot de passe exigé pour activer/désactiver, révocation des autres sessions. | ⏳ | `routes/auth.ts`, `auth/totp.ts`, migration `last_totp_step`. |
+| P1-16 | **2FA** : échecs comptés dans le verrouillage, anti-rejeu du pas TOTP, mot de passe exigé pour activer/désactiver, révocation des autres sessions. | ✅ | `routes/auth.ts`, `auth/mfa.ts` (`consumeTotp`), migration `user_last_totp_step` ; `refreshTokens.ts` : seul un jeton déjà tourné révoque la famille ; `server/test/mfa.test.ts`. |
 
 ## Lot 3 — Qualité et documentation
 

@@ -249,6 +249,10 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
   `otpauth://` (QR) ; `POST /auth/mfa/enable` valide un premier code, active
   `users.totp_enabled` et renvoie des **codes de secours** à usage unique (hachés dans
   `mfa_recovery_codes`) ; `POST /auth/mfa/disable` désactive après un code valide.
+  Les deux exigent aussi le **mot de passe** du compte et **déconnectent les autres
+  appareils** (l'appareil courant reçoit un nouveau cookie de refresh). Un code TOTP ne
+  sert qu'une fois (`users.last_totp_step` : un pas déjà utilisé, ou plus ancien, est
+  refusé) et un code faux à la connexion compte dans le verrouillage du compte (P1-16).
   Quand la 2FA est active, `login` exige un `code` (TOTP ou code de secours) et répond
   `401 { mfa_required: true }` sinon. TOTP implémenté maison (RFC 6238, HMAC-SHA1, fenêtre
   ±1 pas de 30 s), sans dépendance externe.
@@ -296,8 +300,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/auth/verify-email` | public | Confirme l'email via un jeton |
 | POST | `/auth/resend-verification` | token | Renvoie le lien de vérification |
 | POST | `/auth/mfa/setup` | token | Démarre l'enrôlement 2FA (secret + otpauth) |
-| POST | `/auth/mfa/enable` | token | Active la 2FA (code) ; renvoie les codes de secours |
-| POST | `/auth/mfa/disable` | token | Désactive la 2FA (code) |
+| POST | `/auth/mfa/enable` | token | Active la 2FA (`code`, `password`) ; renvoie les codes de secours ; déconnecte les autres appareils |
+| POST | `/auth/mfa/disable` | token | Désactive la 2FA (`code`, `password`) ; déconnecte les autres appareils |
 | GET | `/auth/me` | token | Session courante (avec `email_verified`) |
 
 ### Profils

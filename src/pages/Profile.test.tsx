@@ -68,7 +68,11 @@ describe('Profile', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Activer la 2FA' }));
     await user.type(await screen.findByPlaceholderText('Code à 6 chiffres'), '123456');
+    // Sans le mot de passe du compte, l'activation n'est pas proposée.
+    expect(screen.getByRole('button', { name: 'Activer' })).toBeDisabled();
+    await user.type(screen.getByLabelText('Votre mot de passe'), 'Pass1234');
     await user.click(screen.getByRole('button', { name: 'Activer' }));
+    expect(mfaEnable).toHaveBeenCalledWith('123456', 'Pass1234');
 
     // Les codes ne sont renvoyés qu'une fois par l'API : ils doivent être visibles.
     expect(await screen.findByText('AAAA-1111')).toBeInTheDocument();

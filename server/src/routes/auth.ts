@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { Role } from '@prisma/client';
 import { prisma } from '../prisma.js';
@@ -22,8 +22,8 @@ import {
   verifyEmailVerificationToken,
   consumeEmailVerificationTokens,
 } from '../auth/emailVerification.js';
-import { generateTotpSecret, totpKeyUri, verifyTotp, generateRecoveryCodes } from '../auth/totp.js';
-import { storeRecoveryCodes, verifyMfaCode } from '../auth/mfa.js';
+import { generateTotpSecret, totpKeyUri, generateRecoveryCodes } from '../auth/totp.js';
+import { consumeTotp, storeRecoveryCodes, verifyMfaCode } from '../auth/mfa.js';
 import { primaryRole } from '../auth/roles.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
@@ -99,6 +99,40 @@ const forgotPasswordSchema = z.object({
 const resetPasswordSchema = z.object({
   token: z.string().min(1, 'Jeton requis'),
   newPassword: passwordSchema,
+});
+
+/**
+ * Compte un échec de connexion (mot de passe ou second facteur) et verrouille le compte au
+ * seuil. L'incrément est fait en base, pour que des tentatives simultanées comptent toutes.
+ * Retourne true si cet échec vient de verrouiller le compte.
+ */
+async function countLoginFailure(user: { id: string }): Promise<boolean> {
+  const { failedLoginAttempts } = await prisma.user.update({
+    where: { id: user.id },
+    data: { failedLoginAttempts: { increment: 1 } },
+    select: { failedLoginAttempts: true },
+  });
+  if (failedLoginAttempts < env.authMaxFailedAttempts) return false;
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { failedLoginAttempts: 0, lockedUntil: new Date(Date.now() + env.authLockDurationMs) },
+  });
+  return true;
+}
+
+/**
+ * P1-16 : après un changement de second facteur, ferme les sessions des autres appareils et
+ * redonne un cookie de refresh à celui qui vient d'agir (son access token reste valable).
+ */
+async function keepOnlyThisSession(req: Request, res: Response, userId: string): Promise<void> {
+  await revokeAllForUser(userId);
+  setRefreshCookie(res, await issueRefreshToken(userId, req.ip));
+}
+
+/** Schéma commun à l'activation et à la désactivation : le code et le mot de passe du compte. */
+const mfaChangeSchema = z.object({
+  code: z.string().min(1, 'Code requis'),
+  password: z.string().min(1, 'Mot de passe requis'),
 });
 
 /**
@@ -225,17 +259,7 @@ router.post(
 
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       // Count the failure and lock the account once the threshold is reached.
-      let locked = false;
-      if (user) {
-        const attempts = user.failedLoginAttempts + 1;
-        locked = attempts >= env.authMaxFailedAttempts;
-        await prisma.user.update({
-          where: { id: user.id },
-          data: locked
-            ? { failedLoginAttempts: 0, lockedUntil: new Date(Date.now() + env.authLockDurationMs) }
-            : { failedLoginAttempts: attempts },
-        });
-      }
+      const locked = user ? await countLoginFailure(user) : false;
       await recordAudit({
         actorId: user?.id ?? null,
         action: 'auth.login_failed',
@@ -280,6 +304,9 @@ router.post(
         return res.status(401).json({ error: 'Code de vérification requis', mfa_required: true });
       }
       if (!(await verifyMfaCode(user, code))) {
+        // P1-16 : un second facteur faux compte comme un mot de passe faux. Sans cela, qui
+        // connaît le mot de passe essaie les 10^6 codes sans jamais être verrouillé.
+        const locked = await countLoginFailure(user);
         await recordAudit({
           actorId: user.id,
           action: 'auth.login_failed',
@@ -288,6 +315,16 @@ router.post(
           metadata: { email, reason: 'mfa_invalid' },
           ip: req.ip,
         });
+        if (locked) {
+          await recordAudit({
+            actorId: user.id,
+            action: 'auth.account_locked',
+            targetType: 'auth',
+            targetId: user.id,
+            metadata: { email, reason: 'mfa_invalid' },
+            ip: req.ip,
+          });
+        }
         return res.status(401).json({ error: 'Code de vérification invalide', mfa_required: true });
       }
     }
@@ -518,49 +555,59 @@ router.post(
     if (!user) throw new ApiError(404, 'Utilisateur introuvable');
     if (user.totpEnabled) throw new ApiError(400, 'La double authentification est déjà activée');
     const secret = generateTotpSecret();
-    await prisma.user.update({ where: { id: user.id }, data: { totpSecret: secret } });
+    // Nouveau secret : l'anti-rejeu repart de zéro avec lui.
+    await prisma.user.update({ where: { id: user.id }, data: { totpSecret: secret, lastTotpStep: null } });
     res.json({ secret, otpauth_url: totpKeyUri(secret, user.email) });
   }),
 );
 
 // POST /api/auth/mfa/enable — confirms enrolment with a valid code, activates MFA,
-// and returns one-time recovery codes (shown once).
+// and returns one-time recovery codes (shown once). Le mot de passe est exigé : une session
+// volée ne suffit pas à enrôler l'application d'un tiers.
 router.post(
   '/mfa/enable',
   authenticate,
-  validateBody(z.object({ code: z.string().min(1, 'Code requis') })),
+  validateBody(mfaChangeSchema),
   asyncHandler(async (req, res) => {
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
     if (!user) throw new ApiError(404, 'Utilisateur introuvable');
     if (user.totpEnabled) throw new ApiError(400, 'La double authentification est déjà activée');
     if (!user.totpSecret) throw new ApiError(400, 'Commencez par /mfa/setup');
-    if (!verifyTotp(user.totpSecret, req.body.code.trim())) {
+    if (!(await verifyPassword(req.body.password, user.passwordHash))) {
+      throw new ApiError(400, 'Mot de passe incorrect');
+    }
+    if (!(await consumeTotp(user, req.body.code))) {
       throw new ApiError(400, 'Code de vérification invalide');
     }
     const recoveryCodes = generateRecoveryCodes();
     await prisma.user.update({ where: { id: user.id }, data: { totpEnabled: true } });
     await storeRecoveryCodes(user.id, recoveryCodes);
+    await keepOnlyThisSession(req, res, user.id);
     await recordAudit({ actorId: user.id, action: 'auth.mfa_enabled', targetType: 'auth', targetId: user.id, ip: req.ip });
     res.json({ enabled: true, recovery_codes: recoveryCodes });
   }),
 );
 
-// POST /api/auth/mfa/disable — turns MFA off after a valid TOTP / recovery code.
+// POST /api/auth/mfa/disable — turns MFA off after the password and a valid TOTP / recovery code.
 router.post(
   '/mfa/disable',
   authenticate,
-  validateBody(z.object({ code: z.string().min(1, 'Code requis') })),
+  validateBody(mfaChangeSchema),
   asyncHandler(async (req, res) => {
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
     if (!user) throw new ApiError(404, 'Utilisateur introuvable');
     if (!user.totpEnabled) throw new ApiError(400, 'La double authentification n’est pas activée');
+    if (!(await verifyPassword(req.body.password, user.passwordHash))) {
+      throw new ApiError(400, 'Mot de passe incorrect');
+    }
     if (!(await verifyMfaCode(user, req.body.code))) {
       throw new ApiError(400, 'Code de vérification invalide');
     }
     await prisma.$transaction([
-      prisma.user.update({ where: { id: user.id }, data: { totpEnabled: false, totpSecret: null } }),
+      prisma.user.update({ where: { id: user.id }, data: { totpEnabled: false, totpSecret: null, lastTotpStep: null } }),
       prisma.mfaRecoveryCode.deleteMany({ where: { userId: user.id } }),
     ]);
+    await keepOnlyThisSession(req, res, user.id);
     await recordAudit({ actorId: user.id, action: 'auth.mfa_disabled', targetType: 'auth', targetId: user.id, ip: req.ip });
     res.json({ enabled: false });
   }),
