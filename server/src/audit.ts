@@ -21,6 +21,10 @@ export type AuditAction =
   | 'commission.rate_change'
   // Remboursement total décidé par un administrateur (hors litige).
   | 'payment.refund'
+  // Décisions de l'hôte sur une réservation payée : annulation (remboursement intégral)
+  // et non-présentation constatée (frais plafonnés, solde remboursé).
+  | 'reservation.owner_cancel'
+  | 'reservation.no_show'
   // Synchronisation Stripe (P1-7b) : remboursement fait hors application, contestation
   // bancaire ouverte (commission gelée) puis close (gagnée : dégelée ; perdue : remboursée).
   | 'payment.external_refund'

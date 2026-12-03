@@ -101,7 +101,7 @@ router.post(
   }),
 );
 
-// POST /api/validation/check-out — owner checks a cyclist out, applying overtime surcharge
+// POST /api/validation/check-out — owner checks a cyclist out; an overstay is recorded, not billed
 router.post(
   '/check-out',
   authenticate,
@@ -132,22 +132,23 @@ router.post(
 
     const now = new Date();
     const endDate = new Date(reservation.endDate);
-    let surcharge = 0;
-    if (now > endDate) {
-      const overtimeHours = Math.ceil((now.getTime() - endDate.getTime()) / (1000 * 60 * 60));
-      if (overtimeHours > 0) surcharge = overtimeHours * Number(reservation.concierge.hourlyRate);
-    }
-    surcharge = Math.round(surcharge * 100) / 100;
+    const overstayHours =
+      now > endDate ? Math.ceil((now.getTime() - endDate.getTime()) / (1000 * 60 * 60)) : 0;
+    const surcharge = Math.round(overstayHours * Number(reservation.concierge.hourlyRate) * 100) / 100;
 
+    // P1-8 : le dépassement est constaté, pas encaissé. Il ne rejoint donc ni le montant
+    // payé (`totalAmount`, celui du reçu), ni la commission, ni le grand-livre : l'hôte le
+    // règle avec le cycliste. `billable: false` le dit à l'appelant.
     await prisma.reservation.update({
       where: { id: reservation.id },
       data: {
         status: 'completed',
-        totalAmount: Number(reservation.totalAmount) + surcharge,
+        overstayAmount: overstayHours > 0 ? surcharge : null,
+        overstayHours: overstayHours > 0 ? overstayHours : null,
       },
     });
     emitAvailabilityChanged(reservation.conciergeId);
-    res.json({ success: true, surcharge });
+    res.json({ success: true, surcharge, overstay_hours: overstayHours, billable: false });
   }),
 );
 

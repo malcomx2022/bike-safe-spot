@@ -134,6 +134,12 @@ export function serializeReservation(r: any): any {
     payment_status: r.paymentStatus,
     payment_intent_id: r.paymentIntentId ?? null,
     special_requests: r.specialRequests ?? null,
+    cancelled_by: r.cancelledBy ?? null,
+    cancellation_reason: r.cancellationReason ?? null,
+    no_show_at: iso(r.noShowAt),
+    // Dépassement constaté au check-out : information, hors du montant payé (P1-8).
+    overstay_amount: r.overstayAmount != null ? num(r.overstayAmount) : null,
+    overstay_hours: r.overstayHours ?? null,
     created_at: iso(r.createdAt),
     updated_at: iso(r.updatedAt),
   };

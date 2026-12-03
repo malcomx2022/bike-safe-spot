@@ -531,6 +531,7 @@ npm run build                   # regénère dist/ (Nginx sert automatiquement l
 | `reservation_site_date_index` | Index pour la console opérateur | — |
 | `access_entries` | Passages sur les sites, révocation d'accès | Décider de `ACCESS_SECRET` avant de distribuer des QR |
 | `user_last_totp_step` | Anti-rejeu de la double authentification | — |
+| `owner_cancel_no_show_overstay` | Annulation par l'hôte, non-présentation, dépassement constaté (colonnes de `reservations`) | — |
 
 Tâches planifiées intégrées au processus de l'API :
 

@@ -70,6 +70,14 @@ export interface ReservationDTO {
   payment_status: string;
   payment_intent_id: string | null;
   special_requests: string | null;
+  /** `owner` : annulée par l'hôte, ou clôturée en non-présentation. */
+  cancelled_by?: string | null;
+  /** Motif saisi par l'hôte, ou `no_show`. */
+  cancellation_reason?: string | null;
+  no_show_at?: string | null;
+  /** Dépassement constaté au check-out : information, non inclus dans `total_amount`. */
+  overstay_amount?: number | null;
+  overstay_hours?: number | null;
   created_at: string;
   updated_at: string;
   /**

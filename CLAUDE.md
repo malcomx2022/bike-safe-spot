@@ -223,6 +223,18 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   de marquage manuel (retirée, P1-13).
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
   personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis.
+- **Décisions de l'hôte** (`routes/reservations.ts`, `docs/business/DECISIONS_JURIDIQUES.md`) :
+  `POST /reservations/:id/owner-cancel` (hôte du site ou admin, motif) rembourse **tout** ce
+  qui reste acquis, commission comprise — jamais de frais retenus sur un service non rendu.
+  `POST /reservations/:id/no-show` (note) n'est possible qu'après le délai de grâce (2 h ; 24 h
+  au-delà de 24 h réservées), jamais sur une période de pass, et ne retient que `noShowFee`
+  (plafonné, jamais plus que le montant payé) ; le solde est remboursé et la commission ne
+  porte que sur les frais. Les deux passent par `recordRefund` (`cancellation: true`,
+  `prorata`), tracent `reservation.owner_cancel` / `reservation.no_show` et préviennent le
+  cycliste. `cancellation_reason` est un texte libre : couvert par `gdpr.ts`.
+- **Dépassement (P1-8)** : le check-out écrit `overstay_amount` / `overstay_hours` et **ne
+  modifie jamais `total_amount`** — pas de commission ni d'écriture au grand-livre tant que le
+  dépassement n'est pas encaissé. `total_amount` reste le montant payé, celui du reçu.
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
   → (check-out) `completed` ; `cancelled` possible depuis `pending`. Une réservation `pending`
   jamais payée est annulée après `PENDING_RESERVATION_TTL_MINUTES` (30 min ;

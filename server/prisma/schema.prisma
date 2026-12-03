@@ -298,6 +298,17 @@ model Reservation {
   passId          String?   @map("pass_id") @db.Uuid
   /// Facture Stripe d'une période de pass (B3) : clé d'idempotence du webhook invoice.paid.
   stripeInvoiceId String?   @unique @map("stripe_invoice_id")
+  /// Qui a annulé une réservation payée : `owner` (annulation par l'hôte ou non-présentation
+  /// constatée). Null : annulation par le cycliste, un admin ou l'expiration.
+  cancelledBy        String?   @map("cancelled_by")
+  /// Motif saisi par l'hôte, ou `no_show`. Texte libre : effacé par `gdpr.ts`.
+  cancellationReason String?   @map("cancellation_reason")
+  /// Non-présentation constatée par l'hôte après le délai de grâce.
+  noShowAt           DateTime? @map("no_show_at")
+  /// Dépassement constaté au check-out : information, jamais ajouté à `totalAmount`
+  /// tant qu'il n'est pas encaissé (P1-8).
+  overstayAmount     Decimal?  @map("overstay_amount") @db.Decimal(10, 2)
+  overstayHours      Int?      @map("overstay_hours")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 

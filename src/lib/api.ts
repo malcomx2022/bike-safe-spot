@@ -507,6 +507,20 @@ export const api = {
   cancelReservation(id: string) {
     return request<ReservationDTO>(`/reservations/${id}/cancel`, { method: 'POST' });
   },
+  /** L'hôte annule : le cycliste est remboursé de tout ce qu'il a payé. */
+  ownerCancelReservation(id: string, reason: string) {
+    return request<ReservationDTO & { refund_amount: number; cancellation_fee: number }>(
+      `/reservations/${id}/owner-cancel`,
+      { method: 'POST', body: { reason } },
+    );
+  },
+  /** L'hôte constate une non-présentation après le délai de grâce : frais plafonnés, solde remboursé. */
+  markNoShow(id: string, note: string) {
+    return request<ReservationDTO & { refund_amount: number; cancellation_fee: number }>(
+      `/reservations/${id}/no-show`,
+      { method: 'POST', body: { note } },
+    );
+  },
 
   // ---- Payments ----
   /** Mock-mode settle (only when Stripe is disabled server-side). */
@@ -553,7 +567,7 @@ export const api = {
     return request<ValidationCodeDTO>('/validation/check-in/qr', { method: 'POST', body: { qr_code } });
   },
   checkOut(reservation_id: string) {
-    return request<{ success: boolean; surcharge: number }>('/validation/check-out', {
+    return request<{ success: boolean; surcharge: number; overstay_hours: number; billable: boolean }>('/validation/check-out', {
       method: 'POST',
       body: { reservation_id },
     });

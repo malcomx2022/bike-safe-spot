@@ -156,6 +156,16 @@ export async function anonymizeUser(userId: string): Promise<void> {
     // P1-15 — textes libres rédigés par ou sur la personne : la réservation et le litige
     // restent (montants, dates), leur contenu personnel non.
     prisma.reservation.updateMany({ where: { cyclistId: userId }, data: { specialRequests: null } }),
+    // Motif d'annulation saisi par l'hôte à propos de la personne (le code `no_show` reste).
+    prisma.reservation.updateMany({
+      where: { cyclistId: userId, cancellationReason: { not: null }, NOT: { cancellationReason: 'no_show' } },
+      data: { cancellationReason: ERASED_TEXT },
+    }),
+    prisma.$executeRaw`
+      UPDATE audit_logs SET metadata = metadata - 'reason' - 'note'
+      WHERE target_type = 'reservation'
+        AND action IN ('reservation.owner_cancel', 'reservation.no_show')
+        AND target_id IN (SELECT id::text FROM reservations WHERE cyclist_id = ${userId}::uuid)`,
     prisma.dispute.updateMany({ where: { cyclistId: userId }, data: { reason: ERASED_TEXT } }),
     prisma.dispute.updateMany({
       where: { cyclistId: userId, resolution: { not: null } },

@@ -16,7 +16,8 @@ import {
   clawbackOwnerShare,
   recordRefund,
 } from '../refunds.js';
-import { sendEmail, newReservationOwnerEmailHtml } from '../email.js';
+import { sendEmail, newReservationOwnerEmailHtml, hostDecisionEmailHtml } from '../email.js';
+import { recordAudit } from '../audit.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { env } from '../env.js';
@@ -392,6 +393,237 @@ router.post(
       refund_amount: refundAmount,
       cancellation_fee: cancellationFee,
     });
+  }),
+);
+
+const DAY_HOURS = 24;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Durée réservée, en heures. */
+const bookedHours = (r: { startDate: Date; endDate: Date }) =>
+  (r.endDate.getTime() - r.startDate.getTime()) / 3_600_000;
+
+/** Délai de grâce avant de constater une non-présentation : 2 h, ou 24 h au-delà d'une journée. */
+export function noShowGraceHours(r: { startDate: Date; endDate: Date }): number {
+  return bookedHours(r) <= DAY_HOURS ? 2 : 24;
+}
+
+/**
+ * Frais de non-présentation (DECISIONS_JURIDIQUES §2.2), jamais plus que le montant payé :
+ * - jusqu'à 24 h : la première heure ou 50 % du montant, 5 € au moins ;
+ * - au-delà : le premier jour ou 25 % du montant, dans la limite de 7 jours.
+ * Le solde est remboursé : une retenue de tout le montant serait une clause pénale excessive.
+ */
+export function noShowFee(
+  r: { startDate: Date; endDate: Date },
+  paid: number,
+  rates: { hourly: number; daily: number },
+): number {
+  const fee =
+    bookedHours(r) <= DAY_HOURS
+      ? Math.max(rates.hourly, 0.5 * paid, 5)
+      : Math.min(7 * rates.daily, Math.max(rates.daily, 0.25 * paid));
+  return round2(Math.min(paid, fee));
+}
+
+const hostDecisionInclude = {
+  concierge: true,
+  commission: { include: { payout: true } },
+  cyclist: { include: { profile: true } },
+} satisfies Prisma.ReservationInclude;
+
+/** Réservation sur laquelle l'appelant peut décider : hôte du site ou admin. */
+async function loadForHost(id: string, user: { id: string; role: string }) {
+  const reservation = await prisma.reservation.findUnique({ where: { id }, include: hostDecisionInclude });
+  if (!reservation) throw new ApiError(404, 'Réservation introuvable');
+  if (reservation.concierge.ownerId !== user.id && user.role !== 'admin') {
+    throw new ApiError(403, 'Accès refusé');
+  }
+  return reservation;
+}
+type HostReservation = Awaited<ReturnType<typeof loadForHost>>;
+
+/**
+ * Rend `refund` au cycliste et clôt la réservation : même ordre que l'annulation du
+ * cycliste — garde du lot en cours, reprise de la part hôte déjà versée (P1-14),
+ * remboursement Stripe, puis l'écriture unique `recordRefund` avec les champs de la décision.
+ */
+async function refundAndClose(
+  reservation: HostReservation,
+  refund: number,
+  description: string,
+  decision: Prisma.ReservationUpdateInput,
+) {
+  assertRefundable(reservation);
+  const clawbackId = await clawbackOwnerShare(reservation, refund, 'prorata');
+  const stripe = getStripe();
+  if (stripe && reservation.paymentIntentId && refund > 0) {
+    try {
+      await stripe.refunds.create({
+        payment_intent: reservation.paymentIntentId,
+        amount: Math.round(refund * 100),
+        metadata: APP_REFUND_METADATA,
+      });
+    } catch {
+      throw new ApiError(502, 'Le remboursement Stripe a échoué');
+    }
+  }
+  return prisma.$transaction(async (tx) => {
+    const result = await recordRefund(tx, {
+      reservation,
+      refund,
+      rule: 'prorata',
+      cancellation: true,
+      clawbackId,
+      description,
+    });
+    const updated = await tx.reservation.update({
+      where: { id: reservation.id },
+      data: decision,
+      include: reservationInclude,
+    });
+    return { updated, fee: result.cancellationFee };
+  });
+}
+
+/** Prévient le cycliste (transactionnel : pas soumis aux préférences de notification). */
+async function notifyCyclist(
+  reservation: HostReservation,
+  kind: 'owner_cancel' | 'no_show',
+  refund: number,
+  extra: { reason?: string; fee?: number } = {},
+) {
+  const profile = reservation.cyclist?.profile;
+  if (!profile?.email) return;
+  await sendEmail({
+    to: profile.email,
+    subject:
+      kind === 'no_show'
+        ? `Non-présentation — ${reservation.concierge.name}`
+        : `Réservation annulée par l'hôte — ${reservation.concierge.name}`,
+    html: hostDecisionEmailHtml({
+      cyclistName: profile.fullName ?? '',
+      conciergeName: reservation.concierge.name,
+      start: fmtDate(reservation.startDate),
+      kind,
+      reason: extra.reason,
+      refund: fmtMoney(refund),
+      fee: extra.fee != null ? fmtMoney(extra.fee) : undefined,
+      hasRefund: refund > 0,
+    }),
+  });
+}
+
+const ownerCancelSchema = z.object({ reason: z.string().trim().min(3).max(500) });
+
+// POST /api/reservations/:id/owner-cancel — l'hôte (ou un admin) annule une réservation
+// avant le dépôt. Le service n'est pas rendu : le cycliste est remboursé de tout ce qu'il
+// a payé, commission comprise (C. conso. L216-3). La pénalité de l'hôte n'est pas gérée ici.
+router.post(
+  '/:id/owner-cancel',
+  authenticate,
+  validateBody(ownerCancelSchema),
+  asyncHandler(async (req, res) => {
+    const { reason } = req.body as z.infer<typeof ownerCancelSchema>;
+    const reservation = await loadForHost(req.params.id, req.user!);
+    if (!['pending', 'confirmed'].includes(reservation.status)) {
+      throw new ApiError(409, "Cette réservation ne peut plus être annulée par l'hôte");
+    }
+    if (reservation.paymentStatus === 'refunded') {
+      throw new ApiError(409, 'Cette réservation est déjà remboursée');
+    }
+    const decision = { cancelledBy: 'owner', cancellationReason: reason };
+
+    let updated;
+    let refund = 0;
+    if (['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
+      // Tout ce qui reste acquis : après un remboursement partiel (litige), le reste.
+      refund = acquiredAmount(reservation);
+      ({ updated } = await refundAndClose(reservation, refund, "Annulation par l'hôte — remboursement intégral", decision));
+    } else {
+      // Pas encore payée : rien à rembourser, mais un paiement ouvert ne doit pas aboutir après coup.
+      const stripe = getStripe();
+      if (stripe && reservation.paymentIntentId) {
+        const intent = await stripe.paymentIntents.retrieve(reservation.paymentIntentId);
+        if (['succeeded', 'processing'].includes(intent.status)) {
+          throw new ApiError(409, 'Un paiement est en cours sur cette réservation : réessayez dans un instant');
+        }
+        if (intent.status !== 'canceled') await stripe.paymentIntents.cancel(intent.id);
+      }
+      const claimed = await prisma.reservation.updateMany({
+        where: { id: reservation.id, status: 'pending', paymentStatus: reservation.paymentStatus },
+        data: { status: 'cancelled', ...decision },
+      });
+      if (claimed.count === 0) throw new ApiError(409, 'Cette réservation vient de changer : rechargez-la');
+      updated = await prisma.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: reservationInclude });
+    }
+
+    emitAvailabilityChanged(reservation.conciergeId);
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'reservation.owner_cancel',
+      targetType: 'reservation',
+      targetId: reservation.id,
+      metadata: { reason, refund_amount: refund, concierge_id: reservation.conciergeId, by_admin: req.user!.role === 'admin' },
+      ip: req.ip,
+    });
+    await notifyCyclist(reservation, 'owner_cancel', refund, { reason });
+    res.json({ ...serializeReservation(updated), refund_amount: refund, cancellation_fee: 0 });
+  }),
+);
+
+const noShowSchema = z.object({ note: z.string().trim().min(3).max(500) });
+
+// POST /api/reservations/:id/no-show — l'hôte (ou un admin) constate que le cycliste ne
+// s'est pas présenté. Possible seulement après le délai de grâce ; des frais plafonnés
+// sont retenus, le solde est remboursé. La commission ne porte que sur les frais retenus.
+router.post(
+  '/:id/no-show',
+  authenticate,
+  validateBody(noShowSchema),
+  asyncHandler(async (req, res) => {
+    const { note } = req.body as z.infer<typeof noShowSchema>;
+    const reservation = await loadForHost(req.params.id, req.user!);
+    if (reservation.passId) {
+      throw new ApiError(409, "Une période de pass ne se clôt pas en non-présentation : le pass se résilie");
+    }
+    // `confirmed` = payée, vélo jamais déposé (un dépôt la passe `in_progress`).
+    if (reservation.status !== 'confirmed' || !['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
+      throw new ApiError(409, "Seule une réservation payée et non commencée peut être déclarée en non-présentation");
+    }
+    const now = new Date();
+    const graceEnd = new Date(reservation.startDate.getTime() + noShowGraceHours(reservation) * 3_600_000);
+    if (now < graceEnd) {
+      throw new ApiError(409, `Non-présentation constatable à partir du ${fmtDate(graceEnd)} (délai de grâce)`);
+    }
+
+    const acquired = acquiredAmount(reservation);
+    const fee = Math.min(
+      acquired,
+      noShowFee(reservation, Number(reservation.totalAmount), {
+        hourly: Number(reservation.concierge.hourlyRate),
+        daily: Number(reservation.concierge.dailyRate),
+      }),
+    );
+    const refund = round2(acquired - fee);
+    const { updated } = await refundAndClose(
+      reservation,
+      refund,
+      refund > 0 ? 'Non-présentation — frais retenus, solde remboursé' : 'Non-présentation — frais retenus',
+      { cancelledBy: 'owner', cancellationReason: 'no_show', noShowAt: now },
+    );
+
+    emitAvailabilityChanged(reservation.conciergeId);
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'reservation.no_show',
+      targetType: 'reservation',
+      targetId: reservation.id,
+      metadata: { note, fee, refund_amount: refund, concierge_id: reservation.conciergeId, by_admin: req.user!.role === 'admin' },
+      ip: req.ip,
+    });
+    await notifyCyclist(reservation, 'no_show', refund, { fee });
+    res.json({ ...serializeReservation(updated), refund_amount: refund, cancellation_fee: fee });
   }),
 );
 

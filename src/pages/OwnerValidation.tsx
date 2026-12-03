@@ -16,10 +16,9 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
 /**
- * Surcoût de dépassement, avec la formule exacte du serveur
- * (server/src/routes/validation.ts) : dès la fin dépassée, toute heure entamée
- * est due. Toute divergence ici ferait cliquer le propriétaire sur un montant
- * qui n'est pas celui qui sera facturé.
+ * Dépassement, avec la formule exacte du serveur (server/src/routes/validation.ts) :
+ * dès la fin dépassée, toute heure entamée compte. Le montant est une information :
+ * la plateforme ne l'encaisse pas et ne l'ajoute pas au montant payé (P1-8).
  */
 function overtime(endDate: string, hourlyRate: number) {
   const ms = Date.now() - new Date(endDate).getTime();
@@ -314,15 +313,13 @@ export default function OwnerValidation() {
                       {late && (
                         <div className="bg-destructive/10 border border-destructive/20 rounded-md p-3">
                           <p className="text-sm font-medium text-destructive">
-                            Dépassement d'horaire
+                            Dépassement constaté : {formatMoney(late.surcharge)} — non inclus dans le
+                            montant payé, à régler avec l'hôte
                           </p>
                           <p className="text-xs text-muted-foreground mt-1">
-                            Toute heure entamée est due : {late.billedHours} h ×{' '}
-                            {formatMoney(hourlyRate)} = <strong>{formatMoney(late.surcharge)}</strong>.
-                          </p>
-                          <p className="text-xs text-muted-foreground mt-1">
-                            Ce surcoût s'ajoute au montant de la réservation et reste à percevoir
-                            auprès du cycliste.
+                            {late.billedHours} h entamée{late.billedHours > 1 ? 's' : ''} ×{' '}
+                            {formatMoney(hourlyRate)}. La plateforme n'encaisse pas ce montant : il
+                            ne figure ni sur le reçu du cycliste ni dans vos reversements.
                           </p>
                         </div>
                       )}
