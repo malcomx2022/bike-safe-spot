@@ -77,16 +77,17 @@ describe('OwnerValidation', () => {
     expect(listReservations).toHaveBeenCalledWith({ scope: 'owner', status: 'in_progress' });
   });
 
-  it('announces the overtime the server will really bill, with no 15-minute grace', async () => {
+  it('announces the overstay as information: not part of the paid amount', async () => {
     listReservations.mockResolvedValue([reservation()]);
     renderPage();
 
-    // 5 minutes de retard -> 1 heure entamée -> 3 € au tarif horaire.
-    expect(await screen.findByText(/Dépassement d'horaire/)).toBeInTheDocument();
-    expect(screen.getByText(/1 h ×/)).toBeInTheDocument();
-    // Le montant apparaît dans la phrase et dans sa mise en évidence.
-    expect(screen.getAllByText(/3,00/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/reste à percevoir/)).toBeInTheDocument();
+    // 5 minutes de retard -> 1 heure entamée -> 3 € au tarif horaire, sans tolérance.
+    expect(
+      await screen.findByText(/Dépassement constaté : 3,00\s€ — non inclus dans le\s+montant payé, à régler avec l'hôte/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/1 h entamée ×/)).toBeInTheDocument();
+    expect(screen.getByText(/La plateforme n'encaisse pas ce montant/)).toBeInTheDocument();
+    expect(screen.queryByText(/reste à percevoir/)).not.toBeInTheDocument();
   });
 
   it('survives a reservation whose relations are missing', async () => {

@@ -341,6 +341,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/reservations/:id` | cycliste/owner/admin | Détail (imbrique concierge + profil) |
 | POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) |
 | POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`) |
+| POST | `/reservations/:id/owner-cancel` | hôte du site/admin | Annulation par l'hôte (`reason`) ; remboursement intégral |
+| POST | `/reservations/:id/no-show` | hôte du site/admin | Non-présentation après le délai de grâce (`note`) ; frais plafonnés, solde remboursé |
 
 ### Paiements (Stripe)
 | Méthode | Route | Auth | Description |
@@ -363,7 +365,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/validation/reservation/:id` | concernés | Code de validation |
 | POST | `/validation/check-in/pin` | owner/admin | Valide par PIN |
 | POST | `/validation/check-in/qr` | owner/admin | Valide par QR |
-| POST | `/validation/check-out` | owner/admin | Check-out + surcoût |
+| POST | `/validation/check-out` | owner/admin | Check-out ; dépassement constaté, non facturé (`surcharge`, `overstay_hours`, `billable: false`) |
 
 ### Avis
 | Méthode | Route | Auth | Description |
@@ -674,9 +676,19 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   (même montant, autre compte), y compris à 100 % de frais. **Réconciliation** : `gmv − refund ==
   platform_commission + owner_payable + owner_paid + cancellation_fee` (vérifié par
   `summarizeLedger`). Journal immuable (jamais modifié/supprimé).
-- **Surcoût check-out** (`validation.ts`) : si `now > end_date`,
-  `heures_dépassement = ceil((now−end)/1h)`, `surcoût = heures × hourly_rate`, ajouté
-  à `total_amount`, statut → `completed`.
+- **Dépassement au check-out** (`validation.ts`, P1-8) : si `now > end_date`,
+  `heures = ceil((now−end)/1h)`, `montant = heures × hourly_rate`, écrits dans
+  `overstay_hours` / `overstay_amount`. **Jamais ajouté à `total_amount`**, ni commission ni
+  grand-livre : la plateforme ne l'encaisse pas (réponse `billable: false`). Statut → `completed`.
+- **Annulation par l'hôte** (`POST /reservations/:id/owner-cancel`, motif obligatoire) :
+  remboursement de tout ce qui reste acquis, commission comprise, par `recordRefund`
+  (`cancellation: true`) après reprise de la part déjà versée ; `cancelled_by = owner`.
+  Réservation impayée : annulée sans mouvement d'argent (paiement Stripe ouvert annulé d'abord).
+- **Non-présentation** (`POST /reservations/:id/no-show`, note obligatoire) : après le délai
+  de grâce (2 h, ou 24 h au-delà de 24 h réservées), frais `noShowFee` retenus — ≤ 24 h :
+  `max(1 h, 50 %, 5 €)` ; au-delà : `max(1 jour, 25 %)` plafonné à 7 jours ; jamais plus que
+  le montant payé — et solde remboursé. La commission ne porte que sur les frais retenus.
+  Refusée pour une période de pass. `cancellation_reason = no_show`, `no_show_at`.
 - **Disponibilité / anti-surbooking** (`availability.ts`) : une réservation occupe une
   place tant qu'elle est `pending`/`confirmed`/`in_progress`. `disponible =
   available_capacity − réservations chevauchant [start, end) − places bloquées`. La

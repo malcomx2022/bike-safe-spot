@@ -71,7 +71,7 @@ export function useValidation() {
         title: 'Check-out réussi',
         description:
           result.surcharge > 0
-            ? `Surcoût de ${result.surcharge.toFixed(2)}€ appliqué pour dépassement d'horaire`
+            ? `Dépassement constaté : ${result.surcharge.toFixed(2)} € — non inclus dans le montant payé, à régler avec le cycliste`
             : 'La réservation est maintenant terminée',
       });
       return result;

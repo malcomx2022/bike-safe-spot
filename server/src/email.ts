@@ -177,6 +177,46 @@ export function newReservationOwnerEmailHtml(params: {
 }
 
 /**
+ * Annonce au cycliste une décision de l'hôte sur sa réservation payée : annulation
+ * (remboursement intégral) ou non-présentation (frais retenus, solde remboursé).
+ * Le motif est une saisie de l'hôte : échappé.
+ */
+export function hostDecisionEmailHtml(params: {
+  cyclistName: string;
+  conciergeName: string;
+  start: string;
+  kind: 'owner_cancel' | 'no_show';
+  reason?: string;
+  refund: string;
+  fee?: string;
+  hasRefund: boolean;
+}): string {
+  const noShow = params.kind === 'no_show';
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">${noShow ? 'Non-présentation constatée' : 'Réservation annulée par l\'hôte'}</p>
+      <p>Bonjour ${escapeHtml(params.cyclistName || '')},</p>
+      <p>${
+        noShow
+          ? `Vous ne vous êtes pas présenté à <strong>${escapeHtml(params.conciergeName)}</strong> pour votre réservation du ${params.start}. Elle a été clôturée après le délai de grâce.`
+          : `<strong>${escapeHtml(params.conciergeName)}</strong> a annulé votre réservation du ${params.start}.`
+      }</p>
+      ${params.reason ? `<p style="color:#374151">Motif indiqué : ${escapeHtml(params.reason)}</p>` : ''}
+      <table style="width:100%;border-collapse:collapse;margin:16px 0">
+        ${params.fee ? `<tr><td style="padding:6px 0;color:#6b7280">Frais de non-présentation</td><td style="text-align:right">${params.fee}</td></tr>` : ''}
+        <tr><td style="padding:6px 0;color:#6b7280">Montant remboursé</td><td style="text-align:right;font-weight:bold">${params.refund}</td></tr>
+      </table>
+      ${params.hasRefund ? '<p>Le remboursement est émis sur votre moyen de paiement et vous parvient sous 14 jours au plus tard.</p>' : ''}
+      <p style="color:#6b7280;font-size:12px">${
+        noShow
+          ? 'Vous n\'avez pas pu accéder au site, ou vous contestez ce constat ? Ouvrez une réclamation depuis votre espace dans les 7 jours.'
+          : 'Un désaccord ? Vous pouvez ouvrir une réclamation depuis votre espace.'
+      }</p>
+    </div>`;
+}
+
+/**
  * Builds the moderation decision email sent to a concierge owner.
  *
  * Un refus sans motif n'apprend rien au propriétaire : la route l'exige

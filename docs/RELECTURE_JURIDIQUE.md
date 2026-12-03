@@ -56,7 +56,7 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
   l'API, case non pré-cochée dans l'UI (`server/src/routes/auth.ts`, `src/pages/Auth.tsx`).
 - La **date** et la **version** acceptées sont horodatées par le serveur
   (`users.terms_accepted_at`, `users.terms_version`). La version courante est la
-  constante `TERMS_VERSION` — actuellement `2026-11-29`.
+  constante `TERMS_VERSION` — actuellement `2026-12-03`.
 - **Conséquence à valider** : en cas de modification des textes, faut-il redemander
   le consentement aux comptes existants ? Le mécanisme le permet (la version reste
   celle acceptée), mais rien ne le déclenche aujourd'hui.

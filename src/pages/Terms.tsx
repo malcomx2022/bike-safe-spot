@@ -11,7 +11,7 @@ const Terms = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Conditions générales d'utilisation</h1>
-        <p className="text-sm text-muted-foreground">Version du 29 novembre 2026</p>
+        <p className="text-sm text-muted-foreground">Version du 3 décembre 2026</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -94,6 +94,28 @@ const Terms = () => (
             d'annulation exprimés en pourcentage du montant réglé. Ces conditions sont affichées
             avant la réservation. En cas de litige, une réclamation peut être ouverte depuis
             votre espace ; l'équipe arbitre et peut décider d'un remboursement total ou partiel.
+          </p>
+          <p>
+            <strong>Annulation par la conciergerie.</strong> Si la conciergerie annule une
+            réservation payée avant votre arrivée, vous êtes remboursé de la totalité des sommes
+            versées, commission comprise, dans un délai maximum de 14 jours.
+          </p>
+          <p>
+            <strong>Non-présentation.</strong> Si vous ne vous présentez pas, la conciergerie peut
+            clôturer la réservation après un délai de grâce de 2 heures suivant l'heure de début
+            (24 heures pour une réservation de plus de 24 heures). Des frais de non-présentation
+            sont alors retenus : pour une réservation de 24 heures au plus, le plus élevé entre le
+            tarif d'une heure, 50 % du montant et 5 € ; au-delà, le plus élevé entre le tarif d'une
+            journée et 25 % du montant, dans la limite de sept journées. Ces frais ne dépassent
+            jamais le montant payé et le solde vous est remboursé sous 14 jours. Ils ne
+            s'appliquent pas si l'accès au site était impossible : vous pouvez contester le constat
+            en ouvrant une réclamation dans les 7 jours. Les pass ne sont pas concernés.
+          </p>
+          <p>
+            <strong>Dépassement.</strong> Si vous récupérez votre vélo après l'heure de fin, la
+            conciergerie constate le dépassement, calculé par heure entamée à son tarif horaire
+            affiché. Ce montant n'est ni prélevé par la plateforme ni ajouté au montant de votre
+            réservation ou à votre reçu : il se règle directement avec la conciergerie.
           </p>
         </section>
 

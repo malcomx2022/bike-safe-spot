@@ -54,8 +54,8 @@ par la plateforme (validé côté serveur).
 - **Blocage de créneaux** datés (maintenance, fermeture) rendant des places
   indisponibles sur une période.
 - **Check-in** des cyclistes par saisie du PIN ou scan du QR.
-- **Check-out** des cyclistes, avec application automatique d'un **surcoût** en cas de
-  dépassement d'horaire.
+- **Check-out** des cyclistes ; un **dépassement** d'horaire est constaté et affiché, sans
+  être facturé par la plateforme.
 - Consultation de ses **revenus** (commissions déduites) et de l'historique des paiements.
 - Configuration de son **compte de versement** (Stripe Connect) pour recevoir ses
   reversements.
@@ -136,7 +136,8 @@ par la plateforme (validé côté serveur).
 ### 4.3 Check-in / Check-out (owner)
 1. À l'arrivée, le propriétaire valide le **PIN** ou le **QR** → réservation **in_progress**.
 2. Au départ, le propriétaire effectue le **check-out** → réservation **completed** ;
-   si l'heure de fin est dépassée, un **surcoût** est ajouté au montant.
+   si l'heure de fin est dépassée, le **dépassement** est constaté (heures entamées × tarif
+   horaire) : il ne s'ajoute pas au montant payé et se règle avec la conciergerie.
 
 ### 4.4 Notation (cyclist)
 1. Après une réservation **completed**, le cycliste peut laisser **une** note (1–5) et
@@ -263,8 +264,17 @@ par la plateforme (validé côté serveur).
 - **Commission** : `taux × montant + frais fixe` (taux et frais configurables, versionnés),
   prélevée sur le montant payé ; le solde est dû au propriétaire. Chaque commission
   conserve le barème appliqué au moment du paiement.
-- **Surcoût de dépassement** : chaque heure entamée au-delà de l'heure de fin est
-  facturée au tarif horaire de la conciergerie.
+- **Dépassement** : chaque heure entamée au-delà de l'heure de fin est comptée au tarif
+  horaire de la conciergerie. Le montant est une information : il n'entre ni dans le montant
+  payé, ni dans le reçu, ni dans la commission, et se règle hors plateforme.
+- **Annulation par l'hôte** : avant le dépôt du vélo, l'hôte (ou un admin) peut annuler en
+  donnant un motif. Le cycliste est remboursé de tout, commission comprise, et prévenu par
+  email (remboursement sous 14 jours).
+- **Non-présentation** : après 2 h de grâce (24 h pour une réservation de plus de 24 h),
+  l'hôte peut clôturer une réservation payée dont le vélo n'a jamais été déposé. Frais
+  retenus : jusqu'à 24 h, le plus élevé entre une heure, 50 % et 5 € ; au-delà, le plus élevé
+  entre une journée et 25 %, dans la limite de 7 journées ; jamais plus que le montant payé.
+  Le solde est remboursé ; les pass ne sont pas concernés.
 - **Capacité / anti-surbooking** : une réservation est refusée si toutes les places
   ouvertes (`available_capacity`) sont déjà occupées par des réservations actives ou
   des **blocages** qui chevauchent le créneau demandé. La disponibilité s'affiche en
@@ -343,8 +353,10 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
   simulé n'existe qu'en dev/test. En production, `STRIPE_SECRET_KEY` est obligatoire
   (démarrage refusé sinon).
 - **Disponibilité temps réel** : anti-surbooking, blocages owner et poussée SSE en place.
-- **Surcoût de dépassement** : calculé et ajouté au montant au check-out, mais **pas encore
-  encaissé** ni intégré à la commission / au grand-livre (lot 2 du plan de correction).
+- **Dépassement** : constaté au check-out, hors du montant payé ; son encaissement par la
+  plateforme (paiement séparé, tolérance, plafond) reste à faire.
+- **Annulation par l'hôte et non-présentation** : routes serveur livrées ; les boutons
+  correspondants dans l'espace hôte et la pénalité de l'hôte restent à faire.
 - **Réservations impayées** : aucune expiration automatique pour l'instant — une réservation
   `pending` immobilise la place tant qu'elle n'est pas annulée (lot 2).
 - **2FA** : disponible, avec anti-rejeu et verrouillage des échecs (P1-16 livré).

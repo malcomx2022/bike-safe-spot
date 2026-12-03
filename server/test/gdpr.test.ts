@@ -143,8 +143,30 @@ describe('GDPR export and account deletion', () => {
       .send({ resolution: 'Rayure antérieure au dépôt, selon les photos de M. Test User.' });
     expect(rejected.status).toBe(200);
 
+    // Une décision de l'hôte laisse un motif sur la réservation et dans le journal d'audit.
+    await prisma.reservation.update({
+      where: { id: reservationId },
+      data: { cancelledBy: 'owner', cancellationReason: 'M. Test User a été désagréable au téléphone' },
+    });
+    await prisma.auditLog.create({
+      data: {
+        action: 'reservation.owner_cancel',
+        targetType: 'reservation',
+        targetId: reservationId,
+        metadata: { reason: 'M. Test User a été désagréable au téléphone', refund_amount: 4 },
+      },
+    });
+
     const res = await api().delete('/api/profiles/me').set(auth(cyclist.token)).send({ password: TEST_PASSWORD });
     expect(res.status).toBe(204);
+
+    const erased = await prisma.reservation.findUniqueOrThrow({ where: { id: reservationId } });
+    expect(erased.cancellationReason).toBe('[contenu supprimé]');
+    expect(erased.cancelledBy).toBe('owner');
+    const hostAudit = await prisma.auditLog.findFirstOrThrow({
+      where: { action: 'reservation.owner_cancel', targetId: reservationId },
+    });
+    expect(hostAudit.metadata).toEqual({ refund_amount: 4 });
 
     // La réservation et le litige restent, avec leurs montants ; leur texte libre a disparu.
     const reservation = await prisma.reservation.findUniqueOrThrow({ where: { id: reservationId } });
