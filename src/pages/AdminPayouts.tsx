@@ -14,6 +14,7 @@ import { formatMoney } from '@/lib/money';
 import { commissionStatus, countsAsRevenue, sumBy } from '@/lib/commissionStatus';
 import type { CommissionDTO } from '@/lib/apiTypes';
 import PayoutBatches from '@/components/PayoutBatches';
+import HostPenaltiesCard from '@/components/HostPenaltiesCard';
 
 export default function AdminPayouts() {
   const { user, userRole, loading: authLoading } = useAuth();
@@ -265,6 +266,10 @@ export default function AdminPayouts() {
             </Card>
           </TabsContent>
         </Tabs>
+
+        <div className="mt-6">
+          <HostPenaltiesCard scope="admin" />
+        </div>
       </div>
     </div>
   );

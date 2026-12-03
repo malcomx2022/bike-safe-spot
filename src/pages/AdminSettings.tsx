@@ -30,6 +30,9 @@ const RATES = [
   { key: 'suggested_daily_rate', label: 'Tarif journalier proposé (€)', min: 1, max: 200, step: 0.01 },
   { key: 'employer_per_employee_price', label: 'Employeur : prix par salarié et par mois (€)', min: 0, max: 1000, step: 0.01 },
   { key: 'employer_min_employees', label: 'Employeur : effectif minimum facturé', min: 1, max: 100000, step: 1 },
+  { key: 'host_cancel_penalty_rate', label: 'Annulation par l’hôte : pénalité, part du montant (0,15 = 15 %)', min: 0, max: 1, step: 0.01 },
+  { key: 'host_cancel_penalty_min', label: 'Annulation par l’hôte : pénalité minimale (€)', min: 0, max: 1000, step: 0.01 },
+  { key: 'host_cancel_penalty_max', label: 'Annulation par l’hôte : pénalité maximale (€)', min: 0, max: 1000, step: 0.01 },
 ] as const;
 
 export default function AdminSettings() {

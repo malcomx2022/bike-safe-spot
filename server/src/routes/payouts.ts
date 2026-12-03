@@ -134,6 +134,7 @@ router.get(
       { key: 'owner_email', header: 'Propriétaire (email)', value: (p) => p.owner?.profile?.email ?? '' },
       { key: 'owner_name', header: 'Propriétaire (nom)', value: (p) => p.owner?.profile?.fullName ?? '' },
       { key: 'amount', header: 'Montant', value: (p) => Number(p.amount).toFixed(2) },
+      { key: 'penalty_amount', header: 'Pénalités compensées', value: (p) => Number(p.penaltyAmount).toFixed(2) },
       { key: 'commission_count', header: 'Nb commissions', value: (p) => p.commissionCount },
       { key: 'status', header: 'Statut', value: (p) => p.status },
       { key: 'attempts', header: 'Tentatives', value: (p) => p.attempts },
@@ -182,6 +183,7 @@ router.get(
       periodEnd: payout.periodEnd,
       currency: env.stripeCurrency,
       total: Number(payout.amount),
+      penalties: Number(payout.penaltyAmount),
       lines: payout.commissions.map((c: any) => ({
         reservationId: c.reservationId,
         conciergeName: c.reservation?.concierge?.name ?? '',

@@ -217,12 +217,38 @@ export function serializePayout(p: any): any {
     period_end: iso(p.periodEnd),
     attempts: p.attempts,
     failure_reason: p.failureReason ?? null,
+    // Pénalités d'annulation compensées : `amount` est le net viré.
+    penalty_amount: num(p.penaltyAmount ?? 0),
     processed_at: iso(p.processedAt),
     created_at: iso(p.createdAt),
     updated_at: iso(p.updatedAt),
   };
   if (p.owner?.profile) out.owner_profile = serializeProfile(p.owner.profile);
   if (p.commissions) out.commissions = p.commissions.map(serializeCommission);
+  return out;
+}
+
+export function serializeHostPenalty(p: any): any {
+  if (!p) return null;
+  const out: any = {
+    id: p.id,
+    owner_id: p.ownerId,
+    reservation_id: p.reservationId,
+    amount: num(p.amount),
+    status: p.status,
+    payout_id: p.payoutId ?? null,
+    settled_at: iso(p.settledAt),
+    waived_at: iso(p.waivedAt),
+    waive_reason: p.waiveReason ?? null,
+    created_at: iso(p.createdAt),
+  };
+  if (p.payout) out.payout_reference = p.payout.reference;
+  if (p.reservation) {
+    out.reservation_start = iso(p.reservation.startDate);
+    out.reservation_amount = num(p.reservation.totalAmount);
+    if (p.reservation.concierge) out.concierge_name = p.reservation.concierge.name;
+  }
+  if (p.owner?.profile) out.owner_profile = serializeProfile(p.owner.profile);
   return out;
 }
 

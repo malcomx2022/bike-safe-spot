@@ -22,6 +22,7 @@ import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { env } from '../env.js';
 import { getSettings } from '../platformSettings.js';
+import { hostPenaltyAmount, recordHostPenalty } from '../penalties.js';
 
 /** Tentatives d'une réservation prise dans un conflit de sérialisation (P2034). */
 const BOOKING_ATTEMPTS = 3;
@@ -453,6 +454,8 @@ async function refundAndClose(
   refund: number,
   description: string,
   decision: Prisma.ReservationUpdateInput,
+  /** Pénalité de l'hôte, écrite avec l'annulation : ni l'une sans l'autre. */
+  penalty = 0,
 ) {
   assertRefundable(reservation);
   const clawbackId = await clawbackOwnerShare(reservation, refund, 'prorata');
@@ -481,6 +484,11 @@ async function refundAndClose(
       where: { id: reservation.id },
       data: decision,
       include: reservationInclude,
+    });
+    await recordHostPenalty(tx, {
+      ownerId: reservation.concierge.ownerId,
+      reservationId: reservation.id,
+      amount: penalty,
     });
     return { updated, fee: result.cancellationFee };
   });
@@ -536,10 +544,23 @@ router.post(
 
     let updated;
     let refund = 0;
+    let penalty = 0;
     if (['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
       // Tout ce qui reste acquis : après un remboursement partiel (litige), le reste.
       refund = acquiredAmount(reservation);
-      ({ updated } = await refundAndClose(reservation, refund, "Annulation par l'hôte — remboursement intégral", decision));
+      // Pénalité contractuelle de l'hôte, due à la plateforme et jamais prise sur le
+      // remboursement du cycliste. Un admin qui annule à la place de l'hôte (incident,
+      // décision de la plateforme) n'en déclenche pas.
+      if (reservation.concierge.ownerId === req.user!.id) {
+        penalty = hostPenaltyAmount(Number(reservation.totalAmount), await getSettings());
+      }
+      ({ updated } = await refundAndClose(
+        reservation,
+        refund,
+        "Annulation par l'hôte — remboursement intégral",
+        decision,
+        penalty,
+      ));
     } else {
       // Pas encore payée : rien à rembourser, mais un paiement ouvert ne doit pas aboutir après coup.
       const stripe = getStripe();
@@ -564,11 +585,17 @@ router.post(
       action: 'reservation.owner_cancel',
       targetType: 'reservation',
       targetId: reservation.id,
-      metadata: { reason, refund_amount: refund, concierge_id: reservation.conciergeId, by_admin: req.user!.role === 'admin' },
+      metadata: {
+        reason,
+        refund_amount: refund,
+        host_penalty: penalty,
+        concierge_id: reservation.conciergeId,
+        by_admin: req.user!.role === 'admin',
+      },
       ip: req.ip,
     });
     await notifyCyclist(reservation, 'owner_cancel', refund, { reason });
-    res.json({ ...serializeReservation(updated), refund_amount: refund, cancellation_fee: 0 });
+    res.json({ ...serializeReservation(updated), refund_amount: refund, cancellation_fee: 0, host_penalty: penalty });
   }),
 );
 

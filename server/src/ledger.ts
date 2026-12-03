@@ -8,6 +8,7 @@ export const LEDGER_ACCOUNTS = [
   'owner_paid', // effectivement versé aux propriétaires
   'refund', // remboursé aux cyclistes
   'cancellation_fee', // frais d'annulation retenus
+  'host_penalty', // pénalités d'annulation des hôtes, compensées sur leurs versements
 ] as const;
 
 export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number];
@@ -103,7 +104,11 @@ export async function summarizeLedger(range?: { from?: Date; to?: Date }): Promi
   // Money in (gmv − refund) must equal what is accounted across the other buckets.
   const netIn = round2(balances.gmv - balances.refund);
   const accounted = round2(
-    balances.platform_commission + balances.owner_payable + balances.owner_paid + balances.cancellation_fee,
+    balances.platform_commission +
+      balances.owner_payable +
+      balances.owner_paid +
+      balances.cancellation_fee +
+      balances.host_penalty,
   );
   return { balances, reconciled: netIn === accounted, net_in: netIn, accounted };
 }

@@ -343,6 +343,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`) |
 | POST | `/reservations/:id/owner-cancel` | hôte du site/admin | Annulation par l'hôte (`reason`) ; remboursement intégral |
 | POST | `/reservations/:id/no-show` | hôte du site/admin | Non-présentation après le délai de grâce (`note`) ; frais plafonnés, solde remboursé |
+| GET | `/penalties?scope=owner\|admin&status=` | owner(own)/admin | Pénalités d'annulation des hôtes |
+| POST | `/penalties/:id/waive` | admin | Remise d'une pénalité encore due (`reason`) ; lot en attente recalculé ; audit `penalty.waive` |
 
 ### Paiements (Stripe)
 | Méthode | Route | Auth | Description |
@@ -674,7 +676,7 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   `owner_payable` si due, sinon `owner_paid` — clawback). Annulation : la part
   plateforme des frais retenus passe de `platform_commission` à `cancellation_fee`
   (même montant, autre compte), y compris à 100 % de frais. **Réconciliation** : `gmv − refund ==
-  platform_commission + owner_payable + owner_paid + cancellation_fee` (vérifié par
+  platform_commission + owner_payable + owner_paid + cancellation_fee + host_penalty` (vérifié par
   `summarizeLedger`). Journal immuable (jamais modifié/supprimé).
 - **Dépassement au check-out** (`validation.ts`, P1-8) : si `now > end_date`,
   `heures = ceil((now−end)/1h)`, `montant = heures × hourly_rate`, écrits dans
@@ -684,6 +686,15 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   remboursement de tout ce qui reste acquis, commission comprise, par `recordRefund`
   (`cancellation: true`) après reprise de la part déjà versée ; `cancelled_by = owner`.
   Réservation impayée : annulée sans mouvement d'argent (paiement Stripe ouvert annulé d'abord).
+- **Pénalité de l'hôte** (`penalties.ts`, table `host_penalties`) : quand l'hôte lui-même annule
+  une réservation payée, `hostPenaltyAmount` = `min(plafond, max(minimum, taux × montant))`
+  (réglages `host_cancel_penalty_*`), écrite dans la transaction de l'annulation (réponse
+  `host_penalty`). Jamais prélevée ni déduite du remboursement : `runPayouts` la rattache au
+  lot suivant tant que le net reste > 0 (`payouts.penalty_amount`, `amount` = net viré),
+  `processPayout` la passe `settled` et écrit `owner_payable −(net + pénalités)`,
+  `owner_paid +net`, `host_penalty +pénalités`. Lot annulé ou vidé par un remboursement :
+  pénalité détachée (`recomputePayout`). Remise admin : `waivePenalty` (refusée une fois
+  compensée ou pendant le virement).
 - **Non-présentation** (`POST /reservations/:id/no-show`, note obligatoire) : après le délai
   de grâce (2 h, ou 24 h au-delà de 24 h réservées), frais `noShowFee` retenus — ≤ 24 h :
   `max(1 h, 50 %, 5 €)` ; au-delà : `max(1 jour, 25 %)` plafonné à 7 jours ; jamais plus que

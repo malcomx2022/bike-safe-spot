@@ -46,12 +46,14 @@ interface Props {
   /** Qui est concerné, rappelé sous le titre (nom du cycliste, créneau). */
   subject: string;
   busy: boolean;
+  /** Avertissement propre à cette décision (pénalité de l'hôte), annoncé avant de confirmer. */
+  notice?: string | null;
   onConfirm: (text: string) => void;
   onClose: () => void;
 }
 
 /** Confirmation d'une décision de l'hôte : conséquences annoncées avant, motif obligatoire. */
-export default function HostDecisionDialog({ kind, subject, busy, onConfirm, onClose }: Props) {
+export default function HostDecisionDialog({ kind, subject, busy, notice, onConfirm, onClose }: Props) {
   const [text, setText] = useState("");
   // Un motif saisi pour une réservation ne doit pas réapparaître sur la suivante.
   useEffect(() => setText(""), [kind, subject]);
@@ -79,6 +81,9 @@ export default function HostDecisionDialog({ kind, subject, busy, onConfirm, onC
             <DialogDescription>{subject}</DialogDescription>
           </DialogHeader>
           <p className="text-sm">{copy.consequence}</p>
+          {notice && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">{notice}</p>
+          )}
           <div className="space-y-1">
             <Label htmlFor="host-decision-text">{copy.label}</Label>
             <Textarea

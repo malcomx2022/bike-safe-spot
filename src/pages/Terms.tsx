@@ -11,7 +11,7 @@ const Terms = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Conditions générales d'utilisation</h1>
-        <p className="text-sm text-muted-foreground">Version du 3 décembre 2026</p>
+        <p className="text-sm text-muted-foreground">Version du 3 décembre 2026 (révision 2)</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -84,6 +84,15 @@ const Terms = () => (
             une commission sur chaque réservation payée ; le solde est reversé au propriétaire
             selon le calendrier de reversement en vigueur. Un reçu est mis à disposition dans
             votre espace après chaque paiement.
+          </p>
+          <p>
+            <strong>Annulation par le propriétaire.</strong> Le propriétaire qui annule lui-même
+            une réservation payée supporte une pénalité due à la plateforme, calculée sur le
+            montant de la réservation avec un minimum et un plafond ; son montant lui est indiqué
+            avant toute confirmation de l'annulation. Cette pénalité ne réduit jamais le
+            remboursement du cycliste. Elle est compensée sur les reversements dus au
+            propriétaire et peut être remise en cas de force majeure. Des annulations répétées
+            peuvent entraîner la suspension de la conciergerie.
           </p>
         </section>
 

@@ -21,6 +21,10 @@ describe('GET /api/config', () => {
       suggested_daily_rate: 6,
       employer_per_employee_price: 3,
       employer_min_employees: 50,
+      // Barème public de la pénalité de l'hôte qui annule : il lui est annoncé avant.
+      host_cancel_penalty_rate: 0.15,
+      host_cancel_penalty_min: 10,
+      host_cancel_penalty_max: 50,
     });
   });
 });

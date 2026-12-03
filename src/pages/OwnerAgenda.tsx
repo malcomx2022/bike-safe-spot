@@ -15,7 +15,8 @@ import type { BlockDTO, ConciergeDTO, ReservationDTO } from "@/lib/apiTypes";
 import { Ban, CalendarDays, CalendarOff, Loader2, Plus, RefreshCw, Trash2, UserX } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import { reservationStatusLabel } from "@/lib/reservationStatus";
-import { canMarkNoShow, canOwnerCancel, noShowPendingUntil } from "@/lib/hostDecisions";
+import { canMarkNoShow, canOwnerCancel, hostPenaltyEstimate, noShowPendingUntil } from "@/lib/hostDecisions";
+import { useConfig } from "@/hooks/useConfig";
 import HostDecisionDialog, { type HostDecisionKind } from "@/components/HostDecisionDialog";
 
 /** An entry shown on the agenda: either a booking or a capacity block. */
@@ -81,6 +82,7 @@ const conciergeStatusNote = (c: ConciergeDTO) => {
 export default function OwnerAgenda() {
   const { user, userRole, loading: authLoading } = useAuth();
   const { toast } = useToast();
+  const config = useConfig();
 
   const [concierges, setConcierges] = useState<ConciergeDTO[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
@@ -321,7 +323,7 @@ export default function OwnerAgenda() {
     const { kind, item } = decision;
     setDecisionBusy(true);
     try {
-      const result =
+      const result: { refund_amount: number; cancellation_fee: number; host_penalty?: number } =
         kind === "owner_cancel"
           ? await api.ownerCancelReservation(item.id, text)
           : await api.markNoShow(item.id, text);
@@ -334,7 +336,9 @@ export default function OwnerAgenda() {
         description:
           kind === "no_show"
             ? `${formatMoney(result.cancellation_fee)} de frais retenus · ${refund}. Le cycliste est prévenu.`
-            : `${refund}. Le cycliste est prévenu.`,
+            : result.host_penalty
+              ? `${refund}. Pénalité de ${formatMoney(result.host_penalty)} déduite de vos prochains versements.`
+              : `${refund}. Le cycliste est prévenu.`,
       });
       setDecision(null);
       await load(selectedId, month);
@@ -348,6 +352,18 @@ export default function OwnerAgenda() {
       setDecisionBusy(false);
     }
   };
+
+  // La pénalité ne concerne que l'hôte qui annule lui-même une réservation payée : un
+  // admin qui annule à sa place n'en déclenche pas.
+  const penaltyNotice = (() => {
+    const r = decision?.item.reservation;
+    if (!r || decision?.kind !== "owner_cancel" || userRole === "admin") return null;
+    const estimate = hostPenaltyEstimate(r, config);
+    if (estimate === 0) return null;
+    return estimate === null
+      ? "Annuler une réservation payée entraîne une pénalité, déduite de vos prochains versements."
+      : `Cette réservation est payée : l'annuler entraîne une pénalité de ${formatMoney(estimate)}, déduite de vos prochains versements. En cas de force majeure, contactez le support pour en demander la remise.`;
+  })();
 
   const regenerateIcalUrl = async () => {
     if (!selectedId) return;
@@ -703,6 +719,7 @@ export default function OwnerAgenda() {
         kind={decision?.kind ?? null}
         subject={decision ? `${decision.item.label} · ${timeRange(decision.item)}` : ""}
         busy={decisionBusy}
+        notice={penaltyNotice}
         onConfirm={submitDecision}
         onClose={() => setDecision(null)}
       />

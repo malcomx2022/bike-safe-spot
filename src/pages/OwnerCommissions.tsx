@@ -26,6 +26,7 @@ import {
   ChevronRight,
   X,
 } from 'lucide-react';
+import HostPenaltiesCard from '@/components/HostPenaltiesCard';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
@@ -314,6 +315,8 @@ export default function OwnerCommissions() {
           </CardContent>
         </Card>
 
+        <HostPenaltiesCard scope="owner" />
+
         {payouts.length > 0 && (
           <Card className="mb-6">
             <CardHeader>
@@ -344,6 +347,11 @@ export default function OwnerCommissions() {
                       </p>
                       {/* Un virement en échec n'était visible nulle part côté
                           propriétaire : il attendait un versement qui ne venait pas. */}
+                      {!!payout.penalty_amount && (
+                        <p className="text-xs text-muted-foreground">
+                          Après {formatMoney(payout.penalty_amount)} de pénalités d'annulation compensées
+                        </p>
+                      )}
                       {payout.failure_reason && (
                         <p className="mt-2 flex items-start gap-2 text-sm text-destructive">
                           <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />

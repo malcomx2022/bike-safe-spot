@@ -25,6 +25,8 @@ export type AuditAction =
   // et non-présentation constatée (frais plafonnés, solde remboursé).
   | 'reservation.owner_cancel'
   | 'reservation.no_show'
+  // Remise par un admin de la pénalité d'un hôte qui a annulé (force majeure, erreur).
+  | 'penalty.waive'
   // Synchronisation Stripe (P1-7b) : remboursement fait hors application, contestation
   // bancaire ouverte (commission gelée) puis close (gagnée : dégelée ; perdue : remboursée).
   | 'payment.external_refund'
@@ -81,6 +83,7 @@ export interface AuditInput {
     | 'user'
     | 'dispute'
     | 'payout'
+  | 'host_penalty'
     | 'commission'
     | 'commission_settings'
     | 'platform_settings'

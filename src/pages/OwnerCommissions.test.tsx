@@ -21,6 +21,8 @@ vi.mock('@/hooks/useAuth', () => ({
   }),
 }));
 vi.mock('@/components/PayoutAccountCard', () => ({ default: () => <div /> }));
+// Aucune pénalité par défaut : la carte hôte reste alors absente.
+const listPenalties = vi.fn().mockResolvedValue([]);
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
@@ -29,6 +31,7 @@ vi.mock('@/lib/api', async () => {
     api: {
       myCommissions: (...a: unknown[]) => myCommissions(...a),
       listPayouts: (...a: unknown[]) => listPayouts(...a),
+      listPenalties: (...a: unknown[]) => listPenalties(...a),
       exportCommissionsCsv: (...a: unknown[]) => exportCommissionsCsv(...a),
       downloadPayoutBordereau: (...a: unknown[]) => downloadPayoutBordereau(...a),
     },
