@@ -7,7 +7,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
   stub: {
     customers: { create: vi.fn() },
     products: { retrieve: vi.fn(), create: vi.fn() },
-    subscriptions: { create: vi.fn(), update: vi.fn(), cancel: vi.fn() },
+    subscriptions: { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), retrieve: vi.fn() },
   },
 }));
 vi.mock('../src/stripe.js', () => ({ getStripe: () => (stripeState.enabled ? stub : null) }));
@@ -15,7 +15,9 @@ vi.mock('../src/stripe.js', () => ({ getStripe: () => (stripeState.enabled ? stu
 import { api, signup, auth, ADMIN_CODE } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { ensurePassPlans } from '../src/passPlans.js';
-import { startPass, onInvoicePaid, onInvoicePaymentFailed, onSubscriptionDeleted, cancelPass } from '../src/passes.js';
+import {
+  startPass, onInvoicePaid, onInvoicePaymentFailed, onSubscriptionDeleted, cancelPass, expirePendingPasses, PENDING_PASS_TTL_MS,
+} from '../src/passes.js';
 
 async function setup(capacity = 5) {
   stripeState.enabled = false;
@@ -49,6 +51,8 @@ describe('passes with Stripe (B3)', () => {
     stub.products.retrieve.mockReset().mockResolvedValue({ id: 'bikeconciergerie_pass_monthly' });
     stub.subscriptions.update.mockReset().mockResolvedValue({});
     stub.subscriptions.cancel.mockReset().mockResolvedValue({});
+    // Par défaut, l'abonnement attend toujours son premier paiement.
+    stub.subscriptions.retrieve.mockReset().mockResolvedValue({ status: 'incomplete', latest_invoice: null });
   });
 
   it('holds the spot of an unpaid pass: no other pass or reservation takes it, until the hold lapses', async () => {
@@ -150,5 +154,98 @@ describe('passes with Stripe (B3)', () => {
     expect(stub.subscriptions.update).toHaveBeenCalledWith(subId2, { cancel_at_period_end: true });
     expect(paid.status).toBe('active');
     expect(paid.autoRenew).toBe(false);
+  });
+
+  // ---- Reprise de paiement, impayé, demandes abandonnées ----
+
+  /** Souscrit un pass resté en attente de paiement. */
+  async function pendingPass() {
+    const { siteId, cyclist } = await setup();
+    const subId = `sub_${Math.random().toString(36).slice(2)}`;
+    stub.subscriptions.create.mockReset().mockResolvedValue({ id: subId, latest_invoice: null });
+    const { pass } = await startPass(cyclist.userId, { planCode: 'monthly', conciergeId: siteId });
+    return { cyclist, pass, subId };
+  }
+  const openInvoice = { status: 'open', amount_due: 2490, confirmation_secret: { client_secret: 'cs_resume' } };
+  const resume = (token: string, passId: string) => api().post(`/api/passes/${passId}/payment`).set(auth(token));
+
+  it('reopens the card form on the open invoice of an abandoned payment', async () => {
+    const { cyclist, pass, subId } = await pendingPass();
+    stub.subscriptions.retrieve.mockResolvedValue({ status: 'incomplete', latest_invoice: openInvoice });
+
+    const res = await resume(cyclist.token, pass.id);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ client_secret: 'cs_resume', amount: 24.9 });
+    expect(stub.subscriptions.retrieve).toHaveBeenCalledWith(subId, { expand: ['latest_invoice.confirmation_secret'] });
+    // Rien ne change tant que Stripe n'a pas confirmé : c'est invoice.paid qui active.
+    expect((await prisma.pass.findUniqueOrThrow({ where: { id: pass.id } })).status).toBe('pending');
+
+    // Personne d'autre ne peut rouvrir ce paiement.
+    expect((await resume((await signup('cyclist')).token, pass.id)).status).toBe(404);
+  });
+
+  it('lets a past-due pass be paid with another card, and reactivates it on payment', async () => {
+    const { cyclist, pass, subId } = await pendingPass();
+    const t0 = Math.floor(Date.now() / 1000);
+    await onInvoicePaid(invoice(`in_${subId}_1`, subId, t0));
+    // Un pass actif n'attend aucun paiement.
+    expect((await resume(cyclist.token, pass.id)).status).toBe(409);
+
+    await onInvoicePaymentFailed(invoice(`in_${subId}_2`, subId, t0 + 30 * 86_400));
+    stub.subscriptions.retrieve.mockResolvedValue({ status: 'past_due', latest_invoice: openInvoice });
+    expect((await resume(cyclist.token, pass.id)).body.client_secret).toBe('cs_resume');
+
+    await onInvoicePaid(invoice(`in_${subId}_2`, subId, t0 + 30 * 86_400));
+    expect((await prisma.pass.findUniqueOrThrow({ where: { id: pass.id } })).status).toBe('active');
+  });
+
+  it('refuses to resume once the invoice is paid or gone', async () => {
+    const { cyclist, pass } = await pendingPass();
+    stub.subscriptions.retrieve.mockResolvedValue({ status: 'active', latest_invoice: { status: 'paid' } });
+    const paid = await resume(cyclist.token, pass.id);
+    expect(paid.status).toBe(409);
+    expect(paid.body.error).toMatch(/déjà reçu/);
+
+    stub.subscriptions.retrieve.mockResolvedValue({ status: 'incomplete_expired', latest_invoice: { status: 'void' } });
+    const gone = await resume(cyclist.token, pass.id);
+    expect(gone.status).toBe(409);
+    expect(gone.body.error).toMatch(/expiré/);
+  });
+
+  it('does not cancel a pending pass whose payment has just gone through', async () => {
+    const { cyclist, pass } = await pendingPass();
+    stub.subscriptions.retrieve.mockResolvedValue({ status: 'active', latest_invoice: { status: 'paid' } });
+    await expect(cancelPass(cyclist.userId, pass.id)).rejects.toMatchObject({ status: 409 });
+    expect(stub.subscriptions.cancel).not.toHaveBeenCalled();
+    expect((await prisma.pass.findUniqueOrThrow({ where: { id: pass.id } })).status).toBe('pending');
+  });
+
+  it('closes requests never paid after 23 h, but never one that was paid', async () => {
+    const abandoned = await pendingPass();
+    const paid = await pendingPass();
+    const recent = await pendingPass();
+    const old = new Date(Date.now() - PENDING_PASS_TTL_MS - 60_000);
+    await prisma.pass.updateMany({ where: { id: { in: [abandoned.pass.id, paid.pass.id] } }, data: { createdAt: old } });
+    stub.subscriptions.retrieve.mockImplementation(async (id: string) => ({
+      status: id === paid.subId ? 'active' : 'incomplete',
+    }));
+    stub.subscriptions.cancel.mockClear();
+
+    await expirePendingPasses();
+
+    const status = async (id: string) => (await prisma.pass.findUniqueOrThrow({ where: { id } })).status;
+    expect(await status(abandoned.pass.id)).toBe('cancelled');
+    expect(stub.subscriptions.cancel).toHaveBeenCalledWith(abandoned.subId);
+    // Payé mais webhook en retard : laissé à l'activation. Récent : encore reprenable.
+    expect(await status(paid.pass.id)).toBe('pending');
+    expect(await status(recent.pass.id)).toBe('pending');
+    // (La base est partagée entre fichiers de test : on ne compte pas les appels, on les nomme.)
+    expect(stub.subscriptions.cancel).not.toHaveBeenCalledWith(paid.subId);
+    expect(stub.subscriptions.cancel).not.toHaveBeenCalledWith(recent.subId);
+
+    // La demande close ne bloque plus une nouvelle souscription sur ce site.
+    stub.subscriptions.create.mockReset().mockResolvedValue({ id: `sub_again_${Date.now()}`, latest_invoice: null });
+    const again = await prisma.pass.findUniqueOrThrow({ where: { id: abandoned.pass.id } });
+    await expect(startPass(abandoned.cyclist.userId, { planCode: 'monthly', conciergeId: again.conciergeId! })).resolves.toBeTruthy();
   });
 });

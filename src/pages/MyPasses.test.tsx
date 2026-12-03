@@ -8,6 +8,8 @@ import MyPasses from './MyPasses';
 
 const listMyPasses = vi.fn();
 const cancelPass = vi.fn();
+const resumePassPayment = vi.fn();
+const toast = vi.fn();
 const authState = vi.hoisted(() => ({ loggedIn: true }));
 
 vi.mock('@/hooks/useAuth', () => ({
@@ -18,6 +20,15 @@ vi.mock('@/hooks/useAuth', () => ({
     signOut: vi.fn(),
   }),
 }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
+// Le formulaire de carte Stripe est remplacé par un bouton qui « paie ».
+vi.mock('@/components/StripePaymentDialog', () => ({
+  StripePaymentDialog: (p: { amountLabel: string; onPaid: () => void }) => (
+    <div role="dialog" aria-label="Paiement">
+      <button onClick={() => p.onPaid()}>Payer {p.amountLabel}</button>
+    </div>
+  ),
+}));
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
@@ -25,6 +36,7 @@ vi.mock('@/lib/api', async () => {
     api: {
       listMyPasses: (...a: unknown[]) => listMyPasses(...a),
       cancelPass: (...a: unknown[]) => cancelPass(...a),
+      resumePassPayment: (...a: unknown[]) => resumePassPayment(...a),
     },
   };
 });
@@ -56,6 +68,8 @@ describe('MyPasses', () => {
     authState.loggedIn = true;
     listMyPasses.mockReset().mockResolvedValue([pass()]);
     cancelPass.mockReset();
+    resumePassPayment.mockReset();
+    toast.mockReset();
   });
 
   it('shows the active pass, its period and its renewal date', async () => {
@@ -91,5 +105,40 @@ describe('MyPasses', () => {
     renderPage();
     expect(await screen.findByText('Connexion')).toBeInTheDocument();
     expect(listMyPasses).not.toHaveBeenCalled();
+  });
+
+  it('resumes an abandoned payment with the amount the server gives', async () => {
+    listMyPasses.mockResolvedValue([pass({ status: 'pending', starts_at: null, ends_at: null })]);
+    resumePassPayment.mockResolvedValue({ client_secret: 'cs_x', publishable_key: 'pk_x', amount: 24.9 });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Reprendre le paiement' }));
+    expect(resumePassPayment).toHaveBeenCalledWith('p1');
+    await user.click(await screen.findByRole('button', { name: /Payer 24,90\s€/ }));
+
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Paiement reçu' }));
+    expect(screen.queryByRole('dialog', { name: 'Paiement' })).not.toBeInTheDocument();
+  });
+
+  it('offers another card on a past-due pass, and shows why when the server refuses', async () => {
+    listMyPasses.mockResolvedValue([pass({ status: 'past_due' })]);
+    resumePassPayment.mockRejectedValue(new ApiError(409, 'Votre paiement est déjà reçu : le pass s’active dans un instant'));
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText(/Réglez-le avec une autre carte/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Régler avec une autre carte' }));
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringMatching(/déjà reçu/) })),
+    );
+    expect(screen.queryByRole('dialog', { name: 'Paiement' })).not.toBeInTheDocument();
+  });
+
+  it('offers no payment on an active pass', async () => {
+    renderPage();
+    expect(await screen.findByText('Actif')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reprendre le paiement' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Régler avec une autre carte' })).not.toBeInTheDocument();
   });
 });

@@ -104,6 +104,7 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 | Jeton de vérification d'email | 24 h |
 | Refresh token | selon `JWT_REFRESH_TTL` (config déploiement) |
 | Réservation jamais payée | annulée après 30 min (`PENDING_RESERVATION_TTL_MINUTES`) ; la ligne annulée est conservée |
+| Demande de pass jamais payée | close après 23 h ; la ligne est conservée |
 | Prospect employeur | purgé après 3 ans sans contact |
 | Passages sur les sites (`access_entries`) | jusqu'à la suppression du compte ; aucune purge par ancienneté |
 | Avis | jusqu'à la suppression du compte |

@@ -262,6 +262,93 @@ export async function onSubscriptionDeleted(subscription: Pick<Stripe.Subscripti
   });
 }
 
+/** Statuts d'un abonnement Stripe dont la première facture a été encaissée. */
+const PAID_SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due', 'unpaid'];
+
+async function subscriptionIsPaid(stripe: Stripe, subscriptionId: string): Promise<boolean> {
+  try {
+    return PAID_SUBSCRIPTION_STATUSES.includes((await stripe.subscriptions.retrieve(subscriptionId)).status);
+  } catch {
+    throw new ApiError(502, 'Stripe ne répond pas : réessayez dans un instant');
+  }
+}
+
+/**
+ * Reprend un paiement : rend le `client_secret` de la facture ouverte d'un pass en attente
+ * (paiement abandonné) ou impayé (prélèvement refusé — payer avec une autre carte la
+ * rattache à l'abonnement). Le pass ne change pas ici : c'est `invoice.paid` qui l'active.
+ */
+export async function passPaymentSecret(userId: string, passId: string) {
+  const pass = await prisma.pass.findUnique({ where: { id: passId } });
+  if (!pass || pass.userId !== userId) throw new ApiError(404, 'Pass introuvable');
+  if (!['pending', 'past_due'].includes(pass.status)) throw new ApiError(409, 'Ce pass n’attend aucun paiement');
+  const stripe = getStripe();
+  if (!stripe || !pass.stripeSubscriptionId) throw new ApiError(409, 'Aucun paiement à reprendre pour ce pass');
+
+  let invoice: Stripe.Invoice | null;
+  try {
+    const subscription = await stripe.subscriptions.retrieve(pass.stripeSubscriptionId, {
+      expand: ['latest_invoice.confirmation_secret'],
+    });
+    invoice = subscription.latest_invoice as Stripe.Invoice | null;
+  } catch {
+    throw new ApiError(502, 'Stripe ne répond pas : réessayez dans un instant');
+  }
+  if (invoice?.status === 'paid') {
+    throw new ApiError(409, 'Votre paiement est déjà reçu : le pass s’active dans un instant');
+  }
+  const clientSecret = invoice?.confirmation_secret?.client_secret;
+  if (invoice?.status !== 'open' || !clientSecret) {
+    throw new ApiError(409, 'Cette demande a expiré : annulez-la, puis reprenez un pass');
+  }
+  return { pass, clientSecret, amount: invoice.amount_due / 100 };
+}
+
+/**
+ * Stripe abandonne un abonnement dont la première facture n'est pas payée sous 23 h. Passé
+ * ce délai, la demande ne peut plus aboutir : on la clôt, pour qu'elle ne bloque plus une
+ * nouvelle souscription sur le site.
+ */
+export const PENDING_PASS_TTL_MS = 23 * 3_600_000;
+
+/**
+ * Clôt les demandes de pass jamais payées. Un abonnement encore ouvert chez Stripe est annulé
+ * d'abord ; s'il a été payé entre-temps, le pass est laissé au webhook. Rejouable : chaque
+ * clôture est une prise atomique. Retourne le nombre de pass clos.
+ */
+export async function expirePendingPasses(now: Date = new Date()): Promise<number> {
+  const stale = await prisma.pass.findMany({
+    where: { status: 'pending', createdAt: { lt: new Date(now.getTime() - PENDING_PASS_TTL_MS) } },
+    select: { id: true, stripeSubscriptionId: true },
+    orderBy: { createdAt: 'asc' },
+    take: 200,
+  });
+  const stripe = getStripe();
+  let expired = 0;
+  for (const p of stale) {
+    if (stripe && p.stripeSubscriptionId) {
+      try {
+        const { status } = await stripe.subscriptions.retrieve(p.stripeSubscriptionId);
+        if (PAID_SUBSCRIPTION_STATUSES.includes(status)) continue;
+        if (status === 'incomplete') await stripe.subscriptions.cancel(p.stripeSubscriptionId);
+      } catch (err) {
+        logger.warn('pass.expiry_subscription_not_cancelled', {
+          pass_id: p.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        continue;
+      }
+    }
+    const claim = await prisma.pass.updateMany({
+      where: { id: p.id, status: 'pending' },
+      data: { status: 'cancelled', autoRenew: false },
+    });
+    expired += claim.count;
+  }
+  if (expired > 0) logger.info('pass.pending_expired', { count: expired });
+  return expired;
+}
+
 /**
  * Résiliation par le cycliste : en fin de période pour un pass payé (il garde sa période
  * en cours), immédiate pour un pass jamais payé.
@@ -274,6 +361,10 @@ export async function cancelPass(userId: string, passId: string) {
   const stripe = getStripe();
   const immediate = pass.status === 'pending';
   if (stripe && pass.stripeSubscriptionId) {
+    // Paiement reçu mais webhook pas encore traité : annuler ici ferait payer sans pass.
+    if (immediate && (await subscriptionIsPaid(stripe, pass.stripeSubscriptionId))) {
+      throw new ApiError(409, 'Votre paiement vient d’être reçu : le pass s’active dans un instant');
+    }
     try {
       if (immediate) await stripe.subscriptions.cancel(pass.stripeSubscriptionId);
       else await stripe.subscriptions.update(pass.stripeSubscriptionId, { cancel_at_period_end: true });

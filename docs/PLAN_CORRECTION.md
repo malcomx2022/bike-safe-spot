@@ -37,11 +37,11 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 
 | # | Sujet | État |
 |---|---|---|
-| Q-1 | Tests de concurrence (`/confirm` simultané, `runPayouts` concurrent, double `processPayout`) | 🟡 `runPayouts` couvert ; les autres restent à écrire. |
+| Q-1 | Tests de concurrence (`/confirm` simultané, `runPayouts` concurrent, double `processPayout`) | ✅ `server/test/concurrency.test.ts` : dernière place disputée (201 + 409), réservations simultanées avec de la place (toutes acceptées), double `/confirm` (une commission, un jeu d'écritures), double `processPayout` (un versement). Deux défauts corrigés au passage : un conflit de sérialisation (P2034) sur `POST /reservations` est rejoué (3 essais) au lieu de répondre 400 ; le perdant d'un double règlement (P2002 sur la commission) rend la réservation réglée au lieu de 409. |
 | Q-2 | Tests de la branche Stripe réelle (SDK mocké : intent, refund, transfer, webhook) | ⏳ |
 | Q-3 | Rafraîchir `DOCUMENTATION_FONCTIONNELLE.md` (§7 et §8 périmés), README, compteurs du `PLANNING.md` | ✅ lot 1 (voir ces fichiers) |
 | Q-4 | Factoriser les gardes de rôle front (`ProtectedRoute`) et le calcul de prix partagé | ⏳ |
-| Q-5 | Accessibilité : `lang="fr"`, modale de réservation (`role="dialog"`, focus, Échap), étoiles et badges clavier | ⏳ |
+| Q-5 | Accessibilité : `lang="fr"`, modale de réservation (`role="dialog"`, focus, Échap), étoiles et badges clavier | ✅ `lang="fr"` ; la fiche prend le focus à l'ouverture, le garde (Tab / Maj+Tab) et le rend à la fermeture ; note d'avis en groupe radio nommé, utilisable aux flèches ; filtres d'équipements en vrais boutons (`aria-pressed`) ; notes affichées avec un équivalent texte. Reste hors périmètre : audit complet (contrastes, lecteur d'écran réel). |
 | Q-6 | Épingler `TZ=UTC` pour les tests front : `OwnerCommissions` attend un format `fr-FR` calculé en UTC et échoue sur un poste en Africa/Lagos. | ✅ `vitest.config.ts` (`process.env.TZ = "UTC"`) |
 | Q-7 | Tests front instables en local : 7 à 30 dépassements du délai de 5 s selon les passages (même avec `--maxWorkers=4`) ; chaque fichier fautif passe isolé. Cause : le premier test de chaque fichier paie le démarrage (jsdom, Radix, user-event), jusqu'à ~6 s. | ✅ `vitest.config.ts` (`testTimeout: 15000`, le backend fixe déjà 30 s) |
 

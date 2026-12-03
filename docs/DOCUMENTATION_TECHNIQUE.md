@@ -442,7 +442,8 @@ l'endpoint Stripe. Mode mock (dev/test) : la première période est payée à la
 |---------|-------|------|-------------|
 | POST | `/passes` | connecté | `{ plan_code: monthly\|yearly, concierge_id }` ⇒ abonnement `default_incomplete` + `client_secret` de la 1re facture et `publishable_key` (`null` en mock) ; 409 si un pass est déjà ouvert sur ce site, ou si le site est complet sur la première période (un pass `pending` y retient sa place 30 min, comptée par `/availability` et `POST /reservations`) ; 400 si le site n'a pas de `monthly_rate` |
 | GET | `/passes/mine` | connecté | Mes pass (formule, site, statut, période, `auto_renew`) |
-| POST | `/passes/:id/cancel` | titulaire | Fin de période (`cancel_at_period_end`) ; immédiate si jamais payé ; 404 pour un autre compte |
+| POST | `/passes/:id/payment` | titulaire | Rouvre le paiement d'un pass `pending` (abandonné) ou `past_due` (autre carte) : `client_secret` de la facture ouverte, `publishable_key`, `amount` ; 409 si rien à payer, déjà payé ou demande expirée |
+| POST | `/passes/:id/cancel` | titulaire | Fin de période (`cancel_at_period_end`) ; immédiate si jamais payé ; 404 pour un autre compte ; 409 si le paiement d'un pass `pending` vient d'aboutir |
 
 ### Console opérateur (lot C1)
 Organisation de type `operator` uniquement (sinon 404), membre requis (`requireOrgRole`, non-membre ⇒ 404).
@@ -521,7 +522,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
 | POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus (manuel/cron) → `{ sent }` |
-| POST | `/admin/reservations/expire-pending/run` | admin | Annule les réservations `pending` impayées échues (manuel/cron) → `{ expired }` |
+| POST | `/admin/reservations/expire-pending/run` | admin | Annule les réservations `pending` impayées échues et clôt les demandes de pass jamais payées depuis 23 h (manuel/cron) → `{ expired, expired_passes }` |
 
 ### Owner
 | Méthode | Route | Auth | Description |

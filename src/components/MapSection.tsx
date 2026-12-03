@@ -4,7 +4,8 @@ import { useAuth } from "@/hooks/useAuth";
 // Lazy-loaded: Mapbox GL is the heaviest dependency, kept out of the initial bundle.
 const Map = lazy(() => import("./Map"));
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -264,17 +265,22 @@ const MapSection = () => {
                 </div>
                 {amenityOptions.length > 0 && (
                   <div className="space-y-2 sm:col-span-2 lg:col-span-3">
-                    <Label>Équipements</Label>
-                    <div className="flex flex-wrap gap-2">
+                    <Label id="amenity-filter-label">Équipements</Label>
+                    <div className="flex flex-wrap gap-2" role="group" aria-labelledby="amenity-filter-label">
                       {amenityOptions.map((a) => (
-                        <Badge
+                        // Un vrai bouton : atteignable au clavier, état annoncé (aria-pressed).
+                        <button
                           key={a}
-                          variant={selectedAmenities.includes(a) ? "default" : "outline"}
-                          className="cursor-pointer"
+                          type="button"
+                          aria-pressed={selectedAmenities.includes(a)}
+                          className={cn(
+                            badgeVariants({ variant: selectedAmenities.includes(a) ? "default" : "outline" }),
+                            "cursor-pointer",
+                          )}
                           onClick={() => toggleAmenity(a)}
                         >
                           {a}
-                        </Badge>
+                        </button>
                       ))}
                     </div>
                   </div>
