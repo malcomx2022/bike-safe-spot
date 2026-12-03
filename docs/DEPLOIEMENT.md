@@ -303,6 +303,14 @@ STRIPE_PUBLISHABLE_KEY="pk_live_..."
 STRIPE_CURRENCY="eur"
 # ALLOW_MOCK_PAYMENTS=true uniquement pour une démo/staging assumée.
 
+# Accès aux sites par pass (QR signés, PIN). Vide = dérivé de JWT_ACCESS_SECRET.
+# Le définir (32 caractères au moins) permet de changer les secrets JWT sans invalider
+# les QR déjà distribués ; le CHANGER invalide tous les QR et les paquets hors ligne.
+# ACCESS_SECRET="<openssl rand -hex 32>"
+
+# Réservations jamais payées : annulées après ce délai, place libérée (0 = jamais).
+PENDING_RESERVATION_TTL_MINUTES=30
+
 # Générer une clé une fois : `openssl rand -hex 32`
 ```
 
@@ -317,7 +325,7 @@ Construire, migrer, semer, démarrer :
 ```bash
 npx prisma generate
 npx prisma migrate deploy        # applique les migrations (JAMAIS migrate dev en prod)
-npm run seed                     # une seule fois : compte admin + taux de commission
+npm run seed                     # compte admin, taux de commission, formules de pass (rejouable)
 npm run build                    # compile TypeScript → dist/
 
 # Lancer sous PM2
@@ -331,6 +339,41 @@ pm2 startup                      # suivre l'instruction affichée pour le démar
 
 Vérifier : `curl http://127.0.0.1:4000/api/health` et `curl http://127.0.0.1:4000/api/ready`
 (ce dernier teste la connexion à la base).
+
+### 2.5.1 Stripe : endpoint de webhook
+
+Sans webhook, l'argent est encaissé mais l'application ne le sait pas toujours : **un pass
+payé n'est jamais activé**, et un remboursement fait depuis le tableau de bord Stripe
+n'est pas répercuté.
+
+Dans Stripe (*Développeurs → Webhooks → Ajouter un endpoint*) :
+
+- **URL** : `https://exemple.com/api/payments/webhook`
+- **Événements à activer** :
+
+| Événement | Ce que l'application en fait |
+|---|---|
+| `payment_intent.succeeded` | Règle la réservation si le navigateur n'a pas confirmé le paiement (onglet fermé, coupure) |
+| `invoice.paid` | Ouvre une période de pass : réservation réglée, commission, pass actif |
+| `invoice.payment_failed` | Passe le pass en impayé : aucune nouvelle période |
+| `customer.subscription.deleted` | Clôt le pass |
+| `charge.refunded` | Répercute un remboursement fait dans Stripe (statut, commission, grand-livre) |
+| `charge.dispute.created` | Contestation bancaire : gèle le reversement et alerte |
+| `charge.dispute.closed` | Dégèle, ou rembourse si la contestation est perdue |
+| `account.updated` | Met à jour l'état du compte Connect d'un propriétaire (reversements possibles ou non) |
+
+- Copier le **secret de signature** (`whsec_…`) dans `STRIPE_WEBHOOK_SECRET`, puis redémarrer l'API.
+
+> ⚠️ Si `STRIPE_WEBHOOK_SECRET` est vide, l'endpoint répond `200` **sans rien traiter** et
+> le serveur démarre quand même. Vérifier après configuration : envoyer un événement de test
+> depuis Stripe et contrôler qu'aucune ligne `stripe.webhook_*_failed` n'apparaît dans les logs.
+>
+> `account.updated` vient des comptes connectés : si Stripe le demande, cocher « Écouter les
+> événements des comptes connectés » ou créer un second endpoint Connect vers la même URL —
+> mais un second endpoint a son propre secret, et l'application n'en lit qu'un.
+
+En local, `stripe listen --forward-to localhost:4000/api/payments/webhook` fournit un secret
+temporaire à placer dans `server/.env`.
 
 ### 2.6 Frontend : build statique
 
@@ -468,6 +511,7 @@ git pull origin main
 cd server
 npm ci
 npx prisma migrate deploy       # applique les nouvelles migrations
+npm run seed                    # rejouable : crée ce qui manque (ex. formules de pass)
 npm run build
 pm2 reload bikeconciergerie-api # (ou: sudo systemctl restart bikeconciergerie)
 
@@ -476,6 +520,25 @@ cd /opt/bikeconciergerie
 npm ci
 npm run build                   # regénère dist/ (Nginx sert automatiquement le nouveau contenu)
 ```
+
+`migrate deploy` applique tout ce qui manque, dans l'ordre. Sauvegarder la base avant
+(§ 2.11). Migrations récentes, toutes additives (aucune réécriture de table) :
+
+| Migration | Contenu | À faire en plus |
+|---|---|---|
+| `b2b_schema` | Organisations, pass, contrats, factures | `npm run seed` (formules de pass) |
+| `reservation_stripe_invoice` | Facture Stripe d'une période de pass | Activer les événements `invoice.*` et `customer.subscription.deleted` (§ 2.5.1) |
+| `reservation_site_date_index` | Index pour la console opérateur | — |
+| `access_entries` | Passages sur les sites, révocation d'accès | Décider de `ACCESS_SECRET` avant de distribuer des QR |
+| `user_last_totp_step` | Anti-rejeu de la double authentification | — |
+
+Tâches planifiées intégrées au processus de l'API :
+
+| Variable | Défaut | Effet |
+|---|---|---|
+| `PENDING_EXPIRY_INTERVAL_MS` | `60000` (actif) | Annule les réservations jamais payées ; sans danger sur plusieurs instances |
+| `REMINDER_INTERVAL_MS` | `0` (coupé) | Rappels avant une réservation |
+| `PAYOUT_INTERVAL_MS` | `0` (coupé) | Lots de reversement ; **une seule instance** doit l'activer, ou passer par un cron externe |
 
 ### 2.11 Sauvegardes & supervision
 
@@ -503,6 +566,9 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
 - [ ] `ADMIN_SIGNUP_ENABLED` **non activé** (admins provisionnés via le seed) ; mot de passe
       admin par défaut **changé**.
 - [ ] `TRUST_PROXY=1` (un seul reverse proxy) — pour un rate-limit par IP fiable.
+- [ ] Stripe : clés `sk_live_` / `pk_live_`, `STRIPE_WEBHOOK_SECRET` renseigné, endpoint de
+      webhook créé avec les **huit événements** du § 2.5.1, événement de test reçu sans erreur.
+- [ ] `ACCESS_SECRET` défini avant de distribuer des QR d'accès (le changer ensuite les invalide).
 - [ ] HTTPS actif (Certbot) ; `CORS_ORIGIN`, `APP_URL`, `VITE_API_URL` en `https://`.
 - [ ] `REFRESH_COOKIE_SAMESITE` cohérent (`lax` même site / `none` cross-site).
 - [ ] PostgreSQL et Redis en écoute **locale uniquement**, hors pare-feu.
