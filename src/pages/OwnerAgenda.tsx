@@ -12,9 +12,11 @@ import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import type { BlockDTO, ConciergeDTO, ReservationDTO } from "@/lib/apiTypes";
-import { CalendarDays, CalendarOff, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Ban, CalendarDays, CalendarOff, Loader2, Plus, RefreshCw, Trash2, UserX } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import { reservationStatusLabel } from "@/lib/reservationStatus";
+import { canMarkNoShow, canOwnerCancel, noShowPendingUntil } from "@/lib/hostDecisions";
+import HostDecisionDialog, { type HostDecisionKind } from "@/components/HostDecisionDialog";
 
 /** An entry shown on the agenda: either a booking or a capacity block. */
 interface AgendaItem {
@@ -28,6 +30,8 @@ interface AgendaItem {
   spots: number;
   /** Une réservation terminée reste consultable, mais n'occupe plus le créneau. */
   past: boolean;
+  /** La réservation d'origine, pour les décisions de l'hôte (annulation, non-présentation). */
+  reservation?: ReservationDTO;
 }
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -95,6 +99,9 @@ export default function OwnerAgenda() {
   const [blockReason, setBlockReason] = useState("");
   const [blockBusy, setBlockBusy] = useState<string | null>(null);
 
+  const [decision, setDecision] = useState<{ kind: HostDecisionKind; item: AgendaItem } | null>(null);
+  const [decisionBusy, setDecisionBusy] = useState(false);
+
   const selected = concierges.find((c) => c.id === selectedId) ?? null;
   const pool = selected?.available_capacity ?? 0;
   const monthKey = `${month.getFullYear()}-${month.getMonth()}`;
@@ -161,6 +168,7 @@ export default function OwnerAgenda() {
             // pris ferait diverger l'agenda de l'application et celui auquel le
             // propriétaire s'abonne.
             past: r.status === "completed",
+            reservation: r,
           }));
         const blocked: AgendaItem[] = (blocks as BlockDTO[]).map((b) => ({
           id: b.id,
@@ -304,6 +312,40 @@ export default function OwnerAgenda() {
       });
     } finally {
       setBlockBusy(null);
+    }
+  };
+
+  /** Annulation par l'hôte ou non-présentation : le serveur calcule remboursement et frais. */
+  const submitDecision = async (text: string) => {
+    if (!decision || !selectedId) return;
+    const { kind, item } = decision;
+    setDecisionBusy(true);
+    try {
+      const result =
+        kind === "owner_cancel"
+          ? await api.ownerCancelReservation(item.id, text)
+          : await api.markNoShow(item.id, text);
+      const refund =
+        result.refund_amount > 0
+          ? `${formatMoney(result.refund_amount)} remboursé(s) au cycliste`
+          : "Aucun paiement à rembourser";
+      toast({
+        title: kind === "owner_cancel" ? "Réservation annulée" : "Non-présentation enregistrée",
+        description:
+          kind === "no_show"
+            ? `${formatMoney(result.cancellation_fee)} de frais retenus · ${refund}. Le cycliste est prévenu.`
+            : `${refund}. Le cycliste est prévenu.`,
+      });
+      setDecision(null);
+      await load(selectedId, month);
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: kind === "owner_cancel" ? "Annulation impossible" : "Non-présentation refusée",
+        description: error instanceof ApiError ? error.message : "Une erreur est survenue",
+      });
+    } finally {
+      setDecisionBusy(false);
     }
   };
 
@@ -484,6 +526,7 @@ export default function OwnerAgenda() {
                             </div>
                             <p className="text-sm text-muted-foreground">{timeRange(item)}</p>
                             <p className="text-sm text-muted-foreground">{item.detail}</p>
+                            {item.reservation && <HostActions item={item} onDecide={setDecision} />}
                           </div>
                         ))
                       )}
@@ -656,6 +699,72 @@ export default function OwnerAgenda() {
           </>
         )}
       </div>
+      <HostDecisionDialog
+        kind={decision?.kind ?? null}
+        subject={decision ? `${decision.item.label} · ${timeRange(decision.item)}` : ""}
+        busy={decisionBusy}
+        onConfirm={submitDecision}
+        onClose={() => setDecision(null)}
+      />
+    </div>
+  );
+}
+
+/**
+ * Ce que l'hôte peut décider sur une réservation du jour. Rien n'est proposé une
+ * fois le vélo déposé : la suite passe par la validation du retrait.
+ */
+function HostActions({
+  item,
+  onDecide,
+}: {
+  item: AgendaItem;
+  onDecide: (d: { kind: HostDecisionKind; item: AgendaItem }) => void;
+}) {
+  const r = item.reservation!;
+  const cancellable = canOwnerCancel(r);
+  const noShow = canMarkNoShow(r);
+  const graceUntil = noShowPendingUntil(r);
+  if (!cancellable && !noShow && !graceUntil) return null;
+  return (
+    <div className="mt-2 space-y-1">
+      <div className="flex flex-wrap gap-2">
+        {noShow && (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Déclarer la non-présentation de ${item.label}`}
+            onClick={() => onDecide({ kind: "no_show", item })}
+          >
+            <UserX className="w-4 h-4 mr-1" />
+            Non-présentation
+          </Button>
+        )}
+        {cancellable && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-destructive"
+            aria-label={`Annuler la réservation de ${item.label}`}
+            onClick={() => onDecide({ kind: "owner_cancel", item })}
+          >
+            <Ban className="w-4 h-4 mr-1" />
+            Annuler
+          </Button>
+        )}
+      </div>
+      {graceUntil && (
+        <p className="text-xs text-muted-foreground">
+          Non-présentation constatable à partir du{" "}
+          {graceUntil.toLocaleString("fr-FR", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}{" "}
+          (délai de grâce).
+        </p>
+      )}
     </div>
   );
 }

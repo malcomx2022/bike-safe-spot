@@ -134,6 +134,8 @@ export function serializeReservation(r: any): any {
     payment_status: r.paymentStatus,
     payment_intent_id: r.paymentIntentId ?? null,
     special_requests: r.specialRequests ?? null,
+    // Période de pass : l'écran de l'hôte n'y propose pas la non-présentation.
+    pass_id: r.passId ?? null,
     cancelled_by: r.cancelledBy ?? null,
     cancellation_reason: r.cancellationReason ?? null,
     no_show_at: iso(r.noShowAt),

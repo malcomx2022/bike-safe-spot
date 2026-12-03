@@ -355,8 +355,10 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
 - **Disponibilité temps réel** : anti-surbooking, blocages owner et poussée SSE en place.
 - **Dépassement** : constaté au check-out, hors du montant payé ; son encaissement par la
   plateforme (paiement séparé, tolérance, plafond) reste à faire.
-- **Annulation par l'hôte et non-présentation** : routes serveur livrées ; les boutons
-  correspondants dans l'espace hôte et la pénalité de l'hôte restent à faire.
+- **Annulation par l'hôte et non-présentation** : livrées, depuis l'agenda de l'hôte (détail
+  du jour) : « Annuler » tant que le vélo n'est pas déposé, « Non-présentation » une fois le
+  délai de grâce passé ; motif obligatoire, conséquences annoncées avant confirmation. La
+  pénalité de l'hôte reste à faire.
 - **Réservations impayées** : aucune expiration automatique pour l'instant — une réservation
   `pending` immobilise la place tant qu'elle n'est pas annulée (lot 2).
 - **2FA** : disponible, avec anti-rejeu et verrouillage des échecs (P1-16 livré).
