@@ -54,6 +54,7 @@ export type AuditAction =
   | 'block.delete'
   | 'concierge.calendar_secret.rotate'
   | 'concierge.resubmit'
+  | 'concierge.revalidation_required'
   | 'concierge.activate'
   | 'concierge.deactivate'
   // Authentication / account-security events (R — non-repudiation):

@@ -291,7 +291,9 @@ automatiquement et sa place libérée ; l'heure limite est affichée au cycliste
 partiel) → `refunded` (plus rien n'est acquis : remboursement admin, litige ou annulation
 sans frais).
 
-**Conciergerie (approbation)** : `pending` → `approved` ou `rejected`.
+**Conciergerie (approbation)** : `pending` → `approved` ou `rejected`. Une fiche approuvée
+repasse `pending` — et sort de la recherche — quand son propriétaire en modifie le nom, la
+description, l'adresse, les photos ou les tarifs ; le formulaire le prévient avant.
 
 **Commission** : `pending` → `paid` (au reversement), `on_hold` (gelée pendant une
 contestation bancaire, hors des reversements jusqu'à son issue), ou `refunded` (si la réservation

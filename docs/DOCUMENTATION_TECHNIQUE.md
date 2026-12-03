@@ -322,7 +322,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/concierges/admin` | admin | Toutes (`?status=pending`) |
 | GET | `/concierges/:id` | public* | Détail (*owner/admin si non approuvée) |
 | POST | `/concierges` | owner/admin | Création (statut `pending`) |
-| PATCH | `/concierges/:id` | owner(own)/admin | Modification |
+| PATCH | `/concierges/:id` | owner(own)/admin | Modification. Sur une fiche approuvée, un hôte qui change le nom, la description, l'adresse, les coordonnées, les photos ou un tarif la remet `pending` (hors ligne jusqu'à réapprobation ; audit `concierge.revalidation_required` avec les champs) |
 | DELETE | `/concierges/:id` | owner(own)/admin | Suppression |
 | POST | `/concierges/:id/approve` | admin | Approuve |
 | POST | `/concierges/:id/reject` | admin | Rejette (`reason`) |

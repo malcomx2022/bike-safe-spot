@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import OwnerConciergeForm from './OwnerConciergeForm';
 
 const createConcierge = vi.fn();
 const getConcierge = vi.fn();
 const getConfig = vi.fn();
+const updateConcierge = vi.fn();
+const toast = vi.fn();
 
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
@@ -16,6 +18,7 @@ vi.mock('@/hooks/useAuth', () => ({
     signOut: vi.fn(),
   }),
 }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 vi.mock('@/hooks/useGeocode', () => ({
   geocodingEnabled: () => false,
   useGeocode: () => [],
@@ -29,7 +32,7 @@ vi.mock('@/lib/api', async () => {
       createConcierge: (...a: unknown[]) => createConcierge(...a),
       getConcierge: (...a: unknown[]) => getConcierge(...a),
       getConfig: () => getConfig(),
-      updateConcierge: vi.fn(),
+      updateConcierge: (...a: unknown[]) => updateConcierge(...a),
       uploadImages: vi.fn(),
     },
   };
@@ -49,6 +52,23 @@ async function fillBasics(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText(/^Ville/), 'Lyon');
   await user.type(screen.getByLabelText(/Code postal/), '69001');
 }
+
+const existing = {
+  id: 'c1', name: 'Abri des Halles', address: '4 rue des Halles', city: 'Lyon', postal_code: '69001',
+  description: '', capacity: 6, hourly_rate: 2, daily_rate: 15, weekly_rate: null, monthly_rate: 25,
+  cancellation_cutoff_hours: 24, cancellation_fee_rate: 0, latitude: 45.76, longitude: 4.83,
+  amenities: [], images: [], approval_status: 'approved',
+};
+
+const renderEdit = () =>
+  render(
+    <MemoryRouter initialEntries={['/owner/concierge/c1/edit']}>
+      <Routes>
+        <Route path="/owner/concierge/:id/edit" element={<OwnerConciergeForm />} />
+        <Route path="/owner/concierges" element={<p>Mes conciergeries</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
 
 describe('OwnerConciergeForm', () => {
   // Les compteurs d'appels, pas les implémentations : les tests posent la leur.
@@ -145,5 +165,31 @@ describe('OwnerConciergeForm', () => {
     await user.click(screen.getByRole('button', { name: /Annuler/ }));
 
     expect(await screen.findByText('Quitter sans enregistrer ?')).toBeInTheDocument();
+  });
+
+  it('warns that editing an online listing sends it back to review, and says so once saved', async () => {
+    getConcierge.mockResolvedValue(existing);
+    updateConcierge.mockResolvedValue({ ...existing, approval_status: 'pending' });
+    toast.mockClear();
+    const user = userEvent.setup();
+    renderEdit();
+
+    expect(await screen.findByRole('note')).toHaveTextContent(/la renverra en validation/);
+    const address = screen.getByLabelText(/Adresse/);
+    await user.clear(address);
+    await user.type(address, '99 rue Ailleurs');
+    await user.click(screen.getByRole('button', { name: 'Mettre à jour' }));
+
+    expect(await screen.findByText('Mes conciergeries')).toBeInTheDocument();
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: expect.stringMatching(/repasse en validation/) }),
+    );
+  });
+
+  it('shows no such warning on a listing that is not online yet', async () => {
+    getConcierge.mockResolvedValue({ ...existing, approval_status: 'pending' });
+    renderEdit();
+    expect(await screen.findByDisplayValue('Abri des Halles')).toBeInTheDocument();
+    expect(screen.queryByRole('note')).toBeNull();
   });
 });

@@ -261,6 +261,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `recordAudit` (`server/src/audit.ts`) — table append-only `audit_logs`, best-effort (ne
   casse jamais l'action). Actions owner déjà tracées : create/update/delete conciergerie,
   changement de capacité, create/delete blocage.
+- **Modération des fiches** : une fiche approuvée dont l'hôte change le contenu validé
+  (`REVALIDATED_FIELDS` dans `routes/concierges.ts` : nom, description, adresse, coordonnées,
+  photos, tarifs) repasse `pending`, hors ligne jusqu'à réapprobation. Tout nouveau champ
+  visible du public et vérifié par la modération doit rejoindre cette liste.
 
 ## Pièges
 

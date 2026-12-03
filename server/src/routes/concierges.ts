@@ -106,6 +106,27 @@ function toData(body: z.infer<typeof conciergeInput>) {
   };
 }
 
+/**
+ * P1-12 — ce que la modération a validé : l'identité de la fiche, son emplacement, ses photos
+ * et ses tarifs. Les modifier sur une fiche approuvée la renvoie en validation. La capacité,
+ * les équipements, la politique d'annulation et la mise hors ligne n'y sont pas : ils se
+ * règlent sans relecture.
+ */
+const REVALIDATED_FIELDS = [
+  'name', 'description', 'address', 'city', 'postalCode', 'latitude', 'longitude',
+  'images', 'hourlyRate', 'dailyRate', 'weeklyRate', 'monthlyRate',
+] as const;
+
+/** Compare une valeur reçue à celle en base (Decimal, tableau, null) sans faux positif. */
+function sameValue(next: unknown, current: unknown): boolean {
+  if (Array.isArray(next) || Array.isArray(current)) return JSON.stringify(next ?? []) === JSON.stringify(current ?? []);
+  if (next === null || next === undefined || current === null || current === undefined) {
+    return (next ?? null) === (current ?? null);
+  }
+  if (typeof next === 'number') return next === Number(current);
+  return next === current;
+}
+
 async function loadOwnedOrAdmin(id: string, userId: string, role: string) {
   const concierge = await prisma.conciergeService.findUnique({ where: { id } });
   if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
@@ -548,6 +569,8 @@ router.post(
 );
 
 // PATCH /api/concierges/:id — owner(own)/admin
+// P1-12 : modifier le contenu validé d'une fiche approuvée (REVALIDATED_FIELDS) la remet
+// `pending` — hors ligne jusqu'à une nouvelle approbation. Un admin modifie sans relecture.
 // `is_active` n'appartient pas à `conciergeInput` (une fiche naît active) : sans
 // cet ajout, le champ était silencieusement retiré par zod et la mise en ligne /
 // hors ligne demandée par le propriétaire ne s'appliquait jamais, tout en
@@ -582,7 +605,32 @@ router.patch(
     if (b.images !== undefined) data.images = b.images;
     const activation = (req.body as { is_active?: boolean }).is_active;
     if (activation !== undefined) data.isActive = activation;
+
+    // P1-12 : une fiche approuvée dont le contenu validé change repasse devant un admin.
+    // Le formulaire renvoie tous les champs : seuls ceux qui changent vraiment comptent.
+    const changed = REVALIDATED_FIELDS.filter(
+      (f) => f in data && !sameValue(data[f], (existing as Record<string, unknown>)[f]),
+    );
+    const revalidate = existing.approvalStatus === 'approved' && req.user!.role !== 'admin' && changed.length > 0;
+    if (revalidate) {
+      data.approvalStatus = 'pending';
+      data.approvedAt = null;
+      data.approvedById = null;
+    }
     const concierge = await prisma.conciergeService.update({ where: { id: req.params.id }, data });
+    if (revalidate) {
+      await recordAudit({
+        actorId: req.user!.id,
+        action: 'concierge.revalidation_required',
+        targetType: 'concierge',
+        targetId: concierge.id,
+        metadata: { name: concierge.name, fields: changed },
+        ip: req.ip,
+      });
+      emitApprovalChanged({ concierge_id: concierge.id, owner_id: concierge.ownerId, approval_status: 'pending' });
+      // La fiche quitte la recherche : les listes ouvertes doivent le voir.
+      emitAvailabilityChanged(concierge.id);
+    }
     if (activation !== undefined && activation !== existing.isActive) {
       // Retirer une fiche des recherches est une action sensible du propriétaire.
       await recordAudit({

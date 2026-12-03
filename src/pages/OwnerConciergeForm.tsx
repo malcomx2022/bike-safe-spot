@@ -129,6 +129,8 @@ export default function OwnerConciergeForm() {
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
+  // P1-12 : une fiche en ligne repasse en validation si son contenu validé change.
+  const [wasApproved, setWasApproved] = useState(false);
   const [leaveTarget, setLeaveTarget] = useState<string | null>(null);
   const [placeQuery, setPlaceQuery] = useState('');
   const { results: placeResults, failed: geocodeFailed } = useGeocode(placeQuery);
@@ -205,6 +207,7 @@ export default function OwnerConciergeForm() {
         });
         setSelectedAmenities(data.amenities || []);
         setImages(data.images || []);
+        setWasApproved(data.approval_status === 'approved');
       }
     } catch (error) {
       // Une coupure passagère ne doit pas éjecter le propriétaire de la page.
@@ -252,8 +255,16 @@ export default function OwnerConciergeForm() {
       };
 
       if (id) {
-        await api.updateConcierge(id, payload);
-        toast({ title: "Succès", description: "Conciergerie mise à jour avec succès" });
+        const updated = await api.updateConcierge(id, payload);
+        if (wasApproved && updated?.approval_status === 'pending') {
+          toast({
+            title: "Modifications enregistrées",
+            description:
+              "Votre fiche repasse en validation : elle est retirée de la recherche jusqu'à l'accord de notre équipe.",
+          });
+        } else {
+          toast({ title: "Succès", description: "Conciergerie mise à jour avec succès" });
+        }
       } else {
         await api.createConcierge(payload);
         toast({ title: "Succès", description: "Conciergerie créée avec succès" });
@@ -354,6 +365,15 @@ export default function OwnerConciergeForm() {
             Renseignez les informations de votre espace de stationnement vélo
           </p>
         </div>
+
+        {wasApproved && (
+          <p className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="note">
+            Cette fiche est en ligne. Modifier son nom, sa description, son adresse, ses photos ou ses
+            tarifs la renverra en validation : elle sera retirée de la recherche, et ne pourra plus être
+            réservée, jusqu'à l'accord de notre équipe. La capacité, les équipements et la politique
+            d'annulation se modifient sans relecture.
+          </p>
+        )}
 
         <form onSubmit={handleSubmit}>
           <Card>
