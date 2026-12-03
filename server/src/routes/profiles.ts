@@ -139,7 +139,7 @@ router.delete(
       action: 'user.delete',
       targetType: 'user',
       targetId: user.id,
-      ip: req.ip,
+      // Sans adresse IP : l'effacement vient de la retirer du journal (P1-15).
     });
 
     clearRefreshCookie(res);

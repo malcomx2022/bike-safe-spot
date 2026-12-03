@@ -91,4 +91,84 @@ describe('GDPR export and account deletion', () => {
     const listing = await prisma.conciergeService.findUnique({ where: { id: concierge.id } });
     expect(listing?.isActive).toBe(false);
   });
+
+  // ---- P1-15 ----
+
+  it('never exports the calendar feed secret of an owner listing', async () => {
+    const { owner, concierge } = await createApprovedConcierge();
+    const row = await prisma.conciergeService.findUniqueOrThrow({ where: { id: concierge.id } });
+
+    const res = await api().get('/api/profiles/me/export').set(auth(owner.token));
+    expect(res.status).toBe(200);
+    expect(res.body.concierges).toHaveLength(1);
+    expect(res.body.concierges[0].name).toBe(concierge.name);
+    const dump = JSON.stringify(res.body);
+    expect(dump).not.toContain(row.calendarSecret);
+    expect(dump).not.toContain('calendarSecret');
+  });
+
+  /** Un cycliste avec une réservation payée, une demande particulière et un litige ouvert. */
+  async function cyclistWithDispute() {
+    const { concierge, admin } = await createApprovedConcierge();
+    const cyclist = await signup('cyclist');
+    // Un échec de connexion laisse l'email et l'IP dans le journal d'audit.
+    await api().post('/api/auth/login').send({ email: cyclist.email, password: 'Mauvais123' });
+    const booking = await api()
+      .post('/api/reservations')
+      .set(auth(cyclist.token))
+      .send({ concierge_id: concierge.id, ...bookingWindow(710), special_requests: 'Vélo cargo, je suis en fauteuil.' });
+    await api().post(`/api/payments/${booking.body.id}/pay`).set(auth(cyclist.token));
+    const dispute = await api()
+      .post('/api/disputes')
+      .set(auth(cyclist.token))
+      .send({ reservation_id: booking.body.id, reason: 'Mon vélo a été rayé, voici mon numéro : 06 00 00 00 00.' });
+    expect(dispute.status).toBe(201);
+    // Séjour terminé : seule la présence du litige peut encore retenir le compte.
+    await prisma.reservation.update({ where: { id: booking.body.id }, data: { status: 'completed' } });
+    return { admin, cyclist, reservationId: booking.body.id as string, disputeId: dispute.body.id as string };
+  }
+
+  it('refuses deletion while a dispute is still open', async () => {
+    const { cyclist } = await cyclistWithDispute();
+    const res = await api().delete('/api/profiles/me').set(auth(cyclist.token)).send({ password: TEST_PASSWORD });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/litige/);
+  });
+
+  it('erases free text and audit identifiers, keeping the accounting rows', async () => {
+    const { admin, cyclist, reservationId, disputeId } = await cyclistWithDispute();
+    const rejected = await api()
+      .post(`/api/disputes/${disputeId}/reject`)
+      .set(auth(admin.token))
+      .send({ resolution: 'Rayure antérieure au dépôt, selon les photos de M. Test User.' });
+    expect(rejected.status).toBe(200);
+
+    const res = await api().delete('/api/profiles/me').set(auth(cyclist.token)).send({ password: TEST_PASSWORD });
+    expect(res.status).toBe(204);
+
+    // La réservation et le litige restent, avec leurs montants ; leur texte libre a disparu.
+    const reservation = await prisma.reservation.findUniqueOrThrow({ where: { id: reservationId } });
+    expect(reservation.specialRequests).toBeNull();
+    expect(Number(reservation.totalAmount)).toBeGreaterThan(0);
+    const dispute = await prisma.dispute.findUniqueOrThrow({ where: { id: disputeId } });
+    expect(dispute.reason).toBe('[contenu supprimé]');
+    expect(dispute.resolution).toBe('[contenu supprimé]');
+    expect(dispute.status).toBe('rejected');
+
+    // Le journal d'audit garde les lignes, sans l'email ni l'adresse IP de la personne.
+    const mine = await prisma.auditLog.findMany({
+      where: { OR: [{ actorId: cyclist.userId }, { targetId: cyclist.userId }] },
+    });
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.some((l) => l.action === 'auth.login_failed')).toBe(true);
+    for (const line of mine) {
+      expect(line.ip).toBeNull();
+      expect(JSON.stringify(line.metadata ?? {})).not.toContain(cyclist.email);
+    }
+    // La décision de l'admin reste tracée, sans son texte libre.
+    const decision = await prisma.auditLog.findFirstOrThrow({ where: { action: 'dispute.reject', targetId: disputeId } });
+    expect(decision.actorId).toBe(admin.userId);
+    expect(JSON.stringify(decision.metadata)).not.toContain('Rayure');
+    expect((decision.metadata as { reservation_id: string }).reservation_id).toBe(reservationId);
+  });
 });

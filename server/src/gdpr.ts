@@ -8,6 +8,9 @@ const OPEN_RESERVATION_STATUSES = ['pending', 'confirmed', 'in_progress'];
 /** Pass encore facturés : à résilier avant l'effacement (B1). */
 const OPEN_PASS_STATUSES = ['active', 'past_due'];
 
+/** Texte mis à la place d'un contenu libre effacé, quand la colonne ne peut pas être vide. */
+export const ERASED_TEXT = '[contenu supprimé]';
+
 /**
  * Everything we hold about one user, for the GDPR right of access (art. 15) and
  * portability (art. 20). Secrets are deliberately excluded: password hash, TOTP
@@ -82,7 +85,9 @@ export async function exportUserData(userId: string) {
     reservations,
     reviews,
     disputes,
-    concierges,
+    // P1-15 : le secret du flux iCal ouvre l'agenda de la conciergerie à qui le détient —
+    // c'est un identifiant d'accès, pas une donnée à restituer.
+    concierges: concierges.map(({ calendarSecret: _calendarSecret, ...concierge }) => concierge),
     commissions,
     payouts,
     organizations: memberships,
@@ -123,6 +128,16 @@ export async function anonymizeUser(userId: string): Promise<void> {
     throw new AccountDeletionBlocked('Vous avez un pass en cours. Résiliez-le avant de supprimer votre compte.');
   }
 
+  // Effacer le compte efface le motif des litiges : on ne le fait pas sous un arbitrage en cours.
+  const openDisputes = await prisma.dispute.count({
+    where: { status: 'open', OR: [{ cyclistId: userId }, { reservation: { concierge: { ownerId: userId } } }] },
+  });
+  if (openDisputes > 0) {
+    throw new AccountDeletionBlocked('Un litige est en cours. Attendez sa clôture avant de supprimer votre compte.');
+  }
+
+  const disputeIds = (await prisma.dispute.findMany({ where: { cyclistId: userId }, select: { id: true } })).map((d) => d.id);
+
   // An unusable random password: the row must stay referenceable, never usable.
   const deadPassword = await hashPassword(`${randomUUID()}${randomUUID()}Aa1`);
 
@@ -138,6 +153,23 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.accessEntry.deleteMany({ where: { pass: { userId } } }),
     // Reviews carry free text written by the user: unlink rather than keep it attributed.
     prisma.review.deleteMany({ where: { cyclistId: userId } }),
+    // P1-15 — textes libres rédigés par ou sur la personne : la réservation et le litige
+    // restent (montants, dates), leur contenu personnel non.
+    prisma.reservation.updateMany({ where: { cyclistId: userId }, data: { specialRequests: null } }),
+    prisma.dispute.updateMany({ where: { cyclistId: userId }, data: { reason: ERASED_TEXT } }),
+    prisma.dispute.updateMany({
+      where: { cyclistId: userId, resolution: { not: null } },
+      data: { resolution: ERASED_TEXT },
+    }),
+    // P1-15 — journal d'audit : les lignes restent (qui a fait quoi, quand), sans l'adresse IP
+    // ni l'email de la personne ; les décisions sur ses litiges perdent leur texte libre.
+    // Seule exception au caractère « ajout seul » du journal.
+    prisma.$executeRaw`
+      UPDATE audit_logs SET ip = NULL, metadata = metadata - 'email'
+      WHERE actor_id = ${userId}::uuid OR target_id = ${userId}`,
+    prisma.$executeRaw`
+      UPDATE audit_logs SET metadata = metadata - 'resolution' - 'reason'
+      WHERE target_type = 'dispute' AND target_id = ANY(${disputeIds}::text[])`,
     // Owner listings must stop being bookable.
     prisma.conciergeService.updateMany({ where: { ownerId: userId }, data: { isActive: false } }),
     prisma.profile.update({
@@ -159,6 +191,7 @@ export async function anonymizeUser(userId: string): Promise<void> {
         isActive: false,
         totpEnabled: false,
         totpSecret: null,
+        lastTotpStep: null,
         emailVerifiedAt: null,
         deletedAt: new Date(),
       },
