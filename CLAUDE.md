@@ -202,6 +202,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   de secret (hash, secret TOTP, jetons). `DELETE /profiles/me` **anonymise** (`server/src/gdpr.ts`)
   au lieu de supprimer : les lignes comptables référencent l'utilisateur et doivent survivre.
   Toute nouvelle table contenant des données personnelles doit être ajoutée aux deux fonctions.
+  L'effacement vide aussi les textes libres (demandes particulières, motif et décision des
+  litiges) et retire IP et email des lignes d'audit de la personne — seule exception au
+  journal « ajout seul ». Il est refusé (409) sous réservation, pass ou litige en cours.
 - **Emails** : toute donnée utilisateur interpolée dans le HTML d'un email doit passer par
   `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing.
 - **Paiement** : le mode mock (sans `STRIPE_SECRET_KEY`) n'est autorisé qu'en dev/test.

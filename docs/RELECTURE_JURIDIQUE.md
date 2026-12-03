@@ -64,9 +64,21 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 ### Droits d'accès et d'effacement
 - `GET /profiles/me/export` : export JSON de toutes les données du compte, sans
   aucun secret.
-- `DELETE /profiles/me` : exige le mot de passe, **refuse** tant qu'une réservation
-  est en cours, puis **anonymise** — les pièces comptables sont conservées car
-  référencées par les écritures financières (`server/src/gdpr.ts`).
+- `DELETE /profiles/me` : exige le mot de passe, **refuse** tant qu'une réservation,
+  un pass ou un **litige** est en cours, puis **anonymise** — les pièces comptables sont
+  conservées car référencées par les écritures financières (`server/src/gdpr.ts`).
+- Ce que l'effacement retire (P1-15) : email, nom, téléphone, identifiants Stripe du
+  profil ; avis ; appartenances aux organisations ; passages sur les sites ; abonnements
+  push et préférences ; **demandes particulières** des réservations ; **motif et décision
+  des litiges** (remplacés par « [contenu supprimé] ») ; dans le **journal d'audit**,
+  l'adresse IP et l'email des lignes dont la personne est l'auteur ou la cible, et le texte
+  libre des décisions prises sur ses litiges.
+- Ce que l'effacement conserve : la ligne du compte (neutralisée), les réservations, pass,
+  litiges, commissions, reversements et écritures comptables — dates et montants seulement ;
+  les lignes du journal d'audit (action, date, auteur).
+- **À valider** : la fiche d'une conciergerie dont le propriétaire supprime son compte est
+  mise hors ligne mais **garde son nom, son adresse et ses photos**. Si l'adresse est celle
+  d'un particulier, c'est une donnée personnelle qui reste en base.
 - **À valider** : l'anonymisation (plutôt que l'effacement) est-elle correctement
   justifiée par l'obligation comptable ? Le texte l'annonce en Privacy § 5.
 - **Non couvert** : rectification et limitation ne passent que par le formulaire de
@@ -91,13 +103,21 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 | Jeton de réinitialisation de mot de passe | 1 h |
 | Jeton de vérification d'email | 24 h |
 | Refresh token | selon `JWT_REFRESH_TTL` (config déploiement) |
+| Réservation jamais payée | annulée après 30 min (`PENDING_RESERVATION_TTL_MINUTES`) ; la ligne annulée est conservée |
+| Prospect employeur | purgé après 3 ans sans contact |
+| Passages sur les sites (`access_entries`) | jusqu'à la suppression du compte ; aucune purge par ancienneté |
+| Avis | jusqu'à la suppression du compte |
+| Demandes particulières, motif et décision des litiges | jusqu'à la suppression du compte |
 | Compte après suppression | anonymisé immédiatement, ligne conservée |
-| Écritures comptables | conservées sans limite technique |
-| Journaux d'audit | **aucune purge automatique** |
+| Réservations, pass, commissions, reversements, écritures comptables | conservés sans limite technique (dates et montants) |
+| Journal d'audit | lignes conservées sans limite ; IP et email retirés à la suppression du compte concerné |
+| Fiche de conciergerie d'un compte supprimé | mise hors ligne, contenu conservé |
 
-**Écart à traiter** : les journaux d'audit et les écritures comptables n'ont
-aucune purge. Si le juriste fixe une durée (D5), il faudra l'implémenter — ce
-n'est pas qu'une question de rédaction.
+**Écart à traiter** : rien n'est purgé par ancienneté, hors prospects employeurs. Tant
+que le compte existe, passages, journal d'audit (avec adresse IP) et écritures
+comptables s'accumulent sans limite. Si le juriste fixe des durées (D5), il faudra les
+implémenter — ce n'est pas qu'une question de rédaction. Les mentions `[durée]` de la
+politique de confidentialité restent à compléter en conséquence.
 
 ---
 
