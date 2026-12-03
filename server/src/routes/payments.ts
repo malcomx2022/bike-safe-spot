@@ -21,6 +21,7 @@ import {
 import { syncExternalRefunds, holdForChargeback, closeChargeback, type ChargebackLike } from '../stripeSync.js';
 import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
+import { settleOverstay, overstayReceiptData } from '../overstay.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { emitAvailabilityChanged } from '../events.js';
@@ -266,6 +267,98 @@ router.post(
   }),
 );
 
+/** Réservation dont le dépassement attend son paiement — sinon 409 (réglé, abandonné, inexistant). */
+async function loadOverstayDue(reservationId: string, userId: string, role: string) {
+  const reservation = await loadOwnedReservation(reservationId, userId, role);
+  if (reservation.overstayStatus === 'paid') throw new ApiError(409, 'Ce dépassement est déjà réglé');
+  if (reservation.overstayStatus !== 'pending') {
+    throw new ApiError(409, 'Aucun dépassement à régler pour cette réservation');
+  }
+  return reservation;
+}
+
+// POST /api/payments/:reservationId/overstay/intent
+// Paiement **séparé** du dépassement constaté au check-out : même parcours que la
+// réservation (intent puis confirm), mais son propre PaymentIntent (`metadata.kind`).
+router.post(
+  '/:reservationId/overstay/intent',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const reservation = await loadOverstayDue(req.params.reservationId, req.user!.id, req.user!.role);
+    const stripe = getStripe();
+    if (!stripe) return res.json({ mock: true });
+
+    const amount = Math.round(Number(reservation.overstayAmount) * 100);
+    if (reservation.overstayPaymentIntentId) {
+      const existing = await stripe.paymentIntents.retrieve(reservation.overstayPaymentIntentId);
+      if (existing.status !== 'canceled' && existing.status !== 'succeeded') {
+        return res.json({ mock: false, client_secret: existing.client_secret, publishable_key: env.stripePublishableKey });
+      }
+    }
+    const intent = await stripe.paymentIntents.create(
+      {
+        amount,
+        currency: env.stripeCurrency,
+        metadata: { reservationId: reservation.id, cyclistId: reservation.cyclistId, kind: 'overstay' },
+        automatic_payment_methods: { enabled: true },
+      },
+      { idempotencyKey: `overstay_${reservation.id}_${amount}` },
+    );
+    await prisma.reservation.update({
+      where: { id: reservation.id },
+      data: { overstayPaymentIntentId: intent.id },
+    });
+    res.json({ mock: false, client_secret: intent.client_secret, publishable_key: env.stripePublishableKey });
+  }),
+);
+
+// POST /api/payments/:reservationId/overstay/confirm — vérifie le paiement (Stripe, ou
+// d'emblée en mock) et encaisse le dépassement. Idempotent.
+router.post(
+  '/:reservationId/overstay/confirm',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const reservation = await loadOwnedReservation(req.params.reservationId, req.user!.id, req.user!.role);
+    if (reservation.overstayStatus !== 'paid') {
+      await loadOverstayDue(req.params.reservationId, req.user!.id, req.user!.role);
+      const stripe = getStripe();
+      if (stripe) {
+        if (!reservation.overstayPaymentIntentId) {
+          throw new ApiError(400, 'Aucun paiement en cours pour ce dépassement');
+        }
+        const intent = await stripe.paymentIntents.retrieve(reservation.overstayPaymentIntentId);
+        if (intent.status !== 'succeeded') throw new ApiError(402, "Le paiement n'est pas confirmé");
+      }
+    }
+    const settled = await settleOverstay(reservation.id);
+    res.json(serializeReservation(settled));
+  }),
+);
+
+// GET /api/payments/:reservationId/overstay/receipt — reçu PDF du dépassement, distinct
+// de celui de la réservation.
+router.get(
+  '/:reservationId/overstay/receipt',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const reservation = await prisma.reservation.findUnique({
+      where: { id: req.params.reservationId },
+      include: { concierge: true, cyclist: { include: { profile: true } } },
+    });
+    if (!reservation) throw new ApiError(404, 'Réservation introuvable');
+    if (reservation.cyclistId !== req.user!.id && req.user!.role !== 'admin') {
+      throw new ApiError(403, 'Accès refusé');
+    }
+    if (reservation.overstayStatus !== 'paid') {
+      throw new ApiError(400, "Le reçu n'est disponible qu'après paiement");
+    }
+    const pdf = await generateReceiptPdf(overstayReceiptData(reservation));
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="recu-depassement-${reservation.id}.pdf"`);
+    res.send(pdf);
+  }),
+);
+
 // POST /api/payments/:reservationId/pay
 // Backwards-compatible mock settle (used only when Stripe is disabled).
 router.post(
@@ -431,11 +524,13 @@ export const stripeWebhookHandler = [
     }
 
     if (event.type === 'payment_intent.succeeded') {
-      const intent = event.data.object as { metadata?: { reservationId?: string } };
+      const intent = event.data.object as { metadata?: { reservationId?: string; kind?: string } };
       const reservationId = intent.metadata?.reservationId;
       if (reservationId) {
         try {
-          await settleReservation(reservationId);
+          // Le dépassement a son propre PaymentIntent : il ne règle jamais la réservation.
+          if (intent.metadata?.kind === 'overstay') await settleOverstay(reservationId);
+          else await settleReservation(reservationId);
         } catch (err) {
           logger.error('stripe.webhook_settle_failed', {
             reservation_id: reservationId,

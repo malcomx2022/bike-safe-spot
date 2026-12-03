@@ -77,17 +77,28 @@ describe('OwnerValidation', () => {
     expect(listReservations).toHaveBeenCalledWith({ scope: 'owner', status: 'in_progress' });
   });
 
-  it('announces the overstay as information: not part of the paid amount', async () => {
+  it('tolerates a short delay: nothing is due within the 15-minute grace', async () => {
     listReservations.mockResolvedValue([reservation()]);
     renderPage();
 
-    // 5 minutes de retard -> 1 heure entamée -> 3 € au tarif horaire, sans tolérance.
-    expect(
-      await screen.findByText(/Dépassement constaté : 3,00\s€ — non inclus dans le\s+montant payé, à régler avec l'hôte/),
-    ).toBeInTheDocument();
+    // 5 minutes de retard : dans la tolérance.
+    expect(await screen.findByText(/15 minutes de tolérance : aucun dépassement dû/)).toBeInTheDocument();
+    expect(screen.queryByText(/à régler par le cycliste/)).not.toBeInTheDocument();
+  });
+
+  it('announces the overstay as a separate sum the cyclist pays online', async () => {
+    listReservations.mockResolvedValue([
+      reservation({
+        start_date: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        end_date: new Date(Date.now() - 30 * 60_000).toISOString(),
+      }),
+    ]);
+    renderPage();
+
+    // 30 minutes de retard -> 1 heure entamée -> 3 € au tarif horaire.
+    expect(await screen.findByText(/Dépassement : 3,00\s€ à régler par le cycliste/)).toBeInTheDocument();
     expect(screen.getByText(/1 h entamée ×/)).toBeInTheDocument();
-    expect(screen.getByText(/La plateforme n'encaisse pas ce montant/)).toBeInTheDocument();
-    expect(screen.queryByText(/reste à percevoir/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Rendez le vélo dans tous les cas/)).toBeInTheDocument();
   });
 
   it('survives a reservation whose relations are missing', async () => {

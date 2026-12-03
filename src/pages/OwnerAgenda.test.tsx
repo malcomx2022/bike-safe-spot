@@ -16,6 +16,7 @@ const createBlock = vi.fn();
 const deleteBlock = vi.fn();
 const ownerCancelReservation = vi.fn();
 const markNoShow = vi.fn();
+const waiveOverstay = vi.fn();
 
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
@@ -43,6 +44,7 @@ vi.mock('@/lib/api', async () => {
       deleteBlock: (...a: unknown[]) => deleteBlock(...a),
       ownerCancelReservation: (...a: unknown[]) => ownerCancelReservation(...a),
       markNoShow: (...a: unknown[]) => markNoShow(...a),
+      waiveOverstay: (...a: unknown[]) => waiveOverstay(...a),
     },
   };
 });
@@ -141,7 +143,7 @@ describe('OwnerAgenda', () => {
     // Only Date is faked: timers stay real so `findBy*` and userEvent behave normally.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
-    for (const fn of [listMyConcierges, listReservations, listBlocks, conciergeCalendarUrl, regenerateConciergeCalendarUrl, createBlock, deleteBlock, ownerCancelReservation, markNoShow]) {
+    for (const fn of [listMyConcierges, listReservations, listBlocks, conciergeCalendarUrl, regenerateConciergeCalendarUrl, createBlock, deleteBlock, ownerCancelReservation, markNoShow, waiveOverstay]) {
       fn.mockReset();
     }
   });
@@ -285,6 +287,26 @@ describe('OwnerAgenda', () => {
 
     await user.click(await screen.findByRole('button', { name: /Retirer le blocage/ }));
     await waitFor(() => expect(deleteBlock).toHaveBeenCalledWith('cs1', 'b1'));
+  });
+
+  it('laisse l’hôte renoncer à un dépassement encore dû, motif à l’appui', async () => {
+    const user = userEvent.setup();
+    waiveOverstay.mockResolvedValue({});
+    setup([reservation({ status: 'completed', overstay_amount: 6, overstay_hours: 3, overstay_status: 'pending' })]);
+
+    await user.click((await screen.findAllByRole('button', { name: /Renoncer au dépassement de/ }))[0]);
+    expect(screen.getByText(/n'aura plus rien à régler pour ce retard/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Motif'), 'Retard dû à notre fermeture');
+    await user.click(screen.getByRole('button', { name: 'Renoncer au dépassement' }));
+
+    await waitFor(() => expect(waiveOverstay).toHaveBeenCalledWith('r1', 'Retard dû à notre fermeture'));
+    expect(await screen.findByText('Dépassement abandonné')).toBeInTheDocument();
+  });
+
+  it('ne propose pas de renoncer à un dépassement déjà réglé', async () => {
+    setup([reservation({ status: 'completed', overstay_amount: 6, overstay_hours: 3, overstay_status: 'paid' })]);
+    await cyclistRendered();
+    expect(screen.queryByRole('button', { name: /Renoncer au dépassement/ })).not.toBeInTheDocument();
   });
 
   it('explique pourquoi l’agenda d’une conciergerie non validée est vide', async () => {

@@ -7,6 +7,7 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeValidationCode } from '../serializers.js';
 import { emitAvailabilityChanged } from '../events.js';
+import { overstayCharge, notifyOverstay } from '../overstay.js';
 
 const router = Router();
 
@@ -101,7 +102,7 @@ router.post(
   }),
 );
 
-// POST /api/validation/check-out — owner checks a cyclist out; an overstay is recorded, not billed
+// POST /api/validation/check-out — owner checks a cyclist out; an overstay becomes a separate sum due
 router.post(
   '/check-out',
   authenticate,
@@ -130,25 +131,34 @@ router.post(
       );
     }
 
-    const now = new Date();
-    const endDate = new Date(reservation.endDate);
-    const overstayHours =
-      now > endDate ? Math.ceil((now.getTime() - endDate.getTime()) / (1000 * 60 * 60)) : 0;
-    const surcharge = Math.round(overstayHours * Number(reservation.concierge.hourlyRate) * 100) / 100;
+    // Dépassement (DECISIONS_JURIDIQUES §3.4) : 15 min de tolérance, puis l'heure entamée au
+    // tarif horaire, plafonné. Une période de pass n'en produit jamais : elle se prolonge par
+    // le renouvellement de l'abonnement.
+    const { hours, amount } = reservation.passId
+      ? { hours: 0, amount: 0 }
+      : overstayCharge(reservation, new Date(), {
+          hourly: Number(reservation.concierge.hourlyRate),
+          daily: Number(reservation.concierge.dailyRate),
+        });
+    const billable = amount > 0;
 
-    // P1-8 : le dépassement est constaté, pas encaissé. Il ne rejoint donc ni le montant
-    // payé (`totalAmount`, celui du reçu), ni la commission, ni le grand-livre : l'hôte le
-    // règle avec le cycliste. `billable: false` le dit à l'appelant.
-    await prisma.reservation.update({
+    // Le dépassement est une somme **à part** : il ne rejoint jamais `totalAmount` (le
+    // montant payé, celui du reçu). Il reste dû (`pending`) jusqu'à son propre paiement, qui
+    // seul écrit commission et grand-livre (`settleOverstay`). Le vélo est rendu dans tous
+    // les cas — aucun droit de rétention.
+    const updated = await prisma.reservation.update({
       where: { id: reservation.id },
       data: {
         status: 'completed',
-        overstayAmount: overstayHours > 0 ? surcharge : null,
-        overstayHours: overstayHours > 0 ? overstayHours : null,
+        overstayAmount: billable ? amount : null,
+        overstayHours: billable ? hours : null,
+        overstayStatus: billable ? 'pending' : null,
       },
+      include: { concierge: true, cyclist: { include: { profile: true } } },
     });
     emitAvailabilityChanged(reservation.conciergeId);
-    res.json({ success: true, surcharge, overstay_hours: overstayHours, billable: false });
+    if (billable) await notifyOverstay(updated, 'due');
+    res.json({ success: true, surcharge: amount, overstay_hours: hours, billable });
   }),
 );
 

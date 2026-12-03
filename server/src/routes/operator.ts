@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../prisma.js';
+import { salesOfSites } from '../settlement.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireOrgRole } from '../middleware/orgRole.js';
@@ -48,8 +49,12 @@ async function siteMetrics(siteIds: string[]) {
       select: { reservation: { select: { conciergeId: true } } },
     }),
     prisma.commission.findMany({
-      where: { status: { not: 'refunded' }, createdAt: { gte: since }, reservation: { conciergeId: { in: siteIds } } },
-      select: { ownerPayoutAmount: true, reservation: { select: { conciergeId: true } } },
+      where: { status: { not: 'refunded' }, createdAt: { gte: since }, ...salesOfSites({ in: siteIds }) },
+      select: {
+        ownerPayoutAmount: true,
+        reservation: { select: { conciergeId: true } },
+        overstayReservation: { select: { conciergeId: true } },
+      },
     }),
   ]);
   return {
@@ -59,7 +64,7 @@ async function siteMetrics(siteIds: string[]) {
     revenue: (id: string) =>
       round2(
         commissions
-          .filter((c) => c.reservation.conciergeId === id)
+          .filter((c) => (c.reservation ?? c.overstayReservation)?.conciergeId === id)
           .reduce((sum, c) => sum + Number(c.ownerPayoutAmount), 0),
       ),
   };
@@ -89,11 +94,11 @@ router.get(
       prisma.pass.count({ where: { conciergeId: { in: siteIds }, status: 'active' } }),
       prisma.dispute.count({ where: { status: 'open', ...inSites } }),
       prisma.commission.aggregate({
-        where: { status: { not: 'refunded' }, createdAt: { gte: since }, ...inSites },
+        where: { status: { not: 'refunded' }, createdAt: { gte: since }, ...salesOfSites({ in: siteIds }) },
         _sum: { ownerPayoutAmount: true, platformAmount: true },
       }),
       // Prochains versements : ce qui reste dû aux hôtes des sites (pas encore viré).
-      prisma.commission.aggregate({ where: { status: 'pending', ...inSites }, _sum: { ownerPayoutAmount: true } }),
+      prisma.commission.aggregate({ where: { status: 'pending', ...salesOfSites({ in: siteIds }) }, _sum: { ownerPayoutAmount: true } }),
     ]);
     const net = Number(revenue._sum.ownerPayoutAmount ?? 0);
 

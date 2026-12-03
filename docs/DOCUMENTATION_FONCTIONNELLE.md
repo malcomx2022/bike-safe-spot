@@ -54,8 +54,9 @@ par la plateforme (validé côté serveur).
 - **Blocage de créneaux** datés (maintenance, fermeture) rendant des places
   indisponibles sur une période.
 - **Check-in** des cyclistes par saisie du PIN ou scan du QR.
-- **Check-out** des cyclistes ; un **dépassement** d'horaire est constaté et affiché, sans
-  être facturé par la plateforme.
+- **Check-out** des cyclistes ; un **dépassement** d'horaire est calculé et dû par le
+  cycliste, qui le règle en ligne ; l'hôte rend le vélo dans tous les cas et peut y renoncer
+  depuis son agenda.
 - Consultation de ses **revenus** (commissions déduites) et de l'historique des paiements.
 - Configuration de son **compte de versement** (Stripe Connect) pour recevoir ses
   reversements.
@@ -136,8 +137,9 @@ par la plateforme (validé côté serveur).
 ### 4.3 Check-in / Check-out (owner)
 1. À l'arrivée, le propriétaire valide le **PIN** ou le **QR** → réservation **in_progress**.
 2. Au départ, le propriétaire effectue le **check-out** → réservation **completed** ;
-   si l'heure de fin est dépassée, le **dépassement** est constaté (heures entamées × tarif
-   horaire) : il ne s'ajoute pas au montant payé et se règle avec la conciergerie.
+   si l'heure de fin est dépassée de plus de 15 minutes, le **dépassement** (heures entamées
+   × tarif horaire, plafonné) devient une somme à part : le cycliste est prévenu par email
+   et la règle depuis « Paiements » ; elle ne s'ajoute jamais au montant de la réservation.
 
 ### 4.4 Notation (cyclist)
 1. Après une réservation **completed**, le cycliste peut laisser **une** note (1–5) et
@@ -264,9 +266,11 @@ par la plateforme (validé côté serveur).
 - **Commission** : `taux × montant + frais fixe` (taux et frais configurables, versionnés),
   prélevée sur le montant payé ; le solde est dû au propriétaire. Chaque commission
   conserve le barème appliqué au moment du paiement.
-- **Dépassement** : chaque heure entamée au-delà de l'heure de fin est comptée au tarif
-  horaire de la conciergerie. Le montant est une information : il n'entre ni dans le montant
-  payé, ni dans le reçu, ni dans la commission, et se règle hors plateforme.
+- **Dépassement** : 15 minutes de tolérance ; ensuite chaque heure entamée depuis l'heure
+  de fin est due au tarif horaire, dans la limite du tarif journalier (sept fois pour une
+  réservation de plus de 24 h). Paiement séparé, reçu distinct, commission au même taux ;
+  la part de l'hôte rejoint ses versements une fois payée. Le vélo est toujours rendu.
+  L'hôte ou un admin peut y renoncer (motif tracé). Aucun dépassement sur un pass.
 - **Annulation par l'hôte** : avant le dépôt du vélo, l'hôte (ou un admin) peut annuler en
   donnant un motif. Le cycliste est remboursé de tout, commission comprise, et prévenu par
   email (remboursement sous 14 jours).
@@ -353,8 +357,8 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
   simulé n'existe qu'en dev/test. En production, `STRIPE_SECRET_KEY` est obligatoire
   (démarrage refusé sinon).
 - **Disponibilité temps réel** : anti-surbooking, blocages owner et poussée SSE en place.
-- **Dépassement** : constaté au check-out, hors du montant payé ; son encaissement par la
-  plateforme (paiement séparé, tolérance, plafond) reste à faire.
+- **Dépassement** : encaissé par un paiement séparé (tolérance, plafond, reçu distinct).
+  Restent la relance d'un dépassement impayé et le remboursement d'un dépassement encaissé.
 - **Annulation par l'hôte et non-présentation** : livrées, depuis l'agenda de l'hôte (détail
   du jour) : « Annuler » tant que le vélo n'est pas déposé, « Non-présentation » une fois le
   délai de grâce passé ; motif obligatoire, conséquences annoncées avant confirmation. L'hôte

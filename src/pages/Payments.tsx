@@ -16,6 +16,8 @@ import { isSettledPayment, paymentStatusLabel } from "@/lib/reservationStatus";
 import type { ReservationDTO } from '@/lib/apiTypes';
 
 interface StripeSession {
+  /** Ce que règle la session : la réservation, ou son dépassement (paiement séparé). */
+  kind: 'booking' | 'overstay';
   reservationId: string;
   clientSecret: string;
   publishableKey: string;
@@ -53,22 +55,28 @@ export default function Payments() {
     if (!authLoading && !user) navigate('/auth');
   }, [user, authLoading, navigate]);
 
-  const handlePay = async (r: ReservationDTO) => {
-    setPayingId(r.id);
+  const handlePay = async (r: ReservationDTO, kind: StripeSession['kind'] = 'booking') => {
+    const overstay = kind === 'overstay';
+    setPayingId(`${kind}:${r.id}`);
     try {
-      const intent = await api.createPaymentIntent(r.id);
+      const intent = overstay ? await api.createOverstayIntent(r.id) : await api.createPaymentIntent(r.id);
       if (intent.mock) {
         // Stripe disabled server-side: settle immediately (dev/local).
-        await api.confirmPayment(r.id);
-        toast({ title: "Paiement réussi ✅", description: "Votre réservation est confirmée." });
+        if (overstay) await api.confirmOverstay(r.id);
+        else await api.confirmPayment(r.id);
+        toast({
+          title: "Paiement réussi ✅",
+          description: overstay ? "Votre dépassement est réglé." : "Votre réservation est confirmée.",
+        });
         load();
       } else {
         // Open the Stripe card form; settlement happens after confirmation.
         setStripeSession({
+          kind,
           reservationId: r.id,
           clientSecret: intent.client_secret!,
           publishableKey: intent.publishable_key!,
-          amountLabel: formatMoney(r.total_amount),
+          amountLabel: formatMoney(overstay ? (r.overstay_amount ?? 0) : r.total_amount),
         });
       }
     } catch (error) {
@@ -81,17 +89,23 @@ export default function Payments() {
 
   const handleStripePaid = async () => {
     if (!stripeSession) return;
+    const overstay = stripeSession.kind === 'overstay';
     try {
-      await api.confirmPayment(stripeSession.reservationId);
-      toast({ title: "Paiement réussi ✅", description: "Votre réservation est confirmée." });
+      if (overstay) await api.confirmOverstay(stripeSession.reservationId);
+      else await api.confirmPayment(stripeSession.reservationId);
+      toast({
+        title: "Paiement réussi ✅",
+        description: overstay ? "Votre dépassement est réglé." : "Votre réservation est confirmée.",
+      });
     } catch {
       // Stripe a confirmé le paiement : l'argent est débité. Seul l'enregistrement
       // côté serveur a échoué, et le webhook Stripe le rattrape (settleReservation
       // est idempotent). Surtout ne pas laisser croire qu'il faut repayer.
       toast({
         title: "Paiement pris en compte",
-        description:
-          "Votre paiement a bien été accepté. La confirmation de la réservation peut prendre quelques instants.",
+        description: overstay
+          ? "Votre paiement a bien été accepté. Son enregistrement peut prendre quelques instants."
+          : "Votre paiement a bien été accepté. La confirmation de la réservation peut prendre quelques instants.",
       });
     } finally {
       setStripeSession(null);
@@ -99,7 +113,28 @@ export default function Payments() {
     }
   };
 
+  const openOverstayReceipt = async (r: ReservationDTO) => {
+    try {
+      const blob = await api.downloadReceipt(r.id, 'overstay');
+      // Même téléchargement que le reçu de la réservation (pages/Receipt.tsx).
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `recu-depassement-${r.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : "Une erreur est survenue";
+      toast({ variant: "destructive", title: "Reçu indisponible", description: message });
+    }
+  };
+
   const pending = items.filter((r) => r.payment_status === "pending" && r.status !== "cancelled");
+  // Dépassements : sommes à part, dues après le check-out, avec leur propre reçu.
+  const overstayDue = items.filter((r) => r.overstay_status === "pending");
+  const overstayPaid = items.filter((r) => r.overstay_status === "paid");
   const settled = items.filter((r) => isSettledPayment(r.payment_status));
 
   return (
@@ -113,14 +148,37 @@ export default function Payments() {
 
         <section>
           <h2 className="text-xl font-semibold mb-3 flex items-center gap-2">
-            <Clock className="w-5 h-5" /> À payer ({pending.length})
+            <Clock className="w-5 h-5" /> À payer ({pending.length + overstayDue.length})
           </h2>
           {loading ? (
             <p className="text-muted-foreground">Chargement…</p>
-          ) : pending.length === 0 ? (
+          ) : pending.length + overstayDue.length === 0 ? (
             <Card><CardContent className="p-6 text-muted-foreground">Aucun paiement en attente.</CardContent></Card>
           ) : (
             <div className="grid gap-4">
+              {overstayDue.map((r) => (
+                <Card key={`overstay-${r.id}`}>
+                  <CardContent className="p-5 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="font-semibold">
+                        Dépassement — {r.concierge_services?.name || "Conciergerie"}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        Fin prévue le {format(new Date(r.end_date), "dd MMM yyyy HH:mm", { locale: fr })} ·{" "}
+                        {r.overstay_hours ?? 0} h entamée(s) au tarif horaire
+                      </p>
+                      <p className="text-lg font-bold text-bike-blue mt-1">{formatMoney(r.overstay_amount ?? 0)}</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Vélo récupéré après l'heure de fin : ce montant s'ajoute à celui de la réservation.
+                      </p>
+                    </div>
+                    <Button onClick={() => handlePay(r, 'overstay')} disabled={payingId === `overstay:${r.id}`}>
+                      <CreditCard className="w-4 h-4 mr-2" />
+                      {payingId === `overstay:${r.id}` ? "Traitement…" : "Régler le dépassement"}
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
               {pending.map((r) => (
                 <Card key={r.id}>
                   <CardContent className="p-5 flex items-center justify-between gap-4">
@@ -138,9 +196,9 @@ export default function Payments() {
                         </p>
                       )}
                     </div>
-                    <Button onClick={() => handlePay(r)} disabled={payingId === r.id}>
+                    <Button onClick={() => handlePay(r)} disabled={payingId === `booking:${r.id}`}>
                       <CreditCard className="w-4 h-4 mr-2" />
-                      {payingId === r.id ? "Traitement…" : "Payer"}
+                      {payingId === `booking:${r.id}` ? "Traitement…" : "Payer"}
                     </Button>
                   </CardContent>
                 </Card>
@@ -151,14 +209,37 @@ export default function Payments() {
 
         <section>
           <h2 className="text-xl font-semibold mb-3 flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-bike-green" /> Historique ({settled.length})
+            <CheckCircle2 className="w-5 h-5 text-bike-green" /> Historique ({settled.length + overstayPaid.length})
           </h2>
           {loading ? (
             <p className="text-muted-foreground">Chargement…</p>
-          ) : settled.length === 0 ? (
+          ) : settled.length + overstayPaid.length === 0 ? (
             <Card><CardContent className="p-6 text-muted-foreground">Aucun paiement pour le moment.</CardContent></Card>
           ) : (
             <div className="grid gap-4">
+              {overstayPaid.map((r) => (
+                <Card key={`overstay-${r.id}`}>
+                  <CardContent className="p-5 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <p className="font-semibold">
+                        Dépassement — {r.concierge_services?.name || "Conciergerie"}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {format(new Date(r.overstay_paid_at ?? r.end_date), "dd MMM yyyy", { locale: fr })}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <Badge className="bg-bike-green">Payé</Badge>
+                        <span className="text-sm text-muted-foreground">
+                          Montant réglé : {formatMoney(r.overstay_amount ?? 0)}
+                        </span>
+                      </div>
+                    </div>
+                    <Button variant="outline" onClick={() => openOverstayReceipt(r)}>
+                      <Receipt className="w-4 h-4 mr-2" /> Reçu du dépassement
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
               {settled.map((r) => {
                 const refunded = r.payment_status !== "paid";
                 return (
@@ -209,6 +290,7 @@ export default function Payments() {
           clientSecret={stripeSession.clientSecret}
           publishableKey={stripeSession.publishableKey}
           amountLabel={stripeSession.amountLabel}
+          description={stripeSession.kind === 'overstay' ? "Réglez votre dépassement par carte bancaire via Stripe." : undefined}
           onPaid={handleStripePaid}
         />
       )}

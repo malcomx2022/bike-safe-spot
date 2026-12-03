@@ -71,7 +71,7 @@ export function useValidation() {
         title: 'Check-out réussi',
         description:
           result.surcharge > 0
-            ? `Dépassement constaté : ${result.surcharge.toFixed(2)} € — non inclus dans le montant payé, à régler avec le cycliste`
+            ? `Dépassement de ${result.surcharge.toFixed(2)} € : le cycliste est invité à le régler en ligne. Le vélo est rendu.`
             : 'La réservation est maintenant terminée',
       });
       return result;

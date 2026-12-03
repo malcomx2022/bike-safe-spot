@@ -343,6 +343,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`) |
 | POST | `/reservations/:id/owner-cancel` | hôte du site/admin | Annulation par l'hôte (`reason`) ; remboursement intégral |
 | POST | `/reservations/:id/no-show` | hôte du site/admin | Non-présentation après le délai de grâce (`note`) ; frais plafonnés, solde remboursé |
+| POST | `/reservations/:id/overstay/waive` | hôte du site/admin | Abandon d'un dépassement encore dû (`reason`) ; paiement ouvert annulé avant ; audit `overstay.waive` |
 | GET | `/penalties?scope=owner\|admin&status=` | owner(own)/admin | Pénalités d'annulation des hôtes |
 | POST | `/penalties/:id/waive` | admin | Remise d'une pénalité encore due (`reason`) ; lot en attente recalculé ; audit `penalty.waive` |
 
@@ -354,7 +355,10 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/payments/:reservationId/pay` | cycliste(own)/admin | Règlement direct (mode mock uniquement) |
 | POST | `/payments/:reservationId/refund` | admin | Remboursement (refund Stripe si configuré) |
 | GET | `/payments/:reservationId/receipt` | cycliste(own)/admin | Reçu PDF (réservation `paid` ou `partially_refunded`, avec le montant remboursé) |
-| POST | `/payments/webhook` | signature Stripe | Webhooks Stripe : `payment_intent.succeeded` → règle la réservation (idempotent) ; `account.updated` → met à jour le cache `payouts_enabled` du propriétaire ; `charge.refunded` → écrit un remboursement fait dans Stripe ; `charge.dispute.created` / `charge.dispute.closed` → gèle puis dégèle ou rembourse (P1-7b, `stripeSync.ts`). **Activer ces cinq événements** sur l'endpoint dans le tableau de bord Stripe. |
+| POST | `/payments/:reservationId/overstay/intent` | cycliste(own)/admin | PaymentIntent **séparé** du dépassement dû (`metadata.kind = 'overstay'` ; `{ mock:true }` sans Stripe) |
+| POST | `/payments/:reservationId/overstay/confirm` | cycliste(own)/admin | Vérifie le paiement et encaisse le dépassement (vente + commission, idempotent) |
+| GET | `/payments/:reservationId/overstay/receipt` | cycliste(own)/admin | Reçu PDF du dépassement réglé (document distinct, n° suffixé `-D`) |
+| POST | `/payments/webhook` | signature Stripe | Webhooks Stripe : `payment_intent.succeeded` → règle la réservation, ou son dépassement si `metadata.kind = 'overstay'` (idempotent) ; `account.updated` → met à jour le cache `payouts_enabled` du propriétaire ; `charge.refunded` → écrit un remboursement fait dans Stripe ; `charge.dispute.created` / `charge.dispute.closed` → gèle puis dégèle ou rembourse (P1-7b, `stripeSync.ts`). **Activer ces cinq événements** sur l'endpoint dans le tableau de bord Stripe. |
 
 Le paiement fonctionne en **mode réel** (clés Stripe configurées) ou en **mode mock**
 (aucune clé : `intent` renvoie `{ mock:true }`, le front appelle directement `confirm`).
@@ -367,7 +371,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/validation/reservation/:id` | concernés | Code de validation |
 | POST | `/validation/check-in/pin` | owner/admin | Valide par PIN |
 | POST | `/validation/check-in/qr` | owner/admin | Valide par QR |
-| POST | `/validation/check-out` | owner/admin | Check-out ; dépassement constaté, non facturé (`surcharge`, `overstay_hours`, `billable: false`) |
+| POST | `/validation/check-out` | owner/admin | Check-out ; dépassement dû à part après 15 min de tolérance (`surcharge`, `overstay_hours`, `billable`) |
 
 ### Avis
 | Méthode | Route | Auth | Description |
@@ -678,10 +682,16 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   (même montant, autre compte), y compris à 100 % de frais. **Réconciliation** : `gmv − refund ==
   platform_commission + owner_payable + owner_paid + cancellation_fee + host_penalty` (vérifié par
   `summarizeLedger`). Journal immuable (jamais modifié/supprimé).
-- **Dépassement au check-out** (`validation.ts`, P1-8) : si `now > end_date`,
-  `heures = ceil((now−end)/1h)`, `montant = heures × hourly_rate`, écrits dans
-  `overstay_hours` / `overstay_amount`. **Jamais ajouté à `total_amount`**, ni commission ni
-  grand-livre : la plateforme ne l'encaisse pas (réponse `billable: false`). Statut → `completed`.
+- **Dépassement au check-out** (`overstay.ts`, P1-8) : rien pendant 15 min ; ensuite
+  `heures = ceil((now−end)/1h)`, `montant = min(heures × hourly_rate, plafond)` avec
+  `plafond = daily_rate` (réservation ≤ 24 h) ou `7 × daily_rate`. Jamais sur une période de
+  pass. Écrit `overstay_hours` / `overstay_amount` / `overstay_status = pending` ; **jamais
+  ajouté à `total_amount`**. Statut → `completed` et vélo rendu, payé ou non.
+  Encaissement : PaymentIntent séparé, puis `settleOverstay` — claim `pending → paid` et
+  `recordSale({ kind: 'overstay' })` dans la même transaction (commission liée par
+  `overstay_reservation_id`, écritures `OVS-…`). La part hôte suit les versements ordinaires.
+  Contrainte SQL `commissions_one_sale_check` : une commission porte `reservation_id` **ou**
+  `overstay_reservation_id`. Réservations antérieures (`overstay_status` nul) : inchangées.
 - **Annulation par l'hôte** (`POST /reservations/:id/owner-cancel`, motif obligatoire) :
   remboursement de tout ce qui reste acquis, commission comprise, par `recordRefund`
   (`cancellation: true`) après reprise de la part déjà versée ; `cancelled_by = owner`.

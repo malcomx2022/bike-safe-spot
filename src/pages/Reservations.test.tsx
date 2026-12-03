@@ -66,6 +66,31 @@ describe('Reservations', () => {
     refetch.mockReset();
   });
 
+  it('annonce un dépassement dû et mène à son règlement', async () => {
+    reservationsState.reservations = [
+      reservation({ status: 'completed', payment_status: 'paid', overstay_amount: 6, overstay_hours: 3, overstay_status: 'pending' }),
+    ];
+    renderPage();
+    // Annoncé dès l'arrivée, sans attendre l'onglet « Terminées ».
+    expect(screen.getByRole('alert')).toHaveTextContent('Vous avez un dépassement à régler');
+    await userEvent.click(screen.getByRole('tab', { name: /Terminées/ }));
+    expect(await screen.findByText(/Dépassement à régler : 6,00\s€/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Régler le dépassement' })).toBeInTheDocument();
+  });
+
+  it('ne réclame plus rien pour un dépassement réglé ou abandonné', async () => {
+    reservationsState.reservations = [
+      reservation({ id: 'r1', status: 'completed', payment_status: 'paid', overstay_amount: 6, overstay_status: 'paid' }),
+      reservation({ id: 'r2', status: 'completed', payment_status: 'paid', overstay_amount: 4, overstay_status: 'waived' }),
+    ];
+    renderPage();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /Terminées/ }));
+    expect(await screen.findByText(/Dépassement réglé : 6,00\s€/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Régler le dépassement' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Dépassement à régler/)).not.toBeInTheDocument();
+  });
+
   it('distingue une panne de chargement d’un compte sans réservation', async () => {
     // Le hook ne remontait que le toast : un échec s'affichait « Vous n'avez pas
     // encore de réservation », un compte vide.

@@ -177,6 +177,11 @@ percevoir ». Le reçu et le montant affiché ne correspondent donc pas à l'arg
 3. **Pass** : le dépassement se règle par le renouvellement de la période, pas par un
    surcoût horaire.
 
+> **État (3 décembre 2026)** : point 2 livré — paiement séparé depuis l'espace du cycliste
+> (pas de carte enregistrée ni de prélèvement d'office), tolérance de 15 min, plafond d'un
+> jour ou sept, reçu distinct, `recordSale`. Un dépassement impayé reste une créance
+> affichée ; ni relance automatique ni ajout à une facture suivante pour l'instant.
+
 ### 3.5 Clause type
 
 > « Tout dépassement de l'heure de fin est facturé par heure entamée au tarif horaire

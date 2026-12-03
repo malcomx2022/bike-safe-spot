@@ -85,6 +85,7 @@ export default function AdminPayouts() {
             <p className="text-sm text-muted-foreground break-all">{c.owner_profile?.email}</p>
             <p className="text-xs text-muted-foreground mt-1">
               {c.reservations?.concierge_services?.name ?? 'Conciergerie'}
+              {c.kind === 'overstay' ? ' · dépassement' : ''}
             </p>
           </div>
           <div className="text-right">

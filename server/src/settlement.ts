@@ -18,21 +18,56 @@ export async function commissionTerms(): Promise<CommissionTerms> {
 }
 
 /**
- * Seule écriture d'une vente encaissée — réservation ponctuelle (`settleReservation`) ou
- * période de pass (`passes.ts`) : la commission (part plateforme / part hôte) et le
- * grand-livre (`gmv`, `platform_commission`, `owner_payable`), dans la transaction de
- * l'appelant. Commission = taux × total + frais fixe, plafonnée au total (part hôte ≥ 0).
+ * Une commission porte la vente d'une réservation (`reservation`) ou celle de son
+ * dépassement (`overstayReservation`) — jamais les deux. Ces trois aides évitent à chaque
+ * lecteur (listes, exports, bordereaux, statistiques) de refaire la distinction.
+ */
+export const saleInclude = {
+  reservation: { include: { concierge: true } },
+  overstayReservation: { include: { concierge: true } },
+} satisfies Prisma.CommissionInclude;
+
+/** Commissions des ventes faites sur ces sites, dépassements compris. */
+export function salesOfSites(conciergeId: string | { in: string[] }): Prisma.CommissionWhereInput {
+  return { OR: [{ reservation: { conciergeId } }, { overstayReservation: { conciergeId } }] };
+}
+
+/** La réservation d'une commission, le montant encaissé de cette vente et sa nature. */
+export function saleOf<R extends { totalAmount: unknown; overstayAmount: unknown }>(c: {
+  reservation?: R | null;
+  overstayReservation?: R | null;
+}): { reservation: R | null; gross: number; overstay: boolean } {
+  if (c.overstayReservation) {
+    return { reservation: c.overstayReservation, gross: Number(c.overstayReservation.overstayAmount ?? 0), overstay: true };
+  }
+  return { reservation: c.reservation ?? null, gross: Number(c.reservation?.totalAmount ?? 0), overstay: false };
+}
+
+/**
+ * Seule écriture d'une vente encaissée — réservation ponctuelle (`settleReservation`),
+ * période de pass (`passes.ts`) ou dépassement (`overstay.ts`, `kind: 'overstay'`) : la
+ * commission (part plateforme / part hôte) et le grand-livre (`gmv`,
+ * `platform_commission`, `owner_payable`), dans la transaction de l'appelant.
+ * Commission = taux × total + frais fixe, plafonnée au total (part hôte ≥ 0).
  */
 export async function recordSale(
   tx: Prisma.TransactionClient,
-  sale: { reservationId: string; ownerId: string; total: number; terms: CommissionTerms; description: string },
+  sale: {
+    reservationId: string;
+    ownerId: string;
+    total: number;
+    terms: CommissionTerms;
+    description: string;
+    kind?: 'booking' | 'overstay';
+  },
 ): Promise<void> {
   const { reservationId, ownerId, total, terms } = sale;
+  const overstay = sale.kind === 'overstay';
   const commissionAmount = Math.min(total, Math.round((total * terms.rate + terms.fixedFee) * 100) / 100);
   const ownerPayout = Math.round((total - commissionAmount) * 100) / 100;
   await tx.commission.create({
     data: {
-      reservationId,
+      ...(overstay ? { overstayReservationId: reservationId } : { reservationId }),
       ownerId,
       commissionAmount,
       platformAmount: commissionAmount,
@@ -47,7 +82,7 @@ export async function recordSale(
     {
       entryType: 'payment',
       occurredAt: new Date(),
-      reference: `RES-${reservationId.slice(0, 8)}`,
+      reference: `${overstay ? 'OVS' : 'RES'}-${reservationId.slice(0, 8)}`,
       description: sale.description,
       ownerId,
       reservationId,

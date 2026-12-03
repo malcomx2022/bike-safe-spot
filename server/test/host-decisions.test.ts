@@ -6,7 +6,7 @@ import { noShowFee, noShowGraceHours } from '../src/routes/reservations.js';
 import { ensurePassPlans } from '../src/passPlans.js';
 
 // Décisions juridiques §1 à §3 : annulation par l'hôte (remboursement intégral),
-// non-présentation (frais plafonnés), dépassement (hors du montant payé).
+// non-présentation (frais plafonnés). Le dépassement a son fichier : overstay.test.ts.
 // Taux épinglé à 15 % : tarifs 2 €/h et 15 €/jour.
 
 const HOUR = 3_600_000;
@@ -277,40 +277,4 @@ describe('non-présentation', () => {
   });
 });
 
-describe('dépassement au check-out', () => {
-  it('constate le dépassement sans toucher au montant payé, à la commission ni au grand-livre', async () => {
-    const b = await booking(2); // 4 €
-    const code = await api().get(`/api/validation/reservation/${b.id}`).set(auth(b.cyclist.token));
-    await api().post('/api/validation/check-in/pin').set(auth(b.owner.token)).send({ pin_code: code.body.pin_code });
-    // Fin dépassée de 2 h 30 : 3 heures entamées à 2 €.
-    await startedAgo(b.id, 4.5);
-    const ledgerBefore = await prisma.ledgerEntry.count({ where: { reservationId: b.id } });
-    const receiptBefore = await api().get(`/api/payments/${b.id}/receipt`).set(auth(b.cyclist.token));
-
-    const res = await api().post('/api/validation/check-out').set(auth(b.owner.token)).send({ reservation_id: b.id });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, surcharge: 6, overstay_hours: 3, billable: false });
-
-    const after = await api().get(`/api/reservations/${b.id}`).set(auth(b.cyclist.token));
-    expect(after.body).toMatchObject({ status: 'completed', total_amount: 4, overstay_amount: 6, overstay_hours: 3 });
-    const c = await commissionOf(b.id);
-    expect(Number(c.platformAmount) + Number(c.ownerPayoutAmount)).toBeCloseTo(4, 5);
-    expect(await prisma.ledgerEntry.count({ where: { reservationId: b.id } })).toBe(ledgerBefore);
-
-    // Le reçu lit `total_amount` (inchangé ci-dessus) : il reste disponible, au même montant.
-    expect(receiptBefore.status).toBe(200);
-    const receiptAfter = await api().get(`/api/payments/${b.id}/receipt`).set(auth(b.cyclist.token));
-    expect(receiptAfter.status).toBe(200);
-  });
-
-  it('ne note rien quand le vélo sort à l’heure', async () => {
-    const b = await booking(2);
-    const code = await api().get(`/api/validation/reservation/${b.id}`).set(auth(b.cyclist.token));
-    await api().post('/api/validation/check-in/pin').set(auth(b.owner.token)).send({ pin_code: code.body.pin_code });
-    const res = await api().post('/api/validation/check-out').set(auth(b.owner.token)).send({ reservation_id: b.id });
-    expect(res.body).toEqual({ success: true, surcharge: 0, overstay_hours: 0, billable: false });
-    const after = await prisma.reservation.findUniqueOrThrow({ where: { id: b.id } });
-    expect(after.overstayAmount).toBeNull();
-    expect(after.overstayHours).toBeNull();
-  });
-});
+// Le dépassement au check-out (grâce, plafond, paiement séparé) : test/overstay.test.ts.

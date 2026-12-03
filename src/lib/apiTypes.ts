@@ -80,6 +80,9 @@ export interface ReservationDTO {
   /** Dépassement constaté au check-out : information, non inclus dans `total_amount`. */
   overstay_amount?: number | null;
   overstay_hours?: number | null;
+  /** `pending` : dû par le cycliste ; `paid` : encaissé ; `waived` : abandonné ; absent : rien à régler. */
+  overstay_status?: 'pending' | 'paid' | 'waived' | null;
+  overstay_paid_at?: string | null;
   created_at: string;
   updated_at: string;
   /**
@@ -104,6 +107,8 @@ export interface ReservationDTO {
 export interface CommissionDTO {
   id: string;
   reservation_id: string;
+  /** `overstay` : vente du dépassement de cette réservation (paiement séparé). */
+  kind?: 'booking' | 'overstay';
   owner_id: string;
   commission_amount: number;
   platform_amount: number;

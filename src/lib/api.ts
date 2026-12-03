@@ -539,9 +539,23 @@ export const api = {
   confirmPayment(reservationId: string) {
     return request<ReservationDTO>(`/payments/${reservationId}/confirm`, { method: 'POST' });
   },
-  /** Fetch the server-generated PDF receipt for a paid reservation as a Blob. */
-  async downloadReceipt(reservationId: string): Promise<Blob> {
-    const res = await fetch(`${API_URL}/payments/${reservationId}/receipt`, {
+  /** Paiement séparé du dépassement constaté au check-out (même parcours : intent puis confirm). */
+  createOverstayIntent(reservationId: string) {
+    return request<{ mock: boolean; client_secret?: string; publishable_key?: string }>(
+      `/payments/${reservationId}/overstay/intent`,
+      { method: 'POST' },
+    );
+  },
+  confirmOverstay(reservationId: string) {
+    return request<ReservationDTO>(`/payments/${reservationId}/overstay/confirm`, { method: 'POST' });
+  },
+  /** L'hôte (ou un admin) renonce à un dépassement encore dû. */
+  waiveOverstay(id: string, reason: string) {
+    return request<ReservationDTO>(`/reservations/${id}/overstay/waive`, { method: 'POST', body: { reason } });
+  },
+  /** Reçu PDF de la réservation, ou de son dépassement (`kind: 'overstay'`, document distinct). */
+  async downloadReceipt(reservationId: string, kind: 'booking' | 'overstay' = 'booking'): Promise<Blob> {
+    const res = await fetch(`${API_URL}/payments/${reservationId}/${kind === 'overstay' ? 'overstay/receipt' : 'receipt'}`, {
       headers: tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {},
     });
     if (!res.ok) {

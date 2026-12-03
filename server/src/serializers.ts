@@ -142,6 +142,8 @@ export function serializeReservation(r: any): any {
     // Dépassement constaté au check-out : information, hors du montant payé (P1-8).
     overstay_amount: r.overstayAmount != null ? num(r.overstayAmount) : null,
     overstay_hours: r.overstayHours ?? null,
+    overstay_status: r.overstayStatus ?? null,
+    overstay_paid_at: iso(r.overstayPaidAt),
     created_at: iso(r.createdAt),
     updated_at: iso(r.updatedAt),
   };
@@ -179,7 +181,9 @@ export function serializeCommission(c: any): any {
   if (!c) return null;
   const out: any = {
     id: c.id,
-    reservation_id: c.reservationId,
+    // Une commission de dépassement se rattache à la même réservation : `kind` la distingue.
+    reservation_id: c.reservationId ?? c.overstayReservationId,
+    kind: c.overstayReservationId ? 'overstay' : 'booking',
     owner_id: c.ownerId,
     commission_amount: num(c.commissionAmount),
     platform_amount: num(c.platformAmount),
@@ -191,7 +195,8 @@ export function serializeCommission(c: any): any {
     payout_id: c.payoutId ?? null,
     created_at: iso(c.createdAt),
   };
-  if (c.reservation) out.reservations = serializeReservation(c.reservation);
+  const sold = c.reservation ?? c.overstayReservation;
+  if (sold) out.reservations = serializeReservation(sold);
   if (c.owner?.profile) {
     out.owner_profile = {
       id: c.owner.profile.id,
