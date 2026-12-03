@@ -131,6 +131,12 @@ export default function Payments() {
                         {format(new Date(r.end_date), "dd MMM yyyy HH:mm", { locale: fr })}
                       </p>
                       <p className="text-lg font-bold text-bike-blue mt-1">{formatMoney(r.total_amount)}</p>
+                      {r.expires_at && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          À payer avant le {format(new Date(r.expires_at), "dd MMM yyyy HH:mm", { locale: fr })},
+                          sinon la réservation est annulée.
+                        </p>
+                      )}
                     </div>
                     <Button onClick={() => handlePay(r)} disabled={payingId === r.id}>
                       <CreditCard className="w-4 h-4 mr-2" />

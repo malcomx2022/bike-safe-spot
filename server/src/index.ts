@@ -5,7 +5,7 @@ import { startTracing, stopTracing } from './tracing.js';
 import { initAvailabilityBus, closeAvailabilityBus } from './events.js';
 import { closeRateLimitStore } from './middleware/rateLimit.js';
 import { closeStreamTicketStore } from './auth/streamTickets.js';
-import { startPayoutScheduler, startReminderScheduler } from './scheduler.js';
+import { startPayoutScheduler, startPendingExpiryScheduler, startReminderScheduler } from './scheduler.js';
 
 // Start OpenTelemetry before importing the app, so HTTP/Express are instrumented as
 // they load (a no-op unless OTEL_EXPORTER_OTLP_ENDPOINT is set). Then import the app.
@@ -16,6 +16,7 @@ const server = app.listen(env.port, () => {
   logger.info('server.listening', { port: env.port });
   startPayoutScheduler();
   startReminderScheduler();
+  startPendingExpiryScheduler();
   // Connect the availability SSE bus to Redis when REDIS_URL is set (multi-instance).
   initAvailabilityBus().catch((err) => logger.error('redis.init_failed', { error: String(err) }));
 });

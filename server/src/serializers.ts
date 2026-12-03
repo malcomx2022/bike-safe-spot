@@ -3,6 +3,7 @@
 // response contract intact so the client needs minimal changes.
 import { Prisma, type EmployerLead, type Organization } from '@prisma/client';
 import { primaryRole } from './auth/roles.js';
+import { pendingExpiresAt } from './reservationExpiry.js';
 
 type Dec = Prisma.Decimal | number | null | undefined;
 
@@ -136,6 +137,10 @@ export function serializeReservation(r: any): any {
     created_at: iso(r.createdAt),
     updated_at: iso(r.updatedAt),
   };
+  // P1-11 : heure limite de paiement, tant que la réservation attend son règlement.
+  if (r.status === 'pending' && r.paymentStatus === 'pending' && r.createdAt) {
+    out.expires_at = iso(pendingExpiresAt(r.createdAt));
+  }
   if (r.concierge) out.concierge_services = serializeConcierge(r.concierge);
   if (r.cyclist?.profile) out.profiles = serializeProfile(r.cyclist.profile);
   // Présence d'un avis, quand l'appelant a joint la relation. « Mes réservations »

@@ -2,6 +2,7 @@ import { env } from './env.js';
 import { logger } from './logger.js';
 import { runPayouts, processPayout } from './payouts.js';
 import { sendDueReminders } from './reminders.js';
+import { expirePendingReservations } from './reservationExpiry.js';
 
 /**
  * Optional in-process scheduler for periodic automatic payout runs. Enabled only
@@ -51,4 +52,27 @@ export function startReminderScheduler(): void {
 
   setInterval(tick, env.reminderIntervalMs).unref();
   logger.info('reminders.scheduler_enabled', { interval_ms: env.reminderIntervalMs });
+}
+
+/**
+ * Annulation périodique des réservations `pending` jamais payées (P1-11). Activée par défaut
+ * (PENDING_EXPIRY_INTERVAL_MS, 60 s) ; sans effet si PENDING_RESERVATION_TTL_MINUTES vaut 0.
+ * Sans danger sur plusieurs instances : chaque annulation est une prise atomique.
+ */
+export function startPendingExpiryScheduler(): void {
+  if (env.pendingExpiryIntervalMs <= 0 || env.pendingReservationTtlMinutes <= 0) return;
+
+  const tick = async () => {
+    try {
+      await expirePendingReservations();
+    } catch (err) {
+      logger.error('reservations.expiry_run_failed', { error: String(err) });
+    }
+  };
+
+  setInterval(tick, env.pendingExpiryIntervalMs).unref();
+  logger.info('reservations.expiry_scheduler_enabled', {
+    interval_ms: env.pendingExpiryIntervalMs,
+    ttl_minutes: env.pendingReservationTtlMinutes,
+  });
 }

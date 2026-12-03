@@ -517,6 +517,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
 | POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus (manuel/cron) → `{ sent }` |
+| POST | `/admin/reservations/expire-pending/run` | admin | Annule les réservations `pending` impayées échues (manuel/cron) → `{ expired }` |
 
 ### Owner
 | Méthode | Route | Auth | Description |
@@ -780,6 +781,15 @@ Rappels de réservation : `REMINDER_INTERVAL_MS` (> 0 active le scheduler in-pro
 envoie les rappels dus ; 0/absent = désactivé, envoi manuel via `/admin/reminders/run` ou
 cron externe) et `REMINDER_LEAD_HOURS` (déf. 24 : délai avant le début où le rappel est
 envoyé). Le rappel est envoyé une seule fois (`reservation.reminder_sent_at`).
+
+Réservations en attente (P1-11) : `PENDING_RESERVATION_TTL_MINUTES` (déf. 30 ; 0 = pas
+d'expiration) est le délai de paiement d'une réservation `pending` ; au-delà elle passe
+`cancelled` et sa place est libérée (`reservationExpiry.ts`). L'échéance se déduit de
+`created_at` (pas de colonne) et voyage en `expires_at` dans la réservation sérialisée.
+`PENDING_EXPIRY_INTERVAL_MS` (déf. 60000 ; 0 coupe le planificateur intégré) règle la
+fréquence du passage. Un PaymentIntent ouvert est annulé avant la réservation ; s'il est
+`succeeded` ou `processing`, ou si Stripe ne répond pas, la réservation est laissée telle
+quelle.
 
 Notifications push (optionnel) : `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (vides = push
 désactivé), `VAPID_SUBJECT` (contact `mailto:`/`https:`). Générer la paire une fois avec

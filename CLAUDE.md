@@ -109,6 +109,7 @@ server/
     stripeSync.ts       # webhook : remboursements faits dans Stripe, contestations (gel/dégel/perte)
     audit.ts            # journal des actions sensibles admin (table audit_logs)
     email.ts            # emails transactionnels (Resend/mock) + builders HTML
+    reservationExpiry.ts # annulation des réservations `pending` impayées après le délai (P1-11)
     reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run ; email + push)
     notifications.ts    # préférences de notification (opt-out par user/type, respectées à l'envoi)
     push.ts             # Web Push (VAPID, web-push) : sendPushToUser (opt-in VAPID_*), routes/push (subscribe/unsubscribe)
@@ -217,7 +218,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
   personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis.
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
-  → (check-out) `completed` ; `cancelled` possible depuis `pending`.
+  → (check-out) `completed` ; `cancelled` possible depuis `pending`. Une réservation `pending`
+  jamais payée est annulée après `PENDING_RESERVATION_TTL_MINUTES` (30 min ;
+  `reservationExpiry.ts`, échéance déduite de `created_at`, exposée en `expires_at`). Le
+  paiement Stripe ouvert est annulé **avant** la réservation ; un paiement abouti ou en cours
+  n'est jamais expiré.
 
 ## Sécurité — invariants à préserver
 

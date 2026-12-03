@@ -282,6 +282,9 @@ par la plateforme (validé côté serveur).
 **Réservation** : `pending` → `confirmed` (paiement) → `in_progress` (check-in) →
 `completed` (check-out). `cancelled` possible depuis `pending` ou `confirmed`.
 
+Une réservation `pending` qui n'est pas payée dans les 30 minutes est annulée
+automatiquement et sa place libérée ; l'heure limite est affichée au cycliste.
+
 **Paiement** : `pending` → `paid` → `partially_refunded` (annulation avec frais, litige
 partiel) → `refunded` (plus rien n'est acquis : remboursement admin, litige ou annulation
 sans frais).

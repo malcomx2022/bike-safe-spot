@@ -12,6 +12,7 @@ import { summarizeLedger, accountBalances } from '../ledger.js';
 import { recordAudit } from '../audit.js';
 import { revokeAllForUser } from '../auth/refreshTokens.js';
 import { sendDueReminders } from '../reminders.js';
+import { expirePendingReservations } from '../reservationExpiry.js';
 import { toCsv } from '../csv.js';
 
 const router = Router();
@@ -540,6 +541,16 @@ router.post(
   asyncHandler(async (_req, res) => {
     const sent = await sendDueReminders();
     res.json({ sent });
+  }),
+);
+
+// POST /api/admin/reservations/expire-pending/run — annule maintenant les réservations en
+// attente échues (P1-11 ; manuel ou cron externe).
+router.post(
+  '/reservations/expire-pending/run',
+  asyncHandler(async (_req, res) => {
+    const expired = await expirePendingReservations();
+    res.json({ expired });
   }),
 );
 
