@@ -119,6 +119,8 @@ export default function Profile() {
   const [mfaBusy, setMfaBusy] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [disableCode, setDisableCode] = useState("");
+  // Mot de passe du compte, exigé pour activer comme pour désactiver la 2FA.
+  const [mfaPassword, setMfaPassword] = useState("");
 
   useEffect(() => {
     setMfaEnabled(Boolean(user?.mfa_enabled));
@@ -147,7 +149,7 @@ export default function Profile() {
   const confirmMfa = async () => {
     setMfaBusy(true);
     try {
-      const { recovery_codes } = await api.mfaEnable(mfaCode.trim());
+      const { recovery_codes } = await api.mfaEnable(mfaCode.trim(), mfaPassword);
       // `mfaEnabled` n'est pas positionné ici : le rendu le teste avant
       // `recoveryCodes`, et l'activer masquerait les codes de secours, que
       // l'API ne redonne jamais. Il l'est une fois l'utilisateur ayant
@@ -155,9 +157,13 @@ export default function Profile() {
       setRecoveryCodes(recovery_codes);
       setMfaSetup(null);
       setMfaCode("");
-      toast({ title: "2FA activée", description: "Conservez vos codes de secours en lieu sûr." });
+      setMfaPassword("");
+      toast({
+        title: "2FA activée",
+        description: "Conservez vos codes de secours en lieu sûr. Vos autres appareils ont été déconnectés.",
+      });
     } catch (error) {
-      toast({ variant: "destructive", title: "Code invalide", description: error instanceof ApiError ? error.message : "Une erreur est survenue" });
+      toast({ variant: "destructive", title: "Activation refusée", description: error instanceof ApiError ? error.message : "Une erreur est survenue" });
     } finally {
       setMfaBusy(false);
     }
@@ -206,10 +212,11 @@ export default function Profile() {
   const disableMfa = async () => {
     setMfaBusy(true);
     try {
-      await api.mfaDisable(disableCode.trim());
+      await api.mfaDisable(disableCode.trim(), mfaPassword);
       setMfaEnabled(false);
       setDisableCode("");
-      toast({ title: "2FA désactivée" });
+      setMfaPassword("");
+      toast({ title: "2FA désactivée", description: "Vos autres appareils ont été déconnectés." });
     } catch (error) {
       toast({ variant: "destructive", title: "Erreur", description: error instanceof ApiError ? error.message : "Une erreur est survenue" });
     } finally {
@@ -500,18 +507,26 @@ export default function Profile() {
                   </span>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="mfa-disable">Désactiver (saisissez un code)</Label>
+                  <Label htmlFor="mfa-disable-password">Désactiver : votre mot de passe, puis un code</Label>
+                  <Input
+                    id="mfa-disable-password"
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder="Mot de passe"
+                    value={mfaPassword}
+                    onChange={(e) => setMfaPassword(e.target.value)}
+                  />
                   <div className="flex gap-2">
                     <Input
                       id="mfa-disable"
-                      inputMode="numeric"
+                      aria-label="Code 2FA ou de secours"
                       placeholder="Code 2FA ou de secours"
                       value={disableCode}
                       onChange={(e) => setDisableCode(e.target.value)}
                     />
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
-                        <Button variant="destructive" disabled={mfaBusy || !disableCode.trim()}>
+                        <Button variant="destructive" disabled={mfaBusy || !disableCode.trim() || !mfaPassword}>
                           Désactiver
                         </Button>
                       </AlertDialogTrigger>
@@ -542,14 +557,25 @@ export default function Profile() {
                 <p className="text-xs text-muted-foreground">
                   Ou saisie manuelle de la clé : <span className="font-mono break-all">{mfaSetup.secret}</span>
                 </p>
+                <div className="space-y-2">
+                  <Label htmlFor="mfa-enable-password">Votre mot de passe</Label>
+                  <Input
+                    id="mfa-enable-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={mfaPassword}
+                    onChange={(e) => setMfaPassword(e.target.value)}
+                  />
+                </div>
                 <div className="flex gap-2">
                   <Input
                     inputMode="numeric"
+                    aria-label="Code à 6 chiffres"
                     placeholder="Code à 6 chiffres"
                     value={mfaCode}
                     onChange={(e) => setMfaCode(e.target.value)}
                   />
-                  <Button onClick={confirmMfa} disabled={mfaBusy || mfaCode.trim().length < 6}>
+                  <Button onClick={confirmMfa} disabled={mfaBusy || mfaCode.trim().length < 6 || !mfaPassword}>
                     Activer
                   </Button>
                 </div>

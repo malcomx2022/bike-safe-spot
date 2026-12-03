@@ -189,6 +189,13 @@ export default function Reservations() {
             </div>
           )}
 
+          {reservation.expires_at && (
+            <p className="text-sm text-muted-foreground">
+              À payer avant le {formatDateTime(reservation.expires_at)} : passé ce délai, la réservation est
+              annulée et la place libérée.
+            </p>
+          )}
+
           <div className="flex flex-wrap gap-2 pt-2">
             {reservation.status === 'pending' && !isPaid && (
               <Button onClick={() => navigate('/payments')} className="flex items-center gap-2">

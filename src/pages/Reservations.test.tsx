@@ -114,6 +114,14 @@ describe('Reservations', () => {
     expect(screen.queryByRole('button', { name: 'Reçu' })).not.toBeInTheDocument();
   });
 
+  it('tells the cyclist when an unpaid reservation will be cancelled', () => {
+    reservationsState.reservations = [
+      reservation({ status: 'pending', payment_status: 'pending', expires_at: '2031-02-01T09:30:00.000Z' }),
+    ];
+    renderPage();
+    expect(screen.getByText(/À payer avant le 1 février 2031 à 09:30/)).toBeInTheDocument();
+  });
+
   it('offers the deposit code and the receipt once paid', () => {
     reservationsState.reservations = [reservation({ status: 'confirmed', payment_status: 'paid' })];
     renderPage();

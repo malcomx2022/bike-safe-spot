@@ -72,6 +72,12 @@ export interface ReservationDTO {
   special_requests: string | null;
   created_at: string;
   updated_at: string;
+  /**
+   * Heure limite de paiement d'une réservation en attente : passé ce délai, le serveur
+   * l'annule et libère la place. Absent une fois payée ou annulée ; null si l'expiration
+   * est désactivée.
+   */
+  expires_at?: string | null;
   concierge_services?: ConciergeDTO;
   profiles?: ProfileDTO;
   /**

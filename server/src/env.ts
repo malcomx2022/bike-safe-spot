@@ -117,6 +117,12 @@ export const env = {
   reminderIntervalMs: Number(process.env.REMINDER_INTERVAL_MS ?? 0),
   // How many hours before start a reservation reminder is sent.
   reminderLeadHours: Number(process.env.REMINDER_LEAD_HOURS ?? 24),
+  // P1-11 : délai de paiement d'une réservation `pending`, en minutes ; au-delà elle est
+  // annulée et sa place libérée. 0 désactive l'expiration.
+  pendingReservationTtlMinutes: Number(process.env.PENDING_RESERVATION_TTL_MINUTES ?? 30),
+  // Fréquence du passage qui annule les réservations échues. 0 désactive le planificateur
+  // intégré (passage manuel par POST /api/admin/reservations/expire-pending/run, ou cron externe).
+  pendingExpiryIntervalMs: Number(process.env.PENDING_EXPIRY_INTERVAL_MS ?? 60_000),
   // Optional Redis pub/sub backing the availability SSE bus. Empty = in-process
   // EventEmitter only (single instance). Set REDIS_URL (redis[s]://…) to fan availability
   // changes out across every API replica so SSE clients on any node see them.

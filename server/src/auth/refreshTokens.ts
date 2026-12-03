@@ -27,7 +27,7 @@ export async function issueRefreshToken(userId: string, ip?: string | null): Pro
 
 /**
  * Validates and rotates a refresh token: the presented token is revoked and a new
- * one issued (one-time use). Presenting an already-revoked token is treated as
+ * one issued (one-time use). Presenting a token that was already rotated is treated as
  * reuse/theft and revokes every active token of that user.
  */
 export async function rotateRefreshToken(
@@ -49,7 +49,10 @@ export async function rotateRefreshToken(
   }
   if (record.revokedAt) {
     // Reuse of a rotated token → likely theft. Revoke the whole family.
-    await revokeAllForUser(userId);
+    // Un jeton révoqué sans avoir tourné (déconnexion, changement de mot de passe ou de
+    // second facteur) est simplement refusé : sinon l'appareil qu'on vient de déconnecter
+    // fermerait, à sa prochaine tentative, la session de celui qui a agi.
+    if (record.replacedById) await revokeAllForUser(userId);
     throw new ApiError(401, 'Session révoquée, veuillez vous reconnecter');
   }
   if (record.expiresAt <= new Date()) {

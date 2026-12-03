@@ -106,7 +106,9 @@ par la plateforme (validé côté serveur).
    ses autres appareils. La déconnexion révoque la session côté serveur.
    Il peut aussi activer la **double authentification (2FA)** via une application
    d'authentification (QR code) : un **code** est alors demandé à chaque connexion, avec
-   des **codes de secours** à usage unique en cas de perte de l'appareil.
+   des **codes de secours** à usage unique en cas de perte de l'appareil. Activer ou
+   désactiver la 2FA demande le mot de passe et déconnecte les autres appareils ; un code
+   ne sert qu'une fois, et des codes faux répétés verrouillent le compte.
 6. En cas d'oubli, le lien **« Mot de passe oublié ? »** envoie par email un lien de
    réinitialisation à usage unique (valable 1 h) permettant de définir un nouveau mot
    de passe sans être connecté ; toutes les sessions existantes sont alors révoquées.
@@ -282,6 +284,9 @@ par la plateforme (validé côté serveur).
 **Réservation** : `pending` → `confirmed` (paiement) → `in_progress` (check-in) →
 `completed` (check-out). `cancelled` possible depuis `pending` ou `confirmed`.
 
+Une réservation `pending` qui n'est pas payée dans les 30 minutes est annulée
+automatiquement et sa place libérée ; l'heure limite est affichée au cycliste.
+
 **Paiement** : `pending` → `paid` → `partially_refunded` (annulation avec frais, litige
 partiel) → `refunded` (plus rien n'est acquis : remboursement admin, litige ou annulation
 sans frais).
@@ -340,7 +345,7 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
   encaissé** ni intégré à la commission / au grand-livre (lot 2 du plan de correction).
 - **Réservations impayées** : aucune expiration automatique pour l'instant — une réservation
   `pending` immobilise la place tant qu'elle n'est pas annulée (lot 2).
-- **2FA** : disponible, mais sans anti-rejeu ni verrouillage des échecs (lot 2).
+- **2FA** : disponible, avec anti-rejeu et verrouillage des échecs (P1-16 livré).
 - **RGPD** : export/suppression en place ; l'effacement doit encore couvrir les textes libres
   et les PII du journal d'audit (lot 2).
 - **Auth téléphone / OTP** et **Mobile Money** : hors périmètre (R5, post-MVP).

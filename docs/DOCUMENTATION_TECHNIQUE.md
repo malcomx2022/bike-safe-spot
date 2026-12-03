@@ -249,6 +249,10 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
   `otpauth://` (QR) ; `POST /auth/mfa/enable` valide un premier code, active
   `users.totp_enabled` et renvoie des **codes de secours** à usage unique (hachés dans
   `mfa_recovery_codes`) ; `POST /auth/mfa/disable` désactive après un code valide.
+  Les deux exigent aussi le **mot de passe** du compte et **déconnectent les autres
+  appareils** (l'appareil courant reçoit un nouveau cookie de refresh). Un code TOTP ne
+  sert qu'une fois (`users.last_totp_step` : un pas déjà utilisé, ou plus ancien, est
+  refusé) et un code faux à la connexion compte dans le verrouillage du compte (P1-16).
   Quand la 2FA est active, `login` exige un `code` (TOTP ou code de secours) et répond
   `401 { mfa_required: true }` sinon. TOTP implémenté maison (RFC 6238, HMAC-SHA1, fenêtre
   ±1 pas de 30 s), sans dépendance externe.
@@ -296,8 +300,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/auth/verify-email` | public | Confirme l'email via un jeton |
 | POST | `/auth/resend-verification` | token | Renvoie le lien de vérification |
 | POST | `/auth/mfa/setup` | token | Démarre l'enrôlement 2FA (secret + otpauth) |
-| POST | `/auth/mfa/enable` | token | Active la 2FA (code) ; renvoie les codes de secours |
-| POST | `/auth/mfa/disable` | token | Désactive la 2FA (code) |
+| POST | `/auth/mfa/enable` | token | Active la 2FA (`code`, `password`) ; renvoie les codes de secours ; déconnecte les autres appareils |
+| POST | `/auth/mfa/disable` | token | Désactive la 2FA (`code`, `password`) ; déconnecte les autres appareils |
 | GET | `/auth/me` | token | Session courante (avec `email_verified`) |
 
 ### Profils
@@ -517,6 +521,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
 | POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus (manuel/cron) → `{ sent }` |
+| POST | `/admin/reservations/expire-pending/run` | admin | Annule les réservations `pending` impayées échues (manuel/cron) → `{ expired }` |
 
 ### Owner
 | Méthode | Route | Auth | Description |
@@ -780,6 +785,15 @@ Rappels de réservation : `REMINDER_INTERVAL_MS` (> 0 active le scheduler in-pro
 envoie les rappels dus ; 0/absent = désactivé, envoi manuel via `/admin/reminders/run` ou
 cron externe) et `REMINDER_LEAD_HOURS` (déf. 24 : délai avant le début où le rappel est
 envoyé). Le rappel est envoyé une seule fois (`reservation.reminder_sent_at`).
+
+Réservations en attente (P1-11) : `PENDING_RESERVATION_TTL_MINUTES` (déf. 30 ; 0 = pas
+d'expiration) est le délai de paiement d'une réservation `pending` ; au-delà elle passe
+`cancelled` et sa place est libérée (`reservationExpiry.ts`). L'échéance se déduit de
+`created_at` (pas de colonne) et voyage en `expires_at` dans la réservation sérialisée.
+`PENDING_EXPIRY_INTERVAL_MS` (déf. 60000 ; 0 coupe le planificateur intégré) règle la
+fréquence du passage. Un PaymentIntent ouvert est annulé avant la réservation ; s'il est
+`succeeded` ou `processing`, ou si Stripe ne répond pas, la réservation est laissée telle
+quelle.
 
 Notifications push (optionnel) : `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (vides = push
 désactivé), `VAPID_SUBJECT` (contact `mailto:`/`https:`). Générer la paire une fois avec
