@@ -3,6 +3,7 @@ import { api, signup, auth, ADMIN_CODE, pinCommissionRate } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { sentEmails } from '../src/email.js';
 import { noShowFee, noShowGraceHours } from '../src/routes/reservations.js';
+import { ensurePassPlans } from '../src/passPlans.js';
 
 // Décisions juridiques §1 à §3 : annulation par l'hôte (remboursement intégral),
 // non-présentation (frais plafonnés), dépassement (hors du montant payé).
@@ -250,6 +251,8 @@ describe('non-présentation', () => {
     expect((await noShow(stranger.token, b.id)).status).toBe(403);
     expect((await noShow(b.owner.token, b.id, '')).status).toBe(400);
 
+    // La CI ne joue pas le seed : les formules de référence sont créées ici (rejouable).
+    await ensurePassPlans();
     const plan = await prisma.passPlan.findFirstOrThrow();
     const pass = await prisma.pass.create({
       data: { userId: b.cyclist.userId, planId: plan.id, conciergeId: b.conciergeId, status: 'active', autoRenew: true },
