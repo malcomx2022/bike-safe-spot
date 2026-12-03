@@ -20,6 +20,13 @@ export const settingsSchema = z.object({
   /** Offre employeur (landing /employeurs) : prix mensuel par salarié et effectif minimum facturé. */
   employer_per_employee_price: z.number().min(0).max(1000),
   employer_min_employees: z.number().int().min(1).max(100000),
+  /**
+   * Pénalité de l'hôte qui annule une réservation payée : taux du montant payé, minimum
+   * et plafond en euros. Taux et minimum à 0 : aucune pénalité.
+   */
+  host_cancel_penalty_rate: z.number().min(0).max(1),
+  host_cancel_penalty_min: z.number().min(0).max(1000),
+  host_cancel_penalty_max: z.number().min(0).max(1000),
 });
 
 export type PlatformSettings = z.infer<typeof settingsSchema>;
@@ -31,6 +38,9 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
   suggested_daily_rate: 6,
   employer_per_employee_price: 3,
   employer_min_employees: 50,
+  host_cancel_penalty_rate: 0.15,
+  host_cancel_penalty_min: 10,
+  host_cancel_penalty_max: 50,
 };
 
 /**

@@ -10,6 +10,7 @@ import type {
   ReservationDTO,
   CommissionDTO,
   PayoutDTO,
+  HostPenaltyDTO,
   CommissionSettingsDTO,
   PlatformSettingsDTO,
   EmployerLeadDTO,
@@ -509,7 +510,7 @@ export const api = {
   },
   /** L'hôte annule : le cycliste est remboursé de tout ce qu'il a payé. */
   ownerCancelReservation(id: string, reason: string) {
-    return request<ReservationDTO & { refund_amount: number; cancellation_fee: number }>(
+    return request<ReservationDTO & { refund_amount: number; cancellation_fee: number; host_penalty?: number }>(
       `/reservations/${id}/owner-cancel`,
       { method: 'POST', body: { reason } },
     );
@@ -664,6 +665,17 @@ export const api = {
   },
   cancelPayout(id: string) {
     return request<PayoutDTO>(`/payouts/${id}/cancel`, { method: 'POST' });
+  },
+
+  // ---- Pénalités d'annulation des hôtes ----
+  listPenalties(scope: 'owner' | 'admin' = 'owner', status?: string) {
+    const q = new URLSearchParams({ scope });
+    if (status) q.set('status', status);
+    return request<HostPenaltyDTO[]>(`/penalties?${q.toString()}`);
+  },
+  /** Admin : remise d'une pénalité encore due (force majeure, erreur). */
+  waivePenalty(id: string, reason: string) {
+    return request<HostPenaltyDTO>(`/penalties/${id}/waive`, { method: 'POST', body: { reason } });
   },
 
   // ---- Disputes (litiges) ----

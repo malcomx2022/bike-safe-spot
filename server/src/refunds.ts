@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { recordLedger, ownerReversalAccount } from './ledger.js';
 import { ApiError } from './http.js';
 import { getStripe } from './stripe.js';
+import { recomputePayout } from './penalties.js';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -140,18 +141,7 @@ export interface RefundInput {
 export async function detachFromUnpaidPayout(tx: Prisma.TransactionClient, c: CommissionRow) {
   if (!c.payoutId || !c.payout || !['pending', 'failed'].includes(c.payout.status)) return;
   await tx.commission.update({ where: { id: c.id }, data: { payoutId: null } });
-  const rest = await tx.commission.aggregate({
-    where: { payoutId: c.payoutId },
-    _sum: { ownerPayoutAmount: true },
-    _count: { _all: true },
-  });
-  await tx.payout.update({
-    where: { id: c.payoutId },
-    data:
-      rest._count._all === 0
-        ? { status: 'cancelled', amount: 0, commissionCount: 0 }
-        : { amount: rest._sum.ownerPayoutAmount ?? 0, commissionCount: rest._count._all },
-  });
+  await recomputePayout(tx, c.payoutId);
 }
 
 /**

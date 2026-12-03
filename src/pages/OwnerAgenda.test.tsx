@@ -25,6 +25,10 @@ vi.mock('@/hooks/useAuth', () => ({
     signOut: vi.fn(),
   }),
 }));
+// Réglages plateforme : barème de la pénalité annoncée à l'hôte avant qu'il annule.
+vi.mock('@/hooks/useConfig', () => ({
+  useConfig: () => ({ host_cancel_penalty_rate: 0.15, host_cancel_penalty_min: 10, host_cancel_penalty_max: 50 }),
+}));
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
@@ -358,6 +362,30 @@ describe('OwnerAgenda', () => {
       expect(await screen.findByText(/8,00\s€ remboursé\(s\) au cycliste/)).toBeInTheDocument();
       // L'agenda est rechargé : la place libérée doit se voir.
       await waitFor(() => expect(listReservations).toHaveBeenCalledTimes(2));
+    });
+
+    it("annonce la pénalité avant l'annulation d'une réservation payée, pas d'une impayée", async () => {
+      const user = userEvent.setup();
+      setup([
+        reservation({ id: 'r1', start_date: at(14), end_date: at(16), total_amount: 100 }),
+        reservation({
+          id: 'r2',
+          start_date: at(15),
+          end_date: at(17),
+          status: 'pending',
+          payment_status: 'pending',
+          profiles: { id: 'c2', email: 'm@example.com', full_name: 'Marie Impayée', phone: null },
+        } as Partial<ReservationDTO>),
+      ]);
+
+      await user.click(await screen.findByRole('button', { name: 'Annuler la réservation de Jean Cycliste' }));
+      let dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/pénalité de 15,00\s€, déduite de vos prochains versements/)).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Retour' }));
+
+      await user.click(screen.getByRole('button', { name: 'Annuler la réservation de Marie Impayée' }));
+      dialog = await screen.findByRole('dialog');
+      expect(within(dialog).queryByText(/pénalité/)).not.toBeInTheDocument();
     });
 
     it("propose la non-présentation une fois le délai de grâce passé", async () => {

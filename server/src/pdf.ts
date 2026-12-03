@@ -113,7 +113,10 @@ export interface BordereauData {
   periodEnd: Date | null;
   currency: string;
   lines: BordereauLine[];
+  /** Net viré, pénalités déduites. */
   total: number;
+  /** Pénalités d'annulation compensées sur ce versement (0 : rien n'est affiché). */
+  penalties?: number;
 }
 
 /** Renders a payout remittance slip (bordereau de reversement) as a PDF Buffer. */
@@ -184,6 +187,12 @@ export function generatePayoutBordereauPdf(data: BordereauData): Promise<Buffer>
     // Total
     doc.moveTo(left, doc.y + 2).lineTo(right, doc.y + 2).strokeColor('#e5e7eb').stroke();
     doc.moveDown(0.6);
+    if (data.penalties && data.penalties > 0) {
+      const y = doc.y;
+      doc.fillColor('#111827').fontSize(9).text("Pénalités d'annulation compensées", left, y);
+      doc.text(`- ${fmtMoney(data.penalties, data.currency)}`, cols.net, y, { width: 75, align: 'right' });
+      doc.moveDown(0.8);
+    }
     doc.fillColor('#111827').fontSize(13).text('Total à reverser', left, doc.y, { continued: true });
     doc.fillColor(green).text(`   ${fmtMoney(data.total, data.currency)}`, { align: 'right' });
 

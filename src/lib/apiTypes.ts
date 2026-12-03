@@ -146,6 +146,8 @@ export interface PayoutDTO {
   period_end: string | null;
   attempts: number;
   failure_reason: string | null;
+  /** Pénalités d'annulation compensées sur ce lot : `amount` est le net viré. */
+  penalty_amount?: number;
   processed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -170,6 +172,29 @@ export interface PlatformSettingsDTO {
   suggested_daily_rate: number;
   employer_per_employee_price: number;
   employer_min_employees: number;
+  /** Pénalité de l'hôte qui annule une réservation payée : taux (0 à 1), minimum et plafond en euros. */
+  host_cancel_penalty_rate: number;
+  host_cancel_penalty_min: number;
+  host_cancel_penalty_max: number;
+}
+
+/** Pénalité d'un hôte qui a annulé une réservation payée, compensée sur un versement. */
+export interface HostPenaltyDTO {
+  id: string;
+  owner_id: string;
+  reservation_id: string;
+  amount: number;
+  status: 'pending' | 'settled' | 'waived';
+  payout_id: string | null;
+  payout_reference?: string;
+  settled_at: string | null;
+  waived_at: string | null;
+  waive_reason: string | null;
+  created_at: string;
+  reservation_start?: string;
+  reservation_amount?: number;
+  concierge_name?: string;
+  owner_profile?: ProfileDTO;
 }
 
 export type EmployerLeadStatus = 'new' | 'contacted' | 'qualified' | 'lost';

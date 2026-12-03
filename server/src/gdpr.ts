@@ -17,7 +17,7 @@ export const ERASED_TEXT = '[contenu supprimé]';
  * secret, recovery codes and raw tokens are never part of an export.
  */
 export async function exportUserData(userId: string) {
-  const [user, profile, reservations, reviews, disputes, concierges, commissions, payouts, pushSubs, memberships, passes, accessEntries] =
+  const [user, profile, reservations, reviews, disputes, concierges, commissions, payouts, hostPenalties, pushSubs, memberships, passes, accessEntries] =
     await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -45,6 +45,12 @@ export async function exportUserData(userId: string) {
       prisma.conciergeService.findMany({ where: { ownerId: userId } }),
       prisma.commission.findMany({ where: { ownerId: userId }, orderBy: { createdAt: 'desc' } }),
       prisma.payout.findMany({ where: { ownerId: userId }, orderBy: { createdAt: 'desc' } }),
+      // Sans `waivedById` : l'identité de l'admin n'est pas une donnée de la personne.
+      prisma.hostPenalty.findMany({
+        where: { ownerId: userId },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, reservationId: true, amount: true, status: true, payoutId: true, settledAt: true, waivedAt: true, waiveReason: true, createdAt: true },
+      }),
       prisma.pushSubscription.findMany({ where: { userId }, select: { createdAt: true } }),
       prisma.organizationMember.findMany({
         where: { userId },
@@ -90,6 +96,7 @@ export async function exportUserData(userId: string) {
     concierges: concierges.map(({ calendarSecret: _calendarSecret, ...concierge }) => concierge),
     commissions,
     payouts,
+    host_penalties: hostPenalties,
     organizations: memberships,
     passes,
     access_entries: accessEntries,

@@ -4,6 +4,7 @@ import { prisma } from './prisma.js';
 import { recordLedger } from './ledger.js';
 import { getStripe } from './stripe.js';
 import { env } from './env.js';
+import { attachPenalties, releasePenalties } from './penalties.js';
 
 /** Human-readable batch reference, e.g. PO-3F2A9C1B. */
 function generateReference(): string {
@@ -93,9 +94,11 @@ export async function runPayouts(opts: RunOptions = {}): Promise<any[]> {
         (sum, row) => sum.add(row.ownerPayoutAmount),
         new Prisma.Decimal(0),
       );
+      // Les pénalités d'annulation dues par l'hôte se compensent ici : le lot vire le net.
+      const penalties = await attachPenalties(tx, placeholder.id, ownerId, amount);
       return tx.payout.update({
         where: { id: placeholder.id },
-        data: { amount, commissionCount: rows.length },
+        data: { amount: amount.sub(penalties), penaltyAmount: penalties, commissionCount: rows.length },
       });
     });
     if (payout) created.push(payout);
@@ -203,6 +206,7 @@ export async function processPayout(id: string): Promise<any> {
       proceed: true as const,
       attempts: payout.attempts + 1,
       amount: Number(payout.amount),
+      penalties: Number(payout.penaltyAmount),
       ownerId: payout.ownerId,
       reference: payout.reference,
       stripeTransferId: payout.stripeTransferId,
@@ -244,7 +248,12 @@ export async function processPayout(id: string): Promise<any> {
       where: { payoutId: id, status: 'pending' },
       data: { status: 'paid', paidAt: now },
     });
-    // Ledger: move the amount from owner payable to owner paid.
+    await tx.hostPenalty.updateMany({
+      where: { payoutId: id, status: 'pending' },
+      data: { status: 'settled', settledAt: now },
+    });
+    // Ledger: the owner's due leaves `owner_payable` — the net goes to the owner, the
+    // penalties compensated on this batch stay with the platform.
     await recordLedger(
       tx,
       {
@@ -256,8 +265,9 @@ export async function processPayout(id: string): Promise<any> {
         payoutId: id,
       },
       [
-        { account: 'owner_payable', amount: -prep.amount },
+        { account: 'owner_payable', amount: -(prep.amount + prep.penalties) },
         { account: 'owner_paid', amount: prep.amount },
+        { account: 'host_penalty', amount: prep.penalties },
       ],
     );
     return tx.payout.update({
@@ -283,6 +293,7 @@ export async function cancelPayout(id: string): Promise<any> {
       return { invalid: true, status: payout.status };
     }
     await tx.commission.updateMany({ where: { payoutId: id }, data: { payoutId: null } });
+    await releasePenalties(tx, id);
     return tx.payout.update({ where: { id }, data: { status: 'cancelled' } });
   });
 }

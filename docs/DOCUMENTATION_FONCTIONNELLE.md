@@ -357,8 +357,14 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
   plateforme (paiement séparé, tolérance, plafond) reste à faire.
 - **Annulation par l'hôte et non-présentation** : livrées, depuis l'agenda de l'hôte (détail
   du jour) : « Annuler » tant que le vélo n'est pas déposé, « Non-présentation » une fois le
-  délai de grâce passé ; motif obligatoire, conséquences annoncées avant confirmation. La
-  pénalité de l'hôte reste à faire.
+  délai de grâce passé ; motif obligatoire, conséquences annoncées avant confirmation. L'hôte
+  qui annule lui-même une réservation **payée** doit une **pénalité** à la plateforme (15 % du
+  montant, 10 € au moins, 50 € au plus par défaut ; barème réglable par un admin), annoncée
+  avant confirmation. Elle ne réduit jamais le remboursement du cycliste : elle est déduite
+  d'un prochain versement assez élevé pour la couvrir, visible dans « Mes revenus », et un
+  admin peut la remettre (force majeure). Aucune pénalité si c'est un admin qui annule ou si
+  la réservation n'était pas payée. Une pénalité qu'aucun versement ne couvre reste due :
+  son recouvrement hors versements (facture, suspension) n'est pas automatisé.
 - **Réservations impayées** : aucune expiration automatique pour l'instant — une réservation
   `pending` immobilise la place tant qu'elle n'est pas annulée (lot 2).
 - **2FA** : disponible, avec anti-rejeu et verrouillage des échecs (P1-16 livré).

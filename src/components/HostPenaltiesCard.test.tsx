@@ -1,0 +1,114 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { HostPenaltyDTO } from '@/lib/apiTypes';
+import { ApiError } from '@/lib/api';
+import { Toaster } from '@/components/ui/toaster';
+import HostPenaltiesCard from './HostPenaltiesCard';
+
+const listPenalties = vi.fn();
+const waivePenalty = vi.fn();
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+  return {
+    ...actual,
+    api: {
+      listPenalties: (...a: unknown[]) => listPenalties(...a),
+      waivePenalty: (...a: unknown[]) => waivePenalty(...a),
+    },
+  };
+});
+
+const penalty = (over: Partial<HostPenaltyDTO> = {}): HostPenaltyDTO => ({
+  id: 'p1',
+  owner_id: 'o1',
+  reservation_id: 'r1',
+  amount: 10,
+  status: 'pending',
+  payout_id: null,
+  settled_at: null,
+  waived_at: null,
+  waive_reason: null,
+  created_at: '2030-06-14T10:00:00.000Z',
+  reservation_start: '2030-06-20T09:00:00.000Z',
+  concierge_name: 'Conciergerie A',
+  owner_profile: { id: 'o1', email: 'hote@example.com', full_name: 'Hélène Hôte', phone: null } as HostPenaltyDTO['owner_profile'],
+  ...over,
+});
+
+const setup = (scope: 'owner' | 'admin') =>
+  render(
+    <>
+      <HostPenaltiesCard scope={scope} />
+      <Toaster />
+    </>,
+  );
+
+describe('HostPenaltiesCard', () => {
+  beforeEach(() => {
+    listPenalties.mockReset();
+    waivePenalty.mockReset();
+  });
+
+  it("reste absente pour un hôte sans pénalité", async () => {
+    listPenalties.mockResolvedValue([]);
+    const { container } = setup('owner');
+    await waitFor(() => expect(listPenalties).toHaveBeenCalledWith('owner'));
+    expect(container.querySelector('h3')).toBeNull();
+    expect(screen.queryByText("Pénalités d'annulation")).not.toBeInTheDocument();
+  });
+
+  it("montre à l'hôte ce qu'il doit et où en est chaque pénalité, sans bouton de remise", async () => {
+    listPenalties.mockResolvedValue([
+      penalty(),
+      penalty({ id: 'p2', amount: 15, status: 'settled', payout_reference: 'PO-ABC', settled_at: '2030-07-01T10:00:00.000Z' }),
+      penalty({ id: 'p3', status: 'waived', waive_reason: 'Inondation', waived_at: '2030-07-02T10:00:00.000Z' }),
+    ]);
+    setup('owner');
+
+    expect(await screen.findByText(/Reste dû : 10,00\s€/)).toBeInTheDocument();
+    expect(screen.getByText(/prochain versement assez élevé/)).toBeInTheDocument();
+    expect(screen.getByText(/Déduite du versement PO-ABC/)).toBeInTheDocument();
+    expect(screen.getByText(/Remise le .* — Inondation/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remettre' })).not.toBeInTheDocument();
+  });
+
+  it("laisse l'admin remettre une pénalité due, avec un motif", async () => {
+    listPenalties.mockResolvedValue([penalty()]);
+    waivePenalty.mockResolvedValue(penalty({ status: 'waived' }));
+    const user = userEvent.setup();
+    setup('admin');
+
+    expect(await screen.findByText('Hélène Hôte')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remettre' }));
+    const confirm = screen.getByRole('button', { name: 'Confirmer la remise' });
+    expect(confirm).toBeDisabled();
+    await user.type(screen.getByLabelText('Motif de la remise'), 'Force majeure');
+    await user.click(confirm);
+
+    expect(waivePenalty).toHaveBeenCalledWith('p1', 'Force majeure');
+    expect(await screen.findByText('Pénalité remise')).toBeInTheDocument();
+    await waitFor(() => expect(listPenalties).toHaveBeenCalledTimes(2));
+  });
+
+  it("affiche le refus du serveur et garde le formulaire", async () => {
+    listPenalties.mockResolvedValue([penalty()]);
+    waivePenalty.mockRejectedValue(new ApiError(409, 'Le versement qui compense cette pénalité est en cours'));
+    const user = userEvent.setup();
+    setup('admin');
+
+    await user.click(await screen.findByRole('button', { name: 'Remettre' }));
+    await user.type(screen.getByLabelText('Motif de la remise'), 'Erreur');
+    await user.click(screen.getByRole('button', { name: 'Confirmer la remise' }));
+
+    expect(await screen.findByText('Le versement qui compense cette pénalité est en cours')).toBeInTheDocument();
+    expect(screen.getByLabelText('Motif de la remise')).toBeInTheDocument();
+  });
+
+  it("ne confond pas un chargement en échec avec « aucune pénalité »", async () => {
+    listPenalties.mockRejectedValue(new Error('boom'));
+    setup('admin');
+    expect(await screen.findByText('Impossible de charger les pénalités.')).toBeInTheDocument();
+    expect(within(document.body).queryByText('Aucune pénalité.')).not.toBeInTheDocument();
+  });
+});

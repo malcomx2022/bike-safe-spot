@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { canMarkNoShow, canOwnerCancel, noShowAvailableAt, noShowPendingUntil } from './hostDecisions';
+import type { PlatformSettingsDTO } from './apiTypes';
+import { canMarkNoShow, canOwnerCancel, hostPenaltyEstimate, noShowAvailableAt, noShowPendingUntil } from './hostDecisions';
 
 const START = new Date('2030-06-14T09:00:00Z');
 const r = (over: Record<string, unknown> = {}, hours = 2) => ({
@@ -40,5 +41,20 @@ describe('hostDecisions', () => {
     expect(noShowPendingUntil(r(), after(1))).toEqual(after(2));
     expect(noShowPendingUntil(r(), after(2))).toBeNull();
     expect(noShowPendingUntil(r({ pass_id: 'p1' }), after(1))).toBeNull();
+  });
+
+  it("estime la pénalité de l'hôte : taux, minimum, plafond, rien sur une réservation impayée", () => {
+    const config = {
+      host_cancel_penalty_rate: 0.15,
+      host_cancel_penalty_min: 10,
+      host_cancel_penalty_max: 50,
+    } as PlatformSettingsDTO;
+    const paid = (total_amount: number) => ({ payment_status: 'paid', total_amount });
+    expect(hostPenaltyEstimate(paid(100), config)).toBe(15);
+    expect(hostPenaltyEstimate(paid(4), config)).toBe(10);
+    expect(hostPenaltyEstimate(paid(1000), config)).toBe(50);
+    expect(hostPenaltyEstimate({ payment_status: 'pending', total_amount: 100 }, config)).toBe(0);
+    // Réglages pas encore chargés : on ne sait pas, on n'affiche pas un faux montant.
+    expect(hostPenaltyEstimate(paid(100), undefined)).toBeNull();
   });
 });

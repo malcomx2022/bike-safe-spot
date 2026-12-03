@@ -56,7 +56,7 @@ const router = Router();
  * whenever the legal pages change so new consents are recorded against the new
  * text (existing users keep the version they actually accepted).
  */
-export const TERMS_VERSION = '2026-12-03';
+export const TERMS_VERSION = '2026-12-03.2';
 
 const signupSchema = z.object({
   email: z.string().email('Email invalide'),

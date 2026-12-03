@@ -28,6 +28,8 @@ interface Payout {
   period_end: string | null;
   attempts: number;
   failure_reason: string | null;
+  /** Pénalités d'annulation compensées : `amount` est le net viré. */
+  penalty_amount?: number;
   processed_at: string | null;
   created_at: string;
   owner_profile?: { full_name: string | null; email: string | null };
@@ -231,6 +233,7 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
                         <p className="text-2xl font-bold text-primary">{formatMoney(p.amount)}</p>
                         <p className="text-xs text-muted-foreground">
                           {p.commission_count} commission{p.commission_count > 1 ? 's' : ''}
+                          {p.penalty_amount ? ` · ${formatMoney(p.penalty_amount)} de pénalités déduites` : ''}
                         </p>
                       </div>
                     </div>

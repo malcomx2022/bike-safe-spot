@@ -1,4 +1,4 @@
-import type { ReservationDTO } from './apiTypes';
+import type { PlatformSettingsDTO, ReservationDTO } from './apiTypes';
 
 /**
  * Décisions de l'hôte sur une réservation : ce que l'écran propose.
@@ -39,4 +39,19 @@ export function noShowPendingUntil(r: Decidable, now = new Date()): Date | null 
   if (!noShowCandidate(r) || now < new Date(r.start_date)) return null;
   const until = noShowAvailableAt(r);
   return now < until ? until : null;
+}
+
+/**
+ * Pénalité que l'hôte devra s'il annule lui-même une réservation payée : un taux du
+ * montant, avec un minimum et un plafond (même calcul que `server/src/penalties.ts`).
+ * 0 pour une réservation impayée. `null` tant que les réglages ne sont pas chargés.
+ */
+export function hostPenaltyEstimate(
+  r: Pick<ReservationDTO, 'payment_status' | 'total_amount'>,
+  config: PlatformSettingsDTO | undefined,
+): number | null {
+  if (r.payment_status !== 'paid' && r.payment_status !== 'partially_refunded') return 0;
+  if (!config) return null;
+  const raw = Math.max(config.host_cancel_penalty_min, config.host_cancel_penalty_rate * r.total_amount);
+  return Math.round(Math.max(0, Math.min(config.host_cancel_penalty_max, raw)) * 100) / 100;
 }
