@@ -73,6 +73,7 @@ export const AUDIT_ACTIONS: Record<
   'concierge.capacity_change': { label: 'Capacité modifiée', variant: 'outline', group: 'Conciergeries' },
   'concierge.activate': { label: 'Conciergerie activée', variant: 'default', group: 'Conciergeries' },
   'concierge.deactivate': { label: 'Conciergerie désactivée', variant: 'destructive', group: 'Conciergeries' },
+  'concierge.revalidation_required': { label: 'Conciergerie renvoyée en validation', variant: 'secondary', group: 'Conciergeries' },
   'concierge.resubmit': { label: 'Conciergerie resoumise', variant: 'secondary', group: 'Conciergeries' },
   'concierge.calendar_secret.rotate': { label: 'Lien d’agenda révoqué', variant: 'outline', group: 'Conciergeries' },
   'block.create': { label: 'Créneau bloqué', variant: 'secondary', group: 'Conciergeries' },
