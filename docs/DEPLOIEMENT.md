@@ -536,7 +536,7 @@ Tâches planifiées intégrées au processus de l'API :
 
 | Variable | Défaut | Effet |
 |---|---|---|
-| `PENDING_EXPIRY_INTERVAL_MS` | `60000` (actif) | Annule les réservations jamais payées ; sans danger sur plusieurs instances |
+| `PENDING_EXPIRY_INTERVAL_MS` | `60000` (actif) | Annule les réservations jamais payées (30 min) et clôt les demandes de pass jamais payées (23 h) ; sans danger sur plusieurs instances |
 | `REMINDER_INTERVAL_MS` | `0` (coupé) | Rappels avant une réservation |
 | `PAYOUT_INTERVAL_MS` | `0` (coupé) | Lots de reversement ; **une seule instance** doit l'activer, ou passer par un cron externe |
 

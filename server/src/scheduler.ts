@@ -3,6 +3,7 @@ import { logger } from './logger.js';
 import { runPayouts, processPayout } from './payouts.js';
 import { sendDueReminders } from './reminders.js';
 import { expirePendingReservations } from './reservationExpiry.js';
+import { expirePendingPasses } from './passes.js';
 
 /**
  * Optional in-process scheduler for periodic automatic payout runs. Enabled only
@@ -67,6 +68,11 @@ export function startPendingExpiryScheduler(): void {
       await expirePendingReservations();
     } catch (err) {
       logger.error('reservations.expiry_run_failed', { error: String(err) });
+    }
+    try {
+      await expirePendingPasses();
+    } catch (err) {
+      logger.error('pass.expiry_run_failed', { error: String(err) });
     }
   };
 

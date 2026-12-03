@@ -140,7 +140,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (`settlement.ts`) ; ne pas recopier ce calcul. Anti-surbooking : `startPass` refuse (409)
   un site complet sur la première période, dans une transaction sérialisable ; un pass
   `pending` retient sa place 30 min (`countPassHolds`, compté par `computeOccupancy` et
-  `getAvailability`). Le renouvellement ne revérifie pas la capacité.
+  `getAvailability`). Le renouvellement ne revérifie pas la capacité. Un pass `pending` ou
+  `past_due` se règle par `POST /passes/:id/payment` (facture ouverte de l'abonnement ; c'est
+  toujours `invoice.paid` qui active). Une demande jamais payée est close après 23 h
+  (`expirePendingPasses`) ; ni cette clôture ni l'annulation ne touchent un abonnement payé.
 - **Formules dans la fiche** (`ConciergeDetail.tsx`) : pass **mensuel** et **annuel** =
   abonnements (`api.subscribePass` ⇒ 1re facture réglée par `StripePaymentDialog`, ou
   active d'emblée en mock), proposés seulement si le site a un `monthly_rate` ; pass

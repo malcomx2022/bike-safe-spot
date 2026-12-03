@@ -731,6 +731,15 @@ export const api = {
   listMyPasses() {
     return request<PassDTO[]>('/passes/mine');
   },
+  /**
+   * Rouvre le paiement d'un pass en attente (paiement abandonné) ou impayé (autre carte) :
+   * de quoi afficher le formulaire de carte sur la facture ouverte.
+   */
+  resumePassPayment(id: string) {
+    return request<{ client_secret: string; publishable_key: string; amount: number }>(`/passes/${id}/payment`, {
+      method: 'POST',
+    });
+  },
   cancelPass(id: string) {
     return request<PassDTO>(`/passes/${id}/cancel`, { method: 'POST' });
   },

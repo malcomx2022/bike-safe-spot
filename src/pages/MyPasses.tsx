@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -22,6 +22,15 @@ import {
 import { api, ApiError } from '@/lib/api';
 import type { PassDTO, PassStatus } from '@/lib/apiTypes';
 import { opensNow } from '@/lib/access';
+import { formatMoney } from '@/lib/money';
+
+// Stripe.js ne se charge qu'au moment de payer.
+const StripePaymentDialog = lazy(() =>
+  import('@/components/StripePaymentDialog').then((m) => ({ default: m.StripePaymentDialog })),
+);
+
+/** Après un paiement, l'activation suit le webhook Stripe : on relit la liste quelques fois. */
+const REFRESH_DELAYS_MS = [2_000, 5_000, 10_000];
 
 const STATUS_LABELS: Record<PassStatus, string> = {
   pending: 'Paiement en attente',
@@ -36,8 +45,12 @@ const day = (iso: string) => format(new Date(iso), 'd MMMM yyyy', { locale: fr }
 
 /** Ce qui se passe à l'échéance, en clair. */
 function renewalNotice(p: PassDTO): string | null {
-  if (p.status === 'pending') return 'Le pass s’active dès que le paiement est confirmé.';
-  if (p.status === 'past_due') return 'Le dernier prélèvement a échoué : aucune nouvelle période n’est ouverte.';
+  if (p.status === 'pending') {
+    return 'Le pass s’active dès que le paiement est confirmé. Paiement interrompu ? Reprenez-le ici.';
+  }
+  if (p.status === 'past_due') {
+    return 'Le dernier prélèvement a échoué : aucune nouvelle période n’est ouverte. Réglez-le avec une autre carte pour réactiver le pass.';
+  }
   if (p.status !== 'active' || !p.ends_at) return null;
   return p.auto_renew
     ? `Renouvelé automatiquement le ${day(p.ends_at)}.`
@@ -51,6 +64,8 @@ export default function MyPasses() {
   const [passes, setPasses] = useState<PassDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [payment, setPayment] = useState<{ clientSecret: string; publishableKey: string; amount: number } | null>(null);
+  const [resuming, setResuming] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -64,11 +79,45 @@ export default function MyPasses() {
     }
   }, []);
 
+  /** Relit la liste sans repasser par l'état de chargement (la page reste en place). */
+  const refresh = useCallback(async () => {
+    try {
+      setPasses(await api.listMyPasses());
+    } catch {
+      // Une relecture manquée ne remplace pas la liste affichée par une erreur.
+    }
+  }, []);
+
   // Dépend de l'identifiant, pas de l'objet : un nouvel objet `user` ne relance pas le chargement.
   const userId = user?.id;
   useEffect(() => {
     if (userId) load();
   }, [userId, load]);
+
+  /** Rouvre le formulaire de carte sur la facture en attente du pass. */
+  const resumePayment = async (p: PassDTO) => {
+    setResuming(p.id);
+    try {
+      const res = await api.resumePassPayment(p.id);
+      setPayment({ clientSecret: res.client_secret, publishableKey: res.publishable_key, amount: res.amount });
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Paiement indisponible',
+        description: error instanceof ApiError ? error.message : 'Réessayez dans un instant.',
+      });
+      // Le refus dit souvent que l'état a changé (déjà payé, demande expirée) : on le relit.
+      refresh();
+    } finally {
+      setResuming(null);
+    }
+  };
+
+  const onPaid = () => {
+    setPayment(null);
+    toast({ title: 'Paiement reçu', description: 'Votre pass s’active dans un instant.' });
+    for (const delay of REFRESH_DELAYS_MS) window.setTimeout(refresh, delay);
+  };
 
   const cancel = async (p: PassDTO) => {
     try {
@@ -154,6 +203,11 @@ export default function MyPasses() {
                         </p>
                       )}
                       {notice && <p className="text-muted-foreground">{notice}</p>}
+                      {(p.status === 'pending' || p.status === 'past_due') && (
+                        <Button size="sm" className="mr-2" disabled={resuming === p.id} onClick={() => resumePayment(p)}>
+                          {p.status === 'pending' ? 'Reprendre le paiement' : 'Régler avec une autre carte'}
+                        </Button>
+                      )}
                       {opensNow(p) && (
                         <Button asChild size="sm" className="mr-2">
                           <Link to="/acces">Afficher mon accès</Link>
@@ -190,6 +244,19 @@ export default function MyPasses() {
           </ul>
         )}
       </main>
+      {payment && (
+        <Suspense fallback={null}>
+          <StripePaymentDialog
+            open
+            onOpenChange={(open) => !open && setPayment(null)}
+            clientSecret={payment.clientSecret}
+            publishableKey={payment.publishableKey}
+            amountLabel={formatMoney(payment.amount)}
+            description="Réglez votre pass par carte bancaire via Stripe."
+            onPaid={onPaid}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

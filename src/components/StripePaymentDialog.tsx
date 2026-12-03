@@ -13,6 +13,8 @@ interface StripePaymentDialogProps {
   clientSecret: string;
   publishableKey: string;
   amountLabel: string;
+  /** Ce qui est payé ; par défaut, une réservation. */
+  description?: string;
   /** Called once Stripe confirms the card payment succeeded. */
   onPaid: () => Promise<void> | void;
 }
@@ -72,6 +74,7 @@ export function StripePaymentDialog({
   clientSecret,
   publishableKey,
   amountLabel,
+  description = 'Réglez votre réservation par carte bancaire via Stripe.',
   onPaid,
 }: StripePaymentDialogProps) {
   const stripePromise = useMemo(() => loadStripe(publishableKey), [publishableKey]);
@@ -81,7 +84,7 @@ export function StripePaymentDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Paiement sécurisé</DialogTitle>
-          <DialogDescription>Réglez votre réservation par carte bancaire via Stripe.</DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {clientSecret && (
           <Elements stripe={stripePromise} options={{ clientSecret, appearance: { theme: 'stripe' } }}>

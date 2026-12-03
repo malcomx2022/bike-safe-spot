@@ -13,6 +13,7 @@ import { recordAudit } from '../audit.js';
 import { revokeAllForUser } from '../auth/refreshTokens.js';
 import { sendDueReminders } from '../reminders.js';
 import { expirePendingReservations } from '../reservationExpiry.js';
+import { expirePendingPasses } from '../passes.js';
 import { toCsv } from '../csv.js';
 
 const router = Router();
@@ -550,7 +551,8 @@ router.post(
   '/reservations/expire-pending/run',
   asyncHandler(async (_req, res) => {
     const expired = await expirePendingReservations();
-    res.json({ expired });
+    const expiredPasses = await expirePendingPasses();
+    res.json({ expired, expired_passes: expiredPasses });
   }),
 );
 

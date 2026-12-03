@@ -6,7 +6,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializePass } from '../serializers.js';
 import { recordAudit } from '../audit.js';
-import { cancelPass, listMyPasses, startPass } from '../passes.js';
+import { cancelPass, listMyPasses, passPaymentSecret, startPass } from '../passes.js';
 
 /** Pass du cycliste connecté (lot B3). Le prix et l'activation sont décidés côté serveur. */
 const router = Router();
@@ -45,6 +45,17 @@ router.get(
   authenticate,
   asyncHandler(async (req, res) => {
     res.json((await listMyPasses(req.user!.id)).map(serializePass));
+  }),
+);
+
+// POST /api/passes/:id/payment — reprend un paiement abandonné, ou règle un impayé avec une
+// autre carte : rend de quoi rouvrir le formulaire de carte sur la facture ouverte.
+router.post(
+  '/:id/payment',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const { clientSecret, amount } = await passPaymentSecret(req.user!.id, req.params.id);
+    res.json({ client_secret: clientSecret, publishable_key: env.stripePublishableKey, amount });
   }),
 );
 
