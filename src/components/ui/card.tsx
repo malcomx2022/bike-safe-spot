@@ -29,11 +29,16 @@ const CardHeader = React.forwardRef<
 ))
 CardHeader.displayName = "CardHeader"
 
+/**
+ * Titre de carte. `h2` par défaut : une carte se place sous le `h1` de la page, et le
+ * `h3` d'origine (shadcn) faisait sauter un niveau de titre sur presque tous les écrans.
+ * `as` choisit un autre niveau (p. ex. `h1` d'une page de connexion faite d'une carte).
+ */
 const CardTitle = React.forwardRef<
-  HTMLParagraphElement,
-  React.HTMLAttributes<HTMLHeadingElement>
->(({ className, ...props }, ref) => (
-  <h3
+  HTMLHeadingElement,
+  React.HTMLAttributes<HTMLHeadingElement> & { as?: "h1" | "h2" | "h3" | "h4" }
+>(({ className, as: Tag = "h2", ...props }, ref) => (
+  <Tag
     ref={ref}
     className={cn(
       "text-2xl font-semibold leading-none tracking-tight",

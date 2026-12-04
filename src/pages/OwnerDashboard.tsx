@@ -56,10 +56,10 @@ export default function OwnerDashboard() {
   const shell = (children: React.ReactNode) => (
     <div className="min-h-screen bg-background">
       <Navigation userType="owner" />
-      <div className="max-w-6xl mx-auto p-6 space-y-6">
+      <main id="contenu" className="max-w-6xl mx-auto p-6 space-y-6">
         <h1 className="text-3xl font-bold">Tableau de bord propriétaire</h1>
         {children}
-      </div>
+      </main>
     </div>
   );
 

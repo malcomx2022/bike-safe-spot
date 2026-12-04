@@ -24,6 +24,10 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { formatMoney } from '@/lib/money';
 import type { DisputeDTO } from '@/lib/apiTypes';
+import ListPager from '@/components/ListPager';
+
+const PAGE_SIZE = 20;
+type Tab = 'open' | 'closed';
 
 const STATUS: Record<string, { label: string; variant: 'destructive' | 'default' | 'secondary' }> = {
   open: { label: 'Ouvert', variant: 'destructive' },
@@ -53,6 +57,11 @@ export default function AdminDisputes() {
   const { user, userRole, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const [disputes, setDisputes] = useState<DisputeDTO[]>([]);
+  // Paginé côté serveur : les litiges traités s'accumulent sans fin.
+  const [tab, setTab] = useState<Tab>('open');
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState({ open: 0, closed: 0 });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -66,7 +75,15 @@ export default function AdminDisputes() {
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      setDisputes(await api.listDisputes('admin'));
+      const res = await api.listDisputes('admin', { status: tab, limit: PAGE_SIZE, offset: page * PAGE_SIZE });
+      // Page vidée (dernier litige de la page tranché) : revenir à la précédente.
+      if (res.disputes.length === 0 && page > 0 && res.total > 0) {
+        setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
+        return;
+      }
+      setDisputes(res.disputes);
+      setTotal(res.total);
+      setCounts(res.counts);
     } catch (error) {
       // Sans cette distinction, un échec s'affichait comme « Aucun litige ».
       setLoadError(
@@ -75,7 +92,7 @@ export default function AdminDisputes() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tab, page]);
 
   // Dépendre de l'identifiant, pas de l'objet `user`.
   const userId = user?.id;
@@ -163,8 +180,17 @@ export default function AdminDisputes() {
     }
   };
 
-  const open = disputes.filter((d) => d.status === 'open');
-  const closed = disputes.filter((d) => d.status !== 'open');
+  const switchTab = (value: string) => {
+    setTab(value === 'closed' ? 'closed' : 'open');
+    setPage(0);
+  };
+  const errorBlock = (
+    <div className="text-center py-8 space-y-3">
+      <p className="text-muted-foreground">{loadError}</p>
+      <Button variant="outline" onClick={load}>Réessayer</Button>
+    </div>
+  );
+  const pager = <ListPager page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />;
 
   const DisputeCard = ({ d }: { d: DisputeDTO }) => {
     const s = statusOf(d.status);
@@ -241,7 +267,7 @@ export default function AdminDisputes() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="admin" />
-      <div className="container mx-auto px-4 py-8">
+      <main id="contenu" className="container mx-auto px-4 py-8">
         <div className="mb-8 flex items-center gap-3">
           <AlertTriangle className="w-7 h-7 text-bike-orange" />
           <div>
@@ -250,10 +276,10 @@ export default function AdminDisputes() {
           </div>
         </div>
 
-        <Tabs defaultValue="open" className="space-y-4">
+        <Tabs value={tab} onValueChange={switchTab} className="space-y-4">
           <TabsList>
-            <TabsTrigger value="open">Ouverts ({open.length})</TabsTrigger>
-            <TabsTrigger value="closed">Traités ({closed.length})</TabsTrigger>
+            <TabsTrigger value="open">Ouverts ({counts.open})</TabsTrigger>
+            <TabsTrigger value="closed">Traités ({counts.closed})</TabsTrigger>
           </TabsList>
 
           <TabsContent value="open" className="space-y-4">
@@ -264,15 +290,13 @@ export default function AdminDisputes() {
               </CardHeader>
               <CardContent>
                 {loadError ? (
-                  <div className="text-center py-8 space-y-3">
-                    <p className="text-muted-foreground">{loadError}</p>
-                    <Button variant="outline" onClick={load}>Réessayer</Button>
-                  </div>
-                ) : open.length === 0 ? (
+                  errorBlock
+                ) : disputes.length === 0 ? (
                   <p className="text-center py-8 text-muted-foreground">Aucun litige en attente.</p>
                 ) : (
                   <div className="space-y-3">
-                    {open.map((d) => <DisputeCard key={d.id} d={d} />)}
+                    {disputes.map((d) => <DisputeCard key={d.id} d={d} />)}
+                    {pager}
                   </div>
                 )}
               </CardContent>
@@ -285,18 +309,21 @@ export default function AdminDisputes() {
                 <CardTitle>Litiges traités</CardTitle>
               </CardHeader>
               <CardContent>
-                {closed.length === 0 ? (
+                {loadError ? (
+                  errorBlock
+                ) : disputes.length === 0 ? (
                   <p className="text-center py-8 text-muted-foreground">Aucun litige traité.</p>
                 ) : (
                   <div className="space-y-3">
-                    {closed.map((d) => <DisputeCard key={d.id} d={d} />)}
+                    {disputes.map((d) => <DisputeCard key={d.id} d={d} />)}
+                    {pager}
                   </div>
                 )}
               </CardContent>
             </Card>
           </TabsContent>
         </Tabs>
-      </div>
+      </main>
 
       <Dialog
         open={!!rejecting}

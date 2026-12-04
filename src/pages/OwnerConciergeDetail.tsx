@@ -124,7 +124,7 @@ export default function OwnerConciergeDetail() {
     return (
       <div className="min-h-screen bg-background">
         <Navigation userType="owner" />
-        <div className="container mx-auto px-4 py-8 max-w-xl">
+        <main id="contenu" className="container mx-auto px-4 py-8 max-w-xl">
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12 text-center">
               <AlertTriangle className="h-10 w-10 text-muted-foreground mb-4" />
@@ -139,7 +139,7 @@ export default function OwnerConciergeDetail() {
               </div>
             </CardContent>
           </Card>
-        </div>
+        </main>
       </div>
     );
   }
@@ -196,7 +196,7 @@ export default function OwnerConciergeDetail() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="owner" />
-      <div className="container mx-auto px-4 py-8">
+      <main id="contenu" className="container mx-auto px-4 py-8">
         <Button
           variant="ghost"
           onClick={() => navigate('/owner/concierges')}
@@ -403,7 +403,7 @@ export default function OwnerConciergeDetail() {
             </Card>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

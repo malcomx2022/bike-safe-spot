@@ -111,7 +111,7 @@ export default function ReservationQRCode() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="user" />
-      <div className="container mx-auto px-4 py-8 max-w-2xl">
+      <main id="contenu" className="container mx-auto px-4 py-8 max-w-2xl">
         <Button variant="ghost" onClick={() => navigate('/reservations')} className="mb-6">
           ← Retour aux réservations
         </Button>
@@ -150,7 +150,7 @@ export default function ReservationQRCode() {
                   <div className="text-center py-8 space-y-4">
                     <CalendarX2 className="w-16 h-16 text-muted-foreground mx-auto" />
                     <div>
-                      <h3 className="text-xl font-semibold mb-2">Réservation annulée</h3>
+                      <h2 className="text-xl font-semibold mb-2">Réservation annulée</h2>
                       <p className="text-muted-foreground">
                         Aucun code de dépôt n'est délivré pour une réservation annulée.
                       </p>
@@ -163,7 +163,7 @@ export default function ReservationQRCode() {
                   <div className="text-center py-8 space-y-4">
                     <CheckCircle className="w-16 h-16 text-bike-green mx-auto" />
                     <div>
-                      <h3 className="text-xl font-semibold mb-2">Séjour terminé</h3>
+                      <h2 className="text-xl font-semibold mb-2">Séjour terminé</h2>
                       <p className="text-muted-foreground">
                         Votre vélo a été récupéré ; le code de dépôt n'a plus lieu d'être.
                       </p>
@@ -183,7 +183,7 @@ export default function ReservationQRCode() {
                   <div className="text-center py-8 space-y-4">
                     <CreditCard className="w-16 h-16 text-muted-foreground mx-auto" />
                     <div>
-                      <h3 className="text-xl font-semibold mb-2">Réservation à régler</h3>
+                      <h2 className="text-xl font-semibold mb-2">Réservation à régler</h2>
                       <p className="text-muted-foreground">
                         Le code de dépôt est délivré une fois la réservation payée.
                       </p>
@@ -193,7 +193,7 @@ export default function ReservationQRCode() {
                 ) : validationCode?.is_validated ? (
                   <div className="text-center py-8">
                     <CheckCircle className="w-16 h-16 text-bike-green mx-auto mb-4" />
-                    <h3 className="text-xl font-semibold mb-2">Réservation validée</h3>
+                    <h2 className="text-xl font-semibold mb-2">Réservation validée</h2>
                     <p className="text-muted-foreground">
                       Votre accès à la conciergerie a été confirmé
                     </p>
@@ -291,7 +291,7 @@ export default function ReservationQRCode() {
             )}
           </CardContent>
         </Card>
-      </div>
+      </main>
     </div>
   );
 }

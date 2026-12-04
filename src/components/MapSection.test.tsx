@@ -99,6 +99,8 @@ describe('MapSection — adresse de référence', () => {
     expect(card('Abri Paris')).toHaveTextContent('4.5');
     expect(card('Abri Paris')).toHaveTextContent('(12 avis)');
     expect(card('Garage Lyon')).toHaveTextContent("Pas encore d'avis");
+    // Le nom ouvre la fiche au clavier (la carte cliquable n'est pas focusable).
+    expect(screen.getByRole('button', { name: 'Abri Paris' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('combobox', { name: 'Trier' }));
     await user.click(screen.getByRole('option', { name: 'Mieux notés' }));

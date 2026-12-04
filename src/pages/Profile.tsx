@@ -112,6 +112,7 @@ export default function Profile() {
   const [changingPassword, setChangingPassword] = useState(false);
   const [resending, setResending] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs | null>(null);
+  const [notifPrefsFailed, setNotifPrefsFailed] = useState(false);
   // MFA (2FA) state
   const [mfaEnabled, setMfaEnabled] = useState(false);
   const [mfaSetup, setMfaSetup] = useState<{ secret: string; qr: string } | null>(null);
@@ -126,9 +127,20 @@ export default function Profile() {
     setMfaEnabled(Boolean(user?.mfa_enabled));
   }, [user?.mfa_enabled]);
 
+  // Un échec laissait « Chargement… » à l'écran indéfiniment.
+  const loadNotifPrefs = () => {
+    setNotifPrefsFailed(false);
+    api
+      .getNotificationPrefs()
+      .then(setNotifPrefs)
+      .catch(() => {
+        setNotifPrefs(null);
+        setNotifPrefsFailed(true);
+      });
+  };
   useEffect(() => {
     if (!user) return;
-    api.getNotificationPrefs().then(setNotifPrefs).catch(() => setNotifPrefs(null));
+    loadNotifPrefs();
   }, [user]);
 
   const startMfaSetup = async () => {
@@ -327,7 +339,7 @@ export default function Profile() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType={userRole || "user"} />
-      <div className="max-w-2xl mx-auto p-6 space-y-6">
+      <main id="contenu" className="max-w-2xl mx-auto p-6 space-y-6">
         <h1 className="text-3xl font-bold">Mon profil</h1>
 
         <Card>
@@ -436,7 +448,14 @@ export default function Profile() {
             <CardTitle>Préférences de notification</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {!notifPrefs ? (
+            {notifPrefsFailed ? (
+              <div className="flex flex-wrap items-center gap-3" role="alert">
+                <p className="text-sm text-destructive">Impossible de charger vos préférences.</p>
+                <Button variant="outline" size="sm" onClick={loadNotifPrefs}>
+                  Réessayer
+                </Button>
+              </div>
+            ) : !notifPrefs ? (
               <p className="text-sm text-muted-foreground">Chargement…</p>
             ) : (
               NOTIF_LABELS.filter(
@@ -651,7 +670,7 @@ export default function Profile() {
             </div>
           </CardContent>
         </Card>
-      </div>
+      </main>
     </div>
   );
 }

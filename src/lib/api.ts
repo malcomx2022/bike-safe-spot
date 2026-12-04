@@ -34,6 +34,8 @@ import type {
   EmployerLeadStatus,
   BlockDTO,
   DisputeDTO,
+  DisputesPageDTO,
+  DisputeStatusFilter,
   ReviewDTO,
   ValidationCodeDTO,
   AdminUserDTO,
@@ -759,10 +761,16 @@ export const api = {
   },
 
   // ---- Disputes (litiges) ----
-  listDisputes(scope: 'mine' | 'owner' | 'admin' = 'mine', status?: string) {
+  /** Litiges paginés (`closed` = résolus ou rejetés). */
+  listDisputes(
+    scope: 'mine' | 'owner' | 'admin' = 'mine',
+    params: { status?: DisputeStatusFilter; limit?: number; offset?: number } = {},
+  ) {
     const q = new URLSearchParams({ scope });
-    if (status) q.set('status', status);
-    return request<DisputeDTO[]>(`/disputes?${q.toString()}`);
+    if (params.status) q.set('status', params.status);
+    if (params.limit != null) q.set('limit', String(params.limit));
+    if (params.offset != null) q.set('offset', String(params.offset));
+    return request<DisputesPageDTO>(`/disputes?${q.toString()}`);
   },
   getDispute(id: string) {
     return request<DisputeDTO>(`/disputes/${id}`);

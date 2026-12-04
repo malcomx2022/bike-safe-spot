@@ -162,7 +162,7 @@ export default function AdminLedger() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="admin" />
-      <div className="container mx-auto px-4 py-8">
+      <main id="contenu" className="container mx-auto px-4 py-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div className="flex items-center gap-3">
             <BookOpen className="w-7 h-7 text-bike-blue" />
@@ -415,7 +415,7 @@ export default function AdminLedger() {
             </Card>
           </>
         )}
-      </div>
+      </main>
     </div>
   );
 }

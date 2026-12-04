@@ -7,6 +7,18 @@ import { ApiError } from '@/lib/api';
 import Disputes from './Disputes';
 
 const listDisputes = vi.fn();
+/** Page de `GET /disputes` contenant ces litiges. */
+const pageOf = (list: { status?: string }[]) => ({
+  disputes: list,
+  total: list.length,
+  limit: 20,
+  offset: 0,
+  counts: {
+    open: list.filter((d) => (d.status ?? 'open') === 'open').length,
+    closed: list.filter((d) => (d.status ?? 'open') !== 'open').length,
+  },
+});
+
 const listReservations = vi.fn();
 const createDispute = vi.fn();
 
@@ -72,7 +84,7 @@ describe('Disputes', () => {
   });
 
   it('offers the disputable reservations instead of asking for a UUID', async () => {
-    listDisputes.mockResolvedValue([]);
+    listDisputes.mockResolvedValue(pageOf([]));
     listReservations.mockResolvedValue([reservation()]);
     renderPage();
 
@@ -85,7 +97,7 @@ describe('Disputes', () => {
   });
 
   it('excludes reservations that are unpaid or already disputed', async () => {
-    listDisputes.mockResolvedValue([dispute()]);
+    listDisputes.mockResolvedValue(pageOf([dispute()]));
     listReservations.mockResolvedValue([
       reservation(), // litige déjà ouvert
       reservation({ id: 'r-unpaid', payment_status: 'pending' }),
@@ -97,7 +109,7 @@ describe('Disputes', () => {
   });
 
   it('names the concierge and the dates of the disputed reservation', async () => {
-    listDisputes.mockResolvedValue([dispute()]);
+    listDisputes.mockResolvedValue(pageOf([dispute()]));
     listReservations.mockResolvedValue([]);
     renderPage();
 
@@ -117,7 +129,7 @@ describe('Disputes', () => {
 
   it('points an admin to their own dispute console', async () => {
     authState.userRole = 'admin';
-    listDisputes.mockResolvedValue([]);
+    listDisputes.mockResolvedValue(pageOf([]));
     listReservations.mockResolvedValue([]);
     renderPage();
 

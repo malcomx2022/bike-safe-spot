@@ -59,13 +59,13 @@ export default function AdminDashboard() {
   const shell = (children: React.ReactNode) => (
     <div className="min-h-screen bg-background">
       <Navigation userType="admin" />
-      <div className="max-w-6xl mx-auto p-6 space-y-6">
+      <main id="contenu" className="max-w-6xl mx-auto p-6 space-y-6">
         <div>
           <h1 className="text-3xl font-bold">Tableau de bord admin</h1>
           <p className="text-muted-foreground">Vue d'ensemble de la plateforme</p>
         </div>
         {children}
-      </div>
+      </main>
     </div>
   );
 

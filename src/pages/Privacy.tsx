@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom';
  * responsable de traitement et ses sous-traitants réels.
  */
 const Privacy = () => (
-  <div className="min-h-screen bg-background py-10 px-4">
+  <main className="min-h-screen bg-background py-10 px-4">
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Politique de confidentialité</h1>
@@ -123,7 +123,7 @@ const Privacy = () => (
         </Link>
       </div>
     </div>
-  </div>
+  </main>
 );
 
 export default Privacy;

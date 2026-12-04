@@ -141,7 +141,8 @@ const MapSection = () => {
     lat: c.latitude,
     lng: c.longitude,
     price: c.hourly_rate,
-    availableSpots: c.capacity,
+    capacity: c.capacity,
+    available: availWindow && availability ? (availability[c.id] ?? null) : null,
   }));
 
   /** Une suggestion choisie : classement par distance depuis cette adresse, liste fermée. */
@@ -448,7 +449,20 @@ const MapSection = () => {
                 <CardContent className="p-6">
                   <div className="flex justify-between items-start mb-4">
                     <div>
-                      <h4 className="text-xl font-bold mb-1">{concierge.name}</h4>
+                      <h4 className="text-xl font-bold mb-1">
+                        {/* La carte entière s'ouvre au clic ; ce bouton offre la même chose au
+                            clavier et aux lecteurs d'écran (la carte n'est pas focusable). */}
+                        <button
+                          type="button"
+                          className="text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedConcierge(concierge.id);
+                          }}
+                        >
+                          {concierge.name}
+                        </button>
+                      </h4>
                       {concierge.review_count !== undefined && (
                         <div className="mb-2">
                           <RatingDisplay

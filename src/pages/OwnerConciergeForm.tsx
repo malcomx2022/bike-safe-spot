@@ -349,7 +349,7 @@ export default function OwnerConciergeForm() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="owner" />
-      <div className="container mx-auto px-4 py-8 max-w-3xl">
+      <main id="contenu" className="container mx-auto px-4 py-8 max-w-3xl">
         <div className="mb-6">
           <Button
             variant="ghost"
@@ -801,7 +801,7 @@ export default function OwnerConciergeForm() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      </div>
+      </main>
     </div>
   );
 }

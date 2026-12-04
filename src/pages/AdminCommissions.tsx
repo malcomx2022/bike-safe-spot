@@ -151,7 +151,7 @@ export default function AdminCommissions() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="admin" />
-      <div className="container mx-auto px-4 py-8">
+      <main id="contenu" className="container mx-auto px-4 py-8">
         <div className="mb-8">
           <h1 className="text-4xl font-bold mb-2">Commissions</h1>
           <p className="text-muted-foreground">
@@ -384,7 +384,7 @@ export default function AdminCommissions() {
             )}
           </CardContent>
         </Card>
-      </div>
+      </main>
 
       <Dialog
         open={!!refunding}

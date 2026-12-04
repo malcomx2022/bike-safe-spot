@@ -89,7 +89,7 @@ export default function ReviewPage() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="user" />
-      <div className="container mx-auto px-4 py-8 max-w-2xl">
+      <main id="contenu" className="container mx-auto px-4 py-8 max-w-2xl">
         <Button variant="ghost" onClick={() => navigate('/reservations')} className="mb-6">
           ← Retour aux réservations
         </Button>
@@ -148,7 +148,7 @@ export default function ReviewPage() {
             </div>
           </>
         )}
-      </div>
+      </main>
     </div>
   );
 }
