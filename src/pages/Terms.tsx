@@ -11,7 +11,7 @@ const Terms = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Conditions générales d'utilisation</h1>
-        <p className="text-sm text-muted-foreground">Version du 3 décembre 2026 (révision 3)</p>
+        <p className="text-sm text-muted-foreground">Version du 4 décembre 2026 (révision 1)</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -91,8 +91,22 @@ const Terms = () => (
             montant de la réservation avec un minimum et un plafond ; son montant lui est indiqué
             avant toute confirmation de l'annulation. Cette pénalité ne réduit jamais le
             remboursement du cycliste. Elle est compensée sur les reversements dus au
-            propriétaire et peut être remise en cas de force majeure. Des annulations répétées
-            peuvent entraîner la suspension de la conciergerie.
+            propriétaire, au besoin en plusieurs fois, et peut être remise en cas de force
+            majeure. Si aucun reversement ne la couvre dans un délai de 60 jours, ou en cas de
+            fermeture du compte, le solde est facturé et payable sous 30 jours. À défaut, la
+            plateforme peut refuser la mise en ligne de nouvelles conciergeries jusqu'à complet
+            paiement, sans préjudice de toute action en recouvrement.
+          </p>
+          <p>
+            <strong>Annulations répétées.</strong> Les annulations par le propriétaire de
+            réservations payées, hors force majeure reconnue, sont comptabilisées par
+            conciergerie sur 90 jours glissants. À partir de deux annulations, le propriétaire
+            reçoit un avertissement. À partir de trois, la plateforme peut, après l'avoir invité
+            à présenter ses observations sous 7 jours, suspendre les nouvelles réservations de la
+            conciergerie pour 30 jours par décision motivée ; les réservations déjà payées sont
+            maintenues. En cas de récidive dans les 12 mois, le contrat peut être résilié
+            moyennant un préavis de 30 jours. Ces décisions sont toujours prises par une personne
+            de l'équipe, jamais de façon automatique.
           </p>
         </section>
 
@@ -128,9 +142,14 @@ const Terms = () => (
             24 heures). Votre vélo vous est rendu dans tous les cas. Le montant vous est indiqué à
             la sortie et par email : il se règle séparément, en ligne depuis votre espace, et donne
             lieu à un reçu distinct ; il n'est jamais ajouté au montant de votre réservation. À
-            défaut de règlement, il reste dû. La conciergerie peut y renoncer, et vous pouvez le
-            contester en ouvrant une réclamation. Les périodes de pass ne donnent lieu à aucun
-            dépassement horaire.
+            défaut de règlement, il reste dû : un rappel vous est adressé 3 jours après la sortie,
+            puis une mise en demeure à 10 jours. Tant qu'un montant dû au titre d'un dépassement
+            reste impayé 8 jours après cette mise en demeure, aucune nouvelle réservation ni
+            nouveau pass ne peut être souscrit depuis votre compte. Le paiement du montant dû lève
+            immédiatement cette restriction ; les réservations déjà payées ne sont pas affectées.
+            Aucun frais de recouvrement ne vous est facturé. La conciergerie peut renoncer au
+            dépassement, et vous pouvez le contester en ouvrant une réclamation. Les périodes de
+            pass ne donnent lieu à aucun dépassement horaire.
           </p>
         </section>
 

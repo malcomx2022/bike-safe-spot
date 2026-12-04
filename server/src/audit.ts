@@ -4,6 +4,7 @@ import { prisma } from './prisma.js';
 /** Canonical action identifiers recorded in the audit log (admin + owner actions). */
 export type AuditAction =
   | 'concierge.approve'
+  | 'terms.accept'
   | 'concierge.reject'
   | 'user.role_change'
   | 'user.suspend'

@@ -61,6 +61,12 @@ export interface AuthUser {
   role: 'cyclist' | 'owner' | 'admin';
   email_verified?: boolean;
   mfa_enabled?: boolean;
+  /** Version des CGU acceptée par l'utilisateur. */
+  terms_version?: string | null;
+  /** Version en vigueur, à accepter si différente. */
+  terms_required_version?: string;
+  /** false ⇒ la nouvelle version doit être acceptée (TermsUpdateDialog). */
+  terms_current?: boolean;
 }
 
 export interface Profile {
@@ -279,6 +285,13 @@ export const api = {
   },
   me() {
     return request<{ user: AuthUser; profile: Profile | null }>('/auth/me');
+  },
+  /** Accepte la version en vigueur des CGU (409 si `version` n'est plus celle en vigueur). */
+  acceptTerms(version: string) {
+    return request<{ terms_version: string; terms_required_version: string; terms_current: boolean }>(
+      '/auth/accept-terms',
+      { method: 'POST', body: { version } },
+    );
   },
   /** Change the current user's password. Returns a fresh session (old sessions are revoked). */
   changePassword(currentPassword: string, newPassword: string) {
