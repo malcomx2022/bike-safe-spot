@@ -51,3 +51,30 @@ export async function createApprovedConcierge(
 export async function createReservation(cyclist: Account, conciergeId: string, start: string, end: string) {
   return post('/reservations', { concierge_id: conciergeId, start_date: start, end_date: end }, cyclist.token);
 }
+
+/** Connexion par le formulaire, attend la sortie de /auth. */
+export async function login(page: import('@playwright/test').Page, email: string) {
+  await page.goto('/auth');
+  await page.locator('#login-email').fill(email);
+  await page.locator('#login-password').fill(TEST_PASSWORD);
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith('/auth'));
+}
+
+/** Réservation réglée en paiement simulé (mode mock, sans clé Stripe). */
+export async function createPaidReservation(cyclist: Account, conciergeId: string, start: Date, end: Date) {
+  const r = await createReservation(cyclist, conciergeId, start.toISOString(), end.toISOString());
+  await post(`/payments/${r.id}/pay`, {}, cyclist.token);
+  return r as { id: string; total_amount: number };
+}
+
+/** Appel authentifié brut, pour préparer ou vérifier l'état côté API. */
+export async function apiCall(path: string, token: string, body?: unknown, method?: string) {
+  const res = await fetch(`${API}${path}`, {
+    method: method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${path} -> ${res.status}: ${await res.text()}`);
+  return res.json();
+}

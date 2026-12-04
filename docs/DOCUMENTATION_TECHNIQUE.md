@@ -535,6 +535,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/admin/reports?months=` | admin | KPIs + séries mensuelles (GMV, commission, reversements) + réservations par statut + top conciergeries |
 | GET | `/admin/ledger?type=&account=&from=&to=&limit=&offset=` | admin | Journal du grand-livre + soldes par compte + réconciliation |
 | GET | `/admin/ledger/export.csv` | admin | Export CSV du grand-livre |
+| GET | `/admin/reconciliation/stripe?from=&to=` | admin | Rapprochement lecture seule avec Stripe (encaissements, remboursements, transferts) ; 30 derniers jours par défaut |
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
@@ -694,6 +695,16 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   (même montant, autre compte), y compris à 100 % de frais. **Réconciliation** : `gmv − refund ==
   platform_commission + owner_payable + owner_paid + cancellation_fee + host_penalty` (vérifié par
   `summarizeLedger`). Journal immuable (jamais modifié/supprimé).
+- **Rapprochement avec Stripe** (`stripeReconciliation.ts`, `GET /admin/reconciliation/stripe`) :
+  la réconciliation du grand-livre est interne (équilibrée par construction) ; celle-ci compare
+  nos écritures à Stripe, objet par objet, sur une fenêtre (30 derniers jours par défaut, un an
+  au plus) : montant reçu par chaque PaymentIntent (réservation, dépassement, pénalité payée en
+  ligne) contre le montant de la vente ; remboursements Stripe réussis ou en cours contre le
+  compte `refund` de la vente (`saleRefundWhere`) ; montant de chaque transfert contre
+  `payouts.amount` (net viré). Écarts : `payment`, `refund`, `overstay_payment`,
+  `overstay_refund`, `penalty_payment`, `transfer`, `missing` (objet introuvable ou illisible).
+  **Lecture seule**, à la demande (bouton de la page Grand-livre), 200 objets par catégorie au
+  plus (`truncated`). Sans clé Stripe : `mode: 'mock'`, rien à rapprocher.
 - **Dépassement au check-out** (`overstay.ts`, P1-8) : rien pendant 15 min ; ensuite
   `heures = ceil((now−end)/1h)`, `montant = min(heures × hourly_rate, plafond)` avec
   `plafond = daily_rate` (réservation ≤ 24 h) ou `7 × daily_rate`. Jamais sur une période de

@@ -178,8 +178,14 @@ router.get(
       where,
       // Quand l'appelant impose déjà la conciergerie, il la connaît : la joindre
       // revenait à répéter le même objet de 26 champs sur chaque ligne.
+      // L'agenda de l'hôte passe par ici (P1-11) : sans le compte des tentatives de
+      // contact, il croyait n'en avoir aucune et n'offrait jamais la non-présentation.
       include: conciergeId
-        ? { cyclist: { include: { profile: true } }, review: { select: { id: true } } }
+        ? {
+            cyclist: { include: { profile: true } },
+            review: { select: { id: true } },
+            _count: { select: { noShowContacts: true } },
+          }
         : reservationInclude,
       orderBy: { createdAt: 'desc' },
       take: limit,

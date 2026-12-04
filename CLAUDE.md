@@ -41,7 +41,8 @@ npm run typecheck  # typecheck (le tsconfig racine est une solution :
                    # `npx tsc --noEmit` n'y vérifierait rien)
 npm run lint       # eslint
 npm test           # tests unitaires Vitest + jsdom/Testing Library (src/**/*.test.ts[x])
-npm run test:e2e   # tests e2e Playwright (nécessite API + preview lancés ; e2e/)
+npm run test:e2e   # tests e2e Playwright (nécessite API + preview lancés ; e2e/ —
+                   # cycliste, hôte, admin ; AUTH_RATE_LIMIT_MAX relevé côté API en CI)
 ```
 
 ### Backend (`server/`)
@@ -101,6 +102,7 @@ server/
     passes.ts           # abonnements de pass (startPass, recordPassPeriod, webhooks invoice.*)
     access.ts           # accès aux sites par pass (QR Ed25519 + TOTP, PIN, hors ligne, révocation)
     settlement.ts       # écriture unique d'une vente encaissée (recordSale : commission + grand-livre)
+    stripeReconciliation.ts # rapprochement lecture seule avec Stripe (PaymentIntents, remboursements, transferts) — /admin/reconciliation/stripe
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
     middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error
