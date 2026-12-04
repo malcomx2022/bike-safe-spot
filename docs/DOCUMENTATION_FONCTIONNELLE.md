@@ -271,8 +271,12 @@ par la plateforme (validé côté serveur).
   réservation de plus de 24 h). Paiement séparé, reçu distinct, commission au même taux ;
   la part de l'hôte rejoint ses versements une fois payée. Le vélo est toujours rendu.
   L'hôte ou un admin peut y renoncer (motif tracé). Aucun dépassement sur un pass.
-  Impayé : rappel par email et notification 3 jours après le check-out, dernier rappel à
-  10 jours ; le montant reste dû, sans autre conséquence pour l'instant. Un admin peut
+  Impayé : rappel par email et notification 3 jours après le check-out ; à 10 jours, une
+  **mise en demeure** (8 jours pour payer). Passé ce délai, plus de nouvelle réservation ni
+  de nouveau pass depuis le compte jusqu'au paiement, qui lève aussitôt la restriction ; les
+  réservations payées ne sont pas touchées, le vélo n'est jamais retenu, aucuns frais de
+  recouvrement. Dès 50 €, un admin suit l'impayé à la main ; à 2 ans (prescription), il est
+  abandonné automatiquement. Un admin peut
   rembourser un dépassement payé, en tout ou partie, avec un motif ; le cycliste est prévenu
   et la réservation elle-même n'est pas touchée.
 - **Annulation par l'hôte** : avant le dépôt du vélo, l'hôte (ou un admin) peut annuler en
@@ -374,8 +378,19 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
   toujours au moins 1 € par versement), visible dans « Mes revenus » avec ce qui est déjà
   déduit et ce qui reste ; un admin peut remettre le reste (force majeure). Aucune pénalité
   si c'est un admin qui annule ou si la réservation n'était pas payée. Une pénalité qu'aucun
-  versement ne couvre plus (hôte sans activité) reste due : son recouvrement hors versements
-  (facture, suspension) n'est pas automatisé.
+  versement n'a entamée depuis 60 jours (ou à la fermeture du compte) est **facturée**,
+  payable en ligne sous 30 jours (« Régler en ligne ») ; à l'échéance, **mise en demeure** et
+  plus aucune nouvelle conciergerie publiable jusqu'au paiement. Au-delà de 150 € impayés,
+  un admin peut engager une injonction de payer (hors application).
+- **Annulations répétées** : on compte par site, sur 90 jours, les annulations de
+  réservations payées par l'hôte (hors pénalité remise pour force majeure). À 2 :
+  avertissement automatique par email. À 3 et plus : un admin peut ouvrir une procédure
+  (l'hôte présente ses observations sous 7 jours), puis suspendre les nouvelles réservations
+  du site 30 jours par décision motivée ; le site sort de la liste publique, les réservations
+  payées restent dues. Récidive dans les 12 mois : résiliation avec préavis de 30 jours,
+  décidée hors application. Aucune décision n'est automatique.
+- **Nouvelles CGU** : ces mesures ne s'appliquent qu'à qui a accepté la version des CGU qui
+  les prévoit, présentée à la connexion suivante (accepter, ou se déconnecter).
 - **Réservations impayées** : aucune expiration automatique pour l'instant — une réservation
   `pending` immobilise la place tant qu'elle n'est pas annulée (lot 2).
 - **2FA** : disponible, avec anti-rejeu et verrouillage des échecs (P1-16 livré).

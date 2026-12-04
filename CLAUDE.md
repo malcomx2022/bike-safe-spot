@@ -106,6 +106,9 @@ server/
     middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
     penalties.ts        # pénalité de l'hôte qui annule (barème, compensation en plusieurs lots, remise admin)
+    penaltyRecovery.ts  # pénalité non couverte : facture (60 j), paiement en ligne, mise en demeure, blocage des nouveaux sites
+    sanctions.ts        # annulations répétées : compte 90 j, avertissement, suspension des sites (décision admin)
+    terms.ts            # SANCTIONS_TERMS_VERSION : aucune sanction sans les CGU qui la prévoient
     refunds.ts          # écriture unique des remboursements (recordRefund, règles prorata/owner_first)
     stripeSync.ts       # webhook : remboursements faits dans Stripe, contestations (gel/dégel/perte)
     audit.ts            # journal des actions sensibles admin (table audit_logs)
@@ -269,6 +272,26 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   remboursements et contestations vers la vente du PaymentIntent (réservation ou dépassement).
   Front : `src/lib/overstay.ts` reprend le barème — le modifier des deux côtés ; suivi admin
   `AdminOverstaysCard` (page Commissions).
+- **Recouvrement et sanctions** (`docs/business/DECISIONS_JURIDIQUES.md` §7) : aucune mesure
+  ne vise un utilisateur qui n'a pas accepté les CGU qui la prévoient — toujours tester
+  `acceptedSanctions(user.termsVersion)` (`server/src/terms.ts`, `SANCTIONS_TERMS_VERSION`) ;
+  une nouvelle version (`TERMS_VERSION`) est présentée à la connexion (`TermsUpdateDialog`,
+  `POST /auth/accept-terms`). **Dépassement** : la relance de J+10 vaut mise en demeure
+  (`overstay_formal_notice_at`, posée seulement si les CGU sont acceptées) ; 8 jours après,
+  `assertNoOverstayRestriction` refuse `POST /reservations` et `POST /passes` (403) jusqu'au
+  paiement ; prescription à 2 ans (`writeOffPrescribedOverstays`, `overstay.write_off`).
+  **Pénalité** (`penaltyRecovery.ts`) : facturée après 60 jours sans versement ou à la
+  fermeture du compte (`DELETE /profiles/me` ⇒ 409), payable en ligne
+  (`/penalties/:id/payment/*`, PaymentIntent `metadata.kind = 'penalty'`) ; seul
+  `settlePenaltyPayment` la solde (grand-livre `host_payment` + `host_penalty`, compté dans
+  la réconciliation) ; une pénalité en paiement direct n'est plus rattachée à un lot ; à
+  l'échéance, mise en demeure et `assertNoPenaltyBlock` sur `POST /concierges`.
+  **Annulations répétées** (`sanctions.ts`) : pénalités non remises par site sur 90 jours ;
+  avertissement automatique à 2 ; procédure, suspension (30 j, `suspended_until`) et levée
+  sont des **décisions admin** motivées (`/concierges/:id/sanction-notice|suspend|unsuspend`,
+  7 jours d'observations), jamais automatiques. Un site suspendu refuse réservations et pass
+  (`assertSiteBookable`) et sort de la liste publique ; son motif n'est servi qu'à l'hôte et
+  aux admins (`serializeConciergeForHost`).
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
   → (check-out) `completed` ; `cancelled` possible depuis `pending`. Une réservation `pending`
   jamais payée est annulée après `PENDING_RESERVATION_TTL_MINUTES` (30 min ;
