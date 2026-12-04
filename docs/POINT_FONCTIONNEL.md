@@ -2,6 +2,12 @@
 
 **Date** : 2026-11-19 · **Périmètre** : dépôt complet (front React/Vite, API Express/Prisma)
 
+> **Mise à jour (2026-12-04)** : les tableaux du §3 et les repères du §8 décrivent l'état
+> actuel du code, vérifié fichier par fichier et par les tests (CI verte). Tous les points
+> P0 et P1 du §5 sont livrés (voir [`PLAN_CORRECTION.md`](./PLAN_CORRECTION.md)) ; le §5 garde
+> le constat de départ, avec l'état de chaque point P2. Les §1, §4 et §6-§7 restent le constat
+> du 2026-11-19.
+>
 > **Suivi (2026-11-19)** : les cinq points P0 du §5 ont été corrigés dans le **lot 1** du
 > [`PLAN_CORRECTION.md`](./PLAN_CORRECTION.md) (mock Stripe, refresh dans le corps, emails
 > des avis, idempotence et course des versements), avec tests. Les points P1 restent ouverts
@@ -76,10 +82,10 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Verrouillage après N échecs, politique de mot de passe | Livré | `auth.ts:206-229`, `auth/passwordPolicy.ts` |
 | Mot de passe oublié (jeton haché, TTL 1 h, anti-énumération) | Livré | `auth/passwordReset.ts`, `auth.ts:407-438` |
 | Vérification d'email (lien, renvoi, bannière) | Livré | `auth/emailVerification.ts`, `VerificationBanner.tsx` |
-| 2FA TOTP + codes de secours | Livré | `auth/totp.ts`, `auth/mfa.ts` ; garde-fous d'exploitation manquants (cf. §5) |
+| 2FA TOTP + codes de secours | Livré | `auth/totp.ts`, `auth/mfa.ts` ; échecs comptés dans le verrouillage, anti-rejeu du pas TOTP, mot de passe exigé pour activer/désactiver (P1-16) |
 | Suspension de compte à effet immédiat | Livré | `authenticate.ts:51-53`, `admin.ts:436-439` |
 | Consentement CGU horodaté + version serveur | Livré | `auth.ts:59,70-74,169-170` |
-| Export RGPD / suppression avec anonymisation | Partiel | `gdpr.ts` ; exporte `calendarSecret`, effacement incomplet (§5) |
+| Export RGPD / suppression avec anonymisation | Livré | `gdpr.ts` : export sans secret (ni `calendarSecret`) ; effacement des textes libres et des IP/email d'audit, refusé sous réservation, pass ou litige en cours (P1-15) |
 
 ### 3.2 Découverte
 
@@ -91,28 +97,28 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Autocomplétion d'adresse (Mapbox) | OK | `useGeocode.tsx` ; le clic ferme la liste et fixe l'adresse de référence des distances (« Autour de : … », effaçable), sans filtre texte (`MapSection.tsx`, `MapSection.test.tsx`) |
 | Filtre disponibilité + temps réel SSE | Livré | `useAvailabilities.tsx`, `events.ts`, flux global |
 | Notes/avis visibles **dans la liste** | OK | `GET /concierges` sert `average_rating` / `review_count` (agrégat en une requête) ; note et nombre d'avis sur chaque fiche de la liste, tri « Mieux notés » (`MapSection.tsx`, `discovery.ts`) |
-| Popup carte « places disponibles » | Faux | affiche la capacité totale (`MapSection.tsx:137`, `Map.tsx:128`) |
+| Popup carte « places disponibles » | OK | places libres du créneau choisi, sinon « Capacité : N vélos » ; contenu construit en DOM, sans HTML interpolé (`src/lib/mapPopup.ts`) ; marqueurs atteignables au clavier |
 
 ### 3.3 Réservation et paiement
 
 | Fonction | État | Preuve / remarque |
 |---|---|---|
 | Prix calculé serveur, 4 paliers + repli | Livré | `reservations.ts:71-90,206-211` |
-| Anti-surbooking (transaction Serializable) | Livré | `reservations.ts:219-247` ; pas de retry sur conflit de sérialisation (§5) |
+| Anti-surbooking (transaction Serializable) | Livré | `reservations.ts` ; conflit de sérialisation (P2034) rejoué avant de répondre |
 | QR + PIN de check-in | Livré | `reservations.ts:237-243`, `ReservationQRCode.tsx` |
-| Paiement Stripe (intent/confirm/webhook) + repli mock | Livré | `payments.ts:169-243,388-430` ; le repli mock est **dangereux en prod** (§5) |
+| Paiement Stripe (intent/confirm/webhook) + repli mock | Livré | `payments.ts` ; sans clé Stripe, la production refuse de démarrer (`assertProductionPayments`) ; réservation annulée/remboursée impayable (P1-6) ; webhook rejoué en cas d'erreur (P1-7) |
 | Reçu PDF | Livré | `payments.ts:365-386`, `pdf.ts` |
-| Annulation + politique (délai/frais) | Partiel | `reservations.ts:291-383` ; incohérences comptables (§5) |
+| Annulation + politique (délai/frais) | Livré | `recordRefund` (`refunds.ts`) : frais au prorata, `partially_refunded`, reçu conservé (P1-9, P1-10) ; annulation et non-présentation par l'hôte |
 | Rappel email unique avant créneau | Livré | `reminders.ts`, `scheduler.ts:38-54` |
 | Avis après `completed`, 1 par réservation | Livré | `reviews.ts:64-91`, contrainte `@unique` sur `reservation_id` |
-| Expiration des réservations impayées | Absent | une résa `pending` occupe la place indéfiniment (`availability.ts:4-6`) |
+| Expiration des réservations impayées | Livré | annulée après 30 min (`reservationExpiry.ts`, P1-11) ; début dans le passé refusé à la création (tolérance 15 min) |
 
 ### 3.4 Espace propriétaire
 
 | Fonction | État | Preuve / remarque |
 |---|---|---|
 | CRUD conciergerie (tarifs, photos ≤ 8, annulation) | Livré | `concierges.ts:517-607`, `OwnerConciergeForm.tsx` |
-| Soumission/validation/re-soumission | Livré | `concierges.ts:628-742` ; une fiche approuvée reste modifiable sans re-validation (§5) |
+| Soumission/validation/re-soumission | Livré | `concierges.ts` ; une modification du contenu validé repasse la fiche `pending` (`REVALIDATED_FIELDS`, P1-12) |
 | Capacité + journal d'audit | Livré | `concierges.ts:744-787`, `CapacityAuditLog` |
 | Blocages de créneaux | Livré | `concierges.ts:458-514`, `CapacityBlocks.tsx` |
 | Check-in PIN / QR | OK | PIN saisi, QR collé ou **scanné à la caméra** (`QrScanner.tsx`, `BarcodeDetector` natif : Chrome/Edge ; ailleurs, saisie manuelle) sur `/owner/validation` et `/controle` |
@@ -132,12 +138,12 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Utilisateurs : rôles, suspension, garde auto-suspension | Livré | `admin.ts:367-441` |
 | Barème commission versionné (taux + frais fixe) | Livré | `settings.ts:36-87` |
 | Paiements : commission, idempotence, remboursement | Livré | `payments.ts:91-147,263-363` |
-| Lots de reversement (génération, versement, retry, annulation) | Partiel | `payouts.ts` ; pas de verrou d'état ni d'idempotence Stripe (§5) |
+| Lots de reversement (génération, versement, retry, annulation) | Livré | `payouts.ts` : claim atomique, clé d'idempotence Stripe `payout_<id>`, garde `payoutId IS NULL` ; compensation des pénalités de l'hôte |
 | Litiges (ouverture, arbitrage, rejet) | Livré | `disputes.ts:120-305` |
 | Reporting (KPI, séries, top) | Livré | `admin.ts:78-268`, `AdminReports.tsx` |
 | Grand-livre + soldes + réconciliation + CSV | Livré | `ledger.ts`, `admin.ts` ; réconciliation interne au journal + rapprochement à la demande avec Stripe (`stripeReconciliation.ts` : encaissements, remboursements, transferts) |
 | Journal d'audit admin **et** owner | Livré | `audit.ts`, `AdminAudit.tsx` ; écriture best-effort, « append-only » non garanti en base |
-| Marquage manuel « commission payée » | Partiel | API encore ouverte (`commissions.ts:209-267`) sans virement ni écriture ; l'UI ne l'expose plus |
+| Marquage manuel « commission payée » | Retiré | routes supprimées (P1-13) : une commission ne passe `paid` que par `processPayout` |
 
 ### 3.6 Transverse
 
@@ -146,11 +152,11 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | PWA (manifest, SW prod, installation, shortcuts) | Livré | `vite.config.ts:31-103`, `InstallAppPrompt.tsx` |
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
-| Tests backend | Livré, **57 fichiers** | `server/test/**` (la doc dit 41) |
-| Tests front | Livré, **38 fichiers** | `src/**/*.test.*` (la doc dit 5 fichiers / 26 cas) |
-| e2e Playwright | Partiel | 8 specs, dont hôte (contacts, non-présentation, annulation + pénalité) et admin (approbation, procédure d'annulations répétées, remise de pénalité) ; pas d'e2e PWA |
+| Tests backend | Livré, **83 fichiers** (473 tests) | `server/test/**` |
+| Tests front | Livré, **65 fichiers** (413 tests) | `src/**/*.test.*` |
+| e2e Playwright | Livré | 9 specs (12 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
-| Accessibilité | Partiel | `alt`, `aria-label` présents ; `lang="en"`, modale sans sémantique, étoiles non accessibles |
+| Accessibilité | Livré | `lang="fr"` ; zone `main` sur chaque écran et lien « Aller au contenu » ; titres sans saut de niveau (`CardTitle` en `h2`, `h1` sur les écrans de connexion) ; fiche en `role="dialog"` avec focus géré ; étoiles d'avis en groupe radio au clavier ; contrastes AA vérifiés (rouge d'erreur du mode sombre relevé à 4,7:1) ; fiches et marqueurs de carte ouvrables au clavier |
 
 ---
 
@@ -245,17 +251,21 @@ seulement une relecture de la doc.
 
 ### P2 — qualité, UX, dette
 
-- Pas de retry sur conflit de sérialisation (`P2034` → 400 « Erreur de base de données ») à
-  la réservation : le perdant de la course reçoit un message faux.
-- Prix dupliqué client/serveur (`ConciergeDetail.tsx:76-90` vs `reservations.ts:71-90`).
-- Listes admin non bornées (commissions, litiges) ; N+1 de disponibilité par conciergerie.
+- ✅ Pas de retry sur conflit de sérialisation (`P2034` → 400 « Erreur de base de données ») à
+  la réservation : le perdant de la course reçoit un message faux. — *Rejoué depuis.*
+- ⏳ Prix dupliqué client/serveur (`ConciergeDetail.tsx:76-90` vs `reservations.ts:71-90`). — *Toujours
+  vrai : le client affiche une estimation, le serveur fait foi.*
+- ⏳ Listes admin non bornées (commissions, litiges) ; N+1 de disponibilité par conciergerie. —
+  *Commissions paginées ; la liste des litiges reste sans borne.*
 - SSE d'approbations non récupérable après reconnexion (ticket à usage unique consommé).
-- `index.html` en `lang="en"`, modale sans `role="dialog"`, étoiles sans nom accessible.
-- États d'erreur avalés (`Payments.tsx:37-42`, préférences de notification dans `Profile`).
+- ✅ `index.html` en `lang="en"`, modale sans `role="dialog"`, étoiles sans nom accessible. — *Corrigé
+  (voir Accessibilité, §3.6).*
+- ✅ États d'erreur avalés (`Payments.tsx:37-42`, préférences de notification dans `Profile`). —
+  *`Payments` affiche l'échec avec « Réessayer ».*
 - Routes `/owner/disputes` et `/admin/*` hors navigation ; `/owner/agenda` accepte admin,
   `/owner/concierges` non.
-- Exports CSV sans neutralisation des formules Excel.
-- `~$CUMENTATION_TECHNIQUE.docx` (fichier de verrou Word) versionné dans `docs/`.
+- ✅ Exports CSV sans neutralisation des formules Excel. — *`toCsv` (`csv.ts`) les neutralise.*
+- ✅ `~$CUMENTATION_TECHNIQUE.docx` (fichier de verrou Word) versionné dans `docs/`. — *Retiré.*
 
 ---
 
@@ -320,13 +330,13 @@ seulement une relecture de la doc.
 
 | Indicateur | Valeur |
 |---|---|
-| Routes front | 34 |
-| Pages | 33 |
-| Routes API montées | 15 groupes (`server/src/app.ts:71-85`) |
-| Tables Prisma | 21 |
-| Tests back | 59 fichiers (298 tests) — après lot 1 |
-| Tests front | 38 fichiers |
-| e2e Playwright | 8 specs |
+| Routes front | 45 |
+| Pages | 41 |
+| Routes API montées | 22 groupes (`server/src/app.ts`) |
+| Tables Prisma | 34 |
+| Tests back | 83 fichiers (473 tests) |
+| Tests front | 65 fichiers (413 tests) |
+| e2e Playwright | 9 specs (12 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |
 | Docs les plus récentes | `PLANNING.md` (19 août 2026), `THREAT_MODEL.md`, `RELECTURE_JURIDIQUE.md` |
 | Docs les plus anciennes | `DOCUMENTATION_FONCTIONNELLE.md` et `DOCUMENTATION_TECHNIQUE.md` (9 juillet 2026) |

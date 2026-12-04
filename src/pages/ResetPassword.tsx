@@ -43,10 +43,10 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <main className="min-h-screen bg-background flex items-center justify-center p-4">
       <Card className="w-full max-w-md shadow-elevated">
         <CardHeader className="space-y-1">
-          <CardTitle className="text-2xl text-center">Nouveau mot de passe</CardTitle>
+          <CardTitle as="h1" className="text-2xl text-center">Nouveau mot de passe</CardTitle>
           <CardDescription className="text-center">
             Choisissez un nouveau mot de passe pour votre compte.
           </CardDescription>
@@ -95,6 +95,6 @@ export default function ResetPassword() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }

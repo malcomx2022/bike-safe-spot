@@ -130,7 +130,7 @@ export default function AdminReports() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="admin" />
-      <div className="container mx-auto px-4 py-8">
+      <main id="contenu" className="container mx-auto px-4 py-8">
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-4xl font-bold mb-2">Reporting</h1>
@@ -324,7 +324,7 @@ export default function AdminReports() {
             </div>
           </>
         )}
-      </div>
+      </main>
     </div>
   );
 }

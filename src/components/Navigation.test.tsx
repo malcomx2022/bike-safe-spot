@@ -57,4 +57,17 @@ describe('Navigation', () => {
       expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
   });
+
+  it('propose un lien d’évitement qui donne le focus au contenu principal', async () => {
+    render(
+      <MemoryRouter>
+        <Navigation userType="user" />
+        <main>Contenu</main>
+      </MemoryRouter>,
+    );
+    const skip = screen.getByRole('link', { name: 'Aller au contenu' });
+    skip.click();
+    expect(document.activeElement).toBe(screen.getByRole('main'));
+    expect(screen.getByRole('navigation', { name: 'Navigation principale' })).toBeInTheDocument();
+  });
 });

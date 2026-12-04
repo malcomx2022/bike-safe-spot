@@ -44,8 +44,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(user);
         setProfile(profile);
       })
-      .catch(() => {
-        tokenStore.clear();
+      .catch((error) => {
+        // Seule une session refusée par le serveur (401/403 après tentative de refresh)
+        // efface le jeton. Une panne réseau (application installée ouverte hors ligne) le
+        // garde : l'effacer déconnectait l'utilisateur au retour du réseau.
+        if (error instanceof ApiError) tokenStore.clear();
         setUser(null);
         setProfile(null);
       })

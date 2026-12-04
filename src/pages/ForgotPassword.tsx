@@ -36,10 +36,10 @@ export default function ForgotPassword() {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <main className="min-h-screen bg-background flex items-center justify-center p-4">
       <Card className="w-full max-w-md shadow-elevated">
         <CardHeader className="space-y-1">
-          <CardTitle className="text-2xl text-center">Mot de passe oublié</CardTitle>
+          <CardTitle as="h1" className="text-2xl text-center">Mot de passe oublié</CardTitle>
           <CardDescription className="text-center">
             Saisissez votre email pour recevoir un lien de réinitialisation.
           </CardDescription>
@@ -81,6 +81,6 @@ export default function ForgotPassword() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }

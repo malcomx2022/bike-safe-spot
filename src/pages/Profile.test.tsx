@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -13,6 +13,7 @@ const authState = {
 };
 
 const mfaEnable = vi.fn();
+const getNotificationPrefs = vi.fn();
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => authState }));
 vi.mock('@/hooks/usePushNotifications', () => ({
@@ -24,7 +25,7 @@ vi.mock('@/lib/api', async () => {
     ...actual,
     tokenStore: { set: vi.fn(), access: null },
     api: {
-      getNotificationPrefs: async () => ({ reservation_reminder: true, new_reservation: true, payment_receipt: true }),
+      getNotificationPrefs: (...a: unknown[]) => getNotificationPrefs(...a),
       updateNotificationPrefs: vi.fn(),
       getProfile: async () => authState.profile,
       updateMyProfile: vi.fn(),
@@ -46,7 +47,22 @@ const renderProfile = () =>
     </MemoryRouter>,
   );
 
+const PREFS = { reservation_reminder: true, new_reservation: true, payment_receipt: true };
+
 describe('Profile', () => {
+  beforeEach(() => {
+    getNotificationPrefs.mockReset().mockResolvedValue(PREFS);
+  });
+
+  it('signale l’échec du chargement des préférences et permet de réessayer', async () => {
+    getNotificationPrefs.mockRejectedValueOnce(new Error('réseau'));
+    const user = userEvent.setup();
+    renderProfile();
+    expect(await screen.findByText('Impossible de charger vos préférences.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('Reçu de paiement')).toBeInTheDocument();
+  });
+
   it('shows the role in French rather than the API value', async () => {
     renderProfile();
     expect(await screen.findByText('Cycliste')).toBeInTheDocument();

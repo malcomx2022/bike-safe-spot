@@ -115,7 +115,7 @@ export default function Reservations() {
     <Card>
       <CardContent className="flex flex-col items-center justify-center py-12">
         <AlertCircle className="h-12 w-12 text-muted-foreground mb-4" />
-        <h3 className="text-xl font-semibold mb-2">Aucune réservation</h3>
+        <h2 className="text-xl font-semibold mb-2">Aucune réservation</h2>
         <p className="text-muted-foreground mb-6 text-center">{message}</p>
         <Button onClick={() => navigate('/')}>Voir les conciergeries</Button>
       </CardContent>
@@ -327,7 +327,7 @@ export default function Reservations() {
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12 gap-4">
               <AlertCircle className="h-12 w-12 text-destructive" />
-              <h3 className="text-xl font-semibold">Chargement impossible</h3>
+              <h2 className="text-xl font-semibold">Chargement impossible</h2>
               <p className="text-muted-foreground text-center">{error}</p>
               <Button variant="outline" onClick={() => refetch()}>
                 Réessayer

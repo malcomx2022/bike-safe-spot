@@ -189,7 +189,7 @@
     --accent: 38 75% 60%;
     --accent-foreground: var(--bitume);
 
-    --destructive: 9 62% 58%;
+    --destructive: 9 62% 64%; /* 4,7:1 sur les cartes sombres (58 % : 3,9:1, sous le seuil AA) */
     --destructive-foreground: var(--bitume);
 
     --border: 166 22% 24%;
@@ -209,7 +209,7 @@
     --statut-attente: 38 75% 60%;
     --statut-succes: 157 60% 45%;
     --statut-info: 160 25% 72%;
-    --statut-alerte: 9 62% 58%;
+    --statut-alerte: 9 62% 64%; /* même seuil que --destructive : lisible aussi sur les cartes */
 
     --sidebar-background: var(--nuit-atelier);
     --sidebar-foreground: var(--trottoir);

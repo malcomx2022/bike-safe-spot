@@ -159,7 +159,7 @@ export default function AdminUsers() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="admin" />
-      <div className="max-w-6xl mx-auto p-6 space-y-6">
+      <main id="contenu" className="max-w-6xl mx-auto p-6 space-y-6">
         <div className="flex items-center gap-3">
           <Users className="w-7 h-7" />
           <h1 className="text-3xl font-bold">Utilisateurs ({activeCount})</h1>
@@ -277,7 +277,7 @@ export default function AdminUsers() {
             })}
           </div>
         )}
-      </div>
+      </main>
 
       <Dialog
         open={!!suspending}

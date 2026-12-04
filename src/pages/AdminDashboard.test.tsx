@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '@/lib/api';
 import AdminDashboard from './AdminDashboard';
@@ -61,7 +61,9 @@ describe('AdminDashboard', () => {
     adminStats.mockResolvedValue(payload());
     renderDashboard();
 
-    const cards = await screen.findAllByRole('link');
+    // Dans le contenu principal : la navigation porte aussi un lien (« Aller au contenu »).
+    await screen.findByText(/1 234,50/);
+    const cards = within(screen.getByRole('main')).getAllByRole('link');
     expect(cards).toHaveLength(9);
     for (const card of cards) expect(card).toHaveAttribute('tabindex', '0');
   });
@@ -75,6 +77,6 @@ describe('AdminDashboard', () => {
     // Aucun compteur à zéro ne doit être présenté comme une valeur réelle.
     // (« Utilisateurs » ne conviendrait pas : c'est aussi une entrée du menu admin.)
     expect(screen.queryByText('À traiter')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('main')).queryByRole('link')).not.toBeInTheDocument();
   });
 });

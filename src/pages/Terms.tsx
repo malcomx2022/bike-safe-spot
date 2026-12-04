@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom';
  * avec `TERMS_VERSION` (server/src/routes/auth.ts), qui horodate les consentements.
  */
 const Terms = () => (
-  <div className="min-h-screen bg-background py-10 px-4">
+  <main className="min-h-screen bg-background py-10 px-4">
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Conditions générales d'utilisation</h1>
@@ -215,7 +215,7 @@ const Terms = () => (
         Retour à l'accueil
       </Link>
     </div>
-  </div>
+  </main>
 );
 
 export default Terms;

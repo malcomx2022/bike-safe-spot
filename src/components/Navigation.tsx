@@ -122,8 +122,26 @@ const Navigation = ({ userType }: NavigationProps) => {
     setIsMobileMenuOpen(false);
   };
 
+  // Lien d'évitement : au clavier, le premier Tab propose de sauter la navigation.
+  // Il vise la zone <main> de la page, quelle qu'elle soit.
+  const skipToContent = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    const main = document.querySelector('main');
+    if (!main) return;
+    e.preventDefault();
+    if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
+    main.focus();
+  };
+
   return (
-    <nav className="bg-background border-b border-border shadow-sm">
+    <>
+    <a
+      href="#contenu"
+      onClick={skipToContent}
+      className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:shadow-lg focus:ring-2 focus:ring-ring"
+    >
+      Aller au contenu
+    </a>
+    <nav className="bg-background border-b border-border shadow-sm" aria-label="Navigation principale">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16 gap-4">
           {/* Logo */}
@@ -302,6 +320,7 @@ const Navigation = ({ userType }: NavigationProps) => {
         </div>
       )}
     </nav>
+    </>
   );
 };
 

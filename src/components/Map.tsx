@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type mapboxgl from 'mapbox-gl';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { buildMapPopup } from '@/lib/mapPopup';
 
 interface MapProps {
   concierges: Array<{
@@ -13,7 +14,9 @@ interface MapProps {
     lat: number;
     lng: number;
     price: number;
-    availableSpots: number;
+    capacity: number;
+    /** Places libres sur le créneau choisi ; `null` : aucun créneau ou décompte inconnu. */
+    available?: number | null;
   }>;
   onMarkerClick?: (id: number) => void;
   selectedId?: number | null;
@@ -118,22 +121,23 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
 
       const marker = new mapboxgl.Marker(el)
         .setLngLat([concierge.lng, concierge.lat])
-        .setPopup(
-          new mapboxgl.Popup({ offset: 25 })
-            .setHTML(`
-              <div style="padding: 8px;">
-                <h3 style="font-weight: bold; margin-bottom: 4px;">${concierge.name}</h3>
-                <p style="font-size: 14px; color: #666; margin-bottom: 4px;">${concierge.address}</p>
-                <p style="font-weight: bold; color: hsl(142, 71%, 45%);">${concierge.price}€/h</p>
-                <p style="font-size: 12px;">${concierge.availableSpots} places disponibles</p>
-              </div>
-            `)
-        )
+        .setPopup(new mapboxgl.Popup({ offset: 25 }).setDOMContent(buildMapPopup(concierge)))
         .addTo(map.current);
 
       el.addEventListener('click', () => {
         if (onMarkerClick) {
           onMarkerClick(concierge.id);
+        }
+      });
+      // Atteignable au clavier et nommé pour les lecteurs d'écran : un <div> cliquable
+      // seul n'était ni l'un ni l'autre.
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+      el.setAttribute('aria-label', `${concierge.name} — voir la conciergerie`);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          el.click();
         }
       });
 
@@ -201,6 +205,7 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
           <div className="flex gap-2">
             <Input
               type="text"
+              aria-label="Jeton d'accès Mapbox"
               placeholder="pk.eyJ1IjoiZXhhbXBsZS..."
               value={mapboxToken}
               onChange={(e) => setMapboxToken(e.target.value)}

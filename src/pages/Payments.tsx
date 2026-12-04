@@ -7,7 +7,7 @@ import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import { useNavigate } from "react-router-dom";
-import { CreditCard, CheckCircle2, Clock, Receipt, CalendarCheck } from "lucide-react";
+import { AlertCircle, CreditCard, CheckCircle2, Clock, Receipt, CalendarCheck } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { StripePaymentDialog } from "@/components/StripePaymentDialog";
@@ -30,17 +30,22 @@ export default function Payments() {
   const navigate = useNavigate();
   const [items, setItems] = useState<ReservationDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [stripeSession, setStripeSession] = useState<StripeSession | null>(null);
 
   const load = async () => {
     if (!user) return;
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await api.listReservations({ scope: "mine" });
       setItems(data || []);
-    } catch {
+    } catch (error) {
+      // Une panne s'affichait « Aucun paiement en attente » : rien à payer et un
+      // chargement raté se ressemblaient trait pour trait.
       setItems([]);
+      setLoadError(error instanceof ApiError ? error.message : "Impossible de charger vos paiements.");
     }
     setLoading(false);
   };
@@ -143,12 +148,25 @@ export default function Payments() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType={userRole || "user"} />
-      <div className="max-w-5xl mx-auto p-6 space-y-8">
+      <main id="contenu" className="max-w-5xl mx-auto p-6 space-y-8">
         <div>
           <h1 className="text-3xl font-bold">Paiements</h1>
           <p className="text-muted-foreground">Gérez vos paiements et téléchargez vos reçus</p>
         </div>
 
+        {loadError ? (
+          <Card>
+            <CardContent className="flex flex-col items-center justify-center py-12 gap-4">
+              <AlertCircle className="h-12 w-12 text-destructive" aria-hidden="true" />
+              <h2 className="text-xl font-semibold">Chargement impossible</h2>
+              <p className="text-muted-foreground text-center">{loadError}</p>
+              <Button variant="outline" onClick={load}>
+                Réessayer
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+        <>
         <section>
           <h2 className="text-xl font-semibold mb-3 flex items-center gap-2">
             <Clock className="w-5 h-5" /> À payer ({pending.length + overstayDue.length})
@@ -300,7 +318,9 @@ export default function Payments() {
             </div>
           )}
         </section>
-      </div>
+        </>
+        )}
+      </main>
 
       {stripeSession && (
         <StripePaymentDialog

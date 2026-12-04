@@ -128,7 +128,7 @@ export default function OwnerConcierges() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="owner" />
-      <div className="container mx-auto px-4 py-8">
+      <main id="contenu" className="container mx-auto px-4 py-8">
         <div className="flex justify-between items-center mb-8">
           <div>
             <h1 className="text-4xl font-bold mb-2">Mes Conciergeries</h1>
@@ -147,7 +147,7 @@ export default function OwnerConcierges() {
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12 gap-4">
               <MapPin className="h-12 w-12 text-destructive" />
-              <h3 className="text-xl font-semibold">Chargement impossible</h3>
+              <h2 className="text-xl font-semibold">Chargement impossible</h2>
               <p className="text-muted-foreground text-center max-w-md">{loadError}</p>
               <Button variant="outline" onClick={() => { setLoading(true); fetchOwnerConcierges(); }}>
                 Réessayer
@@ -158,7 +158,7 @@ export default function OwnerConcierges() {
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12">
               <MapPin className="h-12 w-12 text-muted-foreground mb-4" />
-              <h3 className="text-xl font-semibold mb-2">Aucune conciergerie</h3>
+              <h2 className="text-xl font-semibold mb-2">Aucune conciergerie</h2>
               <p className="text-muted-foreground mb-6 text-center max-w-md">
                 Créez votre première conciergerie pour commencer à accueillir des cyclistes
               </p>
@@ -337,7 +337,7 @@ export default function OwnerConcierges() {
             ))}
           </div>
         )}
-      </div>
+      </main>
     </div>
   );
 }

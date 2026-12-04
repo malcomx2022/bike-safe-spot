@@ -135,7 +135,7 @@ export default function Disputes() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType={(userRole as string) || 'user'} />
-      <div className="max-w-4xl mx-auto p-6 space-y-6">
+      <main id="contenu" className="max-w-4xl mx-auto p-6 space-y-6">
         <div className="flex items-center gap-3">
           <AlertTriangle className="w-7 h-7 text-bike-orange" />
           <h1 className="text-3xl font-bold">Litiges</h1>
@@ -265,7 +265,7 @@ export default function Disputes() {
             })}
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

@@ -114,7 +114,7 @@ export default function OwnerValidation() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="owner" />
-      <div className="container mx-auto px-4 py-8 max-w-2xl">
+      <main id="contenu" className="container mx-auto px-4 py-8 max-w-2xl">
         <div className="mb-8 text-center">
           <h1 className="text-4xl font-bold mb-2">Valider une réservation</h1>
           <p className="text-muted-foreground">
@@ -355,7 +355,7 @@ export default function OwnerValidation() {
             )}
           </CardContent>
         </Card>
-      </div>
+      </main>
     </div>
   );
 }

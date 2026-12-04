@@ -241,7 +241,7 @@ export default function AdminDisputes() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="admin" />
-      <div className="container mx-auto px-4 py-8">
+      <main id="contenu" className="container mx-auto px-4 py-8">
         <div className="mb-8 flex items-center gap-3">
           <AlertTriangle className="w-7 h-7 text-bike-orange" />
           <div>
@@ -296,7 +296,7 @@ export default function AdminDisputes() {
             </Card>
           </TabsContent>
         </Tabs>
-      </div>
+      </main>
 
       <Dialog
         open={!!rejecting}

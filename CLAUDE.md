@@ -42,7 +42,8 @@ npm run typecheck  # typecheck (le tsconfig racine est une solution :
 npm run lint       # eslint
 npm test           # tests unitaires Vitest + jsdom/Testing Library (src/**/*.test.ts[x])
 npm run test:e2e   # tests e2e Playwright (nécessite API + preview lancés ; e2e/ —
-                   # cycliste, hôte, admin ; AUTH_RATE_LIMIT_MAX relevé côté API en CI)
+                   # cycliste, hôte, admin, PWA — manifeste, service worker, pass hors ligne
+                   # sur /acces ; AUTH_RATE_LIMIT_MAX relevé côté API en CI)
 ```
 
 ### Backend (`server/`)
@@ -74,12 +75,25 @@ typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwrig
   stockage des tokens (localStorage), l'entête `Authorization`, et le refresh
   automatique sur 401. Ajoute toute nouvelle route ici.
 - **Auth front** : hook `src/hooks/useAuth.tsx` → `{ user, profile, userRole, loading,
-  signIn, signUp, signOut }`. `user = { id, email, role }`.
+  signIn, signUp, signOut }`. `user = { id, email, role }`. Au démarrage, seul un
+  refus de l'API (`ApiError`) efface le jeton : une erreur réseau (application relancée
+  hors ligne) le garde, sinon le cycliste serait déconnecté au retour du réseau.
 - **Autorisation back** : middlewares `authenticate` + `requireRole(...)`
   (`server/src/middleware/`) — ils remplacent les anciennes policies RLS.
 - **Validation** : `zod` des deux côtés (schémas dans les routes back et les hooks).
 - **Erreurs API** : le back renvoie `{ error: string }` avec un statut HTTP ; le
   client lève `ApiError` (dans `src/lib/api.ts`). Utilise `err.message` pour l'UI.
+  Un chargement qui échoue affiche une erreur et « Réessayer », jamais un état vide
+  ou un « Chargement… » infini (ex. `Payments.tsx`, préférences de `Profile.tsx`).
+- **Accessibilité** : chaque page rend son contenu dans `<main id="contenu">` (lien
+  d'évitement « Aller au contenu » dans `Navigation.tsx`, qui porte
+  `aria-label="Navigation principale"`). `CardTitle` est un `h2` par défaut ; le titre
+  principal d'une page sans en-tête passe `as="h1"`. Pas de saut de niveau de titre.
+  Tout élément cliquable doit être un `button`/lien (ou `role="button"` + `tabIndex` +
+  Entrée/Espace, cf. marqueurs de `Map.tsx`) avec un nom accessible.
+- **Carte** : le popup d'un marqueur est construit en DOM par `src/lib/mapPopup.ts`
+  (`textContent`, jamais `setHTML` avec des données de fiche — anti-XSS) et affiche
+  les places libres du créneau choisi, ou la capacité sans créneau.
 
 ## Structure
 

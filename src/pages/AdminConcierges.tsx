@@ -220,7 +220,7 @@ export default function AdminConcierges() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="admin" />
-      <div className="container mx-auto px-4 py-8">
+      <main id="contenu" className="container mx-auto px-4 py-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-4xl font-bold mb-1">Conciergeries</h1>
@@ -308,7 +308,7 @@ export default function AdminConcierges() {
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-12">
               <MapPin className="h-12 w-12 text-muted-foreground mb-4" />
-              <h3 className="text-xl font-semibold mb-2">Aucune conciergerie</h3>
+              <h2 className="text-xl font-semibold mb-2">Aucune conciergerie</h2>
               <p className="text-muted-foreground text-center max-w-md">
                 {query || status !== 'all'
                   ? 'Aucune fiche ne correspond à ce filtre.'
@@ -505,7 +505,7 @@ export default function AdminConcierges() {
             )}
           </div>
         )}
-      </div>
+      </main>
 
       <Dialog open={!!rejecting} onOpenChange={(open) => !open && closeReject()}>
         <DialogContent>

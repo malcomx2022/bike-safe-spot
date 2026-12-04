@@ -186,7 +186,7 @@ const Auth = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <main className="min-h-screen bg-background flex items-center justify-center p-4">
       <Card className="w-full max-w-md shadow-elevated">
         <CardHeader className="space-y-1">
           <div className="flex items-center justify-center mb-4">
@@ -194,7 +194,7 @@ const Auth = () => {
               <span className="text-white font-bold text-xl">BC</span>
             </div>
           </div>
-          <CardTitle className="text-2xl text-center">BikeConciergerie</CardTitle>
+          <CardTitle as="h1" className="text-2xl text-center">BikeConciergerie</CardTitle>
           <CardDescription className="text-center">
             Gérez vos réservations de conciergerie vélo
           </CardDescription>
@@ -395,7 +395,7 @@ const Auth = () => {
           </div>
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 };
 

@@ -450,7 +450,7 @@ export default function OwnerAgenda() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType={userRole === "admin" ? "admin" : "owner"} />
-      <div className="max-w-6xl mx-auto p-6 space-y-6">
+      <main id="contenu" className="max-w-6xl mx-auto p-6 space-y-6">
         <div className="flex items-center gap-3">
           <CalendarDays className="w-7 h-7" />
           <h1 className="text-3xl font-bold">Agenda</h1>
@@ -766,7 +766,7 @@ export default function OwnerAgenda() {
             )}
           </>
         )}
-      </div>
+      </main>
       <HostDecisionDialog
         kind={decision?.kind ?? null}
         subject={decision ? `${decision.item.label} · ${timeRange(decision.item)}` : ""}
