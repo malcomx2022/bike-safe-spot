@@ -17,6 +17,7 @@ import { Concierge } from '@/hooks/useConcierges';
 import { useConfig } from '@/hooks/useConfig';
 import { api, ApiError, assetUrl } from '@/lib/api';
 import { useReservations } from '@/hooks/useReservations';
+import { RESERVATION_START_TOLERANCE_MINUTES } from '@/lib/reservationStatus';
 import { useReviews } from '@/hooks/useReviews';
 import RatingDisplay from '@/components/RatingDisplay';
 import ReviewsList from '@/components/ReviewsList';
@@ -88,6 +89,10 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const subscriptionPrice = Math.round(monthlyRate * (formula === 'yearly' ? 10 : 1) * 100) / 100;
   // Même seuil que le serveur, qui refuserait ce créneau (403).
   const hourlyBlocked = validWindow && !hourlyEnabled && billedHours < 24;
+  // Même règle que le serveur (POST /reservations) : pas de créneau déjà commencé, à la
+  // tolérance près. Un abonnement démarre au paiement : non concerné.
+  const startPast =
+    !isSubscription && startMs !== undefined && startMs < Date.now() - RESERVATION_START_TOLERANCE_MINUTES * 60_000;
 
   // Échap ferme le modal, comme le bouton « Fermer ».
   useEffect(() => {
@@ -203,6 +208,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
     if (!startDate || !end) {
       return;
     }
+    if (startPast) return;
 
     setIsSubmitting(true);
 
@@ -442,6 +448,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                   id="start-date"
                   type="datetime-local"
                   value={toInputValue(startDate)}
+                  min={toInputValue(new Date())}
                   onChange={(e) => setStartDate(fromInputValue(e.target.value))}
                   required
                 />
@@ -480,6 +487,12 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             </>
             )}
 
+            {startPast && (
+              <p className="text-sm text-destructive" role="alert">
+                Ce début est déjà passé : choisissez une heure à venir.
+              </p>
+            )}
+
             {hourlyBlocked && (
               <p className="text-sm text-destructive" role="alert">
                 Les réservations de moins de 24 h ne sont pas proposées : choisissez au moins une journée.
@@ -514,7 +527,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               type="submit"
               className="w-full"
               size="lg"
-              disabled={!validWindow || hourlyBlocked || isSubmitting || checkingAvail || isFull}
+              disabled={!validWindow || startPast || hourlyBlocked || isSubmitting || checkingAvail || isFull}
             >
               {isSubmitting
                 ? 'Réservation en cours...'

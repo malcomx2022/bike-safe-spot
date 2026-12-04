@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Navigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
+import StripeReconciliationCard from '@/components/StripeReconciliationCard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -280,6 +281,8 @@ export default function AdminLedger() {
                 </Badge>
               </CardContent>
             </Card>
+
+            <StripeReconciliationCard from={filters.from} to={filters.to} />
 
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-2">
               {ACCOUNTS.map((a) => {

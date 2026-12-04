@@ -45,6 +45,9 @@ export interface ConciergeDTO {
   suspension_reason?: string | null;
   created_at: string;
   updated_at: string;
+  /** Liste publique seulement : note moyenne (1 décimale, null sans avis) et nombre d'avis. */
+  average_rating?: number | null;
+  review_count?: number;
 }
 
 /**
@@ -523,6 +526,30 @@ export interface LedgerDTO {
   net_in: number;
   accounted: number;
   reconciliation_scope: 'all' | 'range';
+}
+
+/** Écart entre nos écritures et Stripe (`GET /admin/reconciliation/stripe`). */
+export interface StripeDiscrepancyDTO {
+  kind: 'payment' | 'refund' | 'overstay_payment' | 'overstay_refund' | 'penalty_payment' | 'transfer' | 'missing';
+  target_type: 'reservation' | 'host_penalty' | 'payout';
+  target_id: string;
+  stripe_id: string;
+  /** Montant selon nos écritures. */
+  expected: number;
+  /** Montant selon Stripe (null : objet introuvable ou illisible). */
+  actual: number | null;
+  message: string;
+}
+
+export interface StripeReconciliationDTO {
+  /** `mock` : pas de clé Stripe, rien à rapprocher. */
+  mode: 'stripe' | 'mock';
+  from: string;
+  to: string;
+  checked: { payments: number; overstays: number; penalties: number; transfers: number };
+  discrepancies: StripeDiscrepancyDTO[];
+  /** Fenêtre non parcourue en entier (plafond d'objets atteint). */
+  truncated: boolean;
 }
 
 export interface AdminReportDTO {

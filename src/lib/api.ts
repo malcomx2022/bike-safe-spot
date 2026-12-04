@@ -39,6 +39,7 @@ import type {
   AdminUserDTO,
   AdminReportDTO,
   LedgerDTO,
+  StripeReconciliationDTO,
   AuditLogsDTO,
   OwnerStats,
 } from '@/lib/apiTypes';
@@ -952,6 +953,14 @@ export const api = {
   },
   exportLedgerCsv(params: { type?: string; account?: string; from?: string; to?: string } = {}) {
     return downloadBlob(`/admin/ledger/export.csv?${ledgerQuery(params)}`, 'Export CSV impossible');
+  },
+  /** Rapprochement avec Stripe (lecture seule) : 30 derniers jours par défaut. */
+  reconcileStripe(params: { from?: string; to?: string } = {}) {
+    const q = new URLSearchParams();
+    if (params.from) q.set('from', params.from);
+    if (params.to) q.set('to', params.to);
+    const qs = q.toString();
+    return request<StripeReconciliationDTO>(`/admin/reconciliation/stripe${qs ? `?${qs}` : ''}`);
   },
   /** Admin audit log of sensitive actions (approvals, role changes, disputes, payouts). */
   adminAuditLogs(

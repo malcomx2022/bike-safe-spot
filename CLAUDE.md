@@ -41,7 +41,8 @@ npm run typecheck  # typecheck (le tsconfig racine est une solution :
                    # `npx tsc --noEmit` n'y vérifierait rien)
 npm run lint       # eslint
 npm test           # tests unitaires Vitest + jsdom/Testing Library (src/**/*.test.ts[x])
-npm run test:e2e   # tests e2e Playwright (nécessite API + preview lancés ; e2e/)
+npm run test:e2e   # tests e2e Playwright (nécessite API + preview lancés ; e2e/ —
+                   # cycliste, hôte, admin ; AUTH_RATE_LIMIT_MAX relevé côté API en CI)
 ```
 
 ### Backend (`server/`)
@@ -101,6 +102,7 @@ server/
     passes.ts           # abonnements de pass (startPass, recordPassPeriod, webhooks invoice.*)
     access.ts           # accès aux sites par pass (QR Ed25519 + TOTP, PIN, hors ligne, révocation)
     settlement.ts       # écriture unique d'une vente encaissée (recordSale : commission + grand-livre)
+    stripeReconciliation.ts # rapprochement lecture seule avec Stripe (PaymentIntents, remboursements, transferts) — /admin/reconciliation/stripe
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
     middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error
@@ -302,6 +304,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   7 jours d'observations), jamais automatiques. Un site suspendu refuse réservations et pass
   (`assertSiteBookable`) et sort de la liste publique ; son motif n'est servi qu'à l'hôte et
   aux admins (`serializeConciergeForHost`).
+- **Début d'une réservation** : jamais dans le passé — `POST /reservations` refuse (400) un début
+  antérieur à maintenant − `RESERVATION_START_TOLERANCE_MINUTES` (15 min), constante reprise par
+  `src/lib/reservationStatus.ts` pour le formulaire (à modifier des deux côtés). Les tests qui ont
+  besoin d'un créneau commencé le reculent en base (`startedAgo` côté serveur,
+  `moveReservationStart` en e2e, via `psql`).
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
   → (check-out) `completed` ; `cancelled` possible depuis `pending`. Une réservation `pending`
   jamais payée est annulée après `PENDING_RESERVATION_TTL_MINUTES` (30 min ;

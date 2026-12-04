@@ -11,9 +11,11 @@ export interface ConciergeLike {
   amenities?: string[] | null;
   latitude?: number | string | null;
   longitude?: number | string | null;
+  average_rating?: number | null;
+  review_count?: number;
 }
 
-export type DiscoverySort = "relevance" | "price_asc" | "price_desc" | "distance";
+export type DiscoverySort = "relevance" | "price_asc" | "price_desc" | "distance" | "rating";
 
 export interface DiscoveryFilters {
   /** Free-text matched against name / city / address (case-insensitive). */
@@ -69,6 +71,15 @@ export function filterAndSortConcierges<T extends ConciergeLike>(
   list.sort((x, y) => {
     if (sort === "price_asc") return Number(x.c.hourly_rate) - Number(y.c.hourly_rate);
     if (sort === "price_desc") return Number(y.c.hourly_rate) - Number(x.c.hourly_rate);
+    if (sort === "rating") {
+      // Mieux notés d'abord ; à note égale, le plus d'avis ; les sites sans avis en dernier.
+      const xr = x.c.average_rating ?? null;
+      const yr = y.c.average_rating ?? null;
+      if (xr == null && yr == null) return 0;
+      if (xr == null) return 1;
+      if (yr == null) return -1;
+      return yr - xr || (y.c.review_count ?? 0) - (x.c.review_count ?? 0);
+    }
     if (sort === "distance") {
       // Items without a distance sort last; two such items keep their relative order
       // (a well-defined comparator — returning a positive value for both x,y and y,x

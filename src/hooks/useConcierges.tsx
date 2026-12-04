@@ -21,6 +21,9 @@ export interface Concierge {
   capacity: number;
   is_active: boolean;
   owner_id: string;
+  /** Note moyenne (null sans avis) et nombre d'avis, servis par la liste publique. */
+  average_rating?: number | null;
+  review_count?: number;
 }
 
 // Requête partagée via react-query : plusieurs composants de la page d'accueil

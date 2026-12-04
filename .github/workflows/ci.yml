@@ -101,6 +101,9 @@ jobs:
       VITE_API_URL: http://localhost:4000/api
       E2E_BASE_URL: http://localhost:8080
       E2E_API_URL: http://localhost:4000/api
+      # Tout le job e2e vient d'une seule IP : la limite d'authentification de production
+      # (30 appels / 15 min, connexions, inscriptions et rafraîchissements) bloquerait la suite.
+      AUTH_RATE_LIMIT_MAX: 1000
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

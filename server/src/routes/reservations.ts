@@ -178,8 +178,14 @@ router.get(
       where,
       // Quand l'appelant impose déjà la conciergerie, il la connaît : la joindre
       // revenait à répéter le même objet de 26 champs sur chaque ligne.
+      // L'agenda de l'hôte passe par ici (P1-11) : sans le compte des tentatives de
+      // contact, il croyait n'en avoir aucune et n'offrait jamais la non-présentation.
       include: conciergeId
-        ? { cyclist: { include: { profile: true } }, review: { select: { id: true } } }
+        ? {
+            cyclist: { include: { profile: true } },
+            review: { select: { id: true } },
+            _count: { select: { noShowContacts: true } },
+          }
         : reservationInclude,
       orderBy: { createdAt: 'desc' },
       take: limit,
@@ -206,6 +212,9 @@ router.get(
   }),
 );
 
+/** Retard accepté sur l'heure de début à la création (minutes). */
+export const RESERVATION_START_TOLERANCE_MINUTES = 15;
+
 // POST /api/reservations — cyclist creates a reservation (price computed server-side)
 router.post(
   '/',
@@ -219,6 +228,12 @@ router.post(
     const start = new Date(body.start_date);
     const end = new Date(body.end_date);
     if (end <= start) throw new ApiError(400, 'La date de fin doit être après la date de début');
+    // Un créneau ne se réserve pas après coup : il occuperait une place déjà passée et
+    // ouvrirait d'emblée le délai de non-présentation. Tolérance pour « j'arrive » et
+    // pour l'écart d'horloge du navigateur.
+    if (start.getTime() < Date.now() - RESERVATION_START_TOLERANCE_MINUTES * 60_000) {
+      throw new ApiError(400, 'Le début de la réservation est déjà passé');
+    }
     // Même seuil que `computeTotal` : moins de 24 heures entamées = tarif horaire.
     const billedHours = Math.ceil((end.getTime() - start.getTime()) / 3_600_000);
     if (billedHours < 24 && !(await getSettings()).hourly_enabled) {

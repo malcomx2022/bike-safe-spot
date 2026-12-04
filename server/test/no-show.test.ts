@@ -118,7 +118,7 @@ describe('tentatives de contact (§ 2.3)', () => {
     expect(listed.body.map((c: { channel: string }) => c.channel)).toEqual(['email', 'phone']);
     const agenda = await api()
       .get('/api/reservations')
-      .query({ scope: 'owner', conciergeId: s.conciergeId })
+      .query({ scope: 'owner', concierge_id: s.conciergeId })
       .set(auth(s.owner.token));
     expect(agenda.body.find((r: { id: string }) => r.id === b.id).no_show_contacts).toBe(2);
 

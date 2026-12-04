@@ -90,7 +90,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Tri par distance (Haversine) + « Autour de moi » | Livré | `src/lib/geo.ts`, `MapSection.tsx:69-83` |
 | Autocomplétion d'adresse (Mapbox) | OK | `useGeocode.tsx` ; le clic ferme la liste et fixe l'adresse de référence des distances (« Autour de : … », effaçable), sans filtre texte (`MapSection.tsx`, `MapSection.test.tsx`) |
 | Filtre disponibilité + temps réel SSE | Livré | `useAvailabilities.tsx`, `events.ts`, flux global |
-| Notes/avis visibles **dans la liste** | Absent | seulement dans la modale (`ConciergeDetail.tsx:147`) ; §3.1 de la doc l'annonce |
+| Notes/avis visibles **dans la liste** | OK | `GET /concierges` sert `average_rating` / `review_count` (agrégat en une requête) ; note et nombre d'avis sur chaque fiche de la liste, tri « Mieux notés » (`MapSection.tsx`, `discovery.ts`) |
 | Popup carte « places disponibles » | Faux | affiche la capacité totale (`MapSection.tsx:137`, `Map.tsx:128`) |
 
 ### 3.3 Réservation et paiement
@@ -135,7 +135,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Lots de reversement (génération, versement, retry, annulation) | Partiel | `payouts.ts` ; pas de verrou d'état ni d'idempotence Stripe (§5) |
 | Litiges (ouverture, arbitrage, rejet) | Livré | `disputes.ts:120-305` |
 | Reporting (KPI, séries, top) | Livré | `admin.ts:78-268`, `AdminReports.tsx` |
-| Grand-livre + soldes + réconciliation + CSV | Partiel | `ledger.ts`, `admin.ts:284-338` ; réconciliation interne au journal, aveugle aux transferts réels |
+| Grand-livre + soldes + réconciliation + CSV | Livré | `ledger.ts`, `admin.ts` ; réconciliation interne au journal + rapprochement à la demande avec Stripe (`stripeReconciliation.ts` : encaissements, remboursements, transferts) |
 | Journal d'audit admin **et** owner | Livré | `audit.ts`, `AdminAudit.tsx` ; écriture best-effort, « append-only » non garanti en base |
 | Marquage manuel « commission payée » | Partiel | API encore ouverte (`commissions.ts:209-267`) sans virement ni écriture ; l'UI ne l'expose plus |
 
@@ -148,7 +148,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
 | Tests backend | Livré, **57 fichiers** | `server/test/**` (la doc dit 41) |
 | Tests front | Livré, **38 fichiers** | `src/**/*.test.*` (la doc dit 5 fichiers / 26 cas) |
-| e2e Playwright | Partiel | 4 specs (auth, découverte, réservation mock, en-têtes) ; aucun e2e owner/admin/PWA |
+| e2e Playwright | Partiel | 8 specs, dont hôte (contacts, non-présentation, annulation + pénalité) et admin (approbation, procédure d'annulations répétées, remise de pénalité) ; pas d'e2e PWA |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
 | Accessibilité | Partiel | `alt`, `aria-label` présents ; `lang="en"`, modale sans sémantique, étoiles non accessibles |
 
@@ -326,7 +326,7 @@ seulement une relecture de la doc.
 | Tables Prisma | 21 |
 | Tests back | 59 fichiers (298 tests) — après lot 1 |
 | Tests front | 38 fichiers |
-| e2e Playwright | 4 specs |
+| e2e Playwright | 8 specs |
 | Dernière activité git (reflog local) | ~21 août 2026 |
 | Docs les plus récentes | `PLANNING.md` (19 août 2026), `THREAT_MODEL.md`, `RELECTURE_JURIDIQUE.md` |
 | Docs les plus anciennes | `DOCUMENTATION_FONCTIONNELLE.md` et `DOCUMENTATION_TECHNIQUE.md` (9 juillet 2026) |

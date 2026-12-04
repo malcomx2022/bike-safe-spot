@@ -146,7 +146,8 @@ par la plateforme (validé côté serveur).
 ### 4.4 Notation (cyclist)
 1. Après une réservation **completed**, le cycliste peut laisser **une** note (1–5) et
    un commentaire.
-2. La note moyenne et le nombre d'avis sont affichés sur la conciergerie.
+2. La note moyenne et le nombre d'avis sont affichés sur la conciergerie, dans la fiche comme
+   dans la liste (tri « Mieux notés » possible).
 
 ### 4.5 Validation conciergerie (admin)
 1. Un owner crée une conciergerie → statut **pending**.

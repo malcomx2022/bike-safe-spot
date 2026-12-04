@@ -38,8 +38,8 @@ const concierge = (over: Partial<ConciergeDTO>): ConciergeDTO =>
 vi.mock('@/hooks/useConcierges', () => ({
   useConcierges: () => ({
     concierges: [
-      concierge({ id: 'aaaaaaaa-1', name: 'Garage Lyon', city: 'Lyon', latitude: 45.76, longitude: 4.84 }),
-      concierge({ id: 'bbbbbbbb-2', name: 'Abri Paris', city: 'Paris', latitude: 48.86, longitude: 2.35 }),
+      concierge({ id: 'aaaaaaaa-1', name: 'Garage Lyon', city: 'Lyon', latitude: 45.76, longitude: 4.84, average_rating: null, review_count: 0 }),
+      concierge({ id: 'bbbbbbbb-2', name: 'Abri Paris', city: 'Paris', latitude: 48.86, longitude: 2.35, average_rating: 4.5, review_count: 12 }),
     ],
     loading: false,
     error: null,
@@ -90,5 +90,19 @@ describe('MapSection — adresse de référence', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(input).toHaveValue('rivoli');
+  });
+
+  it('affiche la note et le nombre d’avis de chaque fiche, et trie par note', async () => {
+    const user = userEvent.setup();
+    setup();
+    const card = (name: string) => screen.getByRole('heading', { level: 4, name }).parentElement!;
+    expect(card('Abri Paris')).toHaveTextContent('4.5');
+    expect(card('Abri Paris')).toHaveTextContent('(12 avis)');
+    expect(card('Garage Lyon')).toHaveTextContent("Pas encore d'avis");
+
+    await user.click(screen.getByRole('combobox', { name: 'Trier' }));
+    await user.click(screen.getByRole('option', { name: 'Mieux notés' }));
+    const names = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent);
+    expect(names).toEqual(['Abri Paris', 'Garage Lyon']);
   });
 });

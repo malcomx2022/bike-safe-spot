@@ -32,6 +32,7 @@ import { runPenaltyRecovery } from '../penaltyRecovery.js';
 import { expirePendingReservations } from '../reservationExpiry.js';
 import { expirePendingPasses } from '../passes.js';
 import { toCsv } from '../csv.js';
+import { reconcileWithStripe } from '../stripeReconciliation.js';
 
 const router = Router();
 
@@ -334,6 +335,25 @@ router.get(
   }),
 );
 
+// GET /api/admin/reconciliation/stripe (30 derniers jours par défaut) — rapproche nos écritures de ce que Stripe a réellement
+// encaissé, remboursé et transféré. Lecture seule, à la demande (appels Stripe).
+const reconciliationQuery = z.object({
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+});
+router.get(
+  '/reconciliation/stripe',
+  asyncHandler(async (req, res) => {
+    const parsed = reconciliationQuery.safeParse(req.query);
+    if (!parsed.success) throw new ApiError(400, 'Dates invalides');
+    const { from, to } = parsed.data;
+    if (from && to && from >= to) throw new ApiError(400, 'La date de début doit précéder la date de fin');
+    if (from && to && to.getTime() - from.getTime() > 366 * 86_400_000) {
+      throw new ApiError(400, 'Fenêtre limitée à un an');
+    }
+    res.json(await reconcileWithStripe({ from, to }));
+  }),
+);
 // GET /api/admin/ledger/export.csv — full journal export (CSV)
 router.get(
   '/ledger/export.csv',

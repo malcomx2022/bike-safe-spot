@@ -22,7 +22,8 @@ import { useAvailabilities, type AvailabilityWindow } from "@/hooks/useAvailabil
 import { assetUrl } from "@/lib/api";
 import { useGeocode, geocodingEnabled } from "@/hooks/useGeocode";
 import { formatDistance, type LatLng } from "@/lib/geo";
-import { filterAndSortConcierges, paginate } from "@/lib/discovery";
+import { filterAndSortConcierges, paginate, type DiscoverySort } from "@/lib/discovery";
+import RatingDisplay from "./RatingDisplay";
 import ConciergeDetail from "./ConciergeDetail";
 import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search, CalendarClock, X } from "lucide-react";
 
@@ -39,7 +40,7 @@ const MapSection = () => {
   const [maxPrice, setMaxPrice] = useState<string>("");
   const [minCapacity, setMinCapacity] = useState<string>("");
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>([]);
-  const [sort, setSort] = useState<'relevance' | 'price_asc' | 'price_desc' | 'distance'>('relevance');
+  const [sort, setSort] = useState<DiscoverySort>('relevance');
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
   const [geoError, setGeoError] = useState<string>("");
   // Adresse choisie dans les suggestions : elle devient le point de référence des
@@ -249,6 +250,7 @@ const MapSection = () => {
                 <SelectItem value="relevance">Pertinence</SelectItem>
                 <SelectItem value="price_asc">Prix croissant</SelectItem>
                 <SelectItem value="price_desc">Prix décroissant</SelectItem>
+                <SelectItem value="rating">Mieux notés</SelectItem>
                 <SelectItem value="distance" disabled={!userLocation}>
                   Distance
                 </SelectItem>
@@ -446,7 +448,16 @@ const MapSection = () => {
                 <CardContent className="p-6">
                   <div className="flex justify-between items-start mb-4">
                     <div>
-                      <h4 className="text-xl font-bold mb-2">{concierge.name}</h4>
+                      <h4 className="text-xl font-bold mb-1">{concierge.name}</h4>
+                      {concierge.review_count !== undefined && (
+                        <div className="mb-2">
+                          <RatingDisplay
+                            rating={concierge.average_rating ?? 0}
+                            totalReviews={concierge.review_count || undefined}
+                            size="sm"
+                          />
+                        </div>
+                      )}
                       <div className="flex items-center gap-2">
                         <Badge variant="outline" className="bg-bike-blue/10 text-bike-blue border-bike-blue/20">
                           {concierge.city}
