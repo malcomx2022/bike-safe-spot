@@ -45,6 +45,9 @@ export interface ConciergeDTO {
   suspension_reason?: string | null;
   created_at: string;
   updated_at: string;
+  /** Liste publique seulement : note moyenne (1 décimale, null sans avis) et nombre d'avis. */
+  average_rating?: number | null;
+  review_count?: number;
 }
 
 /**

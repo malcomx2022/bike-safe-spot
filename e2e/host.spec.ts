@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { signup, createApprovedConcierge, createPaidReservation, login, apiCall, ADMIN_CODE } from './helpers';
+import { signup, createApprovedConcierge, createPaidReservation, moveReservationStart, login, apiCall, ADMIN_CODE } from './helpers';
 
 // Parcours de l'hôte depuis son agenda (DECISIONS_JURIDIQUES § 1-2) : non-présentation
 // après deux tentatives de contact tracées, annulation d'une réservation payée avec la
@@ -15,11 +15,15 @@ test("agenda de l'hôte : contacts tracés, non-présentation, annulation et pé
     hourly_rate: 2, daily_rate: 15, capacity: 5,
   });
   // Les deux créneaux chevauchent « maintenant » : ils figurent dans le jour affiché par défaut.
+  // L'API refuse un début passé : on réserve dans le futur, puis on recule le créneau en base.
   const now = Date.now();
+  const later = new Date(now + 48 * HOUR);
   const absent = await signup('cyclist', { fullName: 'Alice Absente' });
-  const noShow = await createPaidReservation(absent, site.id, new Date(now - 3 * HOUR), new Date(now + 2 * HOUR));
+  const noShow = await createPaidReservation(absent, site.id, later, new Date(later.getTime() + 5 * HOUR));
+  moveReservationStart(noShow.id, new Date(now - 3 * HOUR));
   const late = await signup('cyclist', { fullName: 'Bruno Annulé' });
-  const cancelled = await createPaidReservation(late, site.id, new Date(now - HOUR), new Date(now + 3 * HOUR));
+  const cancelled = await createPaidReservation(late, site.id, later, new Date(later.getTime() + 4 * HOUR));
+  moveReservationStart(cancelled.id, new Date(now - HOUR));
 
   await login(page, owner.email);
   await page.goto('/owner/agenda');
@@ -65,7 +69,8 @@ test("agenda de l'hôte : contacts tracés, non-présentation, annulation et pé
   await expect(dialog.getByText(/pénalité de 10,00\s€/)).toBeVisible();
   await dialog.getByLabel("Motif de l'annulation").fill('Fermeture exceptionnelle');
   await dialog.getByRole('button', { name: 'Annuler la réservation', exact: true }).click();
-  await expect(page.getByText(/Pénalité de 10,00\s€ déduite de vos prochains versements/)).toBeVisible();
+  // Le toast est doublé par sa région aria-live : le texte figure deux fois dès l'annonce.
+  await expect(page.getByText(/Pénalité de 10,00\s€ déduite de vos prochains versements/).first()).toBeVisible();
 
   const refunded = (await ownerList()).find((r) => r.id === cancelled.id);
   expect(refunded).toMatchObject({ status: 'cancelled', payment_status: 'refunded' });

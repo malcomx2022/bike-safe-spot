@@ -37,3 +37,10 @@ export function reservationGroup(status: string): ReservationGroup {
   if (status === 'completed') return 'past';
   return 'upcoming';
 }
+
+/**
+ * Retard accepté sur l'heure de début à la création d'une réservation, en minutes.
+ * Reprend `RESERVATION_START_TOLERANCE_MINUTES` (server/src/routes/reservations.ts) :
+ * à modifier des deux côtés.
+ */
+export const RESERVATION_START_TOLERANCE_MINUTES = 15;

@@ -173,6 +173,19 @@ describe('ConciergeDetail', () => {
     expect(createReservation).not.toHaveBeenCalled();
   });
 
+  it('refuse un début déjà passé avant tout envoi', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(screen.getByRole('radio', { name: /Sur mesure/ }));
+    expect(document.getElementById('start-date')).toHaveAttribute('min');
+    setDate('start-date', '2020-02-01T09:00');
+    setDate('end-date', '2020-02-01T11:00');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/déjà passé/);
+    expect(screen.getByRole('button', { name: 'Réserver maintenant' })).toBeDisabled();
+    expect(createReservation).not.toHaveBeenCalled();
+  });
+
   it('se ferme avec Échap', () => {
     renderDetail();
     fireEvent.keyDown(window, { key: 'Escape' });

@@ -45,6 +45,16 @@ describe('filterAndSortConcierges', () => {
     expect(ids(filterAndSortConcierges(data, { sort: 'price_desc' }))).toEqual(['b', 'c', 'a']);
   });
 
+  it('sorts by rating, then review count, unrated last', () => {
+    const rated = [
+      C({ id: 'none', average_rating: null, review_count: 0 }),
+      C({ id: 'four-few', average_rating: 4, review_count: 2 }),
+      C({ id: 'five', average_rating: 4.8, review_count: 1 }),
+      C({ id: 'four-many', average_rating: 4, review_count: 9 }),
+    ];
+    expect(ids(filterAndSortConcierges(rated, { sort: 'rating' }))).toEqual(['five', 'four-many', 'four-few', 'none']);
+  });
+
   it('sorts by distance and pushes un-geolocated items last', () => {
     const geo = [
       C({ id: 'far', latitude: 48.85, longitude: 2.35 }), // Paris

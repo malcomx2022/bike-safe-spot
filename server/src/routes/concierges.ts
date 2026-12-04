@@ -163,7 +163,25 @@ router.get(
       },
       orderBy: { createdAt: 'desc' },
     });
-    res.json(concierges.map(serializeConcierge));
+    // Note moyenne et nombre d'avis de chaque site, en une requête pour toute la liste
+    // (pas de N+1). Seuls des agrégats sortent : aucune donnée du cycliste.
+    const ratings = await prisma.review.groupBy({
+      by: ['conciergeId'],
+      where: { conciergeId: { in: concierges.map((c) => c.id) } },
+      _avg: { rating: true },
+      _count: { _all: true },
+    });
+    const byId = new Map(ratings.map((r) => [r.conciergeId, r]));
+    res.json(
+      concierges.map((c) => {
+        const r = byId.get(c.id);
+        return {
+          ...serializeConcierge(c),
+          average_rating: r?._avg.rating != null ? Math.round(r._avg.rating * 10) / 10 : null,
+          review_count: r?._count._all ?? 0,
+        };
+      }),
+    );
   }),
 );
 

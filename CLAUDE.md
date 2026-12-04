@@ -304,6 +304,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   7 jours d'observations), jamais automatiques. Un site suspendu refuse réservations et pass
   (`assertSiteBookable`) et sort de la liste publique ; son motif n'est servi qu'à l'hôte et
   aux admins (`serializeConciergeForHost`).
+- **Début d'une réservation** : jamais dans le passé — `POST /reservations` refuse (400) un début
+  antérieur à maintenant − `RESERVATION_START_TOLERANCE_MINUTES` (15 min), constante reprise par
+  `src/lib/reservationStatus.ts` pour le formulaire (à modifier des deux côtés). Les tests qui ont
+  besoin d'un créneau commencé le reculent en base (`startedAgo` côté serveur,
+  `moveReservationStart` en e2e, via `psql`).
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
   → (check-out) `completed` ; `cancelled` possible depuis `pending`. Une réservation `pending`
   jamais payée est annulée après `PENDING_RESERVATION_TTL_MINUTES` (30 min ;

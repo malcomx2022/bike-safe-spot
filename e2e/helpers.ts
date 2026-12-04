@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+
 // Test data helpers: seed the backend directly over its API so the browser
 // tests can focus on the UI. Runs in the Node test process (not the page).
 const API = process.env.E2E_API_URL || 'http://localhost:4000/api';
@@ -77,4 +79,21 @@ export async function apiCall(path: string, token: string, body?: unknown, metho
   });
   if (!res.ok) throw new Error(`${path} -> ${res.status}: ${await res.text()}`);
   return res.json();
+}
+
+/**
+ * Déplace une réservation déjà créée pour qu'elle commence à `start` (durée conservée).
+ * L'API refuse un début passé : un créneau « en cours » ou « commencé il y a 3 h » se
+ * prépare donc en base, comme dans les tests serveur. Passe par `psql` (base de l'API,
+ * `DATABASE_URL`) : aucune dépendance ajoutée, aucune route de test exposée.
+ */
+export function moveReservationStart(id: string, start: Date) {
+  const url = (process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/bikeconciergerie').split('?')[0];
+  execFileSync('psql', [url, '-v', 'ON_ERROR_STOP=1', '-v', `id=${id}`, '-v', `start=${start.toISOString()}`, '-q'], {
+    input: `UPDATE reservations
+       SET end_date = (:'start'::timestamptz AT TIME ZONE 'UTC') + (end_date - start_date),
+           start_date = :'start'::timestamptz AT TIME ZONE 'UTC'
+     WHERE id = :'id'::uuid;`,
+    stdio: ['pipe', 'ignore', 'inherit'],
+  });
 }

@@ -318,7 +318,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 ### Conciergeries
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| GET | `/concierges` | public | Liste (approuvées + actives) |
+| GET | `/concierges` | public | Liste (approuvées + actives), avec `average_rating` (1 décimale, `null` sans avis) et `review_count` — agrégats seuls, aucune donnée du cycliste |
 | GET | `/concierges/mine` | owner/admin | Ses conciergeries |
 | GET | `/concierges/admin` | admin | Toutes (`?status=pending`) |
 | GET | `/concierges/:id` | public* | Détail (*owner/admin si non approuvée) |
@@ -343,7 +343,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 |---------|-------|------|-------------|
 | GET | `/reservations?scope=mine\|owner\|admin` | token | Liste selon le rôle |
 | GET | `/reservations/:id` | cycliste/owner/admin | Détail (imbrique concierge + profil) |
-| POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) |
+| POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) ; refusée (400) si le début est passé de plus de `RESERVATION_START_TOLERANCE_MINUTES` (15 min) |
 | POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`) |
 | POST | `/reservations/:id/owner-cancel` | hôte du site/admin | Annulation par l'hôte (`reason`) ; remboursement intégral |
 | GET | `/reservations/:id/contact-attempts` | hôte du site/admin | Tentatives de contact tracées avant un constat de non-présentation |

@@ -90,7 +90,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Tri par distance (Haversine) + « Autour de moi » | Livré | `src/lib/geo.ts`, `MapSection.tsx:69-83` |
 | Autocomplétion d'adresse (Mapbox) | OK | `useGeocode.tsx` ; le clic ferme la liste et fixe l'adresse de référence des distances (« Autour de : … », effaçable), sans filtre texte (`MapSection.tsx`, `MapSection.test.tsx`) |
 | Filtre disponibilité + temps réel SSE | Livré | `useAvailabilities.tsx`, `events.ts`, flux global |
-| Notes/avis visibles **dans la liste** | Absent | seulement dans la modale (`ConciergeDetail.tsx:147`) ; §3.1 de la doc l'annonce |
+| Notes/avis visibles **dans la liste** | OK | `GET /concierges` sert `average_rating` / `review_count` (agrégat en une requête) ; note et nombre d'avis sur chaque fiche de la liste, tri « Mieux notés » (`MapSection.tsx`, `discovery.ts`) |
 | Popup carte « places disponibles » | Faux | affiche la capacité totale (`MapSection.tsx:137`, `Map.tsx:128`) |
 
 ### 3.3 Réservation et paiement
