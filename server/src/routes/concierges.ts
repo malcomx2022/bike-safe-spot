@@ -19,7 +19,7 @@ import {
 } from '../sanctions.js';
 import { sanctionEmailHtml } from '../email.js';
 import { logger } from '../logger.js';
-import { getAvailability } from '../availability.js';
+import { getAvailability, getAvailabilities, AVAILABILITY_BATCH_MAX } from '../availability.js';
 import { issueStreamTicket, consumeStreamTicket } from '../auth/streamTickets.js';
 import { acquireSseSlot, releaseSseSlot } from '../sse.js';
 import type { ApprovalEvent } from '../events.js';
@@ -252,6 +252,32 @@ router.get(
       offset,
       counts,
     });
+  }),
+);
+
+// GET /api/concierges/availability?ids=a,b,…&start=&end= — disponibilité de plusieurs
+// sites sur un créneau, en une requête (la carte en interrogeait un par un). Public, comme
+// la route par site ; au plus AVAILABILITY_BATCH_MAX identifiants. Réponse : { [id]: … },
+// un identifiant inconnu est absent. Déclarée avant `/:id` pour ne pas être capturée.
+const uuidSchema = z.string().uuid();
+router.get(
+  '/availability',
+  asyncHandler(async (req, res) => {
+    const raw = typeof req.query.ids === 'string' ? req.query.ids : '';
+    const ids = [...new Set(raw.split(',').map((s) => s.trim()).filter(Boolean))];
+    if (ids.length === 0) throw new ApiError(400, 'Aucune conciergerie demandée');
+    if (ids.length > AVAILABILITY_BATCH_MAX) {
+      throw new ApiError(400, `Au plus ${AVAILABILITY_BATCH_MAX} conciergeries par requête`);
+    }
+    if (!ids.every((id) => uuidSchema.safeParse(id).success)) {
+      throw new ApiError(400, 'Identifiant de conciergerie invalide');
+    }
+    const start = typeof req.query.start === 'string' ? new Date(req.query.start) : new Date(NaN);
+    const end = typeof req.query.end === 'string' ? new Date(req.query.end) : new Date(NaN);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+      throw new ApiError(400, 'Créneau invalide');
+    }
+    res.json(await getAvailabilities(ids, start, end));
   }),
 );
 

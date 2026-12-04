@@ -341,6 +341,8 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
 | Route | Écran | Rôle |
 |-------|-------|------|
 | `/` | Accueil (carte + liste) | public/cyclist |
+| `/pass` | Présentation des pass (mensuel, annuel, journée) | public |
+| `/employeurs` | Offre employeurs (formulaire de contact) | public |
 | `/auth`, `/auth/admin` | Connexion / inscription | public |
 | `/forgot-password`, `/reset-password` | Mot de passe oublié / réinitialisation | public |
 | `/verify-email` | Confirmation d'adresse email | public |
@@ -350,14 +352,18 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
 | `/reservation/:id/review` | Laisser un avis | cyclist |
 | `/payments`, `/receipt/:id` | Paiements et reçus | cyclist |
 | `/disputes` | Mes litiges (déclarer / suivre) | cyclist |
+| `/passes` | Mes pass (abonnements, paiement, annulation) | cyclist |
+| `/acces` | Présenter son pass (QR + PIN, aussi hors ligne) | cyclist |
 | `/profile` | Profil | tous |
 | `/owner` | Tableau de bord propriétaire | owner |
-| `/owner/agenda` | Agenda (réservations + blocages, abonnement iCal) | owner (et admin) |
+| `/owner/agenda` | Agenda (réservations + blocages, abonnement iCal, annulation et non-présentation) | owner |
 | `/owner/concierges`, `/owner/concierge/new`, `/owner/concierge/:id`, `/owner/concierge/:id/edit` | Gestion conciergeries | owner |
 | `/owner/validation` | Check-in / check-out | owner |
 | `/owner/commissions` | Revenus et versements | owner |
 | `/owner/stats` | Statistiques (KPI, séries, revenu par conciergerie) | owner |
 | `/owner/disputes` | Litiges reçus sur ses conciergeries | owner |
+| `/controle` | Contrôle des pass à l'entrée (caméra ou PIN, hors ligne) | owner, admin, personnel d'organisation |
+| `/operator`, `/operator/:orgId/sites/:siteId` | Console opérateur (sites, occupation, équipe) | membre d'organisation |
 | `/admin` | Tableau de bord admin | admin |
 | `/admin/concierges` | Validation conciergeries | admin |
 | `/admin/users` | Gestion utilisateurs | admin |
@@ -366,6 +372,9 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
 | `/admin/reports` | Reporting (KPI, graphiques, top conciergeries) | admin |
 | `/admin/ledger` | Grand-livre comptable | admin |
 | `/admin/audit` | Journal d'audit | admin |
+| `/admin/settings` | Réglages plateforme (formules, tarifs proposés, pénalités) | admin |
+| `/admin/leads` | Prospects employeurs | admin |
+| `/admin/organizations` | Organisations (opérateurs, employeurs) | admin |
 
 ## 8. Périmètre & limites actuelles
 

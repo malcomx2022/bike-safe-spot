@@ -14,6 +14,7 @@ const listConcierges = vi.fn();
 const listReviews = vi.fn();
 const reviewStats = vi.fn();
 const getAvailability = vi.fn();
+const getAvailabilities = vi.fn();
 const availabilityStreamAllUrl = vi.fn(() => 'http://api.test/stream');
 const getCommissionSettings = vi.fn();
 const listCommissions = vi.fn();
@@ -27,6 +28,7 @@ vi.mock('@/lib/api', async () => {
       listReviews: (...a: unknown[]) => listReviews(...a),
       reviewStats: (...a: unknown[]) => reviewStats(...a),
       getAvailability: (...a: unknown[]) => getAvailability(...a),
+      getAvailabilities: (...a: unknown[]) => getAvailabilities(...a),
       availabilityStreamAllUrl: () => availabilityStreamAllUrl(),
       getCommissionSettings: (...a: unknown[]) => getCommissionSettings(...a),
       listCommissions: (...a: unknown[]) => listCommissions(...a),
@@ -54,7 +56,7 @@ const wrapper = ({ children }: { children: ReactNode }) => {
 };
 
 beforeEach(() => {
-  for (const fn of [listConcierges, listReviews, reviewStats, getAvailability, getCommissionSettings, listCommissions]) {
+  for (const fn of [listConcierges, listReviews, reviewStats, getAvailability, getAvailabilities, getCommissionSettings, listCommissions]) {
     fn.mockReset();
   }
   listCommissions.mockResolvedValue([]);
@@ -133,7 +135,7 @@ describe('useAvailabilities', () => {
   it('marque un décompte inconnu, jamais zéro', async () => {
     // `setCounts({ [id]: 0 })` sur erreur affichait « Complet sur ce créneau »
     // pour une conciergerie dont toutes les places étaient libres.
-    getAvailability.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    getAvailabilities.mockRejectedValue(new ApiError(503, 'Service indisponible'));
     const { result } = renderHook(() => useAvailabilities(['c1'], window));
 
     await waitFor(() => expect(result.current.counts).not.toBeNull());
@@ -142,7 +144,7 @@ describe('useAvailabilities', () => {
   });
 
   it('rapporte un vrai zéro comme zéro', async () => {
-    getAvailability.mockResolvedValue({ available: 0 });
+    getAvailabilities.mockResolvedValue({ c1: { available: 0 } });
     const { result } = renderHook(() => useAvailabilities(['c1'], window));
 
     await waitFor(() => expect(result.current.counts?.c1).toBe(0));

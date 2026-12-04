@@ -11,6 +11,7 @@ import { pickPinCode } from './routes/reservations.js';
 import { computeOccupancy } from './availability.js';
 import { assertNoOverstayRestriction } from './overstay.js';
 import { assertSiteBookable } from './sanctions.js';
+import { SUBSCRIPTION_MONTHS } from './pricing.js';
 
 /**
  * Lot B3 — pass vendus en abonnement Stripe.
@@ -27,9 +28,9 @@ const OPEN_STATUSES = ['pending', 'active', 'past_due'];
 
 /** Formules vendues en abonnement : intervalle Stripe et nombre de mensualités du site (D1). */
 const SUBSCRIPTION_PLANS: Record<string, { interval: 'month' | 'year'; months: number }> = {
-  monthly: { interval: 'month', months: 1 },
-  // 10 × le mensuel du site : « 2 mois offerts » (décision du 2026-11-29).
-  yearly: { interval: 'year', months: 10 },
+  monthly: { interval: 'month', months: SUBSCRIPTION_MONTHS.monthly },
+  // 10 × le mensuel du site : « 2 mois offerts » (décision du 2026-11-29). Barème : pricing.ts.
+  yearly: { interval: 'year', months: SUBSCRIPTION_MONTHS.yearly },
 };
 
 /** Prix d'une période : prix du plan s'il est fixé, sinon dérivé du `monthly_rate` du site. */

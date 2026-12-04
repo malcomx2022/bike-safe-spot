@@ -95,6 +95,73 @@ export interface Availability {
   available: number; // spots free for the window
 }
 
+/** Nombre maximal de sites par appel groupé (`GET /concierges/availability`). */
+export const AVAILABILITY_BATCH_MAX = 100;
+
+/**
+ * Disponibilité de plusieurs sites sur un même créneau, en un nombre fixe de requêtes
+ * (sites, réservations, blocages, pass en attente) au lieu de trois par site. Même règle
+ * que `computeOccupancy` : réservations actives + pass retenus + places bloquées. Un
+ * identifiant inconnu est absent du résultat.
+ */
+export async function getAvailabilities(
+  conciergeIds: string[],
+  start: Date,
+  end: Date,
+  client: Db = prisma,
+): Promise<Record<string, Availability>> {
+  const ids = [...new Set(conciergeIds)];
+  if (ids.length === 0) return {};
+  const [concierges, reserved, blocks, pending] = await Promise.all([
+    client.conciergeService.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, capacity: true, availableCapacity: true },
+    }),
+    client.reservation.groupBy({
+      by: ['conciergeId'],
+      where: { conciergeId: { in: ids }, status: { in: OCCUPYING_STATUSES }, ...overlapWhere(start, end) },
+      _count: { _all: true },
+    }),
+    client.capacityBlock.groupBy({
+      by: ['conciergeId'],
+      where: { conciergeId: { in: ids }, ...overlapWhere(start, end) },
+      _sum: { spots: true },
+    }),
+    client.pass.findMany({
+      where: {
+        conciergeId: { in: ids },
+        status: 'pending',
+        createdAt: { gt: new Date(Date.now() - PASS_HOLD_MS), lt: end },
+      },
+      select: { conciergeId: true, createdAt: true, plan: { select: { durationDays: true } } },
+    }),
+  ]);
+
+  const reservedBy = new Map(reserved.map((r) => [r.conciergeId, r._count._all]));
+  const blockedBy = new Map(blocks.map((b) => [b.conciergeId, b._sum.spots ?? 0]));
+  const heldBy = new Map<string, number>();
+  for (const p of pending) {
+    if (!p.conciergeId) continue;
+    if (p.createdAt.getTime() + p.plan.durationDays * 86_400_000 > start.getTime()) {
+      heldBy.set(p.conciergeId, (heldBy.get(p.conciergeId) ?? 0) + 1);
+    }
+  }
+
+  const out: Record<string, Availability> = {};
+  for (const c of concierges) {
+    const booked = (reservedBy.get(c.id) ?? 0) + (heldBy.get(c.id) ?? 0);
+    const blocked = blockedBy.get(c.id) ?? 0;
+    out[c.id] = {
+      capacity: c.capacity,
+      available_capacity: c.availableCapacity,
+      booked,
+      blocked,
+      available: Math.max(0, c.availableCapacity - booked - blocked),
+    };
+  }
+  return out;
+}
+
 /** Computes availability for a concierge over a time window. Returns null if unknown. */
 export async function getAvailability(
   conciergeId: string,
@@ -102,19 +169,5 @@ export async function getAvailability(
   end: Date,
   client: Db = prisma,
 ): Promise<Availability | null> {
-  const concierge = await client.conciergeService.findUnique({ where: { id: conciergeId } });
-  if (!concierge) return null;
-  const [reserved, held, blocked] = await Promise.all([
-    countOverlapping(conciergeId, start, end, client),
-    countPassHolds(conciergeId, start, end, client),
-    sumBlockedSpots(conciergeId, start, end, client),
-  ]);
-  const booked = reserved + held;
-  return {
-    capacity: concierge.capacity,
-    available_capacity: concierge.availableCapacity,
-    booked,
-    blocked,
-    available: Math.max(0, concierge.availableCapacity - booked - blocked),
-  };
+  return (await getAvailabilities([conciergeId], start, end, client))[conciergeId] ?? null;
 }
