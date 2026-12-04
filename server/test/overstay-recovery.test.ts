@@ -199,7 +199,7 @@ describe('Stripe, hors application, sur le paiement d’un dépassement', () => 
 });
 
 describe('relances d’un dépassement impayé', () => {
-  it('relance à 3 jours puis à 10 jours, une seule fois chacune, et s’arrête', async () => {
+  it('relance à 3 jours puis met en demeure à 10 jours, une seule fois chacune, et s’arrête', async () => {
     const b = await due();
     const at = (days: number) => new Date(Date.now() + days * DAY);
     const subjects = () =>
@@ -216,7 +216,7 @@ describe('relances d’un dépassement impayé', () => {
 
     await Promise.all([sendOverstayReminders(at(10.1)), sendOverstayReminders(at(10.1))]);
     expect(subjects()).toHaveLength(2);
-    expect(subjects()[1]).toMatch(/^Dernier rappel/);
+    expect(subjects()[1]).toMatch(/^Mise en demeure/);
 
     await sendOverstayReminders(at(40));
     expect(subjects()).toHaveLength(2);

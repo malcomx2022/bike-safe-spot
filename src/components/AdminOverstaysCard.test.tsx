@@ -75,7 +75,7 @@ describe('AdminOverstaysCard', () => {
     expect(await screen.findByText('Impayés (2)')).toBeInTheDocument();
     expect(screen.getByText(/Total dû : 10,00/)).toBeInTheDocument();
     expect(screen.getByText('Aucune relance')).toBeInTheDocument();
-    expect(screen.getByText('Dernier rappel envoyé')).toBeInTheDocument();
+    expect(screen.getByText('Mise en demeure envoyée')).toBeInTheDocument();
   });
 
   it('abandonne un impayé avec un motif', async () => {

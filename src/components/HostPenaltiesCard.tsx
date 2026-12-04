@@ -8,6 +8,7 @@ import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { formatMoney } from '@/lib/money';
 import type { HostPenaltyDTO } from '@/lib/apiTypes';
+import { StripePaymentDialog } from '@/components/StripePaymentDialog';
 
 const STATUS: Record<HostPenaltyDTO['status'], { label: string; variant: 'destructive' | 'secondary' | 'outline' }> = {
   pending: { label: 'Due', variant: 'destructive' },
@@ -24,6 +25,9 @@ const remaining = (p: HostPenaltyDTO) => (p.status === 'pending' ? (p.remaining_
 function stateLine(p: HostPenaltyDTO) {
   const recovered = p.recovered_amount ?? 0;
   if (p.status === 'settled') {
+    if (p.paid_at) {
+      return `Réglée en ligne le ${day(p.paid_at)} (${formatMoney(p.paid_amount ?? 0)})`;
+    }
     if ((p.offsets?.length ?? 0) > 1) {
       return `Déduite en ${p.offsets!.length} fois, soldée${p.settled_at ? ` le ${day(p.settled_at)}` : ''} (versement ${p.payout_reference ?? ''})`.trim();
     }
@@ -34,6 +38,13 @@ function stateLine(p: HostPenaltyDTO) {
     return `Remise${p.waived_at ? ` le ${day(p.waived_at)}` : ''}${p.waive_reason ? ` — ${p.waive_reason}` : ''}${kept}`;
   }
   const already = recovered > 0 ? `${formatMoney(recovered)} déjà déduits, reste ${formatMoney(remaining(p))}. ` : '';
+  // Recouvrement (§ 7.2) : facturée après 60 jours sans versement, puis mise en demeure.
+  if (p.formal_notice_at) {
+    return `${already}Mise en demeure le ${day(p.formal_notice_at)} : à régler sans délai. Aucune nouvelle conciergerie ne peut être publiée d'ici là.`;
+  }
+  if (p.invoiced_at && p.due_at) {
+    return `${already}Facturée le ${day(p.invoiced_at)}, à régler avant le ${day(p.due_at)}`;
+  }
   if (p.payout_reference && (p.offset_amount ?? 0) > 0) {
     const whole = (p.offset_amount ?? 0) >= remaining(p);
     return `${already}${whole ? 'Sera déduite' : `${formatMoney(p.offset_amount ?? 0)} seront déduits`} du versement ${p.payout_reference}`;
@@ -52,6 +63,13 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
   const [waiving, setWaiving] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [paying, setPaying] = useState<string | null>(null);
+  const [stripeSession, setStripeSession] = useState<{
+    id: string;
+    clientSecret: string;
+    publishableKey: string;
+    amount: number;
+  } | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -82,6 +100,49 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
     } finally {
       setBusy(false);
     }
+  };
+
+  const paid = async () => {
+    toast({ title: 'Pénalité réglée', description: 'Merci, votre paiement est enregistré.' });
+    await load();
+  };
+
+  const pay = async (p: HostPenaltyDTO) => {
+    setPaying(p.id);
+    try {
+      const intent = await api.createPenaltyIntent(p.id);
+      if (intent.mock) {
+        await api.confirmPenaltyPayment(p.id);
+        await paid();
+      } else {
+        setStripeSession({
+          id: p.id,
+          clientSecret: intent.client_secret!,
+          publishableKey: intent.publishable_key!,
+          amount: intent.amount,
+        });
+      }
+    } catch (e) {
+      toast({
+        variant: 'destructive',
+        title: 'Paiement impossible',
+        description: e instanceof ApiError ? e.message : 'Une erreur est survenue',
+      });
+    } finally {
+      setPaying(null);
+    }
+  };
+
+  const stripePaid = async () => {
+    if (!stripeSession) return;
+    try {
+      await api.confirmPenaltyPayment(stripeSession.id);
+    } catch {
+      // Stripe a confirmé : le webhook enregistre le paiement s'il ne l'est pas encore.
+    } finally {
+      setStripeSession(null);
+    }
+    await paid();
   };
 
   if (penalties === null) return null;
@@ -129,6 +190,16 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
                 <div className="flex items-center gap-3">
                   <span className="font-semibold tabular-nums">{formatMoney(p.amount)}</span>
                   <Badge variant={STATUS[p.status].variant}>{STATUS[p.status].label}</Badge>
+                  {scope === 'admin' && p.injunction_eligible && (
+                    <Badge variant="outline" title="Plus de 150 € impayés après mise en demeure : injonction de payer à envisager">
+                      Injonction possible
+                    </Badge>
+                  )}
+                  {scope === 'owner' && p.status === 'pending' && (
+                    <Button size="sm" onClick={() => pay(p)} disabled={paying === p.id}>
+                      {paying === p.id ? 'Traitement…' : 'Régler en ligne'}
+                    </Button>
+                  )}
                   {scope === 'admin' && p.status === 'pending' && waiving !== p.id && (
                     <Button
                       variant="outline"
@@ -174,6 +245,17 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
           ))
         )}
       </CardContent>
+      {stripeSession && (
+        <StripePaymentDialog
+          open
+          onOpenChange={(o) => !o && setStripeSession(null)}
+          clientSecret={stripeSession.clientSecret}
+          publishableKey={stripeSession.publishableKey}
+          amountLabel={formatMoney(stripeSession.amount)}
+          description="Réglez votre pénalité d'annulation par carte bancaire via Stripe."
+          onPaid={stripePaid}
+        />
+      )}
     </Card>
   );
 }

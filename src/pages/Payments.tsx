@@ -174,6 +174,13 @@ export default function Payments() {
                       <p className="text-xs text-muted-foreground mt-1">
                         Vélo récupéré après l'heure de fin : ce montant s'ajoute à celui de la réservation.
                       </p>
+                      {r.overstay_formal_notice_at && (
+                        <p className="text-xs text-destructive mt-1" role="note">
+                          Mise en demeure du {format(new Date(r.overstay_formal_notice_at), "dd MMM yyyy", { locale: fr })} :
+                          {" "}8 jours après, plus de nouvelle réservation ni de nouveau pass tant que ce montant reste dû.
+                          Le paiement lève aussitôt cette restriction.
+                        </p>
+                      )}
                     </div>
                     <Button onClick={() => handlePay(r, 'overstay')} disabled={payingId === `overstay:${r.id}`}>
                       <CreditCard className="w-4 h-4 mr-2" />

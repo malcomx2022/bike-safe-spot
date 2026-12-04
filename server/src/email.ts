@@ -307,15 +307,18 @@ export function overstayEmailHtml(params: {
   hours: number;
   amount: string;
   kind: 'due' | 'paid' | 'waived' | 'reminder' | 'refunded';
-  /** Relance : la dernière le dit. */
+  /** Relance : la dernière vaut mise en demeure (DECISIONS_JURIDIQUES § 7.1). */
   final?: boolean;
+  /** Mise en demeure annonçant la restriction (cycliste ayant accepté les CGU qui la prévoient). */
+  formalNotice?: boolean;
+  noticeDays?: number;
   payUrl: string;
 }): string {
   const title = {
     due: 'Dépassement à régler',
     paid: 'Dépassement réglé',
     waived: 'Dépassement annulé',
-    reminder: params.final ? 'Dernier rappel : dépassement à régler' : 'Rappel : dépassement à régler',
+    reminder: params.final ? 'Mise en demeure : dépassement à régler' : 'Rappel : dépassement à régler',
     refunded: 'Dépassement remboursé',
   }[params.kind];
   const site = `<strong>${escapeHtml(params.conciergeName)}</strong>`;
@@ -323,7 +326,13 @@ export function overstayEmailHtml(params: {
     due: `Vous avez récupéré votre vélo à ${site} après l'heure de fin de votre réservation. Conformément aux conditions générales, le dépassement est facturé par heure entamée au tarif horaire du site, après 15 minutes de tolérance.`,
     paid: `Nous avons bien reçu le règlement de votre dépassement à ${site}. Votre reçu est joint à cet email (PDF).`,
     waived: `Le dépassement constaté à ${site} a été annulé : vous n'avez rien à régler.`,
-    reminder: `Le dépassement constaté lors du retrait de votre vélo à ${site} n'est pas encore réglé. Vous pouvez le régler en ligne depuis votre espace.${params.final ? ' Ceci est le dernier rappel automatique ; le montant reste dû.' : ''}`,
+    reminder: params.final
+      ? `Malgré nos rappels, le dépassement constaté lors du retrait de votre vélo à ${site} n'est pas réglé. Nous vous mettons en demeure de régler le montant ci-dessous sous ${params.noticeDays ?? 8} jours, en ligne depuis votre espace.${
+          params.formalNotice
+            ? ` Passé ce délai, et conformément à l'article 7 des conditions générales, aucune nouvelle réservation ni aucun nouveau pass ne pourra être pris depuis votre compte jusqu'au paiement, qui lèvera aussitôt cette restriction. Vos réservations déjà payées ne sont pas concernées.`
+            : ' Le montant reste dû.'
+        } Aucuns frais de recouvrement ne vous seront facturés.`
+      : `Le dépassement constaté lors du retrait de votre vélo à ${site} n'est pas encore réglé. Vous pouvez le régler en ligne depuis votre espace.`,
     refunded: `Le remboursement de votre dépassement à ${site} est émis sur votre moyen de paiement ; il vous parvient sous 14 jours au plus tard.`,
   }[params.kind];
   return `
@@ -366,5 +375,81 @@ export function receiptEmailHtml(params: {
       </table>
       <p>Votre reçu est joint à cet email (PDF) et disponible dans votre espace.</p>
       <p style="color:#6b7280;font-size:12px">Merci d'avoir utilisé BikeConciergerie.</p>
+    </div>`;
+}
+
+/**
+ * Annulations répétées (DECISIONS_JURIDIQUES § 7.3) : avertissement automatique, ouverture de
+ * la procédure (observations sous 7 jours), suspension motivée, levée. Le motif est saisi par
+ * un admin : échappé comme toute donnée interpolée.
+ */
+export function sanctionEmailHtml(params: {
+  kind: 'warning' | 'notice' | 'suspended' | 'lifted';
+  ownerName: string;
+  conciergeName: string;
+  count?: number;
+  windowDays?: number;
+  observationDays?: number;
+  until?: string;
+  reason?: string;
+  url: string;
+}): string {
+  const site = `<strong>${escapeHtml(params.conciergeName)}</strong>`;
+  const title = {
+    warning: 'Avertissement : annulations répétées',
+    notice: 'Ouverture d’une procédure : annulations répétées',
+    suspended: 'Suspension des nouvelles réservations',
+    lifted: 'Fin de la suspension',
+  }[params.kind];
+  const body = {
+    warning: `Vous avez annulé ${params.count ?? 2} réservations payées à ${site} au cours des ${params.windowDays ?? 90} derniers jours. Conformément à l'article 6 des conditions générales, à partir de trois annulations sur cette période, la plateforme peut, après vous avoir invité à présenter vos observations, suspendre les nouvelles réservations du site pendant 30 jours. Les annulations pour force majeure reconnue ne sont pas comptées : signalez-les-nous.`,
+    notice: `Plusieurs réservations payées ont été annulées à ${site} au cours des 90 derniers jours. Nous envisageons de suspendre les nouvelles réservations de ce site pendant 30 jours. Vous pouvez nous présenter vos observations, en répondant à cet email, dans un délai de ${params.observationDays ?? 7} jours. Aucune décision ne sera prise avant.`,
+    suspended: `Après examen de vos observations, les nouvelles réservations de ${site} sont suspendues jusqu'au ${escapeHtml(params.until ?? '')}. Les réservations déjà payées sont maintenues et doivent être honorées. Vous pouvez contester cette décision en répondant à cet email.`,
+    lifted: `La suspension des nouvelles réservations de ${site} est levée : le site est de nouveau réservable.`,
+  }[params.kind];
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">${title}</p>
+      <p>Bonjour ${escapeHtml(params.ownerName || '')},</p>
+      <p>${body}</p>
+      ${params.reason ? `<p><strong>Motif :</strong> ${escapeHtml(params.reason)}</p>` : ''}
+      <p><a href="${escapeHtml(params.url)}" style="color:#16a34a">Voir mes conciergeries</a></p>
+    </div>`;
+}
+
+/**
+ * Pénalité qu'aucun versement ne couvre (DECISIONS_JURIDIQUES § 7.2) : facture payable sous
+ * 30 jours, puis mise en demeure à l'échéance.
+ */
+export function penaltyEmailHtml(params: {
+  kind: 'invoice' | 'formal_notice';
+  ownerName: string;
+  amount: string;
+  dueDate: string;
+  /** La mise en demeure annonce le blocage des nouveaux sites (CGU acceptées). */
+  announceBlock?: boolean;
+  payUrl: string;
+}): string {
+  const title = params.kind === 'invoice' ? 'Pénalité d’annulation à régler' : 'Mise en demeure : pénalité d’annulation';
+  const body =
+    params.kind === 'invoice'
+      ? `Aucun versement n'a pu compenser la pénalité d'annulation restant due depuis 60 jours. Conformément à l'article 6 des conditions générales, elle vous est facturée et doit être réglée avant le ${escapeHtml(params.dueDate)}.`
+      : `La pénalité d'annulation qui vous a été facturée n'a pas été réglée à son échéance du ${escapeHtml(params.dueDate)}. Nous vous mettons en demeure de la régler sans délai.${
+          params.announceBlock
+            ? ` Jusqu'à complet paiement, et conformément à l'article 6 des conditions générales, vous ne pouvez plus mettre en ligne de nouvelle conciergerie ; vos sites existants et leurs réservations ne sont pas affectés.`
+            : ''
+        }`;
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">${title}</p>
+      <p>Bonjour ${escapeHtml(params.ownerName || '')},</p>
+      <p>${body}</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0">
+        <tr><td style="padding:6px 0;color:#6b7280">Montant dû</td><td style="text-align:right;font-weight:bold">${params.amount}</td></tr>
+      </table>
+      <p><a href="${escapeHtml(params.payUrl)}" style="background:#16a34a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Régler la pénalité</a></p>
+      <p style="color:#6b7280;font-size:12px">Vous contestez cette pénalité ? Répondez à cet email.</p>
     </div>`;
 }

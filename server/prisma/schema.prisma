@@ -256,6 +256,12 @@ model ConciergeService {
   images                  String[]
   isActive                Boolean   @default(true) @map("is_active")
   approvalStatus          String    @default("pending") @map("approval_status")
+  /// Annulations répétées (§ 7.3) : procédure ouverte par un admin (observations sous 7 j),
+  /// puis suspension des nouvelles réservations jusqu'à `suspendedUntil`. Jamais automatique.
+  sanctionNoticeAt        DateTime? @map("sanction_notice_at")
+  sanctionNoticeReason    String?   @map("sanction_notice_reason")
+  suspendedUntil          DateTime? @map("suspended_until")
+  suspensionReason        String?   @map("suspension_reason")
   approvedAt              DateTime? @map("approved_at")
   approvedById            String?   @map("approved_by") @db.Uuid
   rejectionReason         String?   @map("rejection_reason")
@@ -321,6 +327,9 @@ model Reservation {
   /// Relances envoyées pour un dépassement impayé (0, 1 ou 2), et la dernière.
   overstayReminders       Int       @default(0) @map("overstay_reminders")
   overstayRemindedAt      DateTime? @map("overstay_reminded_at")
+  /// Mise en demeure (relance de J+10) annonçant la restriction : posée seulement si le
+  /// cycliste avait accepté les CGU qui la prévoient (DECISIONS_JURIDIQUES § 7.0, 7.1).
+  overstayFormalNoticeAt  DateTime? @map("overstay_formal_notice_at")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
@@ -528,6 +537,15 @@ model HostPenalty {
   waivedAt      DateTime? @map("waived_at")
   waivedById    String?   @map("waived_by") @db.Uuid
   waiveReason   String?   @map("waive_reason")
+  /// Facturation du reste dû qu'aucun versement n'a couvert (§ 7.2) : payable avant `dueAt`.
+  invoicedAt      DateTime? @map("invoiced_at")
+  dueAt           DateTime? @map("due_at")
+  /// Mise en demeure à l'échéance ; bloque la création de sites si l'hôte a accepté les CGU.
+  formalNoticeAt  DateTime? @map("formal_notice_at")
+  /// Paiement direct du reste dû (PaymentIntent `metadata.kind = 'penalty'`).
+  paymentIntentId String?   @unique @map("payment_intent_id")
+  paidAmount      Decimal?  @map("paid_amount") @db.Decimal(10, 2)
+  paidAt          DateTime? @map("paid_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
@@ -538,6 +556,7 @@ model HostPenalty {
 
   @@index([ownerId, status])
   @@index([payoutId])
+  @@index([status, dueAt])
   @@map("host_penalties")
 }
 

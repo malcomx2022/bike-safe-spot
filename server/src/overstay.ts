@@ -16,6 +16,8 @@ import { sendEmail, overstayEmailHtml } from './email.js';
 import { sendPushToUser } from './push.js';
 import { generateReceiptPdf, type ReceiptData } from './pdf.js';
 import { logger } from './logger.js';
+import { acceptedSanctions } from './terms.js';
+import { recordAudit } from './audit.js';
 
 /** Tolérance après l'heure de fin : en deçà, aucun dépassement n'est dû. */
 export const OVERSTAY_GRACE_MINUTES = 15;
@@ -131,16 +133,30 @@ export async function refundOverstay(reservationId: string, amount: number | und
 export const OVERSTAY_REMINDER_DAYS = [3, 10] as const;
 const DAY_MS = 86_400_000;
 
+/** Délai laissé par la mise en demeure avant la restriction (DECISIONS_JURIDIQUES § 7.1). */
+export const OVERSTAY_FORMAL_NOTICE_DAYS = 8;
+/** À partir de ce montant, un admin suit l'impayé à la main après la mise en demeure. */
+export const OVERSTAY_MANUAL_FOLLOW_UP_AMOUNT = 50;
+
+/** Prescription de l'action du professionnel contre le consommateur : 2 ans (C. conso. L218-2). */
+export function overstayPrescriptionCutoff(now: Date): Date {
+  const cutoff = new Date(now);
+  cutoff.setFullYear(cutoff.getFullYear() - 2);
+  return cutoff;
+}
+
 /**
  * Relance par email et push les dépassements encore dus aux échéances prévues. Chaque
  * relance est une prise atomique (`overstay_reminders` n → n+1) : deux passages simultanés
- * n'en envoient jamais deux. Après la dernière, le dépassement reste dû et visible des
- * admins ; aucune autre mesure n'est prise (ni blocage du compte, ni majoration).
+ * n'en envoient jamais deux. La dernière (J+10) vaut **mise en demeure** : elle annonce la
+ * restriction des nouvelles réservations passé 8 jours — seulement au cycliste qui a accepté
+ * les CGU qui la prévoient (§ 7.0) ; elle seule pose `overstay_formal_notice_at`.
  */
 export async function sendOverstayReminders(now: Date = new Date()): Promise<number> {
   const due = await prisma.reservation.findMany({
     where: {
       overstayStatus: 'pending',
+      overstayDueAt: { gt: overstayPrescriptionCutoff(now) },
       OR: OVERSTAY_REMINDER_DAYS.map((days, sent) => ({
         overstayReminders: sent,
         overstayDueAt: { lte: new Date(now.getTime() - days * DAY_MS) },
@@ -152,15 +168,90 @@ export async function sendOverstayReminders(now: Date = new Date()): Promise<num
   });
   let sent = 0;
   for (const r of due) {
+    const final = r.overstayReminders + 1 === OVERSTAY_REMINDER_DAYS.length;
+    const formalNotice = final && acceptedSanctions(r.cyclist?.termsVersion);
     const claim = await prisma.reservation.updateMany({
       where: { id: r.id, overstayStatus: 'pending', overstayReminders: r.overstayReminders },
-      data: { overstayReminders: r.overstayReminders + 1, overstayRemindedAt: now },
+      data: {
+        overstayReminders: r.overstayReminders + 1,
+        overstayRemindedAt: now,
+        ...(formalNotice ? { overstayFormalNoticeAt: now } : {}),
+      },
     });
     if (claim.count === 0) continue;
-    await notifyOverstay(r, 'reminder', { final: r.overstayReminders + 1 === OVERSTAY_REMINDER_DAYS.length });
+    await notifyOverstay(r, 'reminder', { final, formalNotice });
     sent += 1;
   }
   return sent;
+}
+
+/**
+ * Dépassement qui restreint le compte (§ 7.1) : encore dû, mis en demeure avec annonce de la
+ * restriction depuis plus de 8 jours, non prescrit. Le paiement (ou la remise) le sort aussitôt
+ * de `pending` : la restriction tombe sans autre écriture.
+ */
+export async function overstayRestriction(cyclistId: string, now: Date = new Date()) {
+  return prisma.reservation.findFirst({
+    where: {
+      cyclistId,
+      overstayStatus: 'pending',
+      overstayFormalNoticeAt: { lte: new Date(now.getTime() - OVERSTAY_FORMAL_NOTICE_DAYS * DAY_MS) },
+      overstayDueAt: { gt: overstayPrescriptionCutoff(now) },
+    },
+    select: { id: true, overstayAmount: true },
+    orderBy: { overstayDueAt: 'asc' },
+  });
+}
+
+/** Refuse une nouvelle réservation ou un nouveau pass tant qu'un dépassement mis en demeure reste dû. */
+export async function assertNoOverstayRestriction(cyclistId: string, now: Date = new Date()) {
+  const blocking = await overstayRestriction(cyclistId, now);
+  if (blocking) {
+    throw new ApiError(
+      403,
+      `Un dépassement de ${fmtMoney(Number(blocking.overstayAmount ?? 0))} reste à régler après mise en demeure : réglez-le depuis la page Paiements pour réserver à nouveau.`,
+    );
+  }
+}
+
+/**
+ * Abandon automatique des dépassements prescrits (2 ans) : la créance n'est plus exigible en
+ * justice, la restriction est levée. Le paiement ouvert est annulé avant (best-effort) ; un
+ * paiement abouti ou en cours l'emporte. Tracé `overstay.write_off`, sans acteur.
+ */
+export async function writeOffPrescribedOverstays(now: Date = new Date()): Promise<number> {
+  const prescribed = await prisma.reservation.findMany({
+    where: { overstayStatus: 'pending', overstayDueAt: { lte: overstayPrescriptionCutoff(now) } },
+    select: { id: true, overstayAmount: true, overstayPaymentIntentId: true, conciergeId: true },
+    take: 200,
+  });
+  const stripe = getStripe();
+  let done = 0;
+  for (const r of prescribed) {
+    if (stripe && r.overstayPaymentIntentId) {
+      try {
+        const intent = await stripe.paymentIntents.retrieve(r.overstayPaymentIntentId);
+        if (intent.status === 'succeeded' || intent.status === 'processing') continue;
+        if (intent.status !== 'canceled') await stripe.paymentIntents.cancel(intent.id);
+      } catch (err) {
+        logger.warn('overstay.write_off_intent_failed', { reservation_id: r.id, error: String(err) });
+        continue;
+      }
+    }
+    const claim = await prisma.reservation.updateMany({
+      where: { id: r.id, overstayStatus: 'pending' },
+      data: { overstayStatus: 'waived' },
+    });
+    if (claim.count === 0) continue;
+    await recordAudit({
+      action: 'overstay.write_off',
+      targetType: 'reservation',
+      targetId: r.id,
+      metadata: { reason: 'prescription', amount: Number(r.overstayAmount ?? 0), concierge_id: r.conciergeId },
+    });
+    done += 1;
+  }
+  return done;
 }
 
 const fmtMoney = (n: number) =>
@@ -236,7 +327,7 @@ type OverstayNotice = 'due' | 'paid' | 'waived' | 'reminder' | 'refunded';
 export async function notifyOverstay(
   reservation: Parameters<typeof overstayReceiptData>[0] & { cyclistId: string },
   kind: OverstayNotice,
-  opts: { amount?: number; final?: boolean } = {},
+  opts: { amount?: number; final?: boolean; formalNotice?: boolean } = {},
 ) {
   try {
     const data = overstayReceiptData(reservation);
@@ -247,7 +338,9 @@ export async function notifyOverstay(
         due: `Dépassement à régler — ${site}`,
         paid: 'Votre reçu de dépassement BikeConciergerie',
         waived: `Dépassement annulé — ${site}`,
-        reminder: `${opts.final ? 'Dernier rappel' : 'Rappel'} — dépassement à régler (${site})`,
+        reminder: opts.final
+          ? `Mise en demeure — dépassement à régler (${site})`
+          : `Rappel — dépassement à régler (${site})`,
         refunded: `Dépassement remboursé — ${site}`,
       };
       await sendEmail({
@@ -260,6 +353,8 @@ export async function notifyOverstay(
           amount,
           kind,
           final: opts.final,
+          formalNotice: opts.formalNotice,
+          noticeDays: OVERSTAY_FORMAL_NOTICE_DAYS,
           payUrl: `${env.appUrl}/payments`,
         }),
         ...(kind === 'paid'

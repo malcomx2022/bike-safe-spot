@@ -9,6 +9,7 @@ export const LEDGER_ACCOUNTS = [
   'refund', // remboursé aux cyclistes
   'cancellation_fee', // frais d'annulation retenus
   'host_penalty', // pénalités d'annulation des hôtes, compensées sur leurs versements
+  'host_payment', // encaissé directement des hôtes (pénalité facturée, DECISIONS_JURIDIQUES § 7.2)
 ] as const;
 
 export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number];
@@ -101,8 +102,9 @@ export async function summarizeLedger(range?: { from?: Date; to?: Date }): Promi
   }
   const balances = await accountBalances(where);
 
-  // Money in (gmv − refund) must equal what is accounted across the other buckets.
-  const netIn = round2(balances.gmv - balances.refund);
+  // Money in (gmv + paiements directs des hôtes − refund) must equal what is accounted
+  // across the other buckets.
+  const netIn = round2(balances.gmv + balances.host_payment - balances.refund);
   const accounted = round2(
     balances.platform_commission +
       balances.owner_payable +

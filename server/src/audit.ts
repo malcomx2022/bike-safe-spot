@@ -29,6 +29,13 @@ export type AuditAction =
   // Remise par un admin de la pénalité d'un hôte qui a annulé (force majeure, erreur).
   | 'penalty.waive'
   | 'overstay.waive'
+  | 'overstay.write_off'
+  | 'penalty.invoice'
+  | 'penalty.formal_notice'
+  | 'penalty.pay'
+  | 'concierge.sanction_notice'
+  | 'concierge.suspend'
+  | 'concierge.unsuspend'
   | 'overstay.refund'
   // Synchronisation Stripe (P1-7b) : remboursement fait hors application, contestation
   // bancaire ouverte (commission gelée) puis close (gagnée : dégelée ; perdue : remboursée).

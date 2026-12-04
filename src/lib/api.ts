@@ -12,6 +12,7 @@ import type {
   CommissionDTO,
   PayoutDTO,
   HostPenaltyDTO,
+  SanctionSiteDTO,
   CommissionSettingsDTO,
   PlatformSettingsDTO,
   EmployerLeadDTO,
@@ -717,6 +718,30 @@ export const api = {
   /** Admin : remise d'une pénalité encore due (force majeure, erreur). */
   waivePenalty(id: string, reason: string) {
     return request<HostPenaltyDTO>(`/penalties/${id}/waive`, { method: 'POST', body: { reason } });
+  },
+  /** Hôte : paiement en ligne du reste dû d'une pénalité (intent puis confirm). */
+  createPenaltyIntent(id: string) {
+    return request<{ mock: boolean; amount: number; client_secret?: string; publishable_key?: string }>(
+      `/penalties/${id}/payment/intent`,
+      { method: 'POST' },
+    );
+  },
+  confirmPenaltyPayment(id: string) {
+    return request<HostPenaltyDTO>(`/penalties/${id}/payment/confirm`, { method: 'POST' });
+  },
+
+  // ---- Annulations répétées (§ 7.3) : décisions admin, jamais automatiques ----
+  listSanctions() {
+    return request<{ window_days: number; sites: SanctionSiteDTO[] }>('/admin/sanctions');
+  },
+  openSanctionNotice(conciergeId: string, reason: string) {
+    return request<ConciergeDTO>(`/concierges/${conciergeId}/sanction-notice`, { method: 'POST', body: { reason } });
+  },
+  suspendConcierge(conciergeId: string, reason: string) {
+    return request<ConciergeDTO & { recidivism: boolean }>(`/concierges/${conciergeId}/suspend`, { method: 'POST', body: { reason } });
+  },
+  unsuspendConcierge(conciergeId: string, reason: string) {
+    return request<ConciergeDTO>(`/concierges/${conciergeId}/unsuspend`, { method: 'POST', body: { reason } });
   },
 
   // ---- Disputes (litiges) ----

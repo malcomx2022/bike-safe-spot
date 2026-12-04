@@ -200,7 +200,11 @@ export async function anonymizeUser(userId: string): Promise<void> {
       UPDATE audit_logs SET metadata = metadata - 'resolution' - 'reason'
       WHERE target_type = 'dispute' AND target_id = ANY(${disputeIds}::text[])`,
     // Owner listings must stop being bookable.
-    prisma.conciergeService.updateMany({ where: { ownerId: userId }, data: { isActive: false } }),
+    // Motifs de procédure ou de suspension (§ 7.3) : textes libres sur la personne.
+    prisma.conciergeService.updateMany({
+      where: { ownerId: userId },
+      data: { isActive: false, sanctionNoticeReason: null, suspensionReason: null },
+    }),
     prisma.profile.update({
       where: { id: userId },
       data: {

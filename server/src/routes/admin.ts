@@ -7,12 +7,27 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { primaryRole } from '../auth/roles.js';
-import { serializeProfile, serializeLedgerEntry, serializeAuditLog, serializeReservation } from '../serializers.js';
+import {
+  serializeProfile,
+  serializeLedgerEntry,
+  serializeAuditLog,
+  serializeReservation,
+  serializeConciergeForHost,
+} from '../serializers.js';
 import { summarizeLedger, accountBalances } from '../ledger.js';
 import { recordAudit } from '../audit.js';
 import { revokeAllForUser } from '../auth/refreshTokens.js';
 import { sendDueReminders } from '../reminders.js';
-import { sendOverstayReminders } from '../overstay.js';
+import {
+  OVERSTAY_FORMAL_NOTICE_DAYS,
+  OVERSTAY_MANUAL_FOLLOW_UP_AMOUNT,
+  OVERSTAY_REMINDER_DAYS,
+  sendOverstayReminders,
+  writeOffPrescribedOverstays,
+} from '../overstay.js';
+import { CANCELLATION_WARNING_AT, CANCELLATION_WINDOW_DAYS, RECIDIVISM_DAYS } from '../sanctions.js';
+import { acceptedSanctions } from '../terms.js';
+import { runPenaltyRecovery } from '../penaltyRecovery.js';
 import { expirePendingReservations } from '../reservationExpiry.js';
 import { expirePendingPasses } from '../passes.js';
 import { toCsv } from '../csv.js';
@@ -544,7 +559,15 @@ router.post(
   asyncHandler(async (_req, res) => {
     const sent = await sendDueReminders();
     const overstay = await sendOverstayReminders();
-    res.json({ sent, overstay_reminders: overstay });
+    const writtenOff = await writeOffPrescribedOverstays();
+    const penalties = await runPenaltyRecovery();
+    res.json({
+      sent,
+      overstay_reminders: overstay,
+      overstays_written_off: writtenOff,
+      penalties_invoiced: penalties.invoiced,
+      penalties_noticed: penalties.noticed,
+    });
   }),
 );
 
@@ -572,7 +595,19 @@ router.get(
     res.json({
       count: total._count._all,
       amount: Number(total._sum.overstayAmount ?? 0),
-      overstays: rows.map(serializeReservation),
+      overstays: rows.map((r) => {
+        const finalSent = r.overstayReminders >= OVERSTAY_REMINDER_DAYS.length;
+        return {
+          ...serializeReservation(r),
+          // § 7.1 : restriction active (mise en demeure + 8 jours) et suivi manuel dès 50 €.
+          overstay_restricted:
+            r.overstayStatus === 'pending' &&
+            Boolean(r.overstayFormalNoticeAt) &&
+            r.overstayFormalNoticeAt!.getTime() <= Date.now() - OVERSTAY_FORMAL_NOTICE_DAYS * 86_400_000,
+          manual_follow_up:
+            r.overstayStatus === 'pending' && finalSent && Number(r.overstayAmount ?? 0) >= OVERSTAY_MANUAL_FOLLOW_UP_AMOUNT,
+        };
+      }),
     });
   }),
 );
@@ -585,6 +620,55 @@ router.post(
     const expired = await expirePendingReservations();
     const expiredPasses = await expirePendingPasses();
     res.json({ expired, expired_passes: expiredPasses });
+  }),
+);
+
+// GET /api/admin/sanctions — annulations répétées (DECISIONS_JURIDIQUES § 7.3) : sites ayant au
+// moins 2 annulations d'hôte (pénalités non remises) sur 90 jours, procédures ouvertes et
+// suspensions en cours. Sert à décider ; rien n'est décidé ici.
+router.get(
+  '/sanctions',
+  asyncHandler(async (_req, res) => {
+    const now = new Date();
+    const since = new Date(now.getTime() - CANCELLATION_WINDOW_DAYS * 86_400_000);
+    const penalties = await prisma.hostPenalty.findMany({
+      where: { status: { not: 'waived' }, createdAt: { gte: since } },
+      select: { reservation: { select: { conciergeId: true } } },
+    });
+    const counts = new Map<string, number>();
+    for (const p of penalties) counts.set(p.reservation.conciergeId, (counts.get(p.reservation.conciergeId) ?? 0) + 1);
+    const flagged = [...counts.entries()].filter(([, n]) => n >= CANCELLATION_WARNING_AT).map(([id]) => id);
+    const sites = await prisma.conciergeService.findMany({
+      where: {
+        OR: [
+          { id: { in: flagged } },
+          { sanctionNoticeAt: { not: null } },
+          { suspendedUntil: { gt: now } },
+        ],
+      },
+      include: { owner: { include: { profile: true } } },
+    });
+    const suspensions = await prisma.auditLog.findMany({
+      where: {
+        action: 'concierge.suspend',
+        targetId: { in: sites.map((s) => s.id) },
+        createdAt: { gte: new Date(now.getTime() - RECIDIVISM_DAYS * 86_400_000) },
+      },
+      select: { targetId: true, createdAt: true },
+    });
+    const rows = sites
+      .map((site) => {
+        const past = suspensions.filter((a) => a.targetId === site.id);
+        return {
+          ...serializeConciergeForHost(site),
+          cancellations: counts.get(site.id) ?? 0,
+          owner_accepted_terms: acceptedSanctions(site.owner.termsVersion),
+          // Une suspension prononcée dans les 12 mois : une nouvelle serait une récidive.
+          suspensions_12_months: past.length,
+        };
+      })
+      .sort((a, b) => b.cancellations - a.cancellations);
+    res.json({ window_days: CANCELLATION_WINDOW_DAYS, sites: rows });
   }),
 );
 
