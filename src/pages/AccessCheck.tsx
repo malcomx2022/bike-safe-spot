@@ -9,6 +9,7 @@ import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import QrScanner from '@/components/QrScanner';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, ApiError } from '@/lib/api';
@@ -173,8 +174,12 @@ export default function AccessCheck() {
     return { granted: true, offline: true, passId: r.passId, message: 'Accès accordé hors ligne : confirmé à la prochaine synchronisation.' };
   };
 
-  const submit = async (e: React.FormEvent, input: { qr: string } | { pin: string }) => {
+  const submit = (e: React.FormEvent, input: { qr: string } | { pin: string }) => {
     e.preventDefault();
+    return verify(input);
+  };
+
+  const verify = async (input: { qr: string } | { pin: string }) => {
     if (!siteId) return;
     setBusy(true);
     setResult(null);
@@ -285,6 +290,8 @@ export default function AccessCheck() {
                 </TabsList>
                 <TabsContent value="qr" className="mt-4">
                   <form onSubmit={(e) => submit(e, { qr: qr.trim() })} className="space-y-3">
+                    {/* Lu à la caméra, le code est vérifié aussitôt, comme une saisie validée. */}
+                    <QrScanner disabled={busy} onDetected={(value) => verify({ qr: value.trim() })} />
                     <Label htmlFor="qr">QR code scanné</Label>
                     <Input id="qr" value={qr} onChange={(e) => setQr(e.target.value)} placeholder="BC1.…" disabled={busy} autoComplete="off" />
                     <Button type="submit" className="w-full" disabled={!qr.trim() || busy}>

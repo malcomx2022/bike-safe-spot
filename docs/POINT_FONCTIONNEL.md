@@ -88,7 +88,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Carte Mapbox + liste + pagination | Livré | `components/Map.tsx`, `MapSection.tsx:482-507` |
 | Recherche texte, filtres prix/capacité/équipements, tri prix | Livré | `src/lib/discovery.ts:55-82` |
 | Tri par distance (Haversine) + « Autour de moi » | Livré | `src/lib/geo.ts`, `MapSection.tsx:69-83` |
-| Autocomplétion d'adresse (Mapbox) | Partiel | `useGeocode.tsx` ; le clic ne remplit pas le champ et ne ferme pas la liste (`MapSection.tsx:197-201`) |
+| Autocomplétion d'adresse (Mapbox) | OK | `useGeocode.tsx` ; le clic ferme la liste et fixe l'adresse de référence des distances (« Autour de : … », effaçable), sans filtre texte (`MapSection.tsx`, `MapSection.test.tsx`) |
 | Filtre disponibilité + temps réel SSE | Livré | `useAvailabilities.tsx`, `events.ts`, flux global |
 | Notes/avis visibles **dans la liste** | Absent | seulement dans la modale (`ConciergeDetail.tsx:147`) ; §3.1 de la doc l'annonce |
 | Popup carte « places disponibles » | Faux | affiche la capacité totale (`MapSection.tsx:137`, `Map.tsx:128`) |
@@ -115,7 +115,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Soumission/validation/re-soumission | Livré | `concierges.ts:628-742` ; une fiche approuvée reste modifiable sans re-validation (§5) |
 | Capacité + journal d'audit | Livré | `concierges.ts:744-787`, `CapacityAuditLog` |
 | Blocages de créneaux | Livré | `concierges.ts:458-514`, `CapacityBlocks.tsx` |
-| Check-in PIN / QR | Partiel | PIN saisi ou QR **collé** ; pas de scan caméra (`OwnerValidation.tsx:189-222`) |
+| Check-in PIN / QR | OK | PIN saisi, QR collé ou **scanné à la caméra** (`QrScanner.tsx`, `BarcodeDetector` natif : Chrome/Edge ; ailleurs, saisie manuelle) sur `/owner/validation` et `/controle` |
 | Check-out + surcoût de dépassement | OK | `overstay.ts` : tolérance 15 min, plafond, paiement séparé, vente au grand-livre ; relances J+3, mise en demeure J+10 puis restriction des nouvelles réservations, prescription 2 ans, remboursement admin, webhook Stripe routé vers le dépassement |
 | Recouvrement des pénalités, annulations répétées | OK | `penaltyRecovery.ts` (facture à 60 j, paiement en ligne, mise en demeure, blocage des nouveaux sites) ; `sanctions.ts` (avertissement à 2, procédure et suspension décidées par un admin) ; opposables seulement après acceptation des CGU 2026-12-04.1 |
 | Non-présentation : contact et place relouée (P1-11) | OK | Deux tentatives de contact tracées exigées avant le constat (`/reservations/:id/contact-attempts`, `no_show_contacts`) ; frais réduits automatiquement si la place est relouée alors que le site est complet (`noShow.ts`, `no_show_relets`) ; CGU 2026-12-04.2 |

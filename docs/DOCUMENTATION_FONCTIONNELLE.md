@@ -28,7 +28,9 @@ par la plateforme (validé côté serveur).
 - Découverte des conciergeries sur **carte** (Mapbox) et en **liste**, avec avis et notes.
 - **Recherche & filtres** : recherche texte (ville/adresse/nom), prix horaire max,
   capacité min, équipements ; **tri** par prix ou par **distance** ; bouton
-  « Autour de moi » (géolocalisation) et autocomplétion d'adresse (si Mapbox configuré).
+  « Autour de moi » (géolocalisation) et autocomplétion d'adresse (si Mapbox configuré) :
+  l'adresse choisie devient le point de référence des distances (« Autour de : … », effaçable),
+  sans filtrer les fiches sur son texte.
 - **Filtre disponibilité en temps réel** : en renseignant un créneau (début/fin), chaque
   conciergerie affiche le nombre de places libres sur ce créneau, mis à jour **en direct**
   (une réservation ou annulation ailleurs se reflète sans rechargement). Une option
@@ -51,7 +53,7 @@ par la plateforme (validé côté serveur).
   affichées sur les listes et la fiche détaillée.
 - Soumission à **validation** de la plateforme (statut en attente → approuvée/rejetée).
 - Gestion de la **capacité disponible** (avec journal d'audit).
-- **Blocage de créneaux** datés (maintenance, fermeture) rendant des places
+- **Check-in** des cyclistes par saisie du PIN ou scan du QR (à la caméra du téléphone avec Chrome/Edge — `BarcodeDetector` natif —, sinon code collé ou saisi).
   indisponibles sur une période.
 - **Check-in** des cyclistes par saisie du PIN ou scan du QR.
 - **Check-out** des cyclistes ; un **dépassement** d'horaire est calculé et dû par le
