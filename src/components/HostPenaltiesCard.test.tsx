@@ -67,10 +67,41 @@ describe('HostPenaltiesCard', () => {
     setup('owner');
 
     expect(await screen.findByText(/Reste dû : 10,00\s€/)).toBeInTheDocument();
-    expect(screen.getByText(/prochain versement assez élevé/)).toBeInTheDocument();
+    expect(screen.getByText(/prochains versements, en plusieurs fois si besoin/)).toBeInTheDocument();
     expect(screen.getByText(/Déduite du versement PO-ABC/)).toBeInTheDocument();
     expect(screen.getByText(/Remise le .* — Inondation/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remettre' })).not.toBeInTheDocument();
+  });
+
+  it('montre une pénalité recouvrée en partie : déjà déduit, reste, part du prochain lot', async () => {
+    listPenalties.mockResolvedValue([
+      penalty({
+        amount: 50,
+        recovered_amount: 20,
+        remaining_amount: 30,
+        offset_amount: 12,
+        payout_id: 'po2',
+        payout_reference: 'PO-NEXT',
+        offsets: [{ amount: 20, payout_reference: 'PO-1', created_at: '2030-06-30T10:00:00.000Z' }],
+      }),
+      penalty({
+        id: 'p2',
+        amount: 40,
+        status: 'settled',
+        payout_reference: 'PO-3',
+        settled_at: '2030-07-15T10:00:00.000Z',
+        offsets: [
+          { amount: 25, payout_reference: 'PO-2', created_at: '2030-07-01T10:00:00.000Z' },
+          { amount: 15, payout_reference: 'PO-3', created_at: '2030-07-15T10:00:00.000Z' },
+        ],
+      }),
+    ]);
+    setup('owner');
+
+    // Le reste dû compte ce qui reste à recouvrer, pas le montant initial.
+    expect(await screen.findByText(/Reste dû : 30,00\s€/)).toBeInTheDocument();
+    expect(screen.getByText(/20,00\s€ déjà déduits, reste 30,00\s€\. 12,00\s€ seront déduits du versement PO-NEXT/)).toBeInTheDocument();
+    expect(screen.getByText(/Déduite en 2 fois, soldée le .* \(versement PO-3\)/)).toBeInTheDocument();
   });
 
   it("laisse l'admin remettre une pénalité due, avec un motif", async () => {

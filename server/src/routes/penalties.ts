@@ -13,6 +13,7 @@ const router = Router();
 
 const penaltyInclude = {
   payout: { select: { reference: true } },
+  offsets: { orderBy: { createdAt: 'asc' }, select: { amount: true, createdAt: true, payout: { select: { reference: true } } } },
   reservation: { select: { startDate: true, totalAmount: true, concierge: { select: { name: true } } } },
   owner: { include: { profile: true } },
 } as const;
@@ -45,8 +46,9 @@ router.get(
 
 const waiveSchema = z.object({ reason: z.string().trim().min(3).max(500) });
 
-// POST /api/penalties/:id/waive — admin : remise d'une pénalité encore due (force
-// majeure, erreur). Un lot non versé qui la compensait est recalculé.
+// POST /api/penalties/:id/waive — admin : remise de ce qui reste dû d'une pénalité (force
+// majeure, erreur). Les parts déjà compensées restent acquises ; un lot non versé qui la
+// compensait est recalculé.
 router.post(
   '/:id/waive',
   authenticate,
@@ -57,16 +59,24 @@ router.post(
     const waived = await prisma.$transaction((tx) =>
       waivePenalty(tx, req.params.id, { adminId: req.user!.id, reason }),
     );
+    const full = await prisma.hostPenalty.findUniqueOrThrow({ where: { id: waived.id }, include: penaltyInclude });
+    const serialized = serializeHostPenalty(full);
     await recordAudit({
       actorId: req.user!.id,
       action: 'penalty.waive',
       targetType: 'host_penalty',
       targetId: waived.id,
-      metadata: { reason, amount: Number(waived.amount), owner_id: waived.ownerId, reservation_id: waived.reservationId },
+      metadata: {
+        reason,
+        amount: Number(waived.amount),
+        // Seul ce qui restait à recouvrer est remis : les parts déjà compensées restent acquises.
+        waived_amount: Math.round((Number(waived.amount) - serialized.recovered_amount) * 100) / 100,
+        owner_id: waived.ownerId,
+        reservation_id: waived.reservationId,
+      },
       ip: req.ip,
     });
-    const full = await prisma.hostPenalty.findUniqueOrThrow({ where: { id: waived.id }, include: penaltyInclude });
-    res.json(serializeHostPenalty(full));
+    res.json(serialized);
   }),
 );
 

@@ -199,6 +199,13 @@ export interface HostPenaltyDTO {
   status: 'pending' | 'settled' | 'waived';
   payout_id: string | null;
   payout_reference?: string;
+  /** Part rattachée au lot en attente `payout_id` (0 hors lot). */
+  offset_amount?: number;
+  /** Déjà compensé sur des versements effectués, et reste à recouvrer (0 si soldée ou remise). */
+  recovered_amount?: number;
+  remaining_amount?: number;
+  /** Parts compensées, une par versement effectué. */
+  offsets?: { amount: number; payout_reference: string | null; created_at: string }[];
   settled_at: string | null;
   waived_at: string | null;
   waive_reason: string | null;

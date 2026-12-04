@@ -503,6 +503,7 @@ model Payout {
   owner       User          @relation("OwnerPayouts", fields: [ownerId], references: [id])
   commissions Commission[]
   penalties   HostPenalty[]
+  penaltyOffsets HostPenaltyOffset[]
 
   @@index([ownerId])
   @@index([status])
@@ -518,7 +519,11 @@ model HostPenalty {
   reservationId String    @unique @map("reservation_id") @db.Uuid
   amount        Decimal   @db.Decimal(10, 2)
   status        String    @default("pending") // pending | settled | waived
+  /// Lot non versé qui compense une part de la pénalité (le dernier lot une fois soldée).
   payoutId      String?   @map("payout_id") @db.Uuid
+  /// Part rattachée au lot `payoutId` encore à verser (0 hors lot). Une pénalité plus grande
+  /// qu'un lot se compense en plusieurs fois : chaque part versée rejoint `offsets`.
+  offsetAmount  Decimal   @default(0) @map("offset_amount") @db.Decimal(10, 2)
   settledAt     DateTime? @map("settled_at")
   waivedAt      DateTime? @map("waived_at")
   waivedById    String?   @map("waived_by") @db.Uuid
@@ -529,10 +534,28 @@ model HostPenalty {
   owner       User        @relation("OwnerPenalties", fields: [ownerId], references: [id])
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
   payout      Payout?     @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+  offsets     HostPenaltyOffset[]
 
   @@index([ownerId, status])
   @@index([payoutId])
   @@map("host_penalties")
+}
+
+/// Part d'une pénalité compensée sur un versement effectué (ajout seul, écrite par
+/// `processPayout`). La somme des parts est ce qui est déjà recouvré.
+model HostPenaltyOffset {
+  id        String   @id @default(uuid()) @db.Uuid
+  penaltyId String   @map("penalty_id") @db.Uuid
+  payoutId  String   @map("payout_id") @db.Uuid
+  amount    Decimal  @db.Decimal(10, 2)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  penalty HostPenalty @relation(fields: [penaltyId], references: [id], onDelete: Cascade)
+  payout  Payout      @relation(fields: [payoutId], references: [id])
+
+  @@unique([penaltyId, payoutId])
+  @@index([payoutId])
+  @@map("host_penalty_offsets")
 }
 
 model CapacityAuditLog {

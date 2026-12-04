@@ -344,8 +344,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/reservations/:id/owner-cancel` | hôte du site/admin | Annulation par l'hôte (`reason`) ; remboursement intégral |
 | POST | `/reservations/:id/no-show` | hôte du site/admin | Non-présentation après le délai de grâce (`note`) ; frais plafonnés, solde remboursé |
 | POST | `/reservations/:id/overstay/waive` | hôte du site/admin | Abandon d'un dépassement encore dû (`reason`) ; paiement ouvert annulé avant ; audit `overstay.waive` |
-| GET | `/penalties?scope=owner\|admin&status=` | owner(own)/admin | Pénalités d'annulation des hôtes |
-| POST | `/penalties/:id/waive` | admin | Remise d'une pénalité encore due (`reason`) ; lot en attente recalculé ; audit `penalty.waive` |
+| GET | `/penalties?scope=owner\|admin&status=` | owner(own)/admin | Pénalités d'annulation des hôtes, avec déjà recouvré, reste dû et parts compensées |
+| POST | `/penalties/:id/waive` | admin | Remise du reste dû d'une pénalité (`reason`) ; parts déjà compensées conservées ; lot en attente recalculé ; audit `penalty.waive` (`waived_amount`) |
 
 ### Paiements (Stripe)
 | Méthode | Route | Auth | Description |
@@ -711,11 +711,16 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   une réservation payée, `hostPenaltyAmount` = `min(plafond, max(minimum, taux × montant))`
   (réglages `host_cancel_penalty_*`), écrite dans la transaction de l'annulation (réponse
   `host_penalty`). Jamais prélevée ni déduite du remboursement : `runPayouts` la rattache au
-  lot suivant tant que le net reste > 0 (`payouts.penalty_amount`, `amount` = net viré),
-  `processPayout` la passe `settled` et écrit `owner_payable −(net + pénalités)`,
-  `owner_paid +net`, `host_penalty +pénalités`. Lot annulé ou vidé par un remboursement :
-  pénalité détachée (`recomputePayout`). Remise admin : `waivePenalty` (refusée une fois
-  compensée ou pendant le virement).
+  lot suivant (`attachPenalties`, plus anciennes d'abord) en laissant au moins 1 € à virer
+  (`MIN_NET_PAYOUT`) ; si elle ne tient pas entière, seule une **part** y est rattachée
+  (`host_penalties.offset_amount`, `payouts.penalty_amount` = somme des parts, `amount` = net
+  viré). Au versement, `processPayout` appelle `settlePenaltyOffsets` : chaque part devient une
+  ligne `host_penalty_offsets` (penalty, payout, montant ; ajout seul), la pénalité soldée passe
+  `settled`, les autres sont détachées pour le lot suivant ; grand-livre `owner_payable −(net +
+  parts)`, `owner_paid +net`, `host_penalty +parts`. Lot annulé ou réduit par un remboursement :
+  parts détachées puis recalculées (`recomputePayout`). Remise admin : `waivePenalty` remet le
+  reste dû, les parts déjà versées restent acquises (refusée une fois soldée ou pendant le
+  virement). API : `recovered_amount`, `remaining_amount`, `offset_amount`, `offsets[]`.
 - **Non-présentation** (`POST /reservations/:id/no-show`, note obligatoire) : après le délai
   de grâce (2 h, ou 24 h au-delà de 24 h réservées), frais `noShowFee` retenus — ≤ 24 h :
   `max(1 h, 50 %, 5 €)` ; au-delà : `max(1 jour, 25 %)` plafonné à 7 jours ; jamais plus que

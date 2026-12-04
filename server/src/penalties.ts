@@ -7,8 +7,9 @@ import type { PlatformSettings } from './platformSettings.js';
  *
  * Elle est due à la plateforme et **distincte** du remboursement du cycliste, qui reste
  * intégral. Elle n'est jamais prélevée : elle se compense sur un versement à venir
- * (`runPayouts` la rattache à un lot, `processPayout` l'écrit au grand-livre), ou un
- * admin la remet (force majeure). Tant qu'aucun versement ne la couvre, elle reste due.
+ * (`runPayouts` la rattache à un lot, `processPayout` l'écrit au grand-livre), au besoin
+ * en plusieurs fois, ou un admin la remet (force majeure). Tant que les versements ne
+ * l'ont pas entièrement couverte, le reste est dû.
  */
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -35,9 +36,23 @@ export async function recordHostPenalty(
 }
 
 /**
- * Rattache à un lot les pénalités dues de l'hôte, les plus anciennes d'abord, tant que le
- * lot garde un montant à virer : un virement nul ou négatif n'existe pas, la pénalité qui
- * ne tient pas attend le lot suivant. Retourne le total rattaché.
+ * Net minimal laissé à l'hôte sur un lot qui compense des pénalités : on ne vire jamais
+ * un montant nul, négatif ou symbolique. Ce qui ne tient pas attend le lot suivant.
+ */
+export const MIN_NET_PAYOUT = new Prisma.Decimal(1);
+
+/** Ce qui reste à recouvrer : le montant moins les parts déjà compensées sur des versements. */
+export function penaltyRemaining(p: { amount: Prisma.Decimal; offsets: { amount: Prisma.Decimal }[] }) {
+  const settled = p.offsets.reduce((sum, o) => sum.add(o.amount), ZERO);
+  const left = p.amount.sub(settled);
+  return left.gt(0) ? left : ZERO;
+}
+
+/**
+ * Rattache à un lot les pénalités dues de l'hôte, les plus anciennes d'abord, en laissant
+ * au moins `MIN_NET_PAYOUT` à virer. Une pénalité qui ne tient pas entière est compensée
+ * **en partie** (`offsetAmount`) : le reste attend les lots suivants, sans quoi une
+ * pénalité plus grande que chaque lot ne serait jamais recouvrée. Retourne le total rattaché.
  */
 export async function attachPenalties(
   tx: Prisma.TransactionClient,
@@ -48,30 +63,65 @@ export async function attachPenalties(
   const due = await tx.hostPenalty.findMany({
     where: { ownerId, status: 'pending', payoutId: null },
     orderBy: { createdAt: 'asc' },
-    select: { id: true, amount: true },
+    select: { id: true, amount: true, offsets: { select: { amount: true } } },
   });
   let total = ZERO;
   for (const penalty of due) {
-    if (!gross.sub(total).sub(penalty.amount).gt(0)) continue;
+    const room = gross.sub(total).sub(MIN_NET_PAYOUT);
+    if (!room.gt(0)) break;
+    const remaining = penaltyRemaining(penalty);
+    if (!remaining.gt(0)) continue;
+    // Montants en centimes : `room` l'est déjà (sommes de Decimal(10,2)).
+    const part = Prisma.Decimal.min(remaining, room);
     // Garde `payoutId IS NULL` : un lot concurrent ne rattache pas la même pénalité.
     const claimed = await tx.hostPenalty.updateMany({
       where: { id: penalty.id, status: 'pending', payoutId: null },
-      data: { payoutId },
+      data: { payoutId, offsetAmount: part },
     });
-    if (claimed.count === 1) total = total.add(penalty.amount);
+    if (claimed.count === 1) total = total.add(part);
   }
   return total;
 }
 
 /** Détache d'un lot ses pénalités encore dues : elles attendront un autre lot. */
 export async function releasePenalties(tx: Prisma.TransactionClient, payoutId: string) {
-  await tx.hostPenalty.updateMany({ where: { payoutId, status: 'pending' }, data: { payoutId: null } });
+  await tx.hostPenalty.updateMany({
+    where: { payoutId, status: 'pending' },
+    data: { payoutId: null, offsetAmount: 0 },
+  });
+}
+
+/**
+ * Au versement d'un lot (dans la transaction qui l'écrit au grand-livre) : chaque part
+ * rattachée devient une ligne `host_penalty_offsets` ; la pénalité entièrement recouvrée
+ * passe `settled`, les autres sont détachées et attendent le lot suivant. Retourne le
+ * total compensé, qui doit égaler `payouts.penalty_amount`.
+ */
+export async function settlePenaltyOffsets(tx: Prisma.TransactionClient, payoutId: string, now: Date) {
+  const attached = await tx.hostPenalty.findMany({
+    where: { payoutId, status: 'pending' },
+    select: { id: true, amount: true, offsetAmount: true, offsets: { select: { amount: true } } },
+  });
+  let total = ZERO;
+  for (const penalty of attached) {
+    if (!penalty.offsetAmount.gt(0)) continue;
+    await tx.hostPenaltyOffset.create({ data: { penaltyId: penalty.id, payoutId, amount: penalty.offsetAmount } });
+    total = total.add(penalty.offsetAmount);
+    const left = penaltyRemaining(penalty).sub(penalty.offsetAmount);
+    await tx.hostPenalty.update({
+      where: { id: penalty.id },
+      data: left.gt(0)
+        ? { payoutId: null, offsetAmount: 0 }
+        : { status: 'settled', settledAt: now, offsetAmount: 0 },
+    });
+  }
+  return total;
 }
 
 /**
  * Recalcule un lot non versé depuis ses commissions et ses pénalités, après qu'une
- * commission en est sortie ou qu'une pénalité a été remise. Vide, il est annulé ; si les
- * pénalités ne tiennent plus dans ce qui reste, elles sont détachées.
+ * commission en est sortie ou qu'une pénalité a été remise. Vide, il est annulé ; sinon
+ * ses pénalités sont détachées puis rattachées à nouveau sur ce qui reste à virer.
  */
 export async function recomputePayout(tx: Prisma.TransactionClient, payoutId: string) {
   const rest = await tx.commission.aggregate({
@@ -80,20 +130,16 @@ export async function recomputePayout(tx: Prisma.TransactionClient, payoutId: st
     _count: { _all: true },
   });
   const gross = rest._sum.ownerPayoutAmount ?? ZERO;
+  await releasePenalties(tx, payoutId);
   if (rest._count._all === 0) {
-    await releasePenalties(tx, payoutId);
     await tx.payout.update({
       where: { id: payoutId },
       data: { status: 'cancelled', amount: 0, penaltyAmount: 0, commissionCount: 0 },
     });
     return;
   }
-  const held = await tx.hostPenalty.aggregate({ where: { payoutId, status: 'pending' }, _sum: { amount: true } });
-  let penalties = held._sum.amount ?? ZERO;
-  if (!gross.sub(penalties).gt(0)) {
-    await releasePenalties(tx, payoutId);
-    penalties = ZERO;
-  }
+  const { ownerId } = await tx.payout.findUniqueOrThrow({ where: { id: payoutId }, select: { ownerId: true } });
+  const penalties = await attachPenalties(tx, payoutId, ownerId, gross);
   await tx.payout.update({
     where: { id: payoutId },
     data: { amount: gross.sub(penalties), penaltyAmount: penalties, commissionCount: rest._count._all },
@@ -101,8 +147,9 @@ export async function recomputePayout(tx: Prisma.TransactionClient, payoutId: st
 }
 
 /**
- * Remise d'une pénalité par un admin (force majeure, erreur). Impossible une fois
- * compensée, ou pendant que son lot est en cours de virement.
+ * Remise d'une pénalité par un admin (force majeure, erreur) : remet ce qui reste à
+ * recouvrer ; les parts déjà compensées sur des versements restent acquises. Impossible
+ * une fois soldée, ou pendant que son lot est en cours de virement.
  */
 export async function waivePenalty(
   tx: Prisma.TransactionClient,
@@ -119,7 +166,14 @@ export async function waivePenalty(
   }
   const claimed = await tx.hostPenalty.updateMany({
     where: { id, status: 'pending' },
-    data: { status: 'waived', payoutId: null, waivedAt: new Date(), waivedById: by.adminId, waiveReason: by.reason },
+    data: {
+      status: 'waived',
+      payoutId: null,
+      offsetAmount: 0,
+      waivedAt: new Date(),
+      waivedById: by.adminId,
+      waiveReason: by.reason,
+    },
   });
   if (claimed.count === 0) throw new ApiError(409, 'Cette pénalité vient de changer : rechargez-la');
   if (penalty.payoutId && penalty.payout && ['pending', 'failed'].includes(penalty.payout.status)) {

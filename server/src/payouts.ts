@@ -4,7 +4,7 @@ import { prisma } from './prisma.js';
 import { recordLedger } from './ledger.js';
 import { getStripe } from './stripe.js';
 import { env } from './env.js';
-import { attachPenalties, releasePenalties } from './penalties.js';
+import { attachPenalties, releasePenalties, settlePenaltyOffsets } from './penalties.js';
 
 /** Human-readable batch reference, e.g. PO-3F2A9C1B. */
 function generateReference(): string {
@@ -248,10 +248,8 @@ export async function processPayout(id: string): Promise<any> {
       where: { payoutId: id, status: 'pending' },
       data: { status: 'paid', paidAt: now },
     });
-    await tx.hostPenalty.updateMany({
-      where: { payoutId: id, status: 'pending' },
-      data: { status: 'settled', settledAt: now },
-    });
+    // Parts de pénalités compensées : historisées, soldées ou laissées au lot suivant.
+    await settlePenaltyOffsets(tx, id, now);
     // Ledger: the owner's due leaves `owner_payable` — the net goes to the owner, the
     // penalties compensated on this batch stay with the platform.
     await recordLedger(

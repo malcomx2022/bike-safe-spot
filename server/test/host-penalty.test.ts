@@ -123,17 +123,66 @@ describe('compensation sur les versements', () => {
     expect(waive.status).toBe(409);
   });
 
-  it('attend un lot assez grand plutôt que de créer un virement nul ou négatif', async () => {
+  it('compense en partie un lot trop petit, en laissant 1 € à virer, puis solde au lot suivant', async () => {
     const site = await createApprovedConcierge(5);
     const cancelled = await paid(site, 420);
     await ownerCancel(site.owner.token, cancelled.id);
     await paid(site, 421); // 4 € : la part hôte ne couvre pas 10 €
 
-    const { payout, gross } = await batchFor(site);
-    expect(payout.penalty_amount).toBe(0);
-    expect(payout.amount).toBeCloseTo(gross, 2);
-    const penalty = await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: cancelled.id } });
+    const first = await batchFor(site);
+    expect(first.gross).toBeGreaterThan(1);
+    const part = Math.round((first.gross - 1) * 100) / 100;
+    expect(first.payout.penalty_amount).toBeCloseTo(part, 2);
+    expect(first.payout.amount).toBeCloseTo(1, 2);
+    let penalty = await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: cancelled.id } });
+    expect(penalty).toMatchObject({ status: 'pending', payoutId: first.payout.id });
+    expect(Number(penalty.offsetAmount)).toBeCloseTo(part, 2);
+
+    await api().post(`/api/payouts/${first.payout.id}/process`).set(auth(site.admin.token));
+    penalty = await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: cancelled.id } });
+    // Part versée : historisée ; le reste attend le lot suivant.
     expect(penalty).toMatchObject({ status: 'pending', payoutId: null });
+    expect(Number(penalty.offsetAmount)).toBe(0);
+
+    const listed = await api().get('/api/penalties').set(auth(site.owner.token));
+    const row = listed.body.find((p: { id: string }) => p.id === penalty.id);
+    expect(row.recovered_amount).toBeCloseTo(part, 2);
+    expect(row.remaining_amount).toBeCloseTo(10 - part, 2);
+    expect(row.offsets).toEqual([expect.objectContaining({ payout_reference: first.payout.reference })]);
+
+    await paid(site, 422, 72);
+    const second = await batchFor(site);
+    expect(second.payout.penalty_amount).toBeCloseTo(10 - part, 2);
+    await api().post(`/api/payouts/${second.payout.id}/process`).set(auth(site.admin.token));
+    penalty = await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: cancelled.id }, include: { offsets: true } });
+    expect(penalty.status).toBe('settled');
+    expect(penalty.offsets.map((o) => Number(o.amount)).reduce((a, b) => a + b, 0)).toBeCloseTo(10, 2);
+
+    // Grand-livre : la pénalité entière, en deux versements, et rien ne manque.
+    const booked = await prisma.ledgerEntry.aggregate({
+      where: { account: 'host_penalty', payoutId: { in: [first.payout.id, second.payout.id] } },
+      _sum: { amount: true },
+    });
+    expect(Number(booked._sum.amount)).toBeCloseTo(10, 2);
+    const ledger = await api().get('/api/admin/ledger').query({ limit: 1 }).set(auth(site.admin.token));
+    expect(ledger.body.reconciled).toBe(true);
+  });
+
+  it('ne rattache rien quand le lot ne dépasse pas 1 €', async () => {
+    const site = await createApprovedConcierge(5);
+    const cancelled = await paid(site, 425);
+    await ownerCancel(site.owner.token, cancelled.id);
+    // Lot artificiellement réduit : une seule commission ramenée à 1 € de part hôte.
+    const small = await paid(site, 426);
+    await prisma.commission.update({ where: { reservationId: small.id }, data: { ownerPayoutAmount: 1 } });
+
+    const { payout } = await batchFor(site);
+    expect(payout.penalty_amount).toBe(0);
+    expect(payout.amount).toBeCloseTo(1, 2);
+    expect(await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: cancelled.id } })).toMatchObject({
+      status: 'pending',
+      payoutId: null,
+    });
   });
 
   it('libère la pénalité quand le lot est annulé, puis la reprend au lot suivant', async () => {
@@ -152,7 +201,7 @@ describe('compensation sur les versements', () => {
     expect(second.payout.penalty_amount).toBe(10);
   });
 
-  it('détache la pénalité si un remboursement vide le lot de ce qui la couvrait', async () => {
+  it('recalcule la part de la pénalité si un remboursement réduit le lot qui la couvrait', async () => {
     const site = await createApprovedConcierge(5);
     const cancelled = await paid(site, 440);
     await ownerCancel(site.owner.token, cancelled.id);
@@ -166,9 +215,13 @@ describe('compensation sur les versements', () => {
     expect((await ownerCancel(site.admin.token, big.id)).status).toBe(200);
     const after = await prisma.payout.findUniqueOrThrow({ where: { id: payout.id }, include: { commissions: true } });
     expect(after.commissions.map((c) => c.reservationId)).toEqual([small.id]);
-    expect(Number(after.penaltyAmount)).toBe(0);
-    expect(Number(after.amount)).toBeCloseTo(Number(after.commissions[0].ownerPayoutAmount), 2);
-    expect((await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: cancelled.id } })).payoutId).toBeNull();
+    // Il ne couvre plus 10 € : la pénalité y est rattachée en partie, le lot garde 1 €.
+    const left = Number(after.commissions[0].ownerPayoutAmount);
+    expect(Number(after.penaltyAmount)).toBeCloseTo(left - 1, 2);
+    expect(Number(after.amount)).toBeCloseTo(1, 2);
+    const penalty = await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: cancelled.id } });
+    expect(penalty.payoutId).toBe(payout.id);
+    expect(Number(penalty.offsetAmount)).toBeCloseTo(left - 1, 2);
   });
 });
 
@@ -197,6 +250,27 @@ describe('remise et consultation', () => {
     expect(await prisma.auditLog.count({ where: { action: 'penalty.waive', targetId: penalty.id } })).toBe(1);
     const again = await api().post(`/api/penalties/${penalty.id}/waive`).set(auth(site.admin.token)).send({ reason: 'Encore' });
     expect(again.status).toBe(409);
+  });
+
+  it('remet seulement le reste d’une pénalité déjà recouvrée en partie', async () => {
+    const site = await createApprovedConcierge(5);
+    const cancelled = await paid(site, 455);
+    await ownerCancel(site.owner.token, cancelled.id);
+    await paid(site, 456);
+    const { payout, gross } = await batchFor(site);
+    await api().post(`/api/payouts/${payout.id}/process`).set(auth(site.admin.token));
+    const part = Math.round((gross - 1) * 100) / 100;
+    const penalty = await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: cancelled.id } });
+
+    const waived = await api().post(`/api/penalties/${penalty.id}/waive`).set(auth(site.admin.token)).send({ reason: 'Départ de la plateforme' });
+    expect(waived.status).toBe(200);
+    expect(waived.body).toMatchObject({ status: 'waived', remaining_amount: 0 });
+    expect(waived.body.recovered_amount).toBeCloseTo(part, 2);
+    // La part déjà compensée reste au grand-livre.
+    const booked = await prisma.ledgerEntry.aggregate({ where: { account: 'host_penalty', payoutId: payout.id }, _sum: { amount: true } });
+    expect(Number(booked._sum.amount)).toBeCloseTo(part, 2);
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'penalty.waive', targetId: penalty.id } });
+    expect((audit.metadata as { waived_amount: number }).waived_amount).toBeCloseTo(10 - part, 2);
   });
 
   it("un hôte ne voit que ses pénalités ; l'admin les voit toutes ; un cycliste aucune", async () => {
