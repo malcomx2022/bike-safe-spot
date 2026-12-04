@@ -84,6 +84,13 @@ Contrat hôte :
 > peut compenser cette pénalité sur les versements dus à l'hôte. Les annulations répétées
 > peuvent entraîner la suspension du site. »
 
+> **État (4 décembre 2026)** : la compensation se fait sur les versements, **en plusieurs
+> fois** si un versement ne suffit pas (chaque versement laisse au moins 1 € à l'hôte), avec
+> l'historique de chaque part déduite ; un admin peut remettre le reste dû. **À décider** :
+> le recouvrement d'une pénalité qu'aucun versement ne couvrira plus (hôte qui cesse son
+> activité) — facture à l'hôte, paiement par carte, ou abandon — et le seuil d'annulations
+> répétées qui déclencherait une suspension. Rien n'est automatisé au-delà des versements.
+
 ---
 
 ## 2. No-show du cycliste

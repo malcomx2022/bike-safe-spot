@@ -105,7 +105,7 @@ server/
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
     middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
-    penalties.ts        # pénalité de l'hôte qui annule (barème, rattachement aux lots, remise admin)
+    penalties.ts        # pénalité de l'hôte qui annule (barème, compensation en plusieurs lots, remise admin)
     refunds.ts          # écriture unique des remboursements (recordRefund, règles prorata/owner_first)
     stripeSync.ts       # webhook : remboursements faits dans Stripe, contestations (gel/dégel/perte)
     audit.ts            # journal des actions sensibles admin (table audit_logs)
@@ -239,10 +239,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Pénalité de l'hôte** (`server/src/penalties.ts`, table `host_penalties`) : due quand l'hôte
   lui-même annule une réservation **payée** (pas un admin, pas une impayée) ; barème dans les
   réglages plateforme (`host_cancel_penalty_rate/min/max`). **Jamais** prise sur le
-  remboursement du cycliste. Elle se compense sur un versement : `runPayouts` la rattache
-  (`attachPenalties`, net du lot toujours > 0), `processPayout` l'écrit au grand-livre
-  (compte `host_penalty`) ; un lot non versé se recalcule par `recomputePayout`, jamais à la
-  main. Remise par un admin : `POST /penalties/:id/waive` (tracée `penalty.waive`).
+  remboursement du cycliste. Elle se compense sur les versements, **en plusieurs fois** si un
+  lot ne suffit pas : `runPayouts` en rattache une part (`attachPenalties`,
+  `host_penalties.offset_amount`, le lot garde toujours `MIN_NET_PAYOUT` = 1 €),
+  `processPayout` écrit chaque part (`settlePenaltyOffsets` → `host_penalty_offsets`, ajout
+  seul) et le grand-livre (compte `host_penalty`) ; soldée ⇒ `settled`. Un lot non versé se
+  recalcule par `recomputePayout`, jamais à la main. Remise par un admin du **reste dû** :
+  `POST /penalties/:id/waive` (tracée `penalty.waive`, parts versées conservées).
   `payouts.amount` est le **net viré** ; la somme des parts hôte est `amount + penalty_amount`.
 - **Dépassement (P1-8)** (`server/src/overstay.ts`) : le check-out écrit `overstay_amount` /
   `overstay_hours` et **ne modifie jamais `total_amount`** (le montant payé, celui du reçu).

@@ -49,7 +49,19 @@ export async function exportUserData(userId: string) {
       prisma.hostPenalty.findMany({
         where: { ownerId: userId },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, reservationId: true, amount: true, status: true, payoutId: true, settledAt: true, waivedAt: true, waiveReason: true, createdAt: true },
+        select: {
+          id: true,
+          reservationId: true,
+          amount: true,
+          status: true,
+          payoutId: true,
+          offsetAmount: true,
+          settledAt: true,
+          waivedAt: true,
+          waiveReason: true,
+          createdAt: true,
+          offsets: { select: { payoutId: true, amount: true, createdAt: true } },
+        },
       }),
       prisma.pushSubscription.findMany({ where: { userId }, select: { createdAt: true } }),
       prisma.organizationMember.findMany({

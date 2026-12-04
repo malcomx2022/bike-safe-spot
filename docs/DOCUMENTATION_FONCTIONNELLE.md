@@ -370,10 +370,12 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
   qui annule lui-même une réservation **payée** doit une **pénalité** à la plateforme (15 % du
   montant, 10 € au moins, 50 € au plus par défaut ; barème réglable par un admin), annoncée
   avant confirmation. Elle ne réduit jamais le remboursement du cycliste : elle est déduite
-  d'un prochain versement assez élevé pour la couvrir, visible dans « Mes revenus », et un
-  admin peut la remettre (force majeure). Aucune pénalité si c'est un admin qui annule ou si
-  la réservation n'était pas payée. Une pénalité qu'aucun versement ne couvre reste due :
-  son recouvrement hors versements (facture, suspension) n'est pas automatisé.
+  des prochains versements, en plusieurs fois si un versement ne suffit pas (l'hôte reçoit
+  toujours au moins 1 € par versement), visible dans « Mes revenus » avec ce qui est déjà
+  déduit et ce qui reste ; un admin peut remettre le reste (force majeure). Aucune pénalité
+  si c'est un admin qui annule ou si la réservation n'était pas payée. Une pénalité qu'aucun
+  versement ne couvre plus (hôte sans activité) reste due : son recouvrement hors versements
+  (facture, suspension) n'est pas automatisé.
 - **Réservations impayées** : aucune expiration automatique pour l'instant — une réservation
   `pending` immobilise la place tant qu'elle n'est pas annulée (lot 2).
 - **2FA** : disponible, avec anti-rejeu et verrouillage des échecs (P1-16 livré).

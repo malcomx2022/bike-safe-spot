@@ -244,12 +244,25 @@ export function serializeHostPenalty(p: any): any {
     amount: num(p.amount),
     status: p.status,
     payout_id: p.payoutId ?? null,
+    /** Part rattachée au lot en attente `payout_id` (0 hors lot). */
+    offset_amount: num(p.offsetAmount ?? 0),
     settled_at: iso(p.settledAt),
     waived_at: iso(p.waivedAt),
     waive_reason: p.waiveReason ?? null,
     created_at: iso(p.createdAt),
   };
   if (p.payout) out.payout_reference = p.payout.reference;
+  if (Array.isArray(p.offsets)) {
+    // Parts déjà compensées sur des versements effectués, et ce qui reste à recouvrer.
+    const settled = p.offsets.reduce((sum: number, o: any) => sum + (num(o.amount) ?? 0), 0);
+    out.recovered_amount = Math.round(settled * 100) / 100;
+    out.remaining_amount = p.status === 'pending' ? Math.max(0, Math.round(((num(p.amount) ?? 0) - settled) * 100) / 100) : 0;
+    out.offsets = p.offsets.map((o: any) => ({
+      amount: num(o.amount),
+      payout_reference: o.payout?.reference ?? null,
+      created_at: iso(o.createdAt),
+    }));
+  }
   if (p.reservation) {
     out.reservation_start = iso(p.reservation.startDate);
     out.reservation_amount = num(p.reservation.totalAmount);

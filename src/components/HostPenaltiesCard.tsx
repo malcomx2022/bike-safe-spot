@@ -17,15 +17,28 @@ const STATUS: Record<HostPenaltyDTO['status'], { label: string; variant: 'destru
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('fr-FR');
 
+/** Ce qui reste à recouvrer (les anciennes réponses sans détail valent le montant entier). */
+const remaining = (p: HostPenaltyDTO) => (p.status === 'pending' ? (p.remaining_amount ?? p.amount) : 0);
+
 /** Où en est la pénalité, dit en clair. */
 function stateLine(p: HostPenaltyDTO) {
+  const recovered = p.recovered_amount ?? 0;
   if (p.status === 'settled') {
+    if ((p.offsets?.length ?? 0) > 1) {
+      return `Déduite en ${p.offsets!.length} fois, soldée${p.settled_at ? ` le ${day(p.settled_at)}` : ''} (versement ${p.payout_reference ?? ''})`.trim();
+    }
     return `Déduite du versement ${p.payout_reference ?? ''}${p.settled_at ? ` le ${day(p.settled_at)}` : ''}`.trim();
   }
-  if (p.status === 'waived') return `Remise${p.waived_at ? ` le ${day(p.waived_at)}` : ''}${p.waive_reason ? ` — ${p.waive_reason}` : ''}`;
-  return p.payout_reference
-    ? `Sera déduite du versement ${p.payout_reference}`
-    : 'Sera déduite d’un prochain versement assez élevé pour la couvrir';
+  if (p.status === 'waived') {
+    const kept = recovered > 0 ? ` (${formatMoney(recovered)} déjà déduits restent acquis)` : '';
+    return `Remise${p.waived_at ? ` le ${day(p.waived_at)}` : ''}${p.waive_reason ? ` — ${p.waive_reason}` : ''}${kept}`;
+  }
+  const already = recovered > 0 ? `${formatMoney(recovered)} déjà déduits, reste ${formatMoney(remaining(p))}. ` : '';
+  if (p.payout_reference && (p.offset_amount ?? 0) > 0) {
+    const whole = (p.offset_amount ?? 0) >= remaining(p);
+    return `${already}${whole ? 'Sera déduite' : `${formatMoney(p.offset_amount ?? 0)} seront déduits`} du versement ${p.payout_reference}`;
+  }
+  return `${already}Sera déduite des prochains versements, en plusieurs fois si besoin`;
 }
 
 /**
@@ -74,7 +87,7 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
   if (penalties === null) return null;
   if (scope === 'owner' && penalties.length === 0 && !error) return null;
 
-  const due = penalties.filter((p) => p.status === 'pending').reduce((sum, p) => sum + p.amount, 0);
+  const due = penalties.reduce((sum, p) => sum + remaining(p), 0);
 
   return (
     <Card className="mb-6">
