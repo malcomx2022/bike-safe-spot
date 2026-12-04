@@ -56,12 +56,29 @@ describe('assertProductionPayments (P0 — no silent mock in production)', () =>
     ).toThrow(/STRIPE_SECRET_KEY is required/);
   });
 
-  it('accepts a configured key, or the explicit mock opt-in', () => {
+  it('accepts a configured key with its webhook secret, or the explicit mock opt-in', () => {
     expect(() =>
-      assertProductionPayments({ nodeEnv: 'production', stripeSecretKey: 'sk_live_x', allowMockPayments: false }),
+      assertProductionPayments({
+        nodeEnv: 'production',
+        stripeSecretKey: 'sk_live_x',
+        allowMockPayments: false,
+        stripeWebhookSecret: 'whsec_abc',
+      }),
     ).not.toThrow();
     expect(() =>
       assertProductionPayments({ nodeEnv: 'production', stripeSecretKey: '', allowMockPayments: true }),
+    ).not.toThrow();
+  });
+
+  it('refuses a Stripe key without a valid webhook signing secret', () => {
+    for (const stripeWebhookSecret of [undefined, '', 'sk_live_pasted_by_mistake']) {
+      expect(() =>
+        assertProductionPayments({ nodeEnv: 'production', stripeSecretKey: 'sk_live_x', allowMockPayments: false, stripeWebhookSecret }),
+      ).toThrow(/STRIPE_WEBHOOK_SECRET is required/);
+    }
+    // Hors production, le webhook sans secret reste en mode simulé (dev, tests).
+    expect(() =>
+      assertProductionPayments({ nodeEnv: 'development', stripeSecretKey: 'sk_test_x', allowMockPayments: false }),
     ).not.toThrow();
   });
 });
@@ -79,6 +96,7 @@ describe('adminSignupEnabled parsing', () => {
     vi.stubEnv('JWT_ACCESS_SECRET', strongA);
     vi.stubEnv('JWT_REFRESH_SECRET', strongB);
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_dummy');
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_dummy');
     vi.resetModules();
     return (await import('../src/env.js')).env.adminSignupEnabled;
   };

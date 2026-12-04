@@ -186,17 +186,30 @@ assertProductionSecrets(env);
  * run its mock payment driver there — confirm without charging, create a commission
  * and a "successful" payout — and the books would look settled while no money moved.
  * A deployment that really wants the mock (staging, demo) must opt in explicitly.
+ *
+ * With a real key, the webhook signing secret is required too: without it the webhook
+ * answers 200 and processes nothing, so pass renewals (`invoice.paid`), refunds and
+ * disputes made in Stripe, and payments confirmed only by the webhook would be silently
+ * lost. A Stripe signing secret always starts with `whsec_` (catches a pasted API key).
  */
 export function assertProductionPayments(cfg: {
   nodeEnv: string;
   stripeSecretKey: string;
   allowMockPayments: boolean;
+  stripeWebhookSecret?: string;
 }): void {
   if (cfg.nodeEnv !== 'production') return;
   if (!cfg.stripeSecretKey && !cfg.allowMockPayments) {
     throw new Error(
       'STRIPE_SECRET_KEY is required in production (mock payments are disabled). ' +
         'Set ALLOW_MOCK_PAYMENTS=true only for an explicit demo/staging deployment.',
+    );
+  }
+  if (cfg.stripeSecretKey && !(cfg.stripeWebhookSecret ?? '').startsWith('whsec_')) {
+    throw new Error(
+      'STRIPE_WEBHOOK_SECRET is required in production when STRIPE_SECRET_KEY is set: ' +
+        "copy the endpoint's signing secret (whsec_…) from the Stripe dashboard. " +
+        'Without it, webhooks (pass renewals, refunds, disputes) are ignored.',
     );
   }
 }

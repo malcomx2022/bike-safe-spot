@@ -628,7 +628,8 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   ressuscite jamais une réservation. `/intent`, `/confirm` et `/pay` appliquent la même
   garde. En production, le mode mock est interdit : le serveur refuse de démarrer sans
   `STRIPE_SECRET_KEY` (`assertProductionPayments`, `env.ts`), sauf
-  `ALLOW_MOCK_PAYMENTS=true` explicite.
+  `ALLOW_MOCK_PAYMENTS=true` explicite, ni avec une clé mais sans `STRIPE_WEBHOOK_SECRET`
+  valide (`whsec_…`).
 - **Commission** (`payments.ts`) : au paiement, `commission = min(total, round(total ×
   taux + frais_fixe))`, `owner_payout = total − commission` ; taux et frais issus de la
   version `commission_settings` active, et stockés sur la ligne `commissions`.
@@ -788,6 +789,8 @@ Stripe (optionnel en dev/test — laisser `STRIPE_SECRET_KEY` vide active le mod
 `ALLOW_MOCK_PAYMENTS=true` explicite), le serveur refuse de démarrer — sinon les
 réservations seraient confirmées sans encaissement alors que commissions et versements
 seraient enregistrés. `ALLOW_MOCK_PAYMENTS` est réservé aux démos/staging assumés.
+Avec une clé, **`STRIPE_WEBHOOK_SECRET` est obligatoire en production** (préfixe `whsec_`) :
+sans lui, le webhook répondrait 200 sans rien traiter.
 `APP_URL` (défaut `CORS_ORIGIN`) sert aux liens de retour de l'onboarding Stripe Connect
 (versements propriétaires).
 

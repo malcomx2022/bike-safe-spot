@@ -364,9 +364,11 @@ Dans Stripe (*Développeurs → Webhooks → Ajouter un endpoint*) :
 
 - Copier le **secret de signature** (`whsec_…`) dans `STRIPE_WEBHOOK_SECRET`, puis redémarrer l'API.
 
-> ⚠️ Si `STRIPE_WEBHOOK_SECRET` est vide, l'endpoint répond `200` **sans rien traiter** et
-> le serveur démarre quand même. Vérifier après configuration : envoyer un événement de test
-> depuis Stripe et contrôler qu'aucune ligne `stripe.webhook_*_failed` n'apparaît dans les logs.
+> ⚠️ En production, l'API **refuse de démarrer** si `STRIPE_SECRET_KEY` est renseignée sans
+> `STRIPE_WEBHOOK_SECRET` valide (`whsec_…`) : sans ce secret, l'endpoint répondrait `200`
+> **sans rien traiter**. Hors production, il reste facultatif (webhook simulé). Vérifier après
+> configuration : envoyer un événement de test depuis Stripe et contrôler qu'aucune ligne
+> `stripe.webhook_*_failed` n'apparaît dans les logs.
 >
 > `account.updated` vient des comptes connectés : si Stripe le demande, cocher « Écouter les
 > événements des comptes connectés » ou créer un second endpoint Connect vers la même URL —
