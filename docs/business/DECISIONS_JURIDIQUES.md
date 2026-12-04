@@ -181,6 +181,12 @@ percevoir ». Le reçu et le montant affiché ne correspondent donc pas à l'arg
 > (pas de carte enregistrée ni de prélèvement d'office), tolérance de 15 min, plafond d'un
 > jour ou sept, reçu distinct, `recordSale`. Un dépassement impayé reste une créance
 > affichée ; ni relance automatique ni ajout à une facture suivante pour l'instant.
+>
+> **État (4 décembre 2026)** : relances automatiques livrées (rappel à J+3, dernier rappel à
+> J+10, email et notification), sans pénalité ni blocage ; remboursement d'un dépassement
+> encaissé par un admin (total ou partiel, motif tracé). **À décider** : la suite d'un impayé
+> après le dernier rappel (refus de nouvelles réservations tant qu'il reste dû, cession ou
+> abandon de la créance). Rien n'est automatisé au-delà des deux rappels.
 
 ### 3.5 Clause type
 

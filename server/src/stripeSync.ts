@@ -7,7 +7,11 @@ import {
   clawbackOwnerShare,
   detachFromUnpaidPayout,
   recordRefund,
+  saleRefundWhere,
+  OVERSTAY_REF,
+  type SaleKind,
 } from './refunds.js';
+import { overstaySale } from './overstay.js';
 import { recordAudit } from './audit.js';
 import { logger } from './logger.js';
 import { sendEmail, escapeHtml } from './email.js';
@@ -23,10 +27,17 @@ import { emitAvailabilityChanged } from './events.js';
  *
  * Chaque écriture porte la référence de l'objet Stripe d'origine et se fait sous un verrou
  * par réservation : un webhook rejoué ou livré deux fois n'écrit jamais deux fois.
+ *
+ * Un PaymentIntent règle soit une réservation, soit son dépassement (`overstay.ts`) : la
+ * vente concernée est retrouvée par l'un ou l'autre identifiant, et seule elle est touchée
+ * (commission, statut, écritures `OVS-…` pour le dépassement).
  */
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const withCommission = { commission: { include: { payout: true } } } as const;
+const withSales = {
+  commission: { include: { payout: true } },
+  overstayCommission: { include: { payout: true } },
+} as const;
 type LedgerDb = Pick<Prisma.TransactionClient, 'ledgerEntry'>;
 
 /** Sérialise les synchronisations d'une même réservation (livraisons concurrentes). */
@@ -34,9 +45,9 @@ async function lockReservation(tx: Prisma.TransactionClient, reservationId: stri
   await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${reservationId}))`;
 }
 
-async function refundedInLedger(db: LedgerDb, reservationId: string, reference?: string) {
+async function refundedInLedger(db: LedgerDb, reservationId: string, sale: SaleKind, reference?: string) {
   const agg = await db.ledgerEntry.aggregate({
-    where: { reservationId, account: 'refund', ...(reference ? { reference } : {}) },
+    where: { ...saleRefundWhere(reservationId, sale), ...(reference ? { reference } : {}) },
     _sum: { amount: true },
   });
   return round2(Number(agg._sum.amount ?? 0));
@@ -75,10 +86,46 @@ async function tryClawback(
   }
 }
 
-const findReservation = (paymentIntentId: string) =>
-  prisma.reservation.findFirst({ where: { paymentIntentId }, include: withCommission });
+const loadReservation = (where: Prisma.ReservationWhereInput, db: Pick<Prisma.TransactionClient, 'reservation'> = prisma) =>
+  db.reservation.findFirst({ where, include: withSales });
+type ReservationWithSales = NonNullable<Awaited<ReturnType<typeof loadReservation>>>;
 
-type ReservationWithCommission = NonNullable<Awaited<ReturnType<typeof findReservation>>>;
+/** La vente qu'un PaymentIntent a réglée : la réservation, ou son dépassement. */
+interface Sale {
+  kind: SaleKind;
+  reservation: ReservationWithSales;
+  /** Montant et commission de cette vente, au format de `recordRefund`. */
+  input: { id: string; totalAmount: Prisma.Decimal | number; commission: ReservationWithSales['commission'] };
+}
+
+function saleOf(reservation: ReservationWithSales, kind: SaleKind): Sale {
+  return { kind, reservation, input: kind === 'overstay' ? overstaySale(reservation) : reservation };
+}
+
+async function findSale(paymentIntentId: string): Promise<Sale | null> {
+  const reservation = await loadReservation({
+    OR: [{ paymentIntentId }, { overstayPaymentIntentId: paymentIntentId }],
+  });
+  if (!reservation) return null;
+  return saleOf(reservation, reservation.paymentIntentId === paymentIntentId ? 'booking' : 'overstay');
+}
+
+/** Relit la vente sous verrou, dans la transaction. */
+async function freshSale(tx: Prisma.TransactionClient, sale: Sale): Promise<Sale> {
+  const reservation = await loadReservation({ id: sale.reservation.id }, tx);
+  return saleOf(reservation!, sale.kind);
+}
+
+/** Les références d'un dépassement portent le préfixe qui les sépare au grand-livre. */
+const refFor = (sale: Sale, ref: string) => (sale.kind === 'overstay' ? `${OVERSTAY_REF}${ref}` : ref);
+const what = (sale: Sale) => (sale.kind === 'overstay' ? 'du dépassement de la réservation' : 'de la réservation');
+
+/** Une réservation remboursée en entier libère sa place ; pas un dépassement. */
+function releaseIfEmptied(sale: Sale, written: number) {
+  if (sale.kind === 'booking' && round2(acquiredAmount(sale.input) - written) === 0) {
+    emitAvailabilityChanged(sale.reservation.conciergeId);
+  }
+}
 
 /**
  * Écrit les remboursements faits dans Stripe et absents du grand-livre. Le montant manquant
@@ -89,57 +136,62 @@ type ReservationWithCommission = NonNullable<Awaited<ReturnType<typeof findReser
 export async function syncExternalRefunds(paymentIntentId: string): Promise<number> {
   const stripe = getStripe();
   if (!stripe) return 0;
-  const reservation = await findReservation(paymentIntentId);
-  if (!reservation) {
+  const sale = await findSale(paymentIntentId);
+  if (!sale) {
     logger.warn('stripe.refund_unknown_reservation', { payment_intent: paymentIntentId });
     return 0;
   }
+  const reservation = sale.reservation;
 
   const refunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 });
   const live = refunds.data.filter((r) => r.status === 'succeeded' || r.status === 'pending');
   const euros = (list: typeof live) => round2(list.reduce((s, r) => s + r.amount, 0) / 100);
   const stripeTotal = euros(live);
   const external = euros(live.filter((r) => r.metadata?.source !== APP_REFUND_METADATA.source));
-  const reference = `STRIPE-${paymentIntentId}`;
+  const reference = refFor(sale, `STRIPE-${paymentIntentId}`);
 
-  const missing = async (db: LedgerDb, r: ReservationWithCommission) => {
-    const [all, synced] = await Promise.all([refundedInLedger(db, r.id), refundedInLedger(db, r.id, reference)]);
-    return round2(Math.min(external - synced, stripeTotal - all, acquiredAmount(r)));
+  const missing = async (db: LedgerDb, sl: Sale) => {
+    const [all, synced] = await Promise.all([
+      refundedInLedger(db, sl.input.id, sl.kind),
+      refundedInLedger(db, sl.input.id, sl.kind, reference),
+    ]);
+    return round2(Math.min(external - synced, stripeTotal - all, acquiredAmount(sl.input)));
   };
 
-  const planned = await missing(prisma, reservation);
+  const planned = await missing(prisma, sale);
   if (planned <= 0) return 0;
-  const clawback = await tryClawback(reservation, planned);
+  const clawback = await tryClawback(sale.input, planned);
 
   const written = await prisma.$transaction(async (tx) => {
     await lockReservation(tx, reservation.id);
-    const fresh = await tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: withCommission });
+    const fresh = await freshSale(tx, sale);
     const amount = await missing(tx, fresh);
     if (amount <= 0) return 0;
     await recordRefund(tx, {
-      reservation: fresh,
+      reservation: fresh.input,
       refund: amount,
       rule: 'prorata',
       cancellation: false,
-      description: 'Remboursement émis dans Stripe (hors application)',
+      description: `Remboursement ${sale.kind === 'overstay' ? 'du dépassement ' : ''}émis dans Stripe (hors application)`,
       clawbackId: clawback.id,
       reference,
+      sale: sale.kind,
     });
     return amount;
   });
   if (written <= 0) return 0;
 
-  if (round2(acquiredAmount(reservation) - written) === 0) emitAvailabilityChanged(reservation.conciergeId);
+  releaseIfEmptied(sale, written);
   await recordAudit({
     actorId: null,
     action: 'payment.external_refund',
     targetType: 'reservation',
     targetId: reservation.id,
-    metadata: { amount: written, payment_intent: paymentIntentId, clawback_failed: clawback.failed },
+    metadata: { amount: written, payment_intent: paymentIntentId, sale: sale.kind, clawback_failed: clawback.failed },
   });
   if (clawback.failed) {
     await alertAdmins('Remboursement Stripe : part hôte non reprise', [
-      `Un remboursement de ${written} € a été fait dans Stripe pour la réservation ${reservation.id}.`,
+      `Un remboursement de ${written} € a été fait dans Stripe pour le paiement ${what(sale)} ${reservation.id}.`,
       "La part de l'hôte avait déjà été versée et Stripe a refusé de la reprendre : à traiter manuellement.",
     ]);
   }
@@ -159,12 +211,13 @@ const intentOf = (d: ChargebackLike) => (typeof d.payment_intent === 'string' ? 
 /** Contestation ouverte : la commission encore due sort des lots (`on_hold`), admins alertés. */
 export async function holdForChargeback(dispute: ChargebackLike): Promise<void> {
   const pi = intentOf(dispute);
-  const reservation = pi ? await findReservation(pi) : null;
-  if (!reservation) {
+  const sale = pi ? await findSale(pi) : null;
+  if (!sale) {
     logger.warn('stripe.dispute_unknown_reservation', { dispute_id: dispute.id, payment_intent: pi ?? null });
     return;
   }
-  const c = reservation.commission;
+  const reservation = sale.reservation;
+  const c = sale.input.commission;
   if (c?.status === 'on_hold') return; // livraison répétée
 
   const held = c?.status === 'pending';
@@ -183,13 +236,14 @@ export async function holdForChargeback(dispute: ChargebackLike): Promise<void> 
     metadata: {
       dispute_id: dispute.id,
       amount,
+      sale: sale.kind,
       reason: dispute.reason ?? null,
       commission_held: held,
       commission_status: c?.status ?? null,
     },
   });
   await alertAdmins('Contestation bancaire ouverte', [
-    `Le paiement de la réservation ${reservation.id} est contesté auprès de la banque (${amount} €, motif : ${dispute.reason ?? 'non précisé'}).`,
+    `Le paiement ${what(sale)} ${reservation.id} est contesté auprès de la banque (${amount} €, motif : ${dispute.reason ?? 'non précisé'}).`,
     held
       ? "La commission est gelée : elle ne sera versée à l'hôte qu'à l'issue de la contestation."
       : "La part de l'hôte n'était plus due (déjà versée ou remboursée) : rien n'a été gelé.",
@@ -200,12 +254,13 @@ export async function holdForChargeback(dispute: ChargebackLike): Promise<void> 
 /** Contestation close : gagnée ⇒ commission dégelée ; perdue ⇒ remboursement écrit (une fois). */
 export async function closeChargeback(dispute: ChargebackLike): Promise<void> {
   const pi = intentOf(dispute);
-  const reservation = pi ? await findReservation(pi) : null;
-  if (!reservation) {
+  const sale = pi ? await findSale(pi) : null;
+  if (!sale) {
     logger.warn('stripe.dispute_unknown_reservation', { dispute_id: dispute.id, payment_intent: pi ?? null });
     return;
   }
-  const c = reservation.commission;
+  const reservation = sale.reservation;
+  const c = sale.input.commission;
 
   if (dispute.status !== 'lost') {
     if (c?.status === 'on_hold') await prisma.commission.update({ where: { id: c.id }, data: { status: 'pending' } });
@@ -214,49 +269,51 @@ export async function closeChargeback(dispute: ChargebackLike): Promise<void> {
       action: 'payment.chargeback_closed',
       targetType: 'reservation',
       targetId: reservation.id,
-      metadata: { dispute_id: dispute.id, outcome: dispute.status },
+      metadata: { dispute_id: dispute.id, outcome: dispute.status, sale: sale.kind },
     });
     return;
   }
 
-  const reference = `DISPUTE-${dispute.id}`;
+  const reference = refFor(sale, `DISPUTE-${dispute.id}`);
   const wanted = round2(dispute.amount / 100);
   const clawback =
-    c?.status === 'paid' ? await tryClawback(reservation, Math.min(wanted, acquiredAmount(reservation))) : null;
+    c?.status === 'paid' ? await tryClawback(sale.input, Math.min(wanted, acquiredAmount(sale.input))) : null;
 
   const written = await prisma.$transaction(async (tx) => {
     await lockReservation(tx, reservation.id);
-    if ((await refundedInLedger(tx, reservation.id, reference)) > 0) return 0; // déjà écrite
-    const fresh = await tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: withCommission });
-    if (fresh.commission?.status === 'on_hold') {
-      await tx.commission.update({ where: { id: fresh.commission.id }, data: { status: 'pending' } });
-      fresh.commission.status = 'pending';
+    if ((await refundedInLedger(tx, reservation.id, sale.kind, reference)) > 0) return 0; // déjà écrite
+    const fresh = await freshSale(tx, sale);
+    const fc = fresh.input.commission;
+    if (fc?.status === 'on_hold') {
+      await tx.commission.update({ where: { id: fc.id }, data: { status: 'pending' } });
+      fc.status = 'pending';
     }
-    const amount = round2(Math.min(wanted, acquiredAmount(fresh)));
+    const amount = round2(Math.min(wanted, acquiredAmount(fresh.input)));
     if (amount <= 0) return 0;
     await recordRefund(tx, {
-      reservation: fresh,
+      reservation: fresh.input,
       refund: amount,
       rule: 'prorata',
       cancellation: false,
-      description: 'Contestation bancaire perdue',
+      description: `Contestation bancaire perdue${sale.kind === 'overstay' ? ' (dépassement)' : ''}`,
       clawbackId: clawback?.id ?? null,
       reference,
+      sale: sale.kind,
     });
     return amount;
   });
   if (written <= 0) return;
 
-  if (round2(acquiredAmount(reservation) - written) === 0) emitAvailabilityChanged(reservation.conciergeId);
+  releaseIfEmptied(sale, written);
   await recordAudit({
     actorId: null,
     action: 'payment.chargeback_closed',
     targetType: 'reservation',
     targetId: reservation.id,
-    metadata: { dispute_id: dispute.id, outcome: 'lost', amount: written, clawback_failed: clawback?.failed ?? false },
+    metadata: { dispute_id: dispute.id, outcome: 'lost', sale: sale.kind, amount: written, clawback_failed: clawback?.failed ?? false },
   });
   await alertAdmins('Contestation bancaire perdue', [
-    `La contestation du paiement de la réservation ${reservation.id} est perdue : ${written} € ont été repris par la banque et écrits au grand-livre.`,
+    `La contestation du paiement ${what(sale)} ${reservation.id} est perdue : ${written} € ont été repris par la banque et écrits au grand-livre.`,
     clawback?.failed
       ? "La part de l'hôte avait déjà été versée et Stripe a refusé de la reprendre : à traiter manuellement."
       : "La part de l'hôte a été retirée de ce qui lui reste dû (ou reprise sur son virement).",

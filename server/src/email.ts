@@ -306,15 +306,25 @@ export function overstayEmailHtml(params: {
   conciergeName: string;
   hours: number;
   amount: string;
-  kind: 'due' | 'paid' | 'waived';
+  kind: 'due' | 'paid' | 'waived' | 'reminder' | 'refunded';
+  /** Relance : la dernière le dit. */
+  final?: boolean;
   payUrl: string;
 }): string {
-  const title = { due: 'Dépassement à régler', paid: 'Dépassement réglé', waived: 'Dépassement annulé' }[params.kind];
+  const title = {
+    due: 'Dépassement à régler',
+    paid: 'Dépassement réglé',
+    waived: 'Dépassement annulé',
+    reminder: params.final ? 'Dernier rappel : dépassement à régler' : 'Rappel : dépassement à régler',
+    refunded: 'Dépassement remboursé',
+  }[params.kind];
   const site = `<strong>${escapeHtml(params.conciergeName)}</strong>`;
   const body = {
     due: `Vous avez récupéré votre vélo à ${site} après l'heure de fin de votre réservation. Conformément aux conditions générales, le dépassement est facturé par heure entamée au tarif horaire du site, après 15 minutes de tolérance.`,
     paid: `Nous avons bien reçu le règlement de votre dépassement à ${site}. Votre reçu est joint à cet email (PDF).`,
     waived: `Le dépassement constaté à ${site} a été annulé : vous n'avez rien à régler.`,
+    reminder: `Le dépassement constaté lors du retrait de votre vélo à ${site} n'est pas encore réglé. Vous pouvez le régler en ligne depuis votre espace.${params.final ? ' Ceci est le dernier rappel automatique ; le montant reste dû.' : ''}`,
+    refunded: `Le remboursement de votre dépassement à ${site} est émis sur votre moyen de paiement ; il vous parvient sous 14 jours au plus tard.`,
   }[params.kind];
   return `
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
@@ -324,10 +334,10 @@ export function overstayEmailHtml(params: {
       <p>${body}</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0">
         <tr><td style="padding:6px 0;color:#6b7280">Heures facturées</td><td style="text-align:right">${params.hours}</td></tr>
-        <tr><td style="padding:6px 0;color:#6b7280">Montant</td><td style="text-align:right;font-weight:bold">${params.amount}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">${params.kind === 'refunded' ? 'Montant remboursé' : 'Montant'}</td><td style="text-align:right;font-weight:bold">${params.amount}</td></tr>
       </table>
       ${
-        params.kind === 'due'
+        params.kind === 'due' || params.kind === 'reminder'
           ? `<p><a href="${escapeHtml(params.payUrl)}" style="background:#16a34a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Régler le dépassement</a></p>
       <p style="color:#6b7280;font-size:12px">Vous contestez ce constat ? Ouvrez une réclamation depuis votre espace.</p>`
           : ''

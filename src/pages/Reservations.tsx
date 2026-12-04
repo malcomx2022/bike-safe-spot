@@ -213,6 +213,12 @@ export default function Reservations() {
               Dépassement réglé : {formatMoney(reservation.overstay_amount ?? 0)} (reçu dans « Paiements »).
             </p>
           )}
+          {(reservation.overstay_status === 'partially_refunded' || reservation.overstay_status === 'refunded') && (
+            <p className="text-sm text-muted-foreground">
+              Dépassement de {formatMoney(reservation.overstay_amount ?? 0)}{' '}
+              {reservation.overstay_status === 'refunded' ? 'remboursé' : 'remboursé en partie'} (détail dans « Paiements »).
+            </p>
+          )}
 
           <div className="flex flex-wrap gap-2 pt-2">
             {reservation.overstay_status === 'pending' && (

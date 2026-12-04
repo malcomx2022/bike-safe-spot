@@ -17,11 +17,18 @@ import {
   assertRefundable,
   clawbackOwnerShare,
   recordRefund,
+  saleRefundWhere,
 } from '../refunds.js';
 import { syncExternalRefunds, holdForChargeback, closeChargeback, type ChargebackLike } from '../stripeSync.js';
 import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
-import { settleOverstay, overstayReceiptData } from '../overstay.js';
+import {
+  settleOverstay,
+  overstayReceiptData,
+  overstayRefunded,
+  refundOverstay,
+  OVERSTAY_REFUNDABLE,
+} from '../overstay.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { emitAvailabilityChanged } from '../events.js';
@@ -349,13 +356,40 @@ router.get(
     if (reservation.cyclistId !== req.user!.id && req.user!.role !== 'admin') {
       throw new ApiError(403, 'Accès refusé');
     }
-    if (reservation.overstayStatus !== 'paid') {
+    // Comme pour la réservation : un remboursement partiel garde le reçu, qui le mentionne.
+    if (!OVERSTAY_REFUNDABLE.includes(reservation.overstayStatus ?? '')) {
       throw new ApiError(400, "Le reçu n'est disponible qu'après paiement");
     }
-    const pdf = await generateReceiptPdf(overstayReceiptData(reservation));
+    const pdf = await generateReceiptPdf(overstayReceiptData(reservation, await overstayRefunded(reservation.id)));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="recu-depassement-${reservation.id}.pdf"`);
     res.send(pdf);
+  }),
+);
+
+// POST /api/payments/:reservationId/overstay/refund — admin : rembourse tout ou partie d'un
+// dépassement encaissé (`amount` absent : tout ce qui reste acquis). Motif obligatoire, tracé.
+router.post(
+  '/:reservationId/overstay/refund',
+  authenticate,
+  requireRole('admin'),
+  validateBody(
+    z.object({
+      amount: z.number().positive().optional(),
+      reason: z.string().trim().min(3).max(500),
+    }),
+  ),
+  asyncHandler(async (req, res) => {
+    const { reservation, refund } = await refundOverstay(req.params.reservationId, req.body.amount);
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'overstay.refund',
+      targetType: 'reservation',
+      targetId: reservation.id,
+      metadata: { amount: refund, reason: req.body.reason, overstay_status: reservation.overstayStatus },
+      ip: req.ip,
+    });
+    res.json({ ...serializeReservation(reservation), refund_amount: refund });
   }),
 );
 
@@ -491,8 +525,9 @@ router.get(
     if (!['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
       throw new ApiError(400, "Le reçu n'est disponible qu'après paiement");
     }
+    // Le remboursement d'un dépassement a son propre reçu : il n'est pas compté ici.
     const refunded = await prisma.ledgerEntry.aggregate({
-      where: { reservationId: reservation.id, account: 'refund' },
+      where: saleRefundWhere(reservation.id, 'booking'),
       _sum: { amount: true },
     });
     const pdf = await generateReceiptPdf({

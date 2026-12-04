@@ -271,6 +271,10 @@ par la plateforme (validé côté serveur).
   réservation de plus de 24 h). Paiement séparé, reçu distinct, commission au même taux ;
   la part de l'hôte rejoint ses versements une fois payée. Le vélo est toujours rendu.
   L'hôte ou un admin peut y renoncer (motif tracé). Aucun dépassement sur un pass.
+  Impayé : rappel par email et notification 3 jours après le check-out, dernier rappel à
+  10 jours ; le montant reste dû, sans autre conséquence pour l'instant. Un admin peut
+  rembourser un dépassement payé, en tout ou partie, avec un motif ; le cycliste est prévenu
+  et la réservation elle-même n'est pas touchée.
 - **Annulation par l'hôte** : avant le dépôt du vélo, l'hôte (ou un admin) peut annuler en
   donnant un motif. Le cycliste est remboursé de tout, commission comprise, et prévenu par
   email (remboursement sous 14 jours).
@@ -358,7 +362,8 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
   (démarrage refusé sinon).
 - **Disponibilité temps réel** : anti-surbooking, blocages owner et poussée SSE en place.
 - **Dépassement** : encaissé par un paiement séparé (tolérance, plafond, reçu distinct).
-  Restent la relance d'un dépassement impayé et le remboursement d'un dépassement encaissé.
+  Relances automatiques (J+3, J+10) et remboursement par un admin livrés ; reste à décider
+  ce qui suit un impayé après le dernier rappel.
 - **Annulation par l'hôte et non-présentation** : livrées, depuis l'agenda de l'hôte (détail
   du jour) : « Annuler » tant que le vélo n'est pas déposé, « Non-présentation » une fois le
   délai de grâce passé ; motif obligatoire, conséquences annoncées avant confirmation. L'hôte

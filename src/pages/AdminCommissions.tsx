@@ -3,6 +3,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useCommissions } from '@/hooks/useCommissions';
 import { Navigate, useNavigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
+import AdminOverstaysCard from '@/components/AdminOverstaysCard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -194,6 +195,8 @@ export default function AdminCommissions() {
             </CardContent>
           </Card>
         </div>
+
+        <AdminOverstaysCard />
 
         <Card className="mb-8">
           <CardHeader>

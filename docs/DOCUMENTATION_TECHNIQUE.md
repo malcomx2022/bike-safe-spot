@@ -357,8 +357,9 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/payments/:reservationId/receipt` | cycliste(own)/admin | Reçu PDF (réservation `paid` ou `partially_refunded`, avec le montant remboursé) |
 | POST | `/payments/:reservationId/overstay/intent` | cycliste(own)/admin | PaymentIntent **séparé** du dépassement dû (`metadata.kind = 'overstay'` ; `{ mock:true }` sans Stripe) |
 | POST | `/payments/:reservationId/overstay/confirm` | cycliste(own)/admin | Vérifie le paiement et encaisse le dépassement (vente + commission, idempotent) |
-| GET | `/payments/:reservationId/overstay/receipt` | cycliste(own)/admin | Reçu PDF du dépassement réglé (document distinct, n° suffixé `-D`) |
-| POST | `/payments/webhook` | signature Stripe | Webhooks Stripe : `payment_intent.succeeded` → règle la réservation, ou son dépassement si `metadata.kind = 'overstay'` (idempotent) ; `account.updated` → met à jour le cache `payouts_enabled` du propriétaire ; `charge.refunded` → écrit un remboursement fait dans Stripe ; `charge.dispute.created` / `charge.dispute.closed` → gèle puis dégèle ou rembourse (P1-7b, `stripeSync.ts`). **Activer ces cinq événements** sur l'endpoint dans le tableau de bord Stripe. |
+| GET | `/payments/:reservationId/overstay/receipt` | cycliste(own)/admin | Reçu PDF du dépassement réglé ou remboursé en partie (document distinct, n° suffixé `-D`, remboursements déduits) |
+| POST | `/payments/:reservationId/overstay/refund` | admin | Rembourse tout ou partie d'un dépassement encaissé (`amount?`, `reason`) : part hôte versée reprise d'abord, remboursement Stripe sur le PaymentIntent du dépassement, `recordRefund({ sale: 'overstay' })` ; audit `overstay.refund` ; → réservation + `refund_amount` |
+| POST | `/payments/webhook` | signature Stripe | Webhooks Stripe : `payment_intent.succeeded` → règle la réservation, ou son dépassement si `metadata.kind = 'overstay'` (idempotent) ; `account.updated` → met à jour le cache `payouts_enabled` du propriétaire ; `charge.refunded` → écrit un remboursement fait dans Stripe ; `charge.dispute.created` / `charge.dispute.closed` → gèle puis dégèle ou rembourse (P1-7b, `stripeSync.ts`). Ces trois événements visent la vente payée par ce PaymentIntent : la réservation, ou son dépassement (références `OVS-STRIPE-…` / `OVS-DISPUTE-…`). **Activer ces cinq événements** sur l'endpoint dans le tableau de bord Stripe. |
 
 Le paiement fonctionne en **mode réel** (clés Stripe configurées) ou en **mode mock**
 (aucune clé : `intent` renvoie `{ mock:true }`, le front appelle directement `confirm`).
@@ -529,7 +530,8 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
-| POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus (manuel/cron) → `{ sent }` |
+| POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders }` |
+| GET | `/admin/overstays?status=&limit=` | admin | Dépassements par statut (`pending` par défaut, `paid`, `partially_refunded`, `refunded`, `waived`) → `{ count, amount, overstays }` ; impayés du plus ancien au plus récent |
 | POST | `/admin/reservations/expire-pending/run` | admin | Annule les réservations `pending` impayées échues et clôt les demandes de pass jamais payées depuis 23 h (manuel/cron) → `{ expired, expired_passes }` |
 
 ### Owner
@@ -692,6 +694,15 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   `overstay_reservation_id`, écritures `OVS-…`). La part hôte suit les versements ordinaires.
   Contrainte SQL `commissions_one_sale_check` : une commission porte `reservation_id` **ou**
   `overstay_reservation_id`. Réservations antérieures (`overstay_status` nul) : inchangées.
+  **Relances** : `overstay_due_at` (check-out) ; `sendOverstayReminders` (tâche des rappels)
+  envoie un rappel à J+3 puis un dernier rappel à J+10 (claim atomique sur
+  `overstay_reminders`, email + push), puis s'arrête — aucun blocage de compte.
+  **Remboursement** (admin) : `refundOverstay` — `clawbackOwnerShare` sur la commission du
+  dépassement, `stripe.refunds.create` sur `overstay_payment_intent_id` (clé d'idempotence,
+  `APP_REFUND_METADATA`), puis `recordRefund({ sale: 'overstay' })` : seul
+  `overstay_status` change (`partially_refunded` / `refunded`), jamais `payment_status`.
+  Les lignes `refund` d'un dépassement ont une référence `OVS-…` ; `saleRefundWhere(id, sale)`
+  sépare les deux ventes (reçus, sommes déjà remboursées, webhook).
 - **Annulation par l'hôte** (`POST /reservations/:id/owner-cancel`, motif obligatoire) :
   remboursement de tout ce qui reste acquis, commission comprise, par `recordRefund`
   (`cancellation: true`) après reprise de la part déjà versée ; `cancelled_by = owner`.
