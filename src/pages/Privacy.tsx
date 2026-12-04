@@ -10,7 +10,7 @@ const Privacy = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Politique de confidentialité</h1>
-        <p className="text-sm text-muted-foreground">Version du 4 décembre 2026</p>
+        <p className="text-sm text-muted-foreground">Version du 4 décembre 2026 (révision 2)</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -27,7 +27,7 @@ const Privacy = () => (
           <ul className="list-disc space-y-1 pl-5">
             <li>Compte : nom, adresse email, mot de passe (stocké haché), rôle, téléphone si renseigné.</li>
             <li>Consentement : date et version des conditions acceptées à l'inscription.</li>
-            <li>Réservations : conciergerie, dates, montants, statut, codes de validation.</li>
+            <li>Réservations : conciergerie, dates, montants, statut, codes de validation ; en cas de retard, les tentatives de l'hôte pour vous joindre (moyen, date, note éventuelle).</li>
             <li>Paiements : identifiants de transaction et montants (les numéros de carte sont traités par le prestataire de paiement, jamais par nos serveurs).</li>
             <li>Conciergeries (propriétaires) : adresse, coordonnées géographiques, tarifs, photos.</li>
             <li>Sécurité et journalisation : adresse IP, tentatives de connexion, actions sensibles horodatées.</li>

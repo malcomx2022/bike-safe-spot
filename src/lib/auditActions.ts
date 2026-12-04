@@ -57,6 +57,8 @@ export const AUDIT_ACTIONS: Record<
   'payment.refund': { label: 'Réservation remboursée', variant: 'destructive', group: 'Argent' },
   'reservation.owner_cancel': { label: "Réservation annulée par l'hôte", variant: 'destructive', group: 'Argent' },
   'reservation.no_show': { label: 'Non-présentation constatée', variant: 'destructive', group: 'Argent' },
+  'reservation.contact_attempt': { label: 'Tentative de contact (retard)', variant: 'outline', group: 'Argent' },
+  'reservation.no_show_relet': { label: 'Place relouée — frais réduits', variant: 'secondary', group: 'Argent' },
   'penalty.waive': { label: "Pénalité d'un hôte remise", variant: 'destructive', group: 'Argent' },
   'overstay.waive': { label: 'Dépassement abandonné', variant: 'destructive', group: 'Argent' },
   'overstay.write_off': { label: 'Dépassement prescrit', variant: 'secondary', group: 'Argent' },

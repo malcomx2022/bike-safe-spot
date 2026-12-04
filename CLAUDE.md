@@ -106,6 +106,7 @@ server/
     middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
     penalties.ts        # pénalité de l'hôte qui annule (barème, compensation en plusieurs lots, remise admin)
+    noShow.ts           # non-présentation : tentatives de contact exigées (2), frais réduits si la place est relouée (P1-11)
     penaltyRecovery.ts  # pénalité non couverte : facture (60 j), paiement en ligne, mise en demeure, blocage des nouveaux sites
     sanctions.ts        # annulations répétées : compte 90 j, avertissement, suspension des sites (décision admin)
     terms.ts            # SANCTIONS_TERMS_VERSION : aucune sanction sans les CGU qui la prévoient
@@ -238,7 +239,16 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   porte que sur les frais. Les deux passent par `recordRefund` (`cancellation: true`,
   `prorata`), tracent `reservation.owner_cancel` / `reservation.no_show` et préviennent le
   cycliste. `cancellation_reason` est un texte libre : couvert par `gdpr.ts`.
-  Front : boutons dans l'agenda de l'hôte (`OwnerAgenda.tsx` + `HostDecisionDialog.tsx`) ;
+  **P1-11** (`server/src/noShow.ts`) : le constat exige `NO_SHOW_CONTACTS_REQUIRED` (2)
+  tentatives de contact tracées depuis l'heure de début (`POST /reservations/:id/contact-attempts`,
+  table `no_show_contacts` — `note` couverte par `gdpr.ts` ; canal `email` envoyé par la
+  plateforme). **Place relouée** : `creditNoShowRelets` (après paiement, tâche des rappels)
+  rend au cycliste absent ce qu'une réservation payée **après** le constat rapporte sur le
+  créneau abandonné, si le site était complet (`peakPaidOccupancy`), plafonné aux frais ; une
+  ligne `no_show_relets` par réservation qui reloue (unique), non-présentation prise
+  (`relet_claimed_at`), remboursement par `recordRefund({ fromCancellationFee: true })`.
+  Front : boutons dans l'agenda de l'hôte (`OwnerAgenda.tsx` + `HostDecisionDialog.tsx`,
+  `ContactAttemptDialog.tsx`) ;
   `src/lib/hostDecisions.ts` reprend les conditions du serveur pour n'offrir que ce qu'il
   acceptera — toute règle modifiée côté serveur doit l'être aussi là.
 - **Pénalité de l'hôte** (`server/src/penalties.ts`, table `host_penalties`) : due quand l'hôte

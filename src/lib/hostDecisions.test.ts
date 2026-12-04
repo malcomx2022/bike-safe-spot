@@ -1,6 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import type { PlatformSettingsDTO } from './apiTypes';
-import { canWaiveOverstay, canMarkNoShow, canOwnerCancel, hostPenaltyEstimate, noShowAvailableAt, noShowPendingUntil } from './hostDecisions';
+import {
+  canWaiveOverstay,
+  canMarkNoShow,
+  canOwnerCancel,
+  canTraceContact,
+  hostPenaltyEstimate,
+  missingContacts,
+  noShowAvailableAt,
+  noShowPendingUntil,
+} from './hostDecisions';
 
 const START = new Date('2030-06-14T09:00:00Z');
 const r = (over: Record<string, unknown> = {}, hours = 2) => ({
@@ -41,6 +50,18 @@ describe('hostDecisions', () => {
     expect(canMarkNoShow(r({ payment_status: 'pending', status: 'pending' }), after(3))).toBe(false);
     expect(canMarkNoShow(r({ status: 'in_progress' }), after(3))).toBe(false);
     expect(canMarkNoShow(r({ pass_id: 'p1' }), after(3))).toBe(false);
+  });
+
+  it('laisse tracer un contact dès le début du créneau, cinq au plus, et compte ce qui manque', () => {
+    expect(canTraceContact(r(), after(-0.5))).toBe(false);
+    expect(canTraceContact(r(), after(0))).toBe(true);
+    expect(canTraceContact(r({ no_show_contacts: 4 }), after(1))).toBe(true);
+    expect(canTraceContact(r({ no_show_contacts: 5 }), after(1))).toBe(false);
+    expect(canTraceContact(r({ pass_id: 'p1' }), after(1))).toBe(false);
+    expect(canTraceContact(r({ status: 'in_progress' }), after(1))).toBe(false);
+    expect(missingContacts({})).toBe(2);
+    expect(missingContacts({ no_show_contacts: 1 })).toBe(1);
+    expect(missingContacts({ no_show_contacts: 3 })).toBe(0);
   });
 
   it('n\'annonce le délai de grâce qu\'entre le début et sa fin', () => {

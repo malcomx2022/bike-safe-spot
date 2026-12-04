@@ -312,6 +312,9 @@ model Reservation {
   cancellationReason String?   @map("cancellation_reason")
   /// Non-présentation constatée par l'hôte après le délai de grâce.
   noShowAt           DateTime? @map("no_show_at")
+  /// Prise du traitement « place relouée » de cette non-présentation (`noShow.ts`) :
+  /// une seule instance à la fois, reprise après 15 minutes si elle s'est arrêtée.
+  reletClaimedAt     DateTime? @map("relet_claimed_at")
   /// Dépassement constaté au check-out : information, jamais ajouté à `totalAmount`
   /// tant qu'il n'est pas encaissé (P1-8).
   overstayAmount     Decimal?  @map("overstay_amount") @db.Decimal(10, 2)
@@ -342,6 +345,11 @@ model Reservation {
   review         Review?
   disputes       Dispute[]
   pass           Pass?            @relation(fields: [passId], references: [id], onDelete: SetNull)
+  noShowContacts NoShowContact[]
+  /// Réservations qui ont reloué la place libérée par cette non-présentation.
+  reletCredits   NoShowRelet[]    @relation("NoShowReletOf")
+  /// Non-présentation dont cette réservation a reloué la place (une au plus).
+  reletOf        NoShowRelet?     @relation("NoShowReletBy")
 
   @@index([passId])
   // Occupation et disponibilité filtrent par site puis par dates (console opérateur, C1).
@@ -790,4 +798,43 @@ model Invoice {
   @@index([orgId])
   @@index([status])
   @@map("invoices")
+}
+
+/// P1-11 — tentative de joindre le cycliste avant de constater sa non-présentation
+/// (DECISIONS_JURIDIQUES § 2.3) : deux au moins, après l'heure de début. Ajout seul.
+/// `note` est un texte libre de l'hôte sur la personne : effacé par `gdpr.ts`.
+model NoShowContact {
+  id            String   @id @default(uuid()) @db.Uuid
+  reservationId String   @map("reservation_id") @db.Uuid
+  actorId       String   @map("actor_id") @db.Uuid
+  channel       String // email | sms | phone
+  note          String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([reservationId])
+  @@map("no_show_contacts")
+}
+
+/// P1-11 — place relouée après une non-présentation (DECISIONS_JURIDIQUES § 2.2) : la
+/// réservation `reletReservationId` a occupé la place libérée ; une part des frais retenus
+/// est rendue au cycliste absent. Une réservation ne reloue qu'une non-présentation.
+model NoShowRelet {
+  id                  String    @id @default(uuid()) @db.Uuid
+  noShowReservationId String    @map("no_show_reservation_id") @db.Uuid
+  reletReservationId  String    @unique @map("relet_reservation_id") @db.Uuid
+  /// pending = remboursement à émettre ; refunded = émis ; void = la place n'était pas
+  /// nécessaire (site pas complet) ou plus rien n'était à rendre.
+  status              String    @default("pending")
+  amount              Decimal   @default(0) @db.Decimal(10, 2)
+  processedAt         DateTime? @map("processed_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  noShowReservation Reservation @relation("NoShowReletOf", fields: [noShowReservationId], references: [id], onDelete: Cascade)
+  reletReservation  Reservation @relation("NoShowReletBy", fields: [reletReservationId], references: [id], onDelete: Cascade)
+
+  @@index([noShowReservationId])
+  @@index([status])
+  @@map("no_show_relets")
 }

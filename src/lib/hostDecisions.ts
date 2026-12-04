@@ -41,6 +41,24 @@ export function noShowPendingUntil(r: Decidable, now = new Date()): Date | null 
   return now < until ? until : null;
 }
 
+/**
+ * P1-11 (DECISIONS_JURIDIQUES § 2.3) : deux tentatives de joindre le cycliste, tracées
+ * depuis l'heure de début, avant tout constat ; cinq au plus. Mêmes bornes que
+ * `server/src/noShow.ts`.
+ */
+export const NO_SHOW_CONTACTS_REQUIRED = 2;
+export const MAX_CONTACT_ATTEMPTS = 5;
+
+type Contactable = Decidable & Pick<ReservationDTO, 'no_show_contacts'>;
+
+/** Le créneau a commencé sans le cycliste : l'hôte peut tracer une tentative de le joindre. */
+export const canTraceContact = (r: Contactable, now = new Date()) =>
+  noShowCandidate(r) && now >= new Date(r.start_date) && (r.no_show_contacts ?? 0) < MAX_CONTACT_ATTEMPTS;
+
+/** Tentatives qui manquent encore avant de pouvoir constater la non-présentation. */
+export const missingContacts = (r: Pick<ReservationDTO, 'no_show_contacts'>) =>
+  Math.max(0, NO_SHOW_CONTACTS_REQUIRED - (r.no_show_contacts ?? 0));
+
 /** Un dépassement encore dû peut être abandonné par l'hôte ; une fois réglé, non. */
 export const canWaiveOverstay = (r: Pick<ReservationDTO, 'status' | 'overstay_status'>) =>
   r.status === 'completed' && r.overstay_status === 'pending';

@@ -346,7 +346,9 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) |
 | POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`) |
 | POST | `/reservations/:id/owner-cancel` | hôte du site/admin | Annulation par l'hôte (`reason`) ; remboursement intégral |
-| POST | `/reservations/:id/no-show` | hôte du site/admin | Non-présentation après le délai de grâce (`note`) ; frais plafonnés, solde remboursé |
+| GET | `/reservations/:id/contact-attempts` | hôte du site/admin | Tentatives de contact tracées avant un constat de non-présentation |
+| POST | `/reservations/:id/contact-attempts` | hôte du site/admin | Trace une tentative (`channel` : `email` — envoyé par la plateforme —, `sms`, `phone` ; `note` facultative) ; dès l'heure de début, 5 au plus |
+| POST | `/reservations/:id/no-show` | hôte du site/admin | Non-présentation après le délai de grâce et 2 tentatives de contact (`note`) ; frais plafonnés, solde remboursé |
 | POST | `/reservations/:id/overstay/waive` | hôte du site/admin | Abandon d'un dépassement encore dû (`reason`) ; paiement ouvert annulé avant ; audit `overstay.waive` |
 | GET | `/penalties?scope=owner\|admin&status=` | owner(own)/admin | Pénalités d'annulation des hôtes, avec déjà recouvré, reste dû et parts compensées |
 | POST | `/penalties/:id/payment/intent` | hôte de la pénalité | Paiement en ligne du reste dû : sort la pénalité de son lot non versé (recalculé) ; `{ mock }` ou `{ client_secret, publishable_key, amount }` (`metadata.kind = 'penalty'`) |
@@ -734,6 +736,18 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   `max(1 h, 50 %, 5 €)` ; au-delà : `max(1 jour, 25 %)` plafonné à 7 jours ; jamais plus que
   le montant payé — et solde remboursé. La commission ne porte que sur les frais retenus.
   Refusée pour une période de pass. `cancellation_reason = no_show`, `no_show_at`.
+  Exige deux tentatives de contact tracées depuis l'heure de début (`no_show_contacts`,
+  `countContactAttempts`, `server/src/noShow.ts` ; compte exposé en `no_show_contacts` sur la
+  réservation). **Place relouée** (`creditNoShowRelets`, après chaque paiement de réservation,
+  à la tâche des rappels et par `POST /admin/reminders/run`) : une réservation payée du même
+  site, créée après le constat et chevauchant le reste du créneau, alors que l'occupation
+  maximale (`peakPaidOccupancy`, réservations payées + blocages) atteint `available_capacity`,
+  ouvre une ligne `no_show_relets` (unique par réservation qui reloue) : crédit = son montant ×
+  chevauchement / sa durée, plafonné à ce qui reste acquis. Non-présentation prise
+  (`reservations.relet_claimed_at`) le temps du traitement ; remboursement Stripe (clé
+  `no_show_relet_<id>`, `APP_REFUND_METADATA`) puis `recordRefund(..., fromCancellationFee)` :
+  la part plateforme reprise sort de `cancellation_fee`. Audit `reservation.no_show_relet`,
+  email au cycliste.
 - **Disponibilité / anti-surbooking** (`availability.ts`) : une réservation occupe une
   place tant qu'elle est `pending`/`confirmed`/`in_progress`. `disponible =
   available_capacity − réservations chevauchant [start, end) − places bloquées`. La

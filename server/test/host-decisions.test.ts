@@ -66,6 +66,13 @@ const ownerCancel = (token: string, id: string, reason = 'Local fermé pour trav
   api().post(`/api/reservations/${id}/owner-cancel`).set(auth(token)).send({ reason });
 const noShow = (token: string, id: string, note = 'Deux appels sans réponse, place vide') =>
   api().post(`/api/reservations/${id}/no-show`).set(auth(token)).send({ note });
+/** § 2.3 : deux tentatives de contact tracées avant le constat (test/no-show.test.ts). */
+async function contacted(token: string, id: string) {
+  for (const channel of ['sms', 'phone']) {
+    const r = await api().post(`/api/reservations/${id}/contact-attempts`).set(auth(token)).send({ channel });
+    expect(r.status).toBe(201);
+  }
+}
 
 beforeAll(async () => {
   await pinCommissionRate(0.15, 0);
@@ -203,6 +210,7 @@ describe('non-présentation', () => {
   it('retient les frais, rembourse le solde, et ne laisse de commission que sur les frais', async () => {
     const b = await booking(12); // 24 € : frais 12 €, remboursé 12 €
     await startedAgo(b.id, 3);
+    await contacted(b.owner.token, b.id);
     const mailsBefore = sentEmails.length;
 
     const res = await noShow(b.owner.token, b.id);
@@ -239,6 +247,7 @@ describe('non-présentation', () => {
     await startedAgo(b.id, 5);
     expect((await noShow(b.owner.token, b.id)).status).toBe(409);
     await startedAgo(b.id, 25);
+    await contacted(b.owner.token, b.id);
     const res = await noShow(b.owner.token, b.id);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ refund_amount: 30, cancellation_fee: 15, payment_status: 'partially_refunded' });
@@ -272,6 +281,7 @@ describe('non-présentation', () => {
     await startedAgo(unpaid.id, 3);
     expect((await noShow(unpaid.owner.token, unpaid.id)).status).toBe(409);
 
+    await contacted(b.owner.token, b.id);
     expect((await noShow(b.owner.token, b.id)).status).toBe(200);
     expect((await noShow(b.owner.token, b.id)).status).toBe(409); // déjà clôturée
   });

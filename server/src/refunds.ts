@@ -147,6 +147,9 @@ export interface RefundInput {
   /** Vente remboursée (défaut : la réservation). Pour un dépassement, `reservation` porte
    *  son montant et sa commission (`overstaySale`), et seul `overstay_status` change. */
   sale?: SaleKind;
+  /** Frais d'annulation déjà retenus, rendus ensuite (place relouée après une non-présentation,
+   *  P1-11) : la part plateforme reprise sort de `cancellation_fee`, où elle avait été classée. */
+  fromCancellationFee?: boolean;
 }
 
 /**
@@ -187,6 +190,7 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
 
   const overstay = input.sale === 'overstay';
   if (overstay && cancellation) throw new Error("Un dépassement ne s'annule pas : il se rembourse");
+  if (input.fromCancellationFee && cancellation) throw new Error('Des frais déjà retenus se remboursent sans nouvelle annulation');
   if (overstay && input.reference && !input.reference.startsWith(OVERSTAY_REF)) {
     throw new Error(`Référence de dépassement sans préfixe ${OVERSTAY_REF} : ${input.reference}`);
   }
@@ -233,8 +237,12 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
     },
     [
       { account: 'refund', amount: refund },
-      { account: 'platform_commission', amount: -(platformCut + feeShare) },
-      { account: 'cancellation_fee', amount: feeShare },
+      ...(input.fromCancellationFee
+        ? [{ account: 'cancellation_fee' as const, amount: -platformCut }]
+        : [
+            { account: 'platform_commission' as const, amount: -(platformCut + feeShare) },
+            { account: 'cancellation_fee' as const, amount: feeShare },
+          ]),
       ...(c ? [{ account: ownerReversalAccount(c.status), amount: -ownerCut }] : []),
     ],
   );

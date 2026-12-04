@@ -16,7 +16,13 @@ import {
   clawbackOwnerShare,
   recordRefund,
 } from '../refunds.js';
-import { sendEmail, newReservationOwnerEmailHtml, hostDecisionEmailHtml } from '../email.js';
+import { sendEmail, newReservationOwnerEmailHtml, hostDecisionEmailHtml, noShowContactEmailHtml } from '../email.js';
+import {
+  CONTACT_CHANNELS,
+  MAX_CONTACT_ATTEMPTS,
+  NO_SHOW_CONTACTS_REQUIRED,
+  countContactAttempts,
+} from '../noShow.js';
 import { recordAudit } from '../audit.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
@@ -109,6 +115,8 @@ const reservationInclude = {
   // `select: { id: true }` suffit : seule la présence compte, et la jointure
   // évite un appel /reviews/can-review par réservation terminée côté client.
   review: { select: { id: true } },
+  // P1-11 : l'hôte voit combien de tentatives de contact il a tracées avant le constat.
+  _count: { select: { noShowContacts: true } },
 } satisfies Prisma.ReservationInclude;
 
 /**
@@ -657,6 +665,86 @@ router.post(
   }),
 );
 
+const contactSchema = z.object({
+  channel: z.enum(CONTACT_CHANNELS),
+  note: z.string().trim().max(500).optional(),
+});
+
+// GET /api/reservations/:id/contact-attempts — tentatives de contact tracées (hôte du site ou admin).
+router.get(
+  '/:id/contact-attempts',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const reservation = await loadForHost(req.params.id, req.user!);
+    const rows = await prisma.noShowContact.findMany({
+      where: { reservationId: reservation.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json(rows.map((c) => ({ id: c.id, channel: c.channel, note: c.note, created_at: c.createdAt.toISOString() })));
+  }),
+);
+
+// POST /api/reservations/:id/contact-attempts — l'hôte (ou un admin) trace une tentative de
+// joindre le cycliste en retard (P1-11, DECISIONS_JURIDIQUES § 2.3) : deux au moins avant de
+// constater la non-présentation. Par email, la plateforme l'envoie elle-même ; un SMS ou un
+// appel est déclaré par l'hôte. Possible dès l'heure de début, sur une réservation payée.
+router.post(
+  '/:id/contact-attempts',
+  authenticate,
+  validateBody(contactSchema),
+  asyncHandler(async (req, res) => {
+    const { channel, note } = req.body as z.infer<typeof contactSchema>;
+    const reservation = await loadForHost(req.params.id, req.user!);
+    if (reservation.passId) {
+      throw new ApiError(409, "Une période de pass ne se clôt pas en non-présentation : le pass se résilie");
+    }
+    if (reservation.status !== 'confirmed' || !['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
+      throw new ApiError(409, 'Seule une réservation payée et non commencée peut donner lieu à une non-présentation');
+    }
+    if (new Date() < reservation.startDate) {
+      throw new ApiError(409, "Le créneau n'a pas commencé : le cycliste n'est pas encore en retard");
+    }
+    const already = await countContactAttempts(reservation.id, reservation.startDate);
+    if (already >= MAX_CONTACT_ATTEMPTS) {
+      throw new ApiError(409, `${MAX_CONTACT_ATTEMPTS} tentatives déjà tracées : constatez la non-présentation ou attendez le cycliste`);
+    }
+    if (channel === 'email') {
+      const profile = reservation.cyclist?.profile;
+      if (!profile?.email) throw new ApiError(409, 'Aucune adresse email connue pour ce cycliste');
+      const graceEnd = new Date(reservation.startDate.getTime() + noShowGraceHours(reservation) * 3_600_000);
+      await sendEmail({
+        to: profile.email,
+        subject: `Votre hôte vous attend — ${reservation.concierge.name}`,
+        html: noShowContactEmailHtml({
+          cyclistName: profile.fullName ?? '',
+          conciergeName: reservation.concierge.name,
+          start: fmtDate(reservation.startDate),
+          graceEnd: fmtDate(graceEnd),
+        }),
+      });
+    }
+    const contact = await prisma.noShowContact.create({
+      data: { reservationId: reservation.id, actorId: req.user!.id, channel, note: note || null },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'reservation.contact_attempt',
+      targetType: 'reservation',
+      targetId: reservation.id,
+      metadata: { channel, attempt: already + 1, by_admin: req.user!.role === 'admin' },
+      ip: req.ip,
+    });
+    res.status(201).json({
+      id: contact.id,
+      channel: contact.channel,
+      note: contact.note,
+      created_at: contact.createdAt.toISOString(),
+      attempts: already + 1,
+      required: NO_SHOW_CONTACTS_REQUIRED,
+    });
+  }),
+);
+
 const noShowSchema = z.object({ note: z.string().trim().min(3).max(500) });
 
 // POST /api/reservations/:id/no-show — l'hôte (ou un admin) constate que le cycliste ne
@@ -680,6 +768,14 @@ router.post(
     const graceEnd = new Date(reservation.startDate.getTime() + noShowGraceHours(reservation) * 3_600_000);
     if (now < graceEnd) {
       throw new ApiError(409, `Non-présentation constatable à partir du ${fmtDate(graceEnd)} (délai de grâce)`);
+    }
+    // § 2.3 : deux tentatives de joindre le cycliste, tracées, avant tout constat.
+    const attempts = await countContactAttempts(reservation.id, reservation.startDate);
+    if (attempts < NO_SHOW_CONTACTS_REQUIRED) {
+      throw new ApiError(
+        409,
+        `Tracez au moins ${NO_SHOW_CONTACTS_REQUIRED} tentatives de contact du cycliste avant de constater sa non-présentation (${attempts} pour l'instant)`,
+      );
     }
 
     const acquired = acquiredAmount(reservation);
