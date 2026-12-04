@@ -54,6 +54,7 @@ export const AUDIT_ACTIONS: Record<
   'reservation.owner_cancel': { label: "Réservation annulée par l'hôte", variant: 'destructive', group: 'Argent' },
   'reservation.no_show': { label: 'Non-présentation constatée', variant: 'destructive', group: 'Argent' },
   'penalty.waive': { label: "Pénalité d'un hôte remise", variant: 'destructive', group: 'Argent' },
+  'overstay.waive': { label: 'Dépassement abandonné', variant: 'destructive', group: 'Argent' },
   'payment.external_refund': { label: 'Remboursement fait dans Stripe', variant: 'destructive', group: 'Argent' },
   'payment.chargeback_opened': { label: 'Contestation bancaire ouverte', variant: 'destructive', group: 'Argent' },
   'payment.chargeback_closed': { label: 'Contestation bancaire close', variant: 'secondary', group: 'Argent' },

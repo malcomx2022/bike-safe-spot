@@ -370,6 +370,11 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               ? ` ; ensuite ${Math.round(concierge.cancellation_fee_rate * 100)}% du montant est retenu.`
               : '.'}
           </p>
+          {/* Dépassement : annoncé avant la réservation (CGU §7), encaissé à part après le check-out. */}
+          <p className="text-xs text-muted-foreground">
+            Retrait après l'heure de fin : 15 min de tolérance, puis {formatMoney(concierge.hourly_rate)} par
+            heure entamée, à régler séparément.
+          </p>
 
           {/* Équipements */}
           {concierge.amenities && concierge.amenities.length > 0 && (

@@ -12,21 +12,9 @@ import { Loader2, Key, QrCode, CheckCircle, LogOut, Clock } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import type { ReservationDTO } from '@/lib/apiTypes';
+import { overstayEstimate } from '@/lib/overstay';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-
-/**
- * Dépassement, avec la formule exacte du serveur (server/src/routes/validation.ts) :
- * dès la fin dépassée, toute heure entamée compte. Le montant est une information :
- * la plateforme ne l'encaisse pas et ne l'ajoute pas au montant payé (P1-8).
- */
-function overtime(endDate: string, hourlyRate: number) {
-  const ms = Date.now() - new Date(endDate).getTime();
-  if (ms <= 0) return null;
-  const minutes = Math.floor(ms / 60_000);
-  const billedHours = Math.ceil(ms / 3_600_000);
-  return { minutes, billedHours, surcharge: Math.round(billedHours * hourlyRate * 100) / 100 };
-}
 
 export default function OwnerValidation() {
   const { user, userRole, loading: authLoading } = useAuth();
@@ -268,7 +256,10 @@ export default function OwnerValidation() {
               <div className="space-y-4">
                 {activeReservations.map((reservation) => {
                   const hourlyRate = Number(reservation.concierge_services?.hourly_rate ?? 0);
-                  const late = overtime(reservation.end_date, hourlyRate);
+                  const late = overstayEstimate(reservation, {
+                    hourly: hourlyRate,
+                    daily: Number(reservation.concierge_services?.daily_rate ?? 0),
+                  });
                   const busy = checkingOutId === reservation.id;
 
                   return (
@@ -310,25 +301,33 @@ export default function OwnerValidation() {
                         </div>
                       </div>
 
-                      {late && (
+                      {late && late.amount > 0 && (
                         <div className="bg-destructive/10 border border-destructive/20 rounded-md p-3">
                           <p className="text-sm font-medium text-destructive">
-                            Dépassement constaté : {formatMoney(late.surcharge)} — non inclus dans le
-                            montant payé, à régler avec l'hôte
+                            Dépassement : {formatMoney(late.amount)} à régler par le cycliste,
+                            en plus du montant déjà payé
                           </p>
                           <p className="text-xs text-muted-foreground mt-1">
-                            {late.billedHours} h entamée{late.billedHours > 1 ? 's' : ''} ×{' '}
-                            {formatMoney(hourlyRate)}. La plateforme n'encaisse pas ce montant : il
-                            ne figure ni sur le reçu du cycliste ni dans vos reversements.
+                            {late.hours} h entamée{late.hours > 1 ? 's' : ''} × {formatMoney(hourlyRate)}
+                            {late.capped ? ' (plafonné)' : ''}. Rendez le vélo dans tous les cas : le
+                            cycliste règle ce montant en ligne après le check-out, et votre part
+                            rejoint vos reversements une fois payée.
                           </p>
                         </div>
+                      )}
+                      {late && late.amount === 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {reservation.pass_id
+                            ? "Période de pass : aucun dépassement facturé."
+                            : "Retard dans les 15 minutes de tolérance : aucun dépassement dû."}
+                        </p>
                       )}
 
                       <Button
                         onClick={() => handleCheckOut(reservation.id)}
                         disabled={busy}
                         className="w-full"
-                        variant={late ? "destructive" : "default"}
+                        variant={late && late.amount > 0 ? "destructive" : "default"}
                       >
                         {busy ? (
                           <>

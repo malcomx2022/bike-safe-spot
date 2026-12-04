@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
+import { saleInclude, saleOf, salesOfSites } from '../settlement.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
@@ -18,7 +19,7 @@ const router = Router();
 
 const payoutInclude = {
   owner: { include: { profile: true } },
-  commissions: { include: { reservation: { include: { concierge: true } } } },
+  commissions: { include: saleInclude },
 } as const;
 
 // GET /api/payouts?scope=owner|admin&status= — list payout batches
@@ -185,10 +186,10 @@ router.get(
       total: Number(payout.amount),
       penalties: Number(payout.penaltyAmount),
       lines: payout.commissions.map((c: any) => ({
-        reservationId: c.reservationId,
-        conciergeName: c.reservation?.concierge?.name ?? '',
-        date: c.reservation?.startDate ?? c.createdAt,
-        grossAmount: Number(c.reservation?.totalAmount ?? 0),
+        reservationId: c.reservationId ?? c.overstayReservationId ?? '',
+        conciergeName: `${saleOf<any>(c).reservation?.concierge?.name ?? ''}${saleOf<any>(c).overstay ? ' (dépassement)' : ''}`,
+        date: saleOf<any>(c).overstay ? c.createdAt : (c.reservation?.startDate ?? c.createdAt),
+        grossAmount: saleOf<any>(c).gross,
         commissionAmount: Number(c.commissionAmount),
         payoutAmount: Number(c.ownerPayoutAmount),
       })),

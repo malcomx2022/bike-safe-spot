@@ -297,6 +297,44 @@ export function emailVerificationEmailHtml(params: {
     </div>`;
 }
 
+/**
+ * Dépassement de l'heure de fin : somme due (`due`), reçu (`paid`) ou abandon (`waived`).
+ * Le vélo est toujours rendu : cet email ne conditionne rien, il informe.
+ */
+export function overstayEmailHtml(params: {
+  customerName: string;
+  conciergeName: string;
+  hours: number;
+  amount: string;
+  kind: 'due' | 'paid' | 'waived';
+  payUrl: string;
+}): string {
+  const title = { due: 'Dépassement à régler', paid: 'Dépassement réglé', waived: 'Dépassement annulé' }[params.kind];
+  const site = `<strong>${escapeHtml(params.conciergeName)}</strong>`;
+  const body = {
+    due: `Vous avez récupéré votre vélo à ${site} après l'heure de fin de votre réservation. Conformément aux conditions générales, le dépassement est facturé par heure entamée au tarif horaire du site, après 15 minutes de tolérance.`,
+    paid: `Nous avons bien reçu le règlement de votre dépassement à ${site}. Votre reçu est joint à cet email (PDF).`,
+    waived: `Le dépassement constaté à ${site} a été annulé : vous n'avez rien à régler.`,
+  }[params.kind];
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">${title}</p>
+      <p>Bonjour ${escapeHtml(params.customerName || '')},</p>
+      <p>${body}</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0">
+        <tr><td style="padding:6px 0;color:#6b7280">Heures facturées</td><td style="text-align:right">${params.hours}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280">Montant</td><td style="text-align:right;font-weight:bold">${params.amount}</td></tr>
+      </table>
+      ${
+        params.kind === 'due'
+          ? `<p><a href="${escapeHtml(params.payUrl)}" style="background:#16a34a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none">Régler le dépassement</a></p>
+      <p style="color:#6b7280;font-size:12px">Vous contestez ce constat ? Ouvrez une réclamation depuis votre espace.</p>`
+          : ''
+      }
+    </div>`;
+}
+
 /** Builds the confirmation email HTML for a paid reservation. */
 export function receiptEmailHtml(params: {
   customerName: string;

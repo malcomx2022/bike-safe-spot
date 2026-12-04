@@ -464,7 +464,7 @@ export default function OwnerCommissions() {
                                   })}
                             </p>
                             <p className="text-xs text-muted-foreground font-mono mt-1">
-                              Réservation #{commission.reservation_id.slice(0, 8)}
+                              {commission.kind === 'overstay' ? 'Dépassement — réservation' : 'Réservation'} #{commission.reservation_id.slice(0, 8)}
                             </p>
                           </div>
                           <Badge variant={meta.variant}>{meta.label}</Badge>
@@ -474,7 +474,13 @@ export default function OwnerCommissions() {
                           <div>
                             <p className="text-muted-foreground">Payé par le cycliste</p>
                             <p className="font-semibold">
-                              {reservation ? formatMoney(reservation.total_amount) : '—'}
+                              {reservation
+                                ? formatMoney(
+                                    commission.kind === 'overstay'
+                                      ? (reservation.overstay_amount ?? 0)
+                                      : reservation.total_amount,
+                                  )
+                                : '—'}
                             </p>
                           </div>
                           <div>

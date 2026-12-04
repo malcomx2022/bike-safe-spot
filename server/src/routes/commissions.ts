@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../prisma.js';
+import { saleInclude, saleOf, salesOfSites } from '../settlement.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { serializeCommission } from '../serializers.js';
@@ -22,7 +23,7 @@ router.get(
     const commissions = await prisma.commission.findMany({
       where,
       include: {
-        reservation: { include: { concierge: true } },
+        ...saleInclude,
         // La console admin identifie chaque ligne par son propriétaire ; sans cette
         // jointure elle faisait un `GET /profiles/:id` par commission.
         ...(scope === 'admin' ? { owner: { include: { profile: true } }, payout: true } : {}),
@@ -63,7 +64,7 @@ router.get(
       : {};
     // Le classement par conciergerie de l'écran Statistiques renvoie ici : sans
     // ce filtre, le clic n'avait nulle part où mener.
-    const scope = conciergeId ? { reservation: { is: { conciergeId } } } : {};
+    const scope = conciergeId ? salesOfSites(conciergeId) : {};
     const where = { ownerId, ...period, ...scope, ...(status ? { status } : {}) };
 
     const [total, commissions, grouped] = await Promise.all([
@@ -71,7 +72,7 @@ router.get(
       prisma.commission.findMany({
         where,
         include: {
-          reservation: { include: { concierge: true } },
+          ...saleInclude,
           // Sans cette jointure, une commission « payée » ne disait pas dans quel
           // lot elle avait été versée : la référence est pourtant la seule que le
           // propriétaire retrouve sur son relevé bancaire.
@@ -140,7 +141,7 @@ router.get(
     }
     if (status) where.status = status;
     const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
-    if (conciergeId) where.reservation = { is: { conciergeId } };
+    if (conciergeId) Object.assign(where, salesOfSites(conciergeId));
     // L'export doit reprendre les filtres affichés : sans la période, un
     // propriétaire qui exporte « août » recevait tout son historique.
     if (from || to) {
@@ -149,15 +150,16 @@ router.get(
 
     const commissions = await prisma.commission.findMany({
       where,
-      include: { reservation: { include: { concierge: true } }, owner: { include: { profile: true } }, payout: true },
+      include: { ...saleInclude, owner: { include: { profile: true } }, payout: true },
       orderBy: { createdAt: 'desc' },
     });
 
     const csv = toCsv(commissions, [
-      { key: 'reservation_id', header: 'Réservation', value: (c) => c.reservationId },
-      { key: 'concierge', header: 'Conciergerie', value: (c) => c.reservation?.concierge?.name ?? '' },
+      { key: 'reservation_id', header: 'Réservation', value: (c) => c.reservationId ?? c.overstayReservationId ?? '' },
+      { key: 'kind', header: 'Nature', value: (c) => (saleOf(c).overstay ? 'Dépassement' : 'Réservation') },
+      { key: 'concierge', header: 'Conciergerie', value: (c) => saleOf(c).reservation?.concierge?.name ?? '' },
       { key: 'owner_email', header: 'Propriétaire (email)', value: (c) => c.owner?.profile?.email ?? '' },
-      { key: 'gross', header: 'Montant réservation', value: (c) => Number(c.reservation?.totalAmount ?? 0).toFixed(2) },
+      { key: 'gross', header: 'Montant réservation', value: (c) => saleOf(c).gross.toFixed(2) },
       { key: 'commission', header: 'Commission', value: (c) => Number(c.commissionAmount).toFixed(2) },
       { key: 'net', header: 'Net propriétaire', value: (c) => Number(c.ownerPayoutAmount).toFixed(2) },
       { key: 'rate', header: 'Taux', value: (c) => Number(c.commissionRate) },

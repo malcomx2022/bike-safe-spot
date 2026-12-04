@@ -116,7 +116,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Capacité + journal d'audit | Livré | `concierges.ts:744-787`, `CapacityAuditLog` |
 | Blocages de créneaux | Livré | `concierges.ts:458-514`, `CapacityBlocks.tsx` |
 | Check-in PIN / QR | Partiel | PIN saisi ou QR **collé** ; pas de scan caméra (`OwnerValidation.tsx:189-222`) |
-| Check-out + surcoût de dépassement | Partiel | calcul `validation.ts:136-148` ; **jamais encaissé** ni comptabilisé |
+| Check-out + surcoût de dépassement | OK | `overstay.ts` : tolérance 15 min, plafond, paiement séparé, vente au grand-livre ; relance des impayés à faire |
 | Revenus, historique, export CSV | Livré | `commissions.ts:53-179`, `OwnerCommissions.tsx` |
 | Stripe Connect (onboarding, statut) | Livré | `routes/payouts.ts:47-103`, `PayoutAccountCard.tsx` |
 | Agenda + flux iCal | Livré | `OwnerAgenda.tsx`, `concierges.ts:357-442` |

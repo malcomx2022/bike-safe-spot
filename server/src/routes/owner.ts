@@ -108,9 +108,9 @@ router.get(
       prisma.$queryRaw<{ concierge_id: string; net: number; gross: number }[]>`
         SELECT r.concierge_id,
                SUM(c.owner_payout_amount)::float8 AS net,
-               SUM(r.total_amount)::float8 AS gross
+               SUM(CASE WHEN c.overstay_reservation_id IS NULL THEN r.total_amount ELSE r.overstay_amount END)::float8 AS gross
         FROM commissions c
-        JOIN reservations r ON r.id = c.reservation_id
+        JOIN reservations r ON r.id = COALESCE(c.reservation_id, c.overstay_reservation_id)
         WHERE c.owner_id = ${ownerId}::uuid
           AND c.status <> 'refunded'
           AND c.created_at >= ${periodStart}

@@ -13,6 +13,8 @@ export interface ReceiptData {
   currency: string;
   /** Déjà rendu au cycliste (annulation avec frais, litige partiel). */
   refunded?: number;
+  /** Objet du reçu quand ce n'est pas la réservation elle-même (ex. dépassement). */
+  label?: string;
 }
 
 function fmtDate(d: Date): string {
@@ -57,6 +59,7 @@ export function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
     // Service
     doc.fillColor(green).fontSize(12).text('Prestation');
     doc.fillColor('#111827').fontSize(10);
+    if (data.label) doc.text(`Objet : ${data.label}`);
     doc.text(`Conciergerie : ${data.conciergeName}`);
     if (data.conciergeAddress) doc.text(`Adresse : ${data.conciergeAddress}`);
     doc.text(`Début : ${fmtDate(data.startDate)}`);

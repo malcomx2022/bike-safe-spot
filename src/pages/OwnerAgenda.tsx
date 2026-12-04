@@ -15,7 +15,7 @@ import type { BlockDTO, ConciergeDTO, ReservationDTO } from "@/lib/apiTypes";
 import { Ban, CalendarDays, CalendarOff, Loader2, Plus, RefreshCw, Trash2, UserX } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import { reservationStatusLabel } from "@/lib/reservationStatus";
-import { canMarkNoShow, canOwnerCancel, hostPenaltyEstimate, noShowPendingUntil } from "@/lib/hostDecisions";
+import { canMarkNoShow, canOwnerCancel, hostPenaltyEstimate, noShowPendingUntil, canWaiveOverstay } from "@/lib/hostDecisions";
 import { useConfig } from "@/hooks/useConfig";
 import HostDecisionDialog, { type HostDecisionKind } from "@/components/HostDecisionDialog";
 
@@ -323,6 +323,13 @@ export default function OwnerAgenda() {
     const { kind, item } = decision;
     setDecisionBusy(true);
     try {
+      if (kind === "waive_overstay") {
+        await api.waiveOverstay(item.id, text);
+        toast({ title: "Dépassement abandonné", description: "Le cycliste n'a plus rien à régler ; il est prévenu." });
+        setDecision(null);
+        await load(selectedId, month);
+        return;
+      }
       const result: { refund_amount: number; cancellation_fee: number; host_penalty?: number } =
         kind === "owner_cancel"
           ? await api.ownerCancelReservation(item.id, text)
@@ -345,7 +352,12 @@ export default function OwnerAgenda() {
     } catch (error) {
       toast({
         variant: "destructive",
-        title: kind === "owner_cancel" ? "Annulation impossible" : "Non-présentation refusée",
+        title:
+          kind === "owner_cancel"
+            ? "Annulation impossible"
+            : kind === "no_show"
+              ? "Non-présentation refusée"
+              : "Abandon impossible",
         description: error instanceof ApiError ? error.message : "Une erreur est survenue",
       });
     } finally {
@@ -742,10 +754,26 @@ function HostActions({
   const cancellable = canOwnerCancel(r);
   const noShow = canMarkNoShow(r);
   const graceUntil = noShowPendingUntil(r);
-  if (!cancellable && !noShow && !graceUntil) return null;
+  const overstayDue = canWaiveOverstay(r);
+  if (!cancellable && !noShow && !graceUntil && !overstayDue) return null;
   return (
     <div className="mt-2 space-y-1">
+      {overstayDue && (
+        <p className="text-xs text-muted-foreground">
+          Dépassement de {formatMoney(r.overstay_amount ?? 0)} en attente de règlement par le cycliste.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
+        {overstayDue && (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Renoncer au dépassement de ${item.label}`}
+            onClick={() => onDecide({ kind: "waive_overstay", item })}
+          >
+            Renoncer au dépassement
+          </Button>
+        )}
         {noShow && (
           <Button
             variant="outline"

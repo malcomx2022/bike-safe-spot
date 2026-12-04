@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { PlatformSettingsDTO } from './apiTypes';
-import { canMarkNoShow, canOwnerCancel, hostPenaltyEstimate, noShowAvailableAt, noShowPendingUntil } from './hostDecisions';
+import { canWaiveOverstay, canMarkNoShow, canOwnerCancel, hostPenaltyEstimate, noShowAvailableAt, noShowPendingUntil } from './hostDecisions';
 
 const START = new Date('2030-06-14T09:00:00Z');
 const r = (over: Record<string, unknown> = {}, hours = 2) => ({
@@ -14,6 +14,13 @@ const r = (over: Record<string, unknown> = {}, hours = 2) => ({
 const after = (hours: number) => new Date(START.getTime() + hours * 3_600_000);
 
 describe('hostDecisions', () => {
+  it("ne laisse renoncer qu'à un dépassement encore dû", () => {
+    expect(canWaiveOverstay({ status: 'completed', overstay_status: 'pending' })).toBe(true);
+    expect(canWaiveOverstay({ status: 'completed', overstay_status: 'paid' })).toBe(false);
+    expect(canWaiveOverstay({ status: 'completed', overstay_status: 'waived' })).toBe(false);
+    expect(canWaiveOverstay({ status: 'completed', overstay_status: null })).toBe(false);
+  });
+
   it("laisse l'hôte annuler avant le dépôt seulement", () => {
     expect(canOwnerCancel(r({ status: 'pending', payment_status: 'pending' }))).toBe(true);
     expect(canOwnerCancel(r())).toBe(true);

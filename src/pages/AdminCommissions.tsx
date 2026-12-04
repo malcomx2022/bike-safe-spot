@@ -310,7 +310,7 @@ export default function AdminCommissions() {
                           </p>
                           <p className="text-xs text-muted-foreground mt-1">
                             {commission.reservations?.concierge_services?.name ?? 'Conciergerie'} ·
-                            réservation #{commission.reservation_id.slice(0, 8)} ·{' '}
+                            {commission.kind === 'overstay' ? 'dépassement de la ' : ''}réservation #{commission.reservation_id.slice(0, 8)} ·{' '}
                             {format(new Date(commission.created_at), 'd MMM yyyy', { locale: fr })}
                           </p>
                         </div>
@@ -360,13 +360,17 @@ export default function AdminCommissions() {
                             >
                               Reverser
                             </Button>
-                            <Button
-                              variant="destructive"
-                              size="sm"
-                              onClick={() => setRefunding(commission)}
-                            >
-                              Rembourser
-                            </Button>
+                            {/* Ce bouton rembourse la réservation : il n'a pas sa place sur la
+                                ligne de son dépassement, vente distincte. */}
+                            {commission.kind !== 'overstay' && (
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => setRefunding(commission)}
+                              >
+                                Rembourser
+                              </Button>
+                            )}
                           </>
                         )}
                       </div>

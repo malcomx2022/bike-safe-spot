@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-export type HostDecisionKind = "owner_cancel" | "no_show";
+export type HostDecisionKind = "owner_cancel" | "no_show" | "waive_overstay";
 
 const MIN = 3;
 const MAX = 500;
@@ -37,6 +37,15 @@ const COPY: Record<
     placeholder: "Personne ne s'est présenté, aucun message reçu…",
     hint: "Cette note est conservée au journal ; elle n'est pas envoyée au cycliste.",
     confirm: "Déclarer la non-présentation",
+  },
+  waive_overstay: {
+    title: "Renoncer au dépassement",
+    consequence:
+      "Le cycliste n'aura plus rien à régler pour ce retard et vous ne percevrez rien à ce titre. Il en est prévenu. Cette décision est définitive.",
+    label: "Motif",
+    placeholder: "Geste commercial, retard dû à nos horaires…",
+    hint: "Ce motif est conservé au journal ; il n'est pas envoyé au cycliste.",
+    confirm: "Renoncer au dépassement",
   },
 };
 

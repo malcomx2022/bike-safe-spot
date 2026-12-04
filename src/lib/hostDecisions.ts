@@ -41,6 +41,10 @@ export function noShowPendingUntil(r: Decidable, now = new Date()): Date | null 
   return now < until ? until : null;
 }
 
+/** Un dépassement encore dû peut être abandonné par l'hôte ; une fois réglé, non. */
+export const canWaiveOverstay = (r: Pick<ReservationDTO, 'status' | 'overstay_status'>) =>
+  r.status === 'completed' && r.overstay_status === 'pending';
+
 /**
  * Pénalité que l'hôte devra s'il annule lui-même une réservation payée : un taux du
  * montant, avec un minimum et un plafond (même calcul que `server/src/penalties.ts`).

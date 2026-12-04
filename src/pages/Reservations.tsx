@@ -5,6 +5,7 @@ import { useReservations, type Reservation } from '@/hooks/useReservations';
 import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { formatMoney } from '@/lib/money';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -196,7 +197,30 @@ export default function Reservations() {
             </p>
           )}
 
+          {reservation.overstay_status === 'pending' && (
+            <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm">
+              <p className="font-medium">
+                Dépassement à régler : {formatMoney(reservation.overstay_amount ?? 0)}
+              </p>
+              <p className="text-muted-foreground">
+                Vélo récupéré après l'heure de fin — {reservation.overstay_hours ?? 0} h entamée(s) au
+                tarif horaire, après 15 minutes de tolérance. Ce montant s'ajoute à celui déjà payé.
+              </p>
+            </div>
+          )}
+          {reservation.overstay_status === 'paid' && (
+            <p className="text-sm text-muted-foreground">
+              Dépassement réglé : {formatMoney(reservation.overstay_amount ?? 0)} (reçu dans « Paiements »).
+            </p>
+          )}
+
           <div className="flex flex-wrap gap-2 pt-2">
+            {reservation.overstay_status === 'pending' && (
+              <Button onClick={() => navigate('/payments')} className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4" />
+                Régler le dépassement
+              </Button>
+            )}
             {reservation.status === 'pending' && !isPaid && (
               <Button onClick={() => navigate('/payments')} className="flex items-center gap-2">
                 <CreditCard className="w-4 h-4" />
@@ -307,6 +331,22 @@ export default function Reservations() {
         ) : reservations.length === 0 ? (
           emptyState("Vous n'avez pas encore de réservation. Explorez nos conciergeries pour en créer une.")
         ) : (
+          <>
+          {/* Une réservation terminée vit dans le deuxième onglet : une somme due ne doit pas
+              attendre que le cycliste aille l'y chercher. */}
+          {reservations.some((r) => r.overstay_status === 'pending') && (
+            <div
+              role="alert"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-4"
+            >
+              <p className="text-sm font-medium">
+                Vous avez un dépassement à régler (vélo récupéré après l'heure de fin).
+              </p>
+              <Button size="sm" onClick={() => navigate('/payments')}>
+                Voir et régler
+              </Button>
+            </div>
+          )}
           <Tabs defaultValue="upcoming">
             <TabsList className="mb-6">
               {TABS.map((tab) => (
@@ -326,6 +366,7 @@ export default function Reservations() {
               </TabsContent>
             ))}
           </Tabs>
+          </>
         )}
       </main>
     </div>

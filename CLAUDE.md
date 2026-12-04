@@ -244,9 +244,19 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (compte `host_penalty`) ; un lot non versé se recalcule par `recomputePayout`, jamais à la
   main. Remise par un admin : `POST /penalties/:id/waive` (tracée `penalty.waive`).
   `payouts.amount` est le **net viré** ; la somme des parts hôte est `amount + penalty_amount`.
-- **Dépassement (P1-8)** : le check-out écrit `overstay_amount` / `overstay_hours` et **ne
-  modifie jamais `total_amount`** — pas de commission ni d'écriture au grand-livre tant que le
-  dépassement n'est pas encaissé. `total_amount` reste le montant payé, celui du reçu.
+- **Dépassement (P1-8)** (`server/src/overstay.ts`) : le check-out écrit `overstay_amount` /
+  `overstay_hours` et **ne modifie jamais `total_amount`** (le montant payé, celui du reçu).
+  Barème `overstayCharge` : 15 min de tolérance, puis l'heure entamée depuis l'heure de fin au
+  tarif horaire, plafonné au tarif journalier (×7 au-delà de 24 h réservées) ; **jamais** sur
+  une période de pass. Le dû (`overstay_status = pending`) se règle par un **paiement séparé**
+  (`/payments/:id/overstay/intent|confirm`, PaymentIntent `metadata.kind = 'overstay'`) ; seul
+  `settleOverstay` (claim atomique `pending → paid`) écrit la vente, par `recordSale`
+  (`kind: 'overstay'`, référence `OVS-…`). Cette commission porte `overstay_reservation_id`
+  (`reservation_id` nul) : tout lecteur de commissions passe par `saleInclude` / `saleOf` /
+  `salesOfSites` (`settlement.ts`). Le vélo est rendu même impayé (pas de rétention). Abandon :
+  `POST /reservations/:id/overstay/waive` (hôte ou admin, motif, tracé `overstay.waive`,
+  paiement ouvert annulé avant). Front : `src/lib/overstay.ts` reprend le barème — le modifier
+  des deux côtés.
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
   → (check-out) `completed` ; `cancelled` possible depuis `pending`. Une réservation `pending`
   jamais payée est annulée après `PENDING_RESERVATION_TTL_MINUTES` (30 min ;

@@ -11,7 +11,7 @@ const Terms = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Conditions générales d'utilisation</h1>
-        <p className="text-sm text-muted-foreground">Version du 3 décembre 2026 (révision 2)</p>
+        <p className="text-sm text-muted-foreground">Version du 3 décembre 2026 (révision 3)</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -121,10 +121,16 @@ const Terms = () => (
             en ouvrant une réclamation dans les 7 jours. Les pass ne sont pas concernés.
           </p>
           <p>
-            <strong>Dépassement.</strong> Si vous récupérez votre vélo après l'heure de fin, la
-            conciergerie constate le dépassement, calculé par heure entamée à son tarif horaire
-            affiché. Ce montant n'est ni prélevé par la plateforme ni ajouté au montant de votre
-            réservation ou à votre reçu : il se règle directement avec la conciergerie.
+<strong>Dépassement.</strong> En réservant, vous acceptez que tout dépassement de l'heure
+            de fin soit facturé. Une tolérance de 15 minutes s'applique ; au-delà, chaque heure
+            entamée depuis l'heure de fin est due au tarif horaire affiché de la conciergerie, dans
+            la limite de son tarif journalier (sept fois ce tarif pour une réservation de plus de
+            24 heures). Votre vélo vous est rendu dans tous les cas. Le montant vous est indiqué à
+            la sortie et par email : il se règle séparément, en ligne depuis votre espace, et donne
+            lieu à un reçu distinct ; il n'est jamais ajouté au montant de votre réservation. À
+            défaut de règlement, il reste dû. La conciergerie peut y renoncer, et vous pouvez le
+            contester en ouvrant une réclamation. Les périodes de pass ne donnent lieu à aucun
+            dépassement horaire.
           </p>
         </section>
 

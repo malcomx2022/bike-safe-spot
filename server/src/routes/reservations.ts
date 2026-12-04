@@ -23,6 +23,7 @@ import { isNotificationEnabled } from '../notifications.js';
 import { env } from '../env.js';
 import { getSettings } from '../platformSettings.js';
 import { hostPenaltyAmount, recordHostPenalty } from '../penalties.js';
+import { notifyOverstay } from '../overstay.js';
 
 /** Tentatives d'une réservation prise dans un conflit de sérialisation (P2034). */
 const BOOKING_ATTEMPTS = 3;
@@ -521,6 +522,57 @@ async function notifyCyclist(
     }),
   });
 }
+
+// POST /api/reservations/:id/overstay/waive — l'hôte (ou un admin) renonce au dépassement
+// constaté au check-out (geste commercial, erreur d'horaire). Seul un dépassement encore dû
+// s'abandonne : une fois encaissé, c'est un remboursement, pas une remise.
+router.post(
+  '/:id/overstay/waive',
+  authenticate,
+  validateBody(z.object({ reason: z.string().trim().min(3).max(500) })),
+  asyncHandler(async (req, res) => {
+    const reservation = await loadForHost(req.params.id, req.user!);
+    if (reservation.overstayStatus !== 'pending') {
+      throw new ApiError(
+        409,
+        reservation.overstayStatus === 'paid' ? 'Ce dépassement est déjà réglé' : 'Aucun dépassement à abandonner',
+      );
+    }
+    // Le paiement ouvert est annulé **avant** la remise (même ordre que l'expiration des
+    // impayés) : un paiement abouti ou en cours l'emporte, on n'abandonne pas une somme reçue.
+    const stripe = getStripe();
+    if (stripe && reservation.overstayPaymentIntentId) {
+      const intent = await stripe.paymentIntents.retrieve(reservation.overstayPaymentIntentId);
+      if (intent.status === 'succeeded' || intent.status === 'processing') {
+        throw new ApiError(409, 'Le paiement de ce dépassement est en cours ou abouti');
+      }
+      if (intent.status !== 'canceled') await stripe.paymentIntents.cancel(intent.id);
+    }
+    const claim = await prisma.reservation.updateMany({
+      where: { id: reservation.id, overstayStatus: 'pending' },
+      data: { overstayStatus: 'waived' },
+    });
+    if (claim.count === 0) throw new ApiError(409, 'Ce dépassement vient d\'être réglé');
+
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'overstay.waive',
+      targetType: 'reservation',
+      targetId: reservation.id,
+      metadata: {
+        reason: req.body.reason,
+        amount: Number(reservation.overstayAmount ?? 0),
+        hours: reservation.overstayHours,
+        concierge_id: reservation.conciergeId,
+        by_admin: req.user!.role === 'admin',
+      },
+      ip: req.ip,
+    });
+    await notifyOverstay(reservation, 'waived');
+    const updated = await prisma.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: reservationInclude });
+    res.json(serializeReservation(updated));
+  }),
+);
 
 const ownerCancelSchema = z.object({ reason: z.string().trim().min(3).max(500) });
 
