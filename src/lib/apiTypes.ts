@@ -415,6 +415,17 @@ export interface BlockDTO {
   created_at: string;
 }
 
+/** Page de `GET /disputes` ; `counts` porte sur toute la portée (onglets). */
+export interface DisputesPageDTO {
+  disputes: DisputeDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: { open: number; closed: number };
+}
+
+export type DisputeStatusFilter = 'open' | 'closed' | 'resolved' | 'rejected';
+
 export interface DisputeDTO {
   id: string;
   reservation_id: string;

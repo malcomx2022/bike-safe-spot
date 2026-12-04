@@ -7,6 +7,18 @@ import { ApiError } from '@/lib/api';
 import AdminDisputes from './AdminDisputes';
 
 const listDisputes = vi.fn();
+/** Page de `GET /disputes` contenant ces litiges. */
+const pageOf = (list: { status?: string }[]) => ({
+  disputes: list,
+  total: list.length,
+  limit: 20,
+  offset: 0,
+  counts: {
+    open: list.filter((d) => (d.status ?? 'open') === 'open').length,
+    closed: list.filter((d) => (d.status ?? 'open') !== 'open').length,
+  },
+});
+
 const rejectDispute = vi.fn();
 const resolveDispute = vi.fn();
 
@@ -62,7 +74,7 @@ describe('AdminDisputes', () => {
   });
 
   it('requires a reason before rejecting, and sends it', async () => {
-    listDisputes.mockResolvedValue([dispute()]);
+    listDisputes.mockResolvedValue(pageOf([dispute()]));
     rejectDispute.mockResolvedValue(dispute({ status: 'rejected' }));
     const user = userEvent.setup();
     renderPage();
@@ -81,9 +93,9 @@ describe('AdminDisputes', () => {
   });
 
   it('disables the refund the server would reject anyway', async () => {
-    listDisputes.mockResolvedValue([
+    listDisputes.mockResolvedValue(pageOf([
       dispute({ reservations: { total_amount: 20, payment_status: 'partially_refunded' } as never }),
-    ]);
+    ]));
     renderPage();
 
     expect(await screen.findByText(/déjà été partiellement remboursée/)).toBeInTheDocument();
@@ -93,7 +105,7 @@ describe('AdminDisputes', () => {
   });
 
   it('refuses a refund above the amount actually paid', async () => {
-    listDisputes.mockResolvedValue([dispute()]);
+    listDisputes.mockResolvedValue(pageOf([dispute()]));
     const user = userEvent.setup();
     renderPage();
 
@@ -107,7 +119,7 @@ describe('AdminDisputes', () => {
   });
 
   it('warns that the refund cannot be undone', async () => {
-    listDisputes.mockResolvedValue([dispute()]);
+    listDisputes.mockResolvedValue(pageOf([dispute()]));
     const user = userEvent.setup();
     renderPage();
 
@@ -121,5 +133,37 @@ describe('AdminDisputes', () => {
 
     expect(await screen.findByText('Serveur indisponible')).toBeInTheDocument();
     expect(screen.queryByText('Aucun litige en attente.')).not.toBeInTheDocument();
+  });
+
+  it('pagine chaque onglet côté serveur et affiche les compteurs de toute la file', async () => {
+    listDisputes.mockReset();
+    listDisputes.mockImplementation((_scope: string, params: { status: string; offset: number }) =>
+      Promise.resolve({
+        disputes:
+          params.status === 'open'
+            ? [dispute({ id: `o${params.offset}`, reason: `Ouvert à ${params.offset}` })]
+            : [dispute({ id: 'c1', status: 'rejected', reason: 'Déjà rejeté', resolution: 'Non fondé' })],
+        total: params.status === 'open' ? 45 : 1,
+        limit: 20,
+        offset: params.offset,
+        counts: { open: 45, closed: 1 },
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText('Ouvert à 0')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Ouverts (45)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Traités (1)' })).toBeInTheDocument();
+    expect(listDisputes).toHaveBeenLastCalledWith('admin', { status: 'open', limit: 20, offset: 0 });
+
+    expect(screen.getByText('Page 1 sur 3')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Page suivante' }));
+    expect(await screen.findByText('Ouvert à 20')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Traités (1)' }));
+    expect(await screen.findByText('Déjà rejeté')).toBeInTheDocument();
+    expect(listDisputes).toHaveBeenLastCalledWith('admin', { status: 'closed', limit: 20, offset: 0 });
+    expect(screen.queryByRole('button', { name: 'Page suivante' })).not.toBeInTheDocument();
   });
 });

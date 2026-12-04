@@ -523,7 +523,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
 | POST | `/disputes` | cycliste | Ouvre un litige sur sa réservation payée (`reservation_id`, `reason`) |
-| GET | `/disputes?scope=mine\|admin&status=` | cycliste/admin | Liste des litiges |
+| GET | `/disputes?scope=mine\|owner\|admin&status=open\|closed\|resolved\|rejected&limit=&offset=` | cycliste/hôte/admin | Litiges paginés : `{ disputes, total, limit, offset, counts: { open, closed } }` (20 par défaut, 100 au plus ; `closed` = résolus ou rejetés ; l'hôte ne voit pas l'identité du plaignant) |
 | GET | `/disputes/:id` | cycliste(own)/admin | Détail d'un litige |
 | POST | `/disputes/:id/resolve` | admin | Résout avec remboursement (`refund_amount` total/partiel, `resolution?`) |
 | POST | `/disputes/:id/reject` | admin | Rejette le litige (`resolution?`, aucun remboursement) |

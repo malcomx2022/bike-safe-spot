@@ -30,17 +30,17 @@ describe('disputes (litiges)', () => {
 
     const mine = await api().get('/api/disputes').query({ scope: 'owner' }).set(auth(owner.token));
     expect(mine.status).toBe(200);
-    expect(mine.body).toHaveLength(1);
-    expect(mine.body[0].reservation_id).toBe(rid);
+    expect(mine.body.disputes).toHaveLength(1);
+    expect(mine.body.disputes[0].reservation_id).toBe(rid);
     // Le plaignant reste anonyme pour le propriétaire.
-    expect(mine.body[0].cyclist_profile).toBeUndefined();
+    expect(mine.body.disputes[0].cyclist_profile).toBeUndefined();
 
     // Un autre propriétaire ne voit rien de ce litige.
     const others = await api()
       .get('/api/disputes')
       .query({ scope: 'owner' })
       .set(auth(otherOwnerSetup.owner.token));
-    expect(others.body.find((d: any) => d.reservation_id === rid)).toBeUndefined();
+    expect(others.body.disputes.find((d: any) => d.reservation_id === rid)).toBeUndefined();
   });
 
   it('denies the owner scope to a cyclist', async () => {
@@ -211,16 +211,16 @@ describe('disputes (litiges)', () => {
 
     // Cyclist sees own.
     const mine = await api().get('/api/disputes').query({ scope: 'mine' }).set(auth(cyclist.token));
-    expect(mine.body.some((d: any) => d.id === dispute.body.id)).toBe(true);
+    expect(mine.body.disputes.some((d: any) => d.id === dispute.body.id)).toBe(true);
 
     // Another cyclist does not.
     const other = await signup('cyclist');
     const others = await api().get('/api/disputes').query({ scope: 'mine' }).set(auth(other.token));
-    expect(others.body.some((d: any) => d.id === dispute.body.id)).toBe(false);
+    expect(others.body.disputes.some((d: any) => d.id === dispute.body.id)).toBe(false);
 
     // Admin sees it.
     const all = await api().get('/api/disputes').query({ scope: 'admin' }).set(auth(admin.token));
-    expect(all.body.some((d: any) => d.id === dispute.body.id)).toBe(true);
+    expect(all.body.disputes.some((d: any) => d.id === dispute.body.id)).toBe(true);
 
     // Non-admin cannot resolve or reject.
     expect((await api().post(`/api/disputes/${dispute.body.id}/resolve`).set(auth(cyclist.token)).send({ refund_amount: 1 })).status).toBe(403);

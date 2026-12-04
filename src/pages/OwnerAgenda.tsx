@@ -145,7 +145,7 @@ export default function OwnerAgenda() {
   }, []);
 
   useEffect(() => {
-    if (!userId || (userRole !== "owner" && userRole !== "admin")) return;
+    if (!userId || userRole !== "owner") return;
     loadConcierges();
   }, [userId, userRole, loadConcierges]);
 
@@ -405,11 +405,11 @@ export default function OwnerAgenda() {
     }
   };
 
-  // La pénalité ne concerne que l'hôte qui annule lui-même une réservation payée : un
-  // admin qui annule à sa place n'en déclenche pas.
+  // La pénalité ne concerne que l'hôte qui annule lui-même une réservation payée (un
+  // admin qui annule à sa place n'en déclenche pas ; cette page est réservée à l'hôte).
   const penaltyNotice = (() => {
     const r = decision?.item.reservation;
-    if (!r || decision?.kind !== "owner_cancel" || userRole === "admin") return null;
+    if (!r || decision?.kind !== "owner_cancel") return null;
     const estimate = hostPenaltyEstimate(r, config);
     if (estimate === 0) return null;
     return estimate === null
@@ -445,11 +445,13 @@ export default function OwnerAgenda() {
       </div>
     );
   }
-  if (!user || (userRole !== "owner" && userRole !== "admin")) return <Navigate to="/" replace />;
+  // Réservé à l'hôte, comme les autres pages /owner : un admin n'y verrait que les sites
+  // dont il est lui-même propriétaire (aucun, en pratique) ; il agit depuis /admin.
+  if (!user || userRole !== "owner") return <Navigate to="/" replace />;
 
   return (
     <div className="min-h-screen bg-background">
-      <Navigation userType={userRole === "admin" ? "admin" : "owner"} />
+      <Navigation userType="owner" />
       <main id="contenu" className="max-w-6xl mx-auto p-6 space-y-6">
         <div className="flex items-center gap-3">
           <CalendarDays className="w-7 h-7" />

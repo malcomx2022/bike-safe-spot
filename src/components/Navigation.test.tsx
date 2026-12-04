@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Navigation from './Navigation';
@@ -44,6 +45,13 @@ describe('Navigation', () => {
     expect(screen.queryByRole('button', { name: 'Connexion' })).not.toBeInTheDocument();
     // Les entrées secondaires vivent dans le menu « Plus », fermé au montage.
     expect(screen.queryByText('Paiements')).not.toBeInTheDocument();
+  });
+
+  it('mène l’hôte aux litiges visant ses conciergeries (menu « Plus »)', async () => {
+    authState.user = { id: '1', email: 'hote@example.com', role: 'owner' };
+    renderNav('owner');
+    await userEvent.setup().click(screen.getByText('Plus'));
+    expect(await screen.findByRole('menuitem', { name: /Litiges/ })).toBeInTheDocument();
   });
 
   it('keeps the admin bar short: secondary entries stay in the "Plus" menu', () => {

@@ -152,8 +152,8 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | PWA (manifest, SW prod, installation, shortcuts) | Livré | `vite.config.ts:31-103`, `InstallAppPrompt.tsx` |
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
-| Tests backend | Livré, **83 fichiers** (473 tests) | `server/test/**` |
-| Tests front | Livré, **65 fichiers** (413 tests) | `src/**/*.test.*` |
+| Tests backend | Livré, **84 fichiers** (475 tests) | `server/test/**` |
+| Tests front | Livré, **66 fichiers** (419 tests) | `src/**/*.test.*` |
 | e2e Playwright | Livré | 9 specs (12 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
 | Accessibilité | Livré | `lang="fr"` ; zone `main` sur chaque écran et lien « Aller au contenu » ; titres sans saut de niveau (`CardTitle` en `h2`, `h1` sur les écrans de connexion) ; fiche en `role="dialog"` avec focus géré ; étoiles d'avis en groupe radio au clavier ; contrastes AA vérifiés (rouge d'erreur du mode sombre relevé à 4,7:1) ; fiches et marqueurs de carte ouvrables au clavier |
@@ -256,14 +256,18 @@ seulement une relecture de la doc.
 - ⏳ Prix dupliqué client/serveur (`ConciergeDetail.tsx:76-90` vs `reservations.ts:71-90`). — *Toujours
   vrai : le client affiche une estimation, le serveur fait foi.*
 - ⏳ Listes admin non bornées (commissions, litiges) ; N+1 de disponibilité par conciergerie. —
-  *Commissions paginées ; la liste des litiges reste sans borne.*
-- SSE d'approbations non récupérable après reconnexion (ticket à usage unique consommé).
+  *Commissions et litiges paginés (`GET /disputes` : `limit`/`offset`, onglets ouverts / traités
+  comptés en base) ; la carte interroge encore la disponibilité site par site.*
+- ✅ SSE d'approbations non récupérable après reconnexion (ticket à usage unique consommé). —
+  *`useApprovalStream` rouvre le flux avec un nouveau ticket (délai croissant, 1 s → 30 s) et
+  fait recharger la page une fois rétabli.*
 - ✅ `index.html` en `lang="en"`, modale sans `role="dialog"`, étoiles sans nom accessible. — *Corrigé
   (voir Accessibilité, §3.6).*
 - ✅ États d'erreur avalés (`Payments.tsx:37-42`, préférences de notification dans `Profile`). —
-  *`Payments` affiche l'échec avec « Réessayer ».*
-- Routes `/owner/disputes` et `/admin/*` hors navigation ; `/owner/agenda` accepte admin,
-  `/owner/concierges` non.
+  *`Payments` et les préférences du `Profil` affichent l'échec avec « Réessayer ».*
+- ✅ Routes `/owner/disputes` et `/admin/*` hors navigation ; `/owner/agenda` accepte admin,
+  `/owner/concierges` non. — *Toutes dans le menu (« Litiges » de l'hôte dans « Plus ») ; les
+  pages `/owner/*` sont toutes réservées à l'hôte.*
 - ✅ Exports CSV sans neutralisation des formules Excel. — *`toCsv` (`csv.ts`) les neutralise.*
 - ✅ `~$CUMENTATION_TECHNIQUE.docx` (fichier de verrou Word) versionné dans `docs/`. — *Retiré.*
 
@@ -334,8 +338,8 @@ seulement une relecture de la doc.
 | Pages | 41 |
 | Routes API montées | 22 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
-| Tests back | 83 fichiers (473 tests) |
-| Tests front | 65 fichiers (413 tests) |
+| Tests back | 84 fichiers (475 tests) |
+| Tests front | 66 fichiers (419 tests) |
 | e2e Playwright | 9 specs (12 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |
 | Docs les plus récentes | `PLANNING.md` (19 août 2026), `THREAT_MODEL.md`, `RELECTURE_JURIDIQUE.md` |

@@ -21,6 +21,9 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { formatMoney } from '@/lib/money';
 import type { DisputeDTO, ReservationDTO } from '@/lib/apiTypes';
+import ListPager from '@/components/ListPager';
+
+const PAGE_SIZE = 20;
 
 const STATUS: Record<string, { label: string; variant: 'destructive' | 'default' | 'secondary' }> = {
   open: { label: 'Ouvert', variant: 'destructive' },
@@ -45,6 +48,11 @@ export default function Disputes() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [disputes, setDisputes] = useState<DisputeDTO[]>([]);
+  // L'historique est paginé côté serveur ; les litiges ouverts (peu nombreux) sont
+  // chargés à part pour savoir quelles réservations sont encore contestables.
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [openDisputes, setOpenDisputes] = useState<DisputeDTO[]>([]);
   const [reservations, setReservations] = useState<ReservationDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -64,12 +72,21 @@ export default function Disputes() {
   const load = useCallback(async () => {
     setLoadError(null);
     try {
-      const data = await api.listDisputes(isOwnerView ? 'owner' : 'mine');
-      setDisputes(data);
+      const data = await api.listDisputes(isOwnerView ? 'owner' : 'mine', {
+        limit: PAGE_SIZE,
+        offset: page * PAGE_SIZE,
+      });
+      setDisputes(data.disputes);
+      setTotal(data.total);
       // Le propriétaire ne déclare pas de litige : inutile de charger ses
       // réservations pour alimenter un formulaire qu'il ne voit pas.
       if (!isOwnerView) {
-        setReservations(await api.listReservations({ scope: 'mine' }));
+        const [open, reservations] = await Promise.all([
+          api.listDisputes('mine', { status: 'open', limit: 100 }),
+          api.listReservations({ scope: 'mine' }),
+        ]);
+        setOpenDisputes(open.disputes);
+        setReservations(reservations);
       }
     } catch (error) {
       // Sans cette distinction, un échec s'affichait comme « Aucun litige ».
@@ -79,7 +96,7 @@ export default function Disputes() {
     } finally {
       setLoading(false);
     }
-  }, [isOwnerView]);
+  }, [isOwnerView, page]);
 
   // Dépendre de l'identifiant, pas de l'objet `user`.
   const userId = user?.id;
@@ -89,9 +106,7 @@ export default function Disputes() {
 
   // Réservations réellement contestables, selon les règles du serveur : payées
   // (remboursement partiel inclus) et sans litige déjà ouvert.
-  const openDisputeIds = new Set(
-    disputes.filter((d) => d.status === 'open').map((d) => d.reservation_id),
-  );
+  const openDisputeIds = new Set(openDisputes.map((d) => d.reservation_id));
   const disputable = reservations.filter(
     (r) =>
       DISPUTABLE_PAYMENT_STATUSES.includes(r.payment_status) && !openDisputeIds.has(r.id),
@@ -203,7 +218,7 @@ export default function Disputes() {
 
         <div>
           <h2 className="text-xl font-semibold mb-3">
-            {isOwnerView ? 'Litiges sur mes conciergeries' : 'Historique'} ({disputes.length})
+            {isOwnerView ? 'Litiges sur mes conciergeries' : 'Historique'} ({total})
           </h2>
           <div className="grid gap-3">
             {loadError ? (
@@ -263,6 +278,9 @@ export default function Disputes() {
                 </Card>
               );
             })}
+            {!loadError && (
+              <ListPager page={page} pageSize={PAGE_SIZE} total={total} onPageChange={setPage} />
+            )}
           </div>
         </div>
       </main>

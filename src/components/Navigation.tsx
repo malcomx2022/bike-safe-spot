@@ -75,6 +75,7 @@ const secondaryItems: Record<NavRole, NavItem[]> = {
     { icon: ChartBarIcon, label: "Statistiques", id: "stats", path: "/owner/stats" },
     { icon: ShieldCheckIcon, label: "Validation", id: "validation", path: "/owner/validation" },
     { icon: QrCodeIcon, label: "Contrôle des pass", id: "access-check", path: "/controle" },
+    { icon: ShieldCheckIcon, label: "Litiges", id: "disputes", path: "/owner/disputes" },
   ],
   admin: [
     { icon: BanknotesIcon, label: "Commissions", id: "commissions", path: "/admin/commissions" },

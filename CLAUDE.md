@@ -85,6 +85,10 @@ typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwrig
   client lève `ApiError` (dans `src/lib/api.ts`). Utilise `err.message` pour l'UI.
   Un chargement qui échoue affiche une erreur et « Réessayer », jamais un état vide
   ou un « Chargement… » infini (ex. `Payments.tsx`, préférences de `Profile.tsx`).
+- **Listes** : toute liste qui grandit sans fin est paginée côté serveur (`limit`/`offset`,
+  plafonné ; réponse `{ <items>, total, limit, offset }`), comme commissions, conciergeries
+  admin et litiges (`GET /disputes`, + `counts` par onglet). Pagination front :
+  `components/ListPager.tsx`. Les pages `/owner/*` sont réservées à l'hôte.
 - **Accessibilité** : chaque page rend son contenu dans `<main id="contenu">` (lien
   d'évitement « Aller au contenu » dans `Navigation.tsx`, qui porte
   `aria-label="Navigation principale"`). `CardTitle` est un `h2` par défaut ; le titre
@@ -380,7 +384,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - Le temps réel Supabase n'existe plus : la disponibilité passe désormais par le bus SSE
   (`events.ts`) — `EventEmitter` en mémoire, adossé à Redis pub/sub (`REDIS_URL`) pour un
   déploiement multi-instances. Les approbations admin **sont** branchées au SSE
-  (`/concierges/approvals/stream`, ticket éphémère).
+  (`/concierges/approvals/stream`, ticket éphémère). Ce ticket est à **usage unique** : la
+  reconnexion native d'`EventSource` le réutiliserait (401). `useApprovalStream` ferme donc
+  le flux sur erreur et le rouvre avec un nouveau ticket (délai croissant), puis appelle
+  `onChange(null)` pour que la page recharge ce qu'elle a manqué.
 - Ne réintroduis **jamais** `refreshToken` dans une réponse JSON : le cookie `httpOnly` est
   la seule voie (tests : `auth.test.ts`, `auth-cookie.test.ts`).
 - Toute écriture d'argent (commission, remboursement, versement) doit passer par

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
+import type { Prisma } from '@prisma/client';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
@@ -65,36 +66,60 @@ router.post(
   }),
 );
 
-// GET /api/disputes?scope=mine|owner|admin&status=
+// GET /api/disputes?scope=mine|owner|admin&status=open|closed|resolved|rejected&limit=&offset=
 //   mine  — the cyclist's own disputes
 //   owner — disputes filed against the signed-in owner's concierges (read-only)
 //   admin — everything
+// Paginé (les litiges traités s'accumulent sans fin) : `{ disputes, total, limit, offset,
+// counts: { open, closed } }`, `total` étant celui du filtre demandé, `counts` celui de la
+// portée entière (onglets « Ouverts » / « Traités »). `closed` = résolu ou rejeté.
+export const DISPUTES_PAGE_DEFAULT = 20;
+export const DISPUTES_PAGE_MAX = 100;
+const DISPUTE_STATUS_FILTERS: Record<string, Prisma.DisputeWhereInput> = {
+  open: { status: 'open' },
+  closed: { status: { in: ['resolved', 'rejected'] } },
+  resolved: { status: 'resolved' },
+  rejected: { status: 'rejected' },
+};
 router.get(
   '/',
   authenticate,
   asyncHandler(async (req, res) => {
     const scope = typeof req.query.scope === 'string' ? req.query.scope : 'mine';
-    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-    let where: Record<string, unknown> = {};
+    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
+    if (status && !DISPUTE_STATUS_FILTERS[status]) throw new ApiError(400, 'Statut de litige inconnu');
+    const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || DISPUTES_PAGE_DEFAULT, 1), DISPUTES_PAGE_MAX);
+    const offset = Math.max(Math.trunc(Number(req.query.offset)) || 0, 0);
+
+    let scopeWhere: Prisma.DisputeWhereInput;
     if (scope === 'admin') {
       if (req.user!.role !== 'admin') throw new ApiError(403, 'Accès refusé');
-      if (status) where.status = status;
+      scopeWhere = {};
     } else if (scope === 'owner') {
       if (req.user!.role !== 'owner' && req.user!.role !== 'admin') {
         throw new ApiError(403, 'Accès refusé');
       }
-      where = {
-        reservation: { concierge: { ownerId: req.user!.id } },
-        ...(status ? { status } : {}),
-      };
+      scopeWhere = { reservation: { concierge: { ownerId: req.user!.id } } };
     } else {
-      where = { cyclistId: req.user!.id, ...(status ? { status } : {}) };
+      scopeWhere = { cyclistId: req.user!.id };
     }
-    const disputes = await prisma.dispute.findMany({
-      where,
-      include: disputeInclude,
-      orderBy: { createdAt: 'desc' },
-    });
+    const where: Prisma.DisputeWhereInput = status
+      ? { AND: [scopeWhere, DISPUTE_STATUS_FILTERS[status]] }
+      : scopeWhere;
+
+    const [total, disputes, grouped] = await Promise.all([
+      prisma.dispute.count({ where }),
+      prisma.dispute.findMany({
+        where,
+        include: disputeInclude,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit,
+        skip: offset,
+      }),
+      prisma.dispute.groupBy({ by: ['status'], where: scopeWhere, _count: { _all: true } }),
+    ]);
+    const countOf = (s: string) => grouped.find((g) => g.status === s)?._count._all ?? 0;
+
     const serialized = disputes.map(serializeDispute);
     if (scope === 'owner' && req.user!.role !== 'admin') {
       // Un propriétaire consulte le litige, pas l'identité du plaignant : ses
@@ -102,7 +127,13 @@ router.get(
       // la réservation concernée).
       for (const d of serialized) delete d.cyclist_profile;
     }
-    res.json(serialized);
+    res.json({
+      disputes: serialized,
+      total,
+      limit,
+      offset,
+      counts: { open: countOf('open'), closed: countOf('resolved') + countOf('rejected') },
+    });
   }),
 );
 
