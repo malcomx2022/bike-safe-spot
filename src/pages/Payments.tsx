@@ -134,7 +134,10 @@ export default function Payments() {
   const pending = items.filter((r) => r.payment_status === "pending" && r.status !== "cancelled");
   // Dépassements : sommes à part, dues après le check-out, avec leur propre reçu.
   const overstayDue = items.filter((r) => r.overstay_status === "pending");
-  const overstayPaid = items.filter((r) => r.overstay_status === "paid");
+  // Encaissés, y compris remboursés ensuite : l'historique garde la trace du paiement.
+  const overstayPaid = items.filter(
+    (r) => r.overstay_status === "paid" || r.overstay_status === "partially_refunded" || r.overstay_status === "refunded",
+  );
   const settled = items.filter((r) => isSettledPayment(r.payment_status));
 
   return (
@@ -228,15 +231,24 @@ export default function Payments() {
                         {format(new Date(r.overstay_paid_at ?? r.end_date), "dd MMM yyyy", { locale: fr })}
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-1">
-                        <Badge className="bg-bike-green">Payé</Badge>
+                        {r.overstay_status === "paid" ? (
+                          <Badge className="bg-bike-green">Payé</Badge>
+                        ) : (
+                          <Badge variant="secondary">
+                            {r.overstay_status === "refunded" ? "Remboursé" : "Remboursé en partie"}
+                          </Badge>
+                        )}
                         <span className="text-sm text-muted-foreground">
                           Montant réglé : {formatMoney(r.overstay_amount ?? 0)}
                         </span>
                       </div>
                     </div>
-                    <Button variant="outline" onClick={() => openOverstayReceipt(r)}>
-                      <Receipt className="w-4 h-4 mr-2" /> Reçu du dépassement
-                    </Button>
+                    {/* Remboursé en totalité : plus rien d'acquis, le serveur ne délivre plus de reçu. */}
+                    {r.overstay_status !== "refunded" && (
+                      <Button variant="outline" onClick={() => openOverstayReceipt(r)}>
+                        <Receipt className="w-4 h-4 mr-2" /> Reçu du dépassement
+                      </Button>
+                    )}
                   </CardContent>
                 </Card>
               ))}

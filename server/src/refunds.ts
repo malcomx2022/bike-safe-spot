@@ -22,6 +22,21 @@ export const APP_REFUND_METADATA = { source: 'bikeconciergerie' };
  */
 export type RefundRule = 'prorata' | 'owner_first';
 
+/**
+ * Une réservation porte jusqu'à deux ventes : la réservation elle-même et son dépassement
+ * (`overstay.ts`), chacune avec son paiement, sa commission et ses écritures. Celles du
+ * dépassement ont une référence `OVS-…` : c'est ce qui sépare les deux au grand-livre.
+ */
+export type SaleKind = 'booking' | 'overstay';
+export const OVERSTAY_REF = 'OVS-';
+
+/** Lignes de remboursement d'une vente au grand-livre (jamais celles de l'autre vente). */
+export function saleRefundWhere(reservationId: string, sale: SaleKind): Prisma.LedgerEntryWhereInput {
+  return sale === 'overstay'
+    ? { reservationId, account: 'refund', reference: { startsWith: OVERSTAY_REF } }
+    : { reservationId, account: 'refund', NOT: { reference: { startsWith: OVERSTAY_REF } } };
+}
+
 /** Répartition au centime : `platformCut + ownerCut === refund`, chacun borné par sa part. */
 export function splitRefund(platform: number, owner: number, refund: number, rule: RefundRule) {
   if (rule === 'owner_first') {
@@ -125,9 +140,13 @@ export interface RefundInput {
   description: string;
   /** Id de la reprise Stripe sur le transfert de l'hôte (P1-14), tracé au grand-livre. */
   clawbackId?: string | null;
-  /** Référence au grand-livre (défaut `RES-xxxxxxxx`). Les synchronisations Stripe (P1-7b)
-   *  y mettent l'objet Stripe d'origine pour ne jamais écrire deux fois le même mouvement. */
+  /** Référence au grand-livre (défaut `RES-xxxxxxxx`, `OVS-xxxxxxxx` pour un dépassement).
+   *  Les synchronisations Stripe (P1-7b) y mettent l'objet Stripe d'origine pour ne jamais
+   *  écrire deux fois le même mouvement ; celle d'un dépassement commence par `OVS-`. */
   reference?: string;
+  /** Vente remboursée (défaut : la réservation). Pour un dépassement, `reservation` porte
+   *  son montant et sa commission (`overstaySale`), et seul `overstay_status` change. */
+  sale?: SaleKind;
 }
 
 /**
@@ -166,9 +185,19 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
   const owner = c ? Number(c.ownerPayoutAmount) : 0;
   const { platformCut, ownerCut } = c ? splitRefund(platform, owner, refund, rule) : { platformCut: 0, ownerCut: 0 };
 
+  const overstay = input.sale === 'overstay';
+  if (overstay && cancellation) throw new Error("Un dépassement ne s'annule pas : il se rembourse");
+  if (overstay && input.reference && !input.reference.startsWith(OVERSTAY_REF)) {
+    throw new Error(`Référence de dépassement sans préfixe ${OVERSTAY_REF} : ${input.reference}`);
+  }
   const reservationData: Prisma.ReservationUpdateInput = {};
-  if (refund > 0) reservationData.paymentStatus = left === 0 ? 'refunded' : 'partially_refunded';
-  if (cancellation || left === 0) reservationData.status = 'cancelled';
+  if (overstay) {
+    // Le dépassement remboursé ne touche ni la réservation ni son paiement.
+    if (refund > 0) reservationData.overstayStatus = left === 0 ? 'refunded' : 'partially_refunded';
+  } else {
+    if (refund > 0) reservationData.paymentStatus = left === 0 ? 'refunded' : 'partially_refunded';
+    if (cancellation || left === 0) reservationData.status = 'cancelled';
+  }
   if (Object.keys(reservationData).length > 0) {
     await tx.reservation.update({ where: { id: reservation.id }, data: reservationData });
   }
@@ -197,7 +226,7 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
     {
       entryType: cancellation ? 'cancellation' : 'refund',
       occurredAt: new Date(),
-      reference: input.reference ?? `RES-${reservation.id.slice(0, 8)}`,
+      reference: input.reference ?? `${overstay ? OVERSTAY_REF : 'RES-'}${reservation.id.slice(0, 8)}`,
       description,
       ownerId: c?.ownerId ?? null,
       reservationId: reservation.id,

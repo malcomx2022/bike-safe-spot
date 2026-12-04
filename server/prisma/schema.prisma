@@ -311,10 +311,16 @@ model Reservation {
   overstayAmount     Decimal?  @map("overstay_amount") @db.Decimal(10, 2)
   overstayHours      Int?      @map("overstay_hours")
   /// Encaissement du dépassement : null = constaté sans facturation (historique, pass),
-  /// pending = dû par le cycliste, paid = encaissé (vente séparée), waived = abandonné.
+  /// pending = dû par le cycliste, paid = encaissé (vente séparée), waived = abandonné,
+  /// partially_refunded / refunded = encaissé puis remboursé (en partie / en totalité).
   overstayStatus          String?   @map("overstay_status")
   overstayPaymentIntentId String?   @map("overstay_payment_intent_id")
   overstayPaidAt          DateTime? @map("overstay_paid_at")
+  /// Moment où le dépassement est devenu dû (check-out) : point de départ des relances.
+  overstayDueAt           DateTime? @map("overstay_due_at")
+  /// Relances envoyées pour un dépassement impayé (0, 1 ou 2), et la dernière.
+  overstayReminders       Int       @default(0) @map("overstay_reminders")
+  overstayRemindedAt      DateTime? @map("overstay_reminded_at")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 

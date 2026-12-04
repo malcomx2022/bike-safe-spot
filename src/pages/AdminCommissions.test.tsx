@@ -31,6 +31,7 @@ vi.mock('@/lib/api', async () => {
       commissionSettingsHistory: (...a: unknown[]) => commissionSettingsHistory(...a),
       createCommissionSettings: (...a: unknown[]) => createCommissionSettings(...a),
       refundReservation: (...a: unknown[]) => refundReservation(...a),
+      listOverstays: () => Promise.resolve({ count: 0, amount: 0, overstays: [] }),
     },
   };
 });

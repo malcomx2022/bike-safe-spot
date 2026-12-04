@@ -8,6 +8,7 @@ import type {
   AdminConciergesDTO,
   OwnerCommissionsDTO,
   ReservationDTO,
+  OverstayListStatus,
   CommissionDTO,
   PayoutDTO,
   HostPenaltyDTO,
@@ -552,6 +553,19 @@ export const api = {
   /** L'hôte (ou un admin) renonce à un dépassement encore dû. */
   waiveOverstay(id: string, reason: string) {
     return request<ReservationDTO>(`/reservations/${id}/overstay/waive`, { method: 'POST', body: { reason } });
+  },
+  /** Admin : rembourse tout ou partie d'un dépassement encaissé (motif obligatoire, tracé). */
+  refundOverstay(id: string, body: { amount?: number; reason: string }) {
+    return request<ReservationDTO & { refund_amount: number }>(`/payments/${id}/overstay/refund`, {
+      method: 'POST',
+      body,
+    });
+  },
+  /** Admin : dépassements par statut (impayés par défaut), avec leur total. */
+  listOverstays(status: OverstayListStatus = 'pending', limit = 100) {
+    return request<{ count: number; amount: number; overstays: ReservationDTO[] }>(
+      `/admin/overstays?status=${status}&limit=${limit}`,
+    );
   },
   /** Reçu PDF de la réservation, ou de son dépassement (`kind: 'overstay'`, document distinct). */
   async downloadReceipt(reservationId: string, kind: 'booking' | 'overstay' = 'booking'): Promise<Blob> {

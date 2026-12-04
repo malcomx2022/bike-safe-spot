@@ -153,6 +153,7 @@ router.post(
         overstayAmount: billable ? amount : null,
         overstayHours: billable ? hours : null,
         overstayStatus: billable ? 'pending' : null,
+        overstayDueAt: billable ? new Date() : null,
       },
       include: { concierge: true, cyclist: { include: { profile: true } } },
     });

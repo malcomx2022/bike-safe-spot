@@ -80,9 +80,16 @@ export interface ReservationDTO {
   /** Dépassement constaté au check-out : information, non inclus dans `total_amount`. */
   overstay_amount?: number | null;
   overstay_hours?: number | null;
-  /** `pending` : dû par le cycliste ; `paid` : encaissé ; `waived` : abandonné ; absent : rien à régler. */
-  overstay_status?: 'pending' | 'paid' | 'waived' | null;
+  /**
+   * `pending` : dû par le cycliste ; `paid` : encaissé ; `partially_refunded` / `refunded` :
+   * encaissé puis remboursé (en partie / en totalité) ; `waived` : abandonné ; absent : rien à régler.
+   */
+  overstay_status?: 'pending' | 'paid' | 'partially_refunded' | 'refunded' | 'waived' | null;
   overstay_paid_at?: string | null;
+  /** Moment où le dépassement est devenu dû (check-out) : point de départ des relances. */
+  overstay_due_at?: string | null;
+  /** Relances automatiques déjà envoyées (0, 1 ou 2). */
+  overstay_reminders?: number;
   created_at: string;
   updated_at: string;
   /**
@@ -533,3 +540,6 @@ export interface OwnerStats {
   /** Hors fenêtre : ce qui est dû aujourd'hui, quelle que soit la période. */
   balance: { pending_payout: number };
 }
+
+/** Filtre de `GET /admin/overstays`. */
+export type OverstayListStatus = 'pending' | 'paid' | 'partially_refunded' | 'refunded' | 'waived';

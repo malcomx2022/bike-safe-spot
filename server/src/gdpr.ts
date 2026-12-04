@@ -171,7 +171,7 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.$executeRaw`
       UPDATE audit_logs SET metadata = metadata - 'reason' - 'note'
       WHERE target_type = 'reservation'
-        AND action IN ('reservation.owner_cancel', 'reservation.no_show', 'overstay.waive')
+        AND action IN ('reservation.owner_cancel', 'reservation.no_show', 'overstay.waive', 'overstay.refund')
         AND target_id IN (SELECT id::text FROM reservations WHERE cyclist_id = ${userId}::uuid)`,
     prisma.dispute.updateMany({ where: { cyclistId: userId }, data: { reason: ERASED_TEXT } }),
     prisma.dispute.updateMany({

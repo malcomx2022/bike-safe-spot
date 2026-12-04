@@ -144,6 +144,8 @@ export function serializeReservation(r: any): any {
     overstay_hours: r.overstayHours ?? null,
     overstay_status: r.overstayStatus ?? null,
     overstay_paid_at: iso(r.overstayPaidAt),
+    overstay_due_at: iso(r.overstayDueAt),
+    overstay_reminders: r.overstayReminders ?? 0,
     created_at: iso(r.createdAt),
     updated_at: iso(r.updatedAt),
   };

@@ -255,8 +255,15 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (`reservation_id` nul) : tout lecteur de commissions passe par `saleInclude` / `saleOf` /
   `salesOfSites` (`settlement.ts`). Le vélo est rendu même impayé (pas de rétention). Abandon :
   `POST /reservations/:id/overstay/waive` (hôte ou admin, motif, tracé `overstay.waive`,
-  paiement ouvert annulé avant). Front : `src/lib/overstay.ts` reprend le barème — le modifier
-  des deux côtés.
+  paiement ouvert annulé avant). Impayé : relances à J+3 et J+10 (`sendOverstayReminders`,
+  tâche des rappels ; claim atomique sur `overstay_reminders`), jamais de blocage. Remboursement
+  (admin) : `POST /payments/:id/overstay/refund` → `refundOverstay` → `recordRefund({ sale:
+  'overstay' })` — ne change que `overstay_status` (`partially_refunded` / `refunded`). Les
+  remboursements d'un dépassement ont une référence `OVS-…` : toujours passer par
+  `saleRefundWhere(id, sale)` pour sommer ceux d'une vente. Le webhook (`stripeSync.ts`) route
+  remboursements et contestations vers la vente du PaymentIntent (réservation ou dépassement).
+  Front : `src/lib/overstay.ts` reprend le barème — le modifier des deux côtés ; suivi admin
+  `AdminOverstaysCard` (page Commissions).
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
   → (check-out) `completed` ; `cancelled` possible depuis `pending`. Une réservation `pending`
   jamais payée est annulée après `PENDING_RESERVATION_TTL_MINUTES` (30 min ;

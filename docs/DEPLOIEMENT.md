@@ -533,6 +533,7 @@ npm run build                   # regénère dist/ (Nginx sert automatiquement l
 | `user_last_totp_step` | Anti-rejeu de la double authentification | — |
 | `owner_cancel_no_show_overstay` | Annulation par l'hôte, non-présentation, dépassement constaté (colonnes de `reservations`) | — |
 | `overstay_billing` | Encaissement du dépassement (`reservations.overstay_status…`, `commissions.overstay_reservation_id`, `reservation_id` devient nul pour ces lignes) | Le webhook `payment_intent.succeeded` suffit (déjà activé). Tout outil externe lisant `commissions.reservation_id` doit accepter le nul |
+| `overstay_recovery` | Relances et remboursement du dépassement (`reservations.overstay_due_at`, `overstay_reminders`, `overstay_reminded_at` ; les impayés existants prennent `updated_at` comme échéance) | Les relances partent avec les rappels : `REMINDER_INTERVAL_MS` > 0, ou un cron sur `POST /admin/reminders/run` |
 | `host_cancel_penalty` | Pénalité de l'hôte qui annule (table `host_penalties`, `payouts.penalty_amount`) | Barème réglable dans Admin → Réglages (15 %, 10 € au moins, 50 € au plus par défaut) |
 
 Tâches planifiées intégrées au processus de l'API :

@@ -2,6 +2,7 @@ import { env } from './env.js';
 import { logger } from './logger.js';
 import { runPayouts, processPayout } from './payouts.js';
 import { sendDueReminders } from './reminders.js';
+import { sendOverstayReminders } from './overstay.js';
 import { expirePendingReservations } from './reservationExpiry.js';
 import { expirePendingPasses } from './passes.js';
 
@@ -48,6 +49,13 @@ export function startReminderScheduler(): void {
       }
     } catch (err) {
       logger.error('reminders.scheduled_run_failed', { error: String(err) });
+    }
+    // Relance des dépassements impayés (3 et 10 jours après le check-out).
+    try {
+      const sent = await sendOverstayReminders();
+      if (sent > 0) logger.info('overstay.reminders_sent', { count: sent });
+    } catch (err) {
+      logger.error('overstay.reminders_run_failed', { error: String(err) });
     }
   };
 

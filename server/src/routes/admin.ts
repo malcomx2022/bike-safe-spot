@@ -7,11 +7,12 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { primaryRole } from '../auth/roles.js';
-import { serializeProfile, serializeLedgerEntry, serializeAuditLog } from '../serializers.js';
+import { serializeProfile, serializeLedgerEntry, serializeAuditLog, serializeReservation } from '../serializers.js';
 import { summarizeLedger, accountBalances } from '../ledger.js';
 import { recordAudit } from '../audit.js';
 import { revokeAllForUser } from '../auth/refreshTokens.js';
 import { sendDueReminders } from '../reminders.js';
+import { sendOverstayReminders } from '../overstay.js';
 import { expirePendingReservations } from '../reservationExpiry.js';
 import { expirePendingPasses } from '../passes.js';
 import { toCsv } from '../csv.js';
@@ -536,12 +537,43 @@ router.get(
   }),
 );
 
-// POST /api/admin/reminders/run — send due reservation reminders now (manual/cron).
+// POST /api/admin/reminders/run — send due reservation reminders now (manual/cron), ainsi
+// que les relances des dépassements impayés.
 router.post(
   '/reminders/run',
   asyncHandler(async (_req, res) => {
     const sent = await sendDueReminders();
-    res.json({ sent });
+    const overstay = await sendOverstayReminders();
+    res.json({ sent, overstay_reminders: overstay });
+  }),
+);
+
+const OVERSTAY_STATUSES = ['pending', 'paid', 'partially_refunded', 'refunded', 'waived'] as const;
+
+// GET /api/admin/overstays?status=pending — dépassements à suivre : impayés (avec leurs
+// relances) ou encaissés (à rembourser au besoin). Plus anciens d'abord pour les impayés.
+router.get(
+  '/overstays',
+  asyncHandler(async (req, res) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : 'pending';
+    if (!(OVERSTAY_STATUSES as readonly string[]).includes(status)) throw new ApiError(400, 'Statut inconnu');
+    const limit = Math.min(Number(req.query.limit) || 50, 200);
+    const rows = await prisma.reservation.findMany({
+      where: { overstayStatus: status },
+      include: { concierge: true, cyclist: { include: { profile: true } } },
+      orderBy: status === 'pending' ? { overstayDueAt: 'asc' } : { updatedAt: 'desc' },
+      take: limit,
+    });
+    const total = await prisma.reservation.aggregate({
+      where: { overstayStatus: status },
+      _sum: { overstayAmount: true },
+      _count: { _all: true },
+    });
+    res.json({
+      count: total._count._all,
+      amount: Number(total._sum.overstayAmount ?? 0),
+      overstays: rows.map(serializeReservation),
+    });
   }),
 );
 
