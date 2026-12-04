@@ -10,7 +10,7 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 
 | # | Correctif | État | Preuve / test |
 |---|---|---|---|
-| P0-1 | **Mock Stripe interdit en production.** Le serveur refuse de démarrer sans `STRIPE_SECRET_KEY`, sauf `ALLOW_MOCK_PAYMENTS=true` explicite (démo/staging). | ✅ | `server/src/env.ts` (`assertProductionPayments`), `server/test/env-secrets.test.ts` |
+| P0-1 | **Mock Stripe interdit en production.** Le serveur refuse de démarrer sans `STRIPE_SECRET_KEY`, sauf `ALLOW_MOCK_PAYMENTS=true` explicite (démo/staging), ni avec une clé Stripe sans `STRIPE_WEBHOOK_SECRET` (`whsec_…`). | ✅ | `server/src/env.ts` (`assertProductionPayments`), `server/test/env-secrets.test.ts` |
 | P0-2 | **Refresh token retiré du corps JSON.** Il ne circule plus que par le cookie `httpOnly` `bsc_refresh`. | ✅ | `server/src/routes/auth.ts` (`buildAuthSession`), `auth.test.ts`, `auth-cookie.test.ts`, `auth-hardening.test.ts`, `password-reset.test.ts` |
 | P0-3 | **Email du cycliste retiré des avis publics.** | ✅ | `server/src/serializers.ts`, `server/test/reviews-privacy.test.ts` |
 | P0-4 | **Versement idempotent.** Claim atomique `pending/failed → processing`, clé d'idempotence Stripe `payout_<id>`, `stripe_transfer_id` persisté avant finalisation, reprise d'un `processing` bloqué (10 min). | ✅ | `server/src/payouts.ts`, migration `payout_stripe_transfer`, `server/test/payouts.test.ts` |

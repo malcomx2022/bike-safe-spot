@@ -214,6 +214,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Paiement** : le mode mock (sans `STRIPE_SECRET_KEY`) n'est autorisé qu'en dev/test.
   En production, le serveur **refuse de démarrer** sans clé Stripe (`assertProductionPayments`,
   `server/src/env.ts`) ; `ALLOW_MOCK_PAYMENTS=true` est l'opt-in explicite pour une démo.
+  Avec une clé Stripe, il exige aussi `STRIPE_WEBHOOK_SECRET` (`whsec_…`) : sans lui le
+  webhook répond 200 sans rien traiter (renouvellements de pass, remboursements, litiges).
   Une réservation `cancelled` ou `refunded`/`partially_refunded` **ne peut plus être payée**
   (409) : ne jamais ressusciter une réservation via le settlement.
 - **Versements** : `processPayout` est **idempotent** — claim atomique
