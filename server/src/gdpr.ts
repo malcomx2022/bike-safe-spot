@@ -38,7 +38,11 @@ export async function exportUserData(userId: string) {
       prisma.reservation.findMany({
         where: { cyclistId: userId },
         orderBy: { createdAt: 'desc' },
-        include: { concierge: { select: { name: true, address: true, city: true } } },
+        include: {
+          concierge: { select: { name: true, address: true, city: true } },
+          // P1-11 : tentatives de l'hôte pour joindre la personne (sans l'identité de l'hôte).
+          noShowContacts: { select: { channel: true, note: true, createdAt: true } },
+        },
       }),
       prisma.review.findMany({ where: { cyclistId: userId }, orderBy: { createdAt: 'desc' } }),
       prisma.dispute.findMany({ where: { cyclistId: userId }, orderBy: { createdAt: 'desc' } }),
@@ -179,6 +183,11 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.reservation.updateMany({
       where: { cyclistId: userId, cancellationReason: { not: null }, NOT: { cancellationReason: 'no_show' } },
       data: { cancellationReason: ERASED_TEXT },
+    }),
+    // P1-11 : notes de l'hôte sur ses tentatives de joindre la personne.
+    prisma.noShowContact.updateMany({
+      where: { reservation: { cyclistId: userId }, note: { not: null } },
+      data: { note: null },
     }),
     prisma.$executeRaw`
       UPDATE audit_logs SET metadata = metadata - 'reason' - 'note'

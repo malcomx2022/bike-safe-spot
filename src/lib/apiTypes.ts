@@ -83,6 +83,8 @@ export interface ReservationDTO {
   /** Motif saisi par l'hôte, ou `no_show`. */
   cancellation_reason?: string | null;
   no_show_at?: string | null;
+  /** Tentatives de contact tracées par l'hôte avant un constat de non-présentation (P1-11). */
+  no_show_contacts?: number;
   /** Dépassement constaté au check-out : information, non inclus dans `total_amount`. */
   overstay_amount?: number | null;
   overstay_hours?: number | null;
@@ -576,4 +578,13 @@ export interface SanctionSiteDTO extends ConciergeDTO {
   cancellations: number;
   owner_accepted_terms: boolean;
   suspensions_12_months: number;
+}
+
+/** P1-11 — tentative de joindre le cycliste avant un constat de non-présentation. */
+export type ContactChannel = 'email' | 'sms' | 'phone';
+export interface ContactAttemptDTO {
+  id: string;
+  channel: ContactChannel;
+  note: string | null;
+  created_at: string;
 }

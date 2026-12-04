@@ -164,6 +164,8 @@ export function serializeReservation(r: any): any {
   // requêtes pour douze cartes, sans borne. L'information voyage désormais avec
   // la réservation, comme `concierge_services`.
   if (r.review !== undefined) out.has_review = r.review != null;
+  // P1-11 : tentatives de contact tracées avant un constat de non-présentation (vue de l'hôte).
+  if (r._count?.noShowContacts !== undefined) out.no_show_contacts = r._count.noShowContacts;
   return out;
 }
 

@@ -286,7 +286,12 @@ par la plateforme (validé côté serveur).
   l'hôte peut clôturer une réservation payée dont le vélo n'a jamais été déposé. Frais
   retenus : jusqu'à 24 h, le plus élevé entre une heure, 50 % et 5 € ; au-delà, le plus élevé
   entre une journée et 25 %, dans la limite de 7 journées ; jamais plus que le montant payé.
-  Le solde est remboursé ; les pass ne sont pas concernés.
+  Le solde est remboursé ; les pass ne sont pas concernés. Avant de constater, l'hôte trace au
+  moins **deux tentatives de joindre le cycliste** (« Tenter de joindre » : email envoyé par la
+  plateforme, SMS ou appel déclarés, note facultative). Si la place libérée est **relouée** alors
+  que le site est complet, les frais sont réduits de ce que la nouvelle location rapporte sur le
+  créneau abandonné : le cycliste absent est remboursé de la différence, automatiquement, et
+  prévenu par email.
 - **Capacité / anti-surbooking** : une réservation est refusée si toutes les places
   ouvertes (`available_capacity`) sont déjà occupées par des réservations actives ou
   des **blocages** qui chevauchent le créneau demandé. La disponibilité s'affiche en
@@ -370,7 +375,8 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
   ce qui suit un impayé après le dernier rappel.
 - **Annulation par l'hôte et non-présentation** : livrées, depuis l'agenda de l'hôte (détail
   du jour) : « Annuler » tant que le vélo n'est pas déposé, « Non-présentation » une fois le
-  délai de grâce passé ; motif obligatoire, conséquences annoncées avant confirmation. L'hôte
+  délai de grâce passé et deux tentatives de contact tracées (« Tenter de joindre » dès l'heure
+  de début) ; motif obligatoire, conséquences annoncées avant confirmation. L'hôte
   qui annule lui-même une réservation **payée** doit une **pénalité** à la plateforme (15 % du
   montant, 10 € au moins, 50 € au plus par défaut ; barème réglable par un admin), annoncée
   avant confirmation. Elle ne réduit jamais le remboursement du cycliste : elle est déduite

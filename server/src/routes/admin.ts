@@ -1,3 +1,4 @@
+import { creditNoShowRelets } from '../noShow.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Role } from '@prisma/client';
@@ -561,7 +562,9 @@ router.post(
     const overstay = await sendOverstayReminders();
     const writtenOff = await writeOffPrescribedOverstays();
     const penalties = await runPenaltyRecovery();
+    const relets = await creditNoShowRelets();
     res.json({
+      no_show_relets_credited: relets,
       sent,
       overstay_reminders: overstay,
       overstays_written_off: writtenOff,

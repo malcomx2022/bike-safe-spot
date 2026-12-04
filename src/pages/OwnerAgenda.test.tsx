@@ -17,6 +17,7 @@ const deleteBlock = vi.fn();
 const ownerCancelReservation = vi.fn();
 const markNoShow = vi.fn();
 const waiveOverstay = vi.fn();
+const traceContactAttempt = vi.fn();
 
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
@@ -45,6 +46,7 @@ vi.mock('@/lib/api', async () => {
       ownerCancelReservation: (...a: unknown[]) => ownerCancelReservation(...a),
       markNoShow: (...a: unknown[]) => markNoShow(...a),
       waiveOverstay: (...a: unknown[]) => waiveOverstay(...a),
+      traceContactAttempt: (...a: unknown[]) => traceContactAttempt(...a),
     },
   };
 });
@@ -143,7 +145,7 @@ describe('OwnerAgenda', () => {
     // Only Date is faked: timers stay real so `findBy*` and userEvent behave normally.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
-    for (const fn of [listMyConcierges, listReservations, listBlocks, conciergeCalendarUrl, regenerateConciergeCalendarUrl, createBlock, deleteBlock, ownerCancelReservation, markNoShow, waiveOverstay]) {
+    for (const fn of [listMyConcierges, listReservations, listBlocks, conciergeCalendarUrl, regenerateConciergeCalendarUrl, createBlock, deleteBlock, ownerCancelReservation, markNoShow, waiveOverstay, traceContactAttempt]) {
       fn.mockReset();
     }
   });
@@ -414,7 +416,8 @@ describe('OwnerAgenda', () => {
       // 9 h → 11 h, il est midi : les 2 h de grâce sont écoulées.
       markNoShow.mockResolvedValue({ ...reservation(), refund_amount: 3, cancellation_fee: 5 });
       const user = userEvent.setup();
-      setup([reservation()]);
+      setup([reservation({ no_show_contacts: 2 })]);
+      expect(await screen.findByText(/Tentatives de contact : 2\/2\./)).toBeInTheDocument();
 
       await user.click(
         await screen.findByRole('button', { name: 'Déclarer la non-présentation de Jean Cycliste' }),
@@ -425,6 +428,26 @@ describe('OwnerAgenda', () => {
 
       expect(markNoShow).toHaveBeenCalledWith('r1', "Personne ne s'est présenté");
       expect(await screen.findByText(/5,00\s€ de frais retenus/)).toBeInTheDocument();
+    });
+
+    it('exige deux tentatives de contact tracées avant la non-présentation (P1-11)', async () => {
+      traceContactAttempt.mockResolvedValue({ id: 'k1', channel: 'sms', note: null, created_at: at(12), attempts: 1, required: 2 });
+      const user = userEvent.setup();
+      setup([reservation({ no_show_contacts: 0 })]);
+
+      const noShow = await screen.findByRole('button', { name: 'Déclarer la non-présentation de Jean Cycliste' });
+      expect(noShow).toBeDisabled();
+      expect(screen.getByText(/Tentatives de contact : 0\/2 — à tracer/)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Tracer une tentative de contact de Jean Cycliste' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/La plateforme prévient le cycliste/)).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText('Note (facultatif)'), 'Messagerie');
+      await user.click(within(dialog).getByRole('button', { name: 'Tracer la tentative' }));
+
+      expect(traceContactAttempt).toHaveBeenCalledWith('r1', { channel: 'email', note: 'Messagerie' });
+      expect(await screen.findByText(/1 tentative\(s\) sur 2/)).toBeInTheDocument();
+      await waitFor(() => expect(listReservations).toHaveBeenCalledTimes(2));
     });
 
     it("annonce la fin du délai de grâce au lieu d'un bouton voué au refus", async () => {

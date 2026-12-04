@@ -132,6 +132,16 @@ place, les frais doivent être réduits ou remboursés pour éviter une double r
 5. **Arbitrage** plateforme en cas de contestation ; remboursement si l'accès était
    impossible (site fermé, code invalide, place occupée).
 
+> **État (4 décembre 2026)** : étapes 1, 2, 4 et 5 livrées. Les tentatives de contact
+> (point 2) se tracent depuis l'agenda de l'hôte (`POST /reservations/:id/contact-attempts`,
+> table `no_show_contacts`) : deux au moins, depuis l'heure de début, sinon le constat est
+> refusé ; par email, la plateforme prévient elle-même le cycliste. Le constat (point 3)
+> repose sur l'horodatage et la note de l'hôte ; la photo de la place vide n'est pas exigée.
+> Place relouée (§ 2.2) : si une réservation payée, prise **après** le constat, occupe le
+> reste du créneau alors que le site est complet, les frais sont réduits de ce qu'elle
+> rapporte sur ce créneau (au prorata du temps), dans la limite des frais retenus ; le
+> remboursement est automatique (`server/src/noShow.ts`, CGU § 7, version 2026-12-04.2).
+
 ### 2.4 Commission sur le no-show
 
 Recommandation : **commission uniquement sur le montant effectivement retenu**, pas sur

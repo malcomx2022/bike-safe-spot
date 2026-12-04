@@ -26,6 +26,9 @@ export type AuditAction =
   // et non-présentation constatée (frais plafonnés, solde remboursé).
   | 'reservation.owner_cancel'
   | 'reservation.no_show'
+  // P1-11 — tentative de contact avant non-présentation ; frais réduits, place relouée.
+  | 'reservation.contact_attempt'
+  | 'reservation.no_show_relet'
   // Remise par un admin de la pénalité d'un hôte qui a annulé (force majeure, erreur).
   | 'penalty.waive'
   | 'overstay.waive'

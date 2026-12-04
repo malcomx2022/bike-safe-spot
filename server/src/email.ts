@@ -453,3 +453,44 @@ export function penaltyEmailHtml(params: {
       <p style="color:#6b7280;font-size:12px">Vous contestez cette pénalité ? Répondez à cet email.</p>
     </div>`;
 }
+
+/**
+ * P1-11 — tentative de contact par email avant un constat de non-présentation (§ 2.3) :
+ * le cycliste est attendu, il peut prévenir ou annuler. Aucune saisie de l'hôte n'y figure.
+ */
+export function noShowContactEmailHtml(params: {
+  cyclistName: string;
+  conciergeName: string;
+  start: string;
+  graceEnd: string;
+}): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Votre hôte vous attend</p>
+      <p>Bonjour ${escapeHtml(params.cyclistName || '')},</p>
+      <p><strong>${escapeHtml(params.conciergeName)}</strong> vous attendait pour votre réservation du ${params.start} et ne vous a pas vu arriver.</p>
+      <p>Vous êtes en route ou retenu ? Présentez-vous ou prévenez l'hôte. Sans nouvelles de votre part, la non-présentation pourra être constatée à partir du ${params.graceEnd} : des frais plafonnés seraient alors retenus et le solde vous serait remboursé.</p>
+      <p style="color:#6b7280;font-size:12px">Vous n'avez pas pu accéder au site ? Signalez-le depuis votre espace : la plateforme arbitre.</p>
+    </div>`;
+}
+
+/** P1-11 — la place libérée par une non-présentation a été relouée : une part des frais est rendue (§ 2.2). */
+export function noShowReletEmailHtml(params: {
+  cyclistName: string;
+  conciergeName: string;
+  start: string;
+  refund: string;
+}): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Frais de non-présentation réduits</p>
+      <p>Bonjour ${escapeHtml(params.cyclistName || '')},</p>
+      <p>La place que vous aviez réservée à <strong>${escapeHtml(params.conciergeName)}</strong> pour le ${params.start} a été relouée à un autre cycliste. Les frais de non-présentation sont réduits d'autant.</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0">
+        <tr><td style="padding:6px 0;color:#6b7280">Montant remboursé</td><td style="text-align:right;font-weight:bold">${params.refund}</td></tr>
+      </table>
+      <p>Le remboursement est émis sur votre moyen de paiement et vous parvient sous 14 jours au plus tard.</p>
+    </div>`;
+}

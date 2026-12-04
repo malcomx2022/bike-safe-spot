@@ -13,6 +13,8 @@ import type {
   PayoutDTO,
   HostPenaltyDTO,
   SanctionSiteDTO,
+  ContactAttemptDTO,
+  ContactChannel,
   CommissionSettingsDTO,
   PlatformSettingsDTO,
   EmployerLeadDTO,
@@ -530,7 +532,18 @@ export const api = {
       { method: 'POST', body: { reason } },
     );
   },
-  /** L'hôte constate une non-présentation après le délai de grâce : frais plafonnés, solde remboursé. */
+  /** Tentatives de joindre le cycliste en retard (P1-11), tracées par l'hôte. */
+  listContactAttempts(id: string) {
+    return request<ContactAttemptDTO[]>(`/reservations/${id}/contact-attempts`);
+  },
+  /** Trace une tentative ; par email, la plateforme prévient elle-même le cycliste. */
+  traceContactAttempt(id: string, input: { channel: ContactChannel; note?: string }) {
+    return request<ContactAttemptDTO & { attempts: number; required: number }>(
+      `/reservations/${id}/contact-attempts`,
+      { method: 'POST', body: input },
+    );
+  },
+  /** L'hôte constate une non-présentation après le délai de grâce et deux tentatives de contact : frais plafonnés, solde remboursé. */
   markNoShow(id: string, note: string) {
     return request<ReservationDTO & { refund_amount: number; cancellation_fee: number }>(
       `/reservations/${id}/no-show`,

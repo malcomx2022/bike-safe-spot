@@ -118,6 +118,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Check-in PIN / QR | Partiel | PIN saisi ou QR **collé** ; pas de scan caméra (`OwnerValidation.tsx:189-222`) |
 | Check-out + surcoût de dépassement | OK | `overstay.ts` : tolérance 15 min, plafond, paiement séparé, vente au grand-livre ; relances J+3, mise en demeure J+10 puis restriction des nouvelles réservations, prescription 2 ans, remboursement admin, webhook Stripe routé vers le dépassement |
 | Recouvrement des pénalités, annulations répétées | OK | `penaltyRecovery.ts` (facture à 60 j, paiement en ligne, mise en demeure, blocage des nouveaux sites) ; `sanctions.ts` (avertissement à 2, procédure et suspension décidées par un admin) ; opposables seulement après acceptation des CGU 2026-12-04.1 |
+| Non-présentation : contact et place relouée (P1-11) | OK | Deux tentatives de contact tracées exigées avant le constat (`/reservations/:id/contact-attempts`, `no_show_contacts`) ; frais réduits automatiquement si la place est relouée alors que le site est complet (`noShow.ts`, `no_show_relets`) ; CGU 2026-12-04.2 |
 | Revenus, historique, export CSV | Livré | `commissions.ts:53-179`, `OwnerCommissions.tsx` |
 | Stripe Connect (onboarding, statut) | Livré | `routes/payouts.ts:47-103`, `PayoutAccountCard.tsx` |
 | Agenda + flux iCal | Livré | `OwnerAgenda.tsx`, `concierges.ts:357-442` |

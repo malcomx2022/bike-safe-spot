@@ -1,4 +1,5 @@
 import { Router, raw } from 'express';
+import { creditNoShowRelets } from '../noShow.js';
 import type { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
@@ -174,6 +175,11 @@ async function settleReservation(reservationId: string) {
   if (!alreadyPaid) {
     await sendReceiptEmail(reservation);
     await sendReceiptPush(reservation);
+    // P1-11 : cette réservation reloue peut-être la place d'une non-présentation du site.
+    // Hors de la réponse : la tâche des rappels reprend ce qui échouerait ici.
+    void creditNoShowRelets(new Date(), reservation.conciergeId).catch((err) =>
+      logger.error('no_show.relet_failed', { concierge_id: reservation.conciergeId, error: String(err) }),
+    );
   }
   return result;
 }

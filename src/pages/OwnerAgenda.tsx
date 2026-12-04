@@ -12,12 +12,23 @@ import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
 import type { BlockDTO, ConciergeDTO, ReservationDTO } from "@/lib/apiTypes";
-import { Ban, CalendarDays, CalendarOff, Loader2, Plus, RefreshCw, Trash2, UserX } from "lucide-react";
+import { Ban, CalendarDays, CalendarOff, Loader2, PhoneCall, Plus, RefreshCw, Trash2, UserX } from "lucide-react";
 import { formatMoney } from "@/lib/money";
 import { reservationStatusLabel } from "@/lib/reservationStatus";
-import { canMarkNoShow, canOwnerCancel, hostPenaltyEstimate, noShowPendingUntil, canWaiveOverstay } from "@/lib/hostDecisions";
+import {
+  canMarkNoShow,
+  canOwnerCancel,
+  canTraceContact,
+  hostPenaltyEstimate,
+  missingContacts,
+  noShowPendingUntil,
+  canWaiveOverstay,
+  NO_SHOW_CONTACTS_REQUIRED,
+} from "@/lib/hostDecisions";
 import { useConfig } from "@/hooks/useConfig";
 import HostDecisionDialog, { type HostDecisionKind } from "@/components/HostDecisionDialog";
+import ContactAttemptDialog from "@/components/ContactAttemptDialog";
+import type { ContactChannel } from "@/lib/apiTypes";
 
 /** An entry shown on the agenda: either a booking or a capacity block. */
 interface AgendaItem {
@@ -103,6 +114,9 @@ export default function OwnerAgenda() {
 
   const [decision, setDecision] = useState<{ kind: HostDecisionKind; item: AgendaItem } | null>(null);
   const [decisionBusy, setDecisionBusy] = useState(false);
+  // P1-11 : tentative de joindre le cycliste en retard, avant tout constat.
+  const [contactFor, setContactFor] = useState<AgendaItem | null>(null);
+  const [contactBusy, setContactBusy] = useState(false);
 
   const selected = concierges.find((c) => c.id === selectedId) ?? null;
   const pool = selected?.available_capacity ?? 0;
@@ -365,6 +379,32 @@ export default function OwnerAgenda() {
     }
   };
 
+  const submitContact = async (input: { channel: ContactChannel; note?: string }) => {
+    if (!contactFor || !selectedId) return;
+    setContactBusy(true);
+    try {
+      const result = await api.traceContactAttempt(contactFor.id, input);
+      const left = Math.max(0, result.required - result.attempts);
+      toast({
+        title: input.channel === "email" ? "Email envoyé au cycliste" : "Tentative tracée",
+        description:
+          left > 0
+            ? `${result.attempts} tentative(s) sur ${result.required} avant de pouvoir constater une non-présentation.`
+            : "Les tentatives exigées sont tracées : la non-présentation pourra être constatée après le délai de grâce.",
+      });
+      setContactFor(null);
+      await load(selectedId, month);
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Tentative non enregistrée",
+        description: error instanceof ApiError ? error.message : "Une erreur est survenue",
+      });
+    } finally {
+      setContactBusy(false);
+    }
+  };
+
   // La pénalité ne concerne que l'hôte qui annule lui-même une réservation payée : un
   // admin qui annule à sa place n'en déclenche pas.
   const penaltyNotice = (() => {
@@ -554,7 +594,7 @@ export default function OwnerAgenda() {
                             </div>
                             <p className="text-sm text-muted-foreground">{timeRange(item)}</p>
                             <p className="text-sm text-muted-foreground">{item.detail}</p>
-                            {item.reservation && <HostActions item={item} onDecide={setDecision} />}
+                            {item.reservation && <HostActions item={item} onDecide={setDecision} onContact={setContactFor} />}
                           </div>
                         ))
                       )}
@@ -735,6 +775,14 @@ export default function OwnerAgenda() {
         onConfirm={submitDecision}
         onClose={() => setDecision(null)}
       />
+      <ContactAttemptDialog
+        open={contactFor !== null}
+        subject={contactFor ? `${contactFor.label} · ${timeRange(contactFor)}` : ""}
+        done={contactFor?.reservation?.no_show_contacts ?? 0}
+        busy={contactBusy}
+        onConfirm={submitContact}
+        onClose={() => setContactFor(null)}
+      />
     </div>
   );
 }
@@ -746,16 +794,20 @@ export default function OwnerAgenda() {
 function HostActions({
   item,
   onDecide,
+  onContact,
 }: {
   item: AgendaItem;
   onDecide: (d: { kind: HostDecisionKind; item: AgendaItem }) => void;
+  onContact: (item: AgendaItem) => void;
 }) {
   const r = item.reservation!;
   const cancellable = canOwnerCancel(r);
   const noShow = canMarkNoShow(r);
   const graceUntil = noShowPendingUntil(r);
   const overstayDue = canWaiveOverstay(r);
-  if (!cancellable && !noShow && !graceUntil && !overstayDue) return null;
+  const traceable = canTraceContact(r);
+  const missing = missingContacts(r);
+  if (!cancellable && !noShow && !graceUntil && !overstayDue && !traceable) return null;
   return (
     <div className="mt-2 space-y-1">
       {overstayDue && (
@@ -774,11 +826,23 @@ function HostActions({
             Renoncer au dépassement
           </Button>
         )}
+        {traceable && (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Tracer une tentative de contact de ${item.label}`}
+            onClick={() => onContact(item)}
+          >
+            <PhoneCall className="w-4 h-4 mr-1" />
+            Tenter de joindre
+          </Button>
+        )}
         {noShow && (
           <Button
             variant="outline"
             size="sm"
             aria-label={`Déclarer la non-présentation de ${item.label}`}
+            disabled={missing > 0}
             onClick={() => onDecide({ kind: "no_show", item })}
           >
             <UserX className="w-4 h-4 mr-1" />
@@ -798,6 +862,12 @@ function HostActions({
           </Button>
         )}
       </div>
+      {(noShow || graceUntil) && (
+        <p className="text-xs text-muted-foreground">
+          Tentatives de contact : {Math.min(r.no_show_contacts ?? 0, NO_SHOW_CONTACTS_REQUIRED)}/{NO_SHOW_CONTACTS_REQUIRED}
+          {missing > 0 ? " — à tracer avant de constater une non-présentation." : "."}
+        </p>
+      )}
       {graceUntil && (
         <p className="text-xs text-muted-foreground">
           Non-présentation constatable à partir du{" "}

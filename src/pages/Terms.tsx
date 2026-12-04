@@ -11,7 +11,7 @@ const Terms = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Conditions générales d'utilisation</h1>
-        <p className="text-sm text-muted-foreground">Version du 4 décembre 2026 (révision 1)</p>
+        <p className="text-sm text-muted-foreground">Version du 4 décembre 2026 (révision 2)</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -126,11 +126,15 @@ const Terms = () => (
           <p>
             <strong>Non-présentation.</strong> Si vous ne vous présentez pas, la conciergerie peut
             clôturer la réservation après un délai de grâce de 2 heures suivant l'heure de début
-            (24 heures pour une réservation de plus de 24 heures). Des frais de non-présentation
+            (24 heures pour une réservation de plus de 24 heures) et au moins deux tentatives de
+            vous joindre (email, SMS ou appel), tracées. Des frais de non-présentation
             sont alors retenus : pour une réservation de 24 heures au plus, le plus élevé entre le
             tarif d'une heure, 50 % du montant et 5 € ; au-delà, le plus élevé entre le tarif d'une
             journée et 25 % du montant, dans la limite de sept journées. Ces frais ne dépassent
-            jamais le montant payé et le solde vous est remboursé sous 14 jours. Ils ne
+            jamais le montant payé et le solde vous est remboursé sous 14 jours. Si la place libérée
+            est relouée alors que la conciergerie était complète, ces frais sont réduits de ce que
+            la nouvelle location a rapporté sur votre créneau, et la différence vous est remboursée
+            automatiquement. Ils ne
             s'appliquent pas si l'accès au site était impossible : vous pouvez contester le constat
             en ouvrant une réclamation dans les 7 jours. Les pass ne sont pas concernés.
           </p>

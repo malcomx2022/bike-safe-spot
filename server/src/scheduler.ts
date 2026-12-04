@@ -1,3 +1,4 @@
+import { creditNoShowRelets } from './noShow.js';
 import { env } from './env.js';
 import { logger } from './logger.js';
 import { runPayouts, processPayout } from './payouts.js';
@@ -68,6 +69,13 @@ export function startReminderScheduler(): void {
       }
     } catch (err) {
       logger.error('recovery.run_failed', { error: String(err) });
+    }
+    // P1-11 : place relouée après une non-présentation ⇒ frais réduits (§ 2.2).
+    try {
+      const credited = await creditNoShowRelets();
+      if (credited > 0) logger.info('no_show.relets_credited', { count: credited });
+    } catch (err) {
+      logger.error('no_show.relets_run_failed', { error: String(err) });
     }
   };
 
