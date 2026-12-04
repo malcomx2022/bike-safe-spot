@@ -19,6 +19,8 @@ interface AuthContextType {
     adminCode?: string,
   ) => Promise<{ error: unknown }>;
   signOut: () => Promise<void>;
+  /** Accepte la version en vigueur des CGU et met à jour `user`. */
+  acceptTerms: (version: string) => Promise<void>;
   userRole: Role | null;
 }
 
@@ -106,9 +108,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     toast({ title: 'Déconnexion', description: 'À bientôt !' });
   };
 
+  const acceptTerms = async (version: string) => {
+    const state = await api.acceptTerms(version);
+    setUser((u) => (u ? { ...u, ...state } : u));
+  };
+
   return (
     <AuthContext.Provider
-      value={{ user, profile, loading, signIn, signUp, signOut, userRole: user?.role ?? null }}
+      value={{ user, profile, loading, signIn, signUp, signOut, acceptTerms, userRole: user?.role ?? null }}
     >
       {children}
     </AuthContext.Provider>

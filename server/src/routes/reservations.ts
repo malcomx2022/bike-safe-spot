@@ -23,7 +23,8 @@ import { isNotificationEnabled } from '../notifications.js';
 import { env } from '../env.js';
 import { getSettings } from '../platformSettings.js';
 import { hostPenaltyAmount, recordHostPenalty } from '../penalties.js';
-import { notifyOverstay } from '../overstay.js';
+import { assertNoOverstayRestriction, notifyOverstay } from '../overstay.js';
+import { afterHostCancellation, assertSiteBookable } from '../sanctions.js';
 
 /** Tentatives d'une réservation prise dans un conflit de sérialisation (P2034). */
 const BOOKING_ATTEMPTS = 3;
@@ -220,6 +221,9 @@ router.post(
     if (!concierge || !concierge.isActive || concierge.approvalStatus !== 'approved') {
       throw new ApiError(404, 'Conciergerie indisponible');
     }
+    // Recouvrement et sanctions (DECISIONS_JURIDIQUES § 7.1, 7.3).
+    assertSiteBookable(concierge);
+    await assertNoOverstayRestriction(req.user!.id);
 
     const total = computeTotal(start, end, {
       hourly: Number(concierge.hourlyRate),
@@ -647,6 +651,8 @@ router.post(
       ip: req.ip,
     });
     await notifyCyclist(reservation, 'owner_cancel', refund, { reason });
+    // Annulations répétées (§ 7.3) : avertissement automatique au seuil, best-effort.
+    if (penalty > 0) await afterHostCancellation(reservation.conciergeId);
     res.json({ ...serializeReservation(updated), refund_amount: refund, cancellation_fee: 0, host_penalty: penalty });
   }),
 );

@@ -47,11 +47,13 @@ describe('general ledger (grand-livre)', () => {
     const after = await ledger(admin.token);
 
     expect(after.reconciled).toBe(true);
-    // A payout moves money from payable to paid: the two deltas offset exactly, and
-    // this owner's 3.4€ is part of the movement (run batches all owners globally).
+    // A payout moves money from payable to paid — net of the host penalties it offsets
+    // (the run batches all owners globally, some of whom may owe one): the deltas offset
+    // exactly, and this owner's 3.4€ is part of the movement.
     const payableDelta = after.balances.owner_payable - before.balances.owner_payable;
     const paidDelta = after.balances.owner_paid - before.balances.owner_paid;
-    expect(payableDelta).toBeCloseTo(-paidDelta, 5);
+    const penaltyDelta = after.balances.host_penalty - before.balances.host_penalty;
+    expect(payableDelta).toBeCloseTo(-(paidDelta + penaltyDelta), 5);
     expect(paidDelta).toBeGreaterThanOrEqual(3.4 - 1e-6);
   });
 

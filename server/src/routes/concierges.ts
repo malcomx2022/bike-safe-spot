@@ -6,7 +6,19 @@ import { ApiError, asyncHandler } from '../http.js';
 import { authenticate, optionalAuth } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
-import { serializeConcierge, serializeBlock } from '../serializers.js';
+import { serializeConcierge, serializeConciergeForHost, serializeBlock } from '../serializers.js';
+import { assertNoPenaltyBlock } from '../penaltyRecovery.js';
+import { acceptedSanctions } from '../terms.js';
+import {
+  CANCELLATION_PROCEDURE_AT,
+  CANCELLATION_WINDOW_DAYS,
+  OBSERVATION_DAYS,
+  SUSPENSION_DAYS,
+  countHostCancellations,
+  lastSuspension,
+} from '../sanctions.js';
+import { sanctionEmailHtml } from '../email.js';
+import { logger } from '../logger.js';
 import { getAvailability } from '../availability.js';
 import { issueStreamTicket, consumeStreamTicket } from '../auth/streamTickets.js';
 import { acquireSseSlot, releaseSseSlot } from '../sse.js';
@@ -145,6 +157,8 @@ router.get(
       where: {
         approvalStatus: 'approved',
         isActive: true,
+        // Site suspendu (§ 7.3) : hors de la liste publique jusqu'à la fin de la suspension.
+        OR: [{ suspendedUntil: null }, { suspendedUntil: { lte: new Date() } }],
         ...(city ? { city: { contains: city, mode: 'insensitive' } } : {}),
       },
       orderBy: { createdAt: 'desc' },
@@ -163,7 +177,7 @@ router.get(
       where: { ownerId: req.user!.id },
       orderBy: { createdAt: 'desc' },
     });
-    res.json(concierges.map(serializeConcierge));
+    res.json(concierges.map(serializeConciergeForHost));
   }),
 );
 
@@ -214,7 +228,7 @@ router.get(
     for (const row of grouped) counts[row.approvalStatus] = row._count._all;
 
     res.json({
-      concierges: concierges.map(serializeConcierge),
+      concierges: concierges.map(serializeConciergeForHost),
       total,
       limit,
       offset,
@@ -316,7 +330,7 @@ router.get(
     if (!isPublic && !isOwnerOrAdmin) {
       throw new ApiError(403, 'Accès refusé');
     }
-    res.json(serializeConcierge(concierge));
+    res.json(isOwnerOrAdmin ? serializeConciergeForHost(concierge) : serializeConcierge(concierge));
   }),
 );
 
@@ -541,6 +555,8 @@ router.post(
   requireRole('owner', 'admin'),
   validateBody(conciergeInput),
   asyncHandler(async (req, res) => {
+    // Pénalité impayée après mise en demeure (DECISIONS_JURIDIQUES § 7.2) : pas de nouveau site.
+    if (req.user!.role === 'owner') await assertNoPenaltyBlock(req.user!.id);
     const data = toData(req.body);
     const concierge = await prisma.conciergeService.create({
       data: {
@@ -831,6 +847,168 @@ router.patch(
     }
     emitAvailabilityChanged(existing.id);
     res.json(serializeConcierge(concierge));
+  }),
+);
+
+// ---------------------------------------------------------------------------------------
+// Annulations répétées (DECISIONS_JURIDIQUES § 7.3). Rien d'automatique au-delà de
+// l'avertissement : un admin ouvre la procédure (observations sous 7 jours), puis décide,
+// par écrit et motivé, de suspendre les nouvelles réservations du site 30 jours.
+// ---------------------------------------------------------------------------------------
+
+const DAY_MS = 86_400_000;
+const sanctionReason = z.object({ reason: z.string().trim().min(10).max(1000) });
+
+/** Site, hôte et compte d'annulations, pour une décision admin. */
+async function loadSanctionTarget(id: string) {
+  const concierge = await prisma.conciergeService.findUnique({
+    where: { id },
+    include: { owner: { include: { profile: true } } },
+  });
+  if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
+  return concierge;
+}
+
+async function notifySanction(
+  c: Awaited<ReturnType<typeof loadSanctionTarget>>,
+  kind: 'notice' | 'suspended' | 'lifted',
+  extra: { reason?: string; until?: Date } = {},
+) {
+  try {
+    const subject = {
+      notice: `Procédure ouverte — annulations répétées (${c.name})`,
+      suspended: `Suspension des nouvelles réservations — ${c.name}`,
+      lifted: `Fin de la suspension — ${c.name}`,
+    }[kind];
+    await sendEmail({
+      to: c.owner.profile?.email ?? c.owner.email,
+      subject,
+      html: sanctionEmailHtml({
+        kind,
+        ownerName: c.owner.profile?.fullName ?? '',
+        conciergeName: c.name,
+        observationDays: OBSERVATION_DAYS,
+        until: extra.until ? new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' }).format(extra.until) : undefined,
+        reason: extra.reason,
+        url: `${env.appUrl}/owner/concierges`,
+      }),
+    });
+  } catch (err) {
+    logger.warn('sanctions.notify_failed', { concierge_id: c.id, error: String(err) });
+  }
+}
+
+// POST /api/concierges/:id/sanction-notice — admin : ouvre la procédure (le site compte au
+// moins 3 annulations sur 90 jours). L'hôte est invité à présenter ses observations sous 7 j.
+router.post(
+  '/:id/sanction-notice',
+  authenticate,
+  requireRole('admin'),
+  validateBody(sanctionReason),
+  asyncHandler(async (req, res) => {
+    const c = await loadSanctionTarget(req.params.id);
+    if (!acceptedSanctions(c.owner.termsVersion)) {
+      throw new ApiError(409, "L'hôte n'a pas accepté les conditions qui prévoient cette procédure");
+    }
+    if (c.sanctionNoticeAt) throw new ApiError(409, 'Une procédure est déjà ouverte pour ce site');
+    const count = await countHostCancellations(c.id);
+    if (count < CANCELLATION_PROCEDURE_AT) {
+      throw new ApiError(
+        409,
+        `La procédure suppose au moins ${CANCELLATION_PROCEDURE_AT} annulations sur ${CANCELLATION_WINDOW_DAYS} jours (${count} pour ce site)`,
+      );
+    }
+    const updated = await prisma.conciergeService.update({
+      where: { id: c.id },
+      data: { sanctionNoticeAt: new Date(), sanctionNoticeReason: req.body.reason },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.sanction_notice',
+      targetType: 'concierge',
+      targetId: c.id,
+      metadata: { reason: req.body.reason, cancellations: count, owner_id: c.ownerId },
+      ip: req.ip,
+    });
+    await notifySanction(c, 'notice', { reason: req.body.reason });
+    res.json(serializeConciergeForHost(updated));
+  }),
+);
+
+// POST /api/concierges/:id/suspend — admin : après le délai d'observations, suspend les
+// nouvelles réservations et nouveaux pass du site 30 jours, par décision motivée. Les
+// réservations payées restent dues et honorées.
+router.post(
+  '/:id/suspend',
+  authenticate,
+  requireRole('admin'),
+  validateBody(sanctionReason),
+  asyncHandler(async (req, res) => {
+    const c = await loadSanctionTarget(req.params.id);
+    if (!acceptedSanctions(c.owner.termsVersion)) {
+      throw new ApiError(409, "L'hôte n'a pas accepté les conditions qui prévoient cette mesure");
+    }
+    if (!c.sanctionNoticeAt) throw new ApiError(409, "Ouvrez d'abord la procédure : l'hôte doit pouvoir présenter ses observations");
+    const now = new Date();
+    const observationEnd = new Date(c.sanctionNoticeAt.getTime() + OBSERVATION_DAYS * DAY_MS);
+    if (now < observationEnd) {
+      throw new ApiError(409, `Le délai d'observations court jusqu'au ${observationEnd.toLocaleDateString('fr-FR')}`);
+    }
+    const until = new Date(now.getTime() + SUSPENSION_DAYS * DAY_MS);
+    const recidivism = Boolean(await lastSuspension(c.id, now));
+    const updated = await prisma.conciergeService.update({
+      where: { id: c.id },
+      data: { suspendedUntil: until, suspensionReason: req.body.reason, sanctionNoticeAt: null, sanctionNoticeReason: null },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.suspend',
+      targetType: 'concierge',
+      targetId: c.id,
+      metadata: {
+        reason: req.body.reason,
+        until: until.toISOString(),
+        cancellations: await countHostCancellations(c.id, now),
+        // Récidive dans les 12 mois : la résiliation (préavis 30 j) se décide hors application.
+        recidivism,
+        owner_id: c.ownerId,
+      },
+      ip: req.ip,
+    });
+    emitAvailabilityChanged(c.id);
+    await notifySanction(c, 'suspended', { reason: req.body.reason, until });
+    res.json({ ...serializeConciergeForHost(updated), recidivism });
+  }),
+);
+
+// POST /api/concierges/:id/unsuspend — admin : lève la suspension, ou clôt une procédure
+// ouverte sans suspendre (observations retenues). Motivé et tracé.
+router.post(
+  '/:id/unsuspend',
+  authenticate,
+  requireRole('admin'),
+  validateBody(sanctionReason),
+  asyncHandler(async (req, res) => {
+    const c = await loadSanctionTarget(req.params.id);
+    const wasSuspended = Boolean(c.suspendedUntil && c.suspendedUntil > new Date());
+    if (!wasSuspended && !c.sanctionNoticeAt) throw new ApiError(409, 'Aucune procédure ni suspension en cours');
+    const updated = await prisma.conciergeService.update({
+      where: { id: c.id },
+      data: { suspendedUntil: null, suspensionReason: null, sanctionNoticeAt: null, sanctionNoticeReason: null },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'concierge.unsuspend',
+      targetType: 'concierge',
+      targetId: c.id,
+      metadata: { reason: req.body.reason, was_suspended: wasSuspended, owner_id: c.ownerId },
+      ip: req.ip,
+    });
+    if (wasSuspended) {
+      emitAvailabilityChanged(c.id);
+      await notifySanction(c, 'lifted');
+    }
+    res.json(serializeConciergeForHost(updated));
   }),
 );
 

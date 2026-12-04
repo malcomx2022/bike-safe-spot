@@ -37,6 +37,12 @@ export interface ConciergeDTO {
   approved_at: string | null;
   approved_by: string | null;
   rejection_reason: string | null;
+  /** Suspension des nouvelles réservations (annulations répétées, § 7.3). */
+  suspended_until?: string | null;
+  /** Hôte et admin seulement : procédure ouverte, motifs. */
+  sanction_notice_at?: string | null;
+  sanction_notice_reason?: string | null;
+  suspension_reason?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -90,6 +96,11 @@ export interface ReservationDTO {
   overstay_due_at?: string | null;
   /** Relances automatiques déjà envoyées (0, 1 ou 2). */
   overstay_reminders?: number;
+  /** Mise en demeure annonçant la restriction des nouvelles réservations (8 jours après). */
+  overstay_formal_notice_at?: string | null;
+  /** Admin : restriction active, suivi manuel (≥ 50 €). */
+  overstay_restricted?: boolean;
+  manual_follow_up?: boolean;
   created_at: string;
   updated_at: string;
   /**
@@ -209,6 +220,14 @@ export interface HostPenaltyDTO {
   settled_at: string | null;
   waived_at: string | null;
   waive_reason: string | null;
+  /** Recouvrement (§ 7.2) : facture, échéance, mise en demeure, paiement direct. */
+  invoiced_at?: string | null;
+  due_at?: string | null;
+  formal_notice_at?: string | null;
+  paid_at?: string | null;
+  paid_amount?: number | null;
+  /** Admin : plus de 150 € impayés après mise en demeure. */
+  injunction_eligible?: boolean;
   created_at: string;
   reservation_start?: string;
   reservation_amount?: number;
@@ -550,3 +569,11 @@ export interface OwnerStats {
 
 /** Filtre de `GET /admin/overstays`. */
 export type OverstayListStatus = 'pending' | 'paid' | 'partially_refunded' | 'refunded' | 'waived';
+
+/** Site suivi pour annulations répétées (GET /admin/sanctions). */
+export interface SanctionSiteDTO extends ConciergeDTO {
+  profiles?: ProfileDTO;
+  cancellations: number;
+  owner_accepted_terms: boolean;
+  suspensions_12_months: number;
+}

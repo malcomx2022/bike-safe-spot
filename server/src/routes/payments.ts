@@ -29,6 +29,7 @@ import {
   refundOverstay,
   OVERSTAY_REFUNDABLE,
 } from '../overstay.js';
+import { settlePenaltyPayment } from '../penaltyRecovery.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { emitAvailabilityChanged } from '../events.js';
@@ -559,9 +560,21 @@ export const stripeWebhookHandler = [
     }
 
     if (event.type === 'payment_intent.succeeded') {
-      const intent = event.data.object as { metadata?: { reservationId?: string; kind?: string } };
+      const intent = event.data.object as { metadata?: { reservationId?: string; penaltyId?: string; kind?: string } };
       const reservationId = intent.metadata?.reservationId;
-      if (reservationId) {
+      // Paiement direct d'une pénalité d'hôte (DECISIONS_JURIDIQUES § 7.2).
+      if (intent.metadata?.kind === 'penalty' && intent.metadata.penaltyId) {
+        try {
+          await settlePenaltyPayment(intent.metadata.penaltyId);
+        } catch (err) {
+          logger.error('stripe.webhook_penalty_failed', {
+            penalty_id: intent.metadata.penaltyId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          if (err instanceof ApiError && err.status < 500) return res.json({ received: true, skipped: true });
+          return res.status(500).json({ error: 'Settlement failed' });
+        }
+      } else if (reservationId) {
         try {
           // Le dépassement a son propre PaymentIntent : il ne règle jamais la réservation.
           if (intent.metadata?.kind === 'overstay') await settleOverstay(reservationId);

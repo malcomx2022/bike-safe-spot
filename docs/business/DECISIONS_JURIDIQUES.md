@@ -11,6 +11,9 @@ recommandations produit, pas des obligations légales chiffrées.
 | **Annulation par l'hôte** | **Remboursement intégral** du cycliste, **commission comprise**, sous 14 jours ; l'hôte supporte une pénalité contractuelle | Le service n'a pas été fourni : le consommateur doit être remis dans l'état où il était (C. conso. L216-2/L216-3 ; C. civ. 1229) |
 | **No-show du cycliste** | **Pas de rétention automatique de « tout »** : frais forfaitaires plafonnés, annoncés et proportionnés ; preuve exigée | Une clause pénale manifestement excessive est modérable (C. civ. 1231-5) et peut être abusive (C. conso. L212-1) |
 | **Surcoût de dépassement** | **Le retirer du montant affiché** tant qu'il n'est pas encaissable ; ensuite l'encaisser via un paiement séparé, avec accord et plafond | Un total affiché qui n'est pas le montant payé fausse le reçu et la comptabilité (C. conso. L121-1 ; C. com. L123-14) |
+| **Dépassement impayé** (décidé le 4/12/2026) | Mise en demeure à J+10 ; 8 jours après, **blocage des nouvelles réservations** jusqu'au paiement ; abandon à la prescription (2 ans) | Refus de vente fondé sur un motif légitime (C. conso. L121-11), proportionné, levé au paiement ; frais de recouvrement non refacturables (CPCE L111-8) |
+| **Pénalité non couverte** (décidé le 4/12/2026) | Facture du reste dû après 60 jours sans compensation, payable sous 30 jours ; puis mise en demeure et **blocage des nouveaux sites** ; injonction de payer au-delà de 150 € | Compensation (C. civ. 1347) puis recouvrement de droit commun ; clause pénale modérée (C. civ. 1231-5) |
+| **Annulations répétées** (décidé le 4/12/2026) | Barème gradué sur 90 jours : avertissement à 2, **suspension motivée de 30 jours** à 3 après 7 jours d'observations, résiliation avec préavis de 30 jours en cas de récidive | Règlement P2B (UE) 2019/1150 art. 3-4 ; pas de décision entièrement automatisée (RGPD art. 22) |
 | **Pass employeur** | **La plateforme est le vendeur** (contrat B2B + facture à l'employeur) ; le salarié est bénéficiaire ; FMD via un émetteur de **titres-mobilité agréé** | Une seule facture valide, un seul responsable ; l'exonération FMD passe par les titres-mobilité, pas par une facture directe |
 
 ---
@@ -90,6 +93,7 @@ Contrat hôte :
 > le recouvrement d'une pénalité qu'aucun versement ne couvrira plus (hôte qui cesse son
 > activité) — facture à l'hôte, paiement par carte, ou abandon — et le seuil d'annulations
 > répétées qui déclencherait une suspension. Rien n'est automatisé au-delà des versements.
+> **Décidé le 4 décembre 2026 : voir § 7.2 et § 7.3.**
 
 ---
 
@@ -194,6 +198,7 @@ percevoir ». Le reçu et le montant affiché ne correspondent donc pas à l'arg
 > encaissé par un admin (total ou partiel, motif tracé). **À décider** : la suite d'un impayé
 > après le dernier rappel (refus de nouvelles réservations tant qu'il reste dû, cession ou
 > abandon de la créance). Rien n'est automatisé au-delà des deux rappels.
+> **Décidé le 4 décembre 2026 : voir § 7.1.**
 
 ### 3.5 Clause type
 
@@ -329,3 +334,87 @@ Base : C. com. L441-9 ; CGI art. 242 nonies A.
   vérification des professionnels (KYBC).
 - [CGI art. 261 D](https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000034596921) —
   exonération des locations nues et exception des emplacements de stationnement.
+
+---
+
+## 7. Recouvrement et sanctions (décidé le 4 décembre 2026)
+
+Décisions validées par le porteur du projet, sur l'analyse ci-dessous. Les clauses restent à
+faire relire par un avocat avant la mise en production.
+
+### 7.0 Préalable : opposabilité
+
+Aucune des mesures ci-dessous n'est appliquée à un utilisateur qui n'a pas accepté la version
+des CGU qui la prévoit (`SANCTIONS_TERMS_VERSION`). Les CGU sont mises à jour (§ 6 et § 7) et
+leur nouvelle version est présentée à l'acceptation à la connexion suivante ; l'acceptation est
+horodatée avec sa version (`users.terms_accepted_at`, `users.terms_version`). Un utilisateur
+qui n'a pas accepté reste soumis à l'ancienne version : pas de blocage, pas de suspension, la
+dette reste due et se recouvre par les voies ordinaires.
+
+### 7.1 Dépassement impayé après le dernier rappel
+
+- **Cadre** : créance de consommation, prescription de 2 ans (C. conso. L218-2) ; mise en
+  demeure (C. civ. 1344) ; frais de recouvrement amiable non refacturables au débiteur
+  (CPCE L111-8) ; pas d'indemnité forfaitaire de 40 € envers un consommateur ; procédures
+  judiciaires disproportionnées pour ces montants ; rétention du vélo exclue.
+- **Décision** :
+  1. la relance de J+10 vaut **mise en demeure** : montant, délai de 8 jours, conséquence ;
+  2. passé ce délai, **aucune nouvelle réservation ni nouveau pass** depuis le compte tant que
+     le montant reste dû (refus de vente fondé sur un motif légitime, C. conso. L121-11) ; le
+     paiement lève la restriction aussitôt ; les réservations payées ne sont pas affectées ;
+  3. à partir de **50 €**, suivi manuel par un admin (relance, proposition de paiement), sans
+     procédure judiciaire ;
+  4. à **2 ans** (prescription), le dépassement est abandonné automatiquement et la
+     restriction levée.
+- **Données** : la restriction est un traitement interne fondé sur l'intérêt légitime (RGPD
+  art. 6.1.f), jamais partagé, effacé au paiement ou à la prescription ; un recours humain
+  reste ouvert par une réclamation.
+- **Clause (CGU § 7)** : « Tant qu'un montant dû au titre d'un dépassement reste impayé après
+  mise en demeure, aucune nouvelle réservation ne peut être effectuée depuis votre compte. Le
+  paiement du montant dû lève immédiatement cette restriction. Les réservations déjà payées ne
+  sont pas affectées. »
+
+### 7.2 Pénalité qu'aucun versement ne couvre
+
+- **Cadre** : clause pénale (C. civ. 1231-5), opposable si acceptée ; compensation
+  (C. civ. 1347) ; prescription de 5 ans (C. civ. 2224, C. com. L110-4) ; injonction de payer
+  (CPC 1405) ; conservation des données utiles à la créance malgré une demande d'effacement
+  (RGPD art. 17.3.e).
+- **Décision** :
+  1. un reste dû qu'aucun versement n'a couvert depuis **60 jours** est **facturé** à l'hôte,
+     payable en ligne sous **30 jours** ;
+  2. à l'échéance, **mise en demeure** et **blocage de la création de nouveaux sites** tant
+     que le reste dû n'est pas payé (sites existants et réservations en cours inchangés) ;
+  3. au-delà de **150 €** cumulés impayés : injonction de payer (décision d'un admin, hors
+     application) ; en deçà : abandon motivé possible par un admin (remise existante), le
+     blocage restant actif jusqu'à la remise.
+- **Clause (CGU § 6)** : « La pénalité est compensée sur les versements dus à l'hôte. Si aucun
+  versement ne la couvre dans un délai de 60 jours, ou en cas de fermeture du compte, le solde
+  est facturé et payable sous 30 jours. À défaut, la plateforme peut refuser la mise en ligne
+  de nouveaux sites jusqu'à complet paiement, sans préjudice de toute action en
+  recouvrement. »
+
+### 7.3 Annulations répétées par l'hôte
+
+- **Cadre** : règlement P2B (UE) 2019/1150 pour les hôtes professionnels — motifs dans les
+  conditions (art. 3), décision motivée sur support durable (art. 4), préavis de 30 jours avant
+  résiliation ; bonne foi et proportionnalité (C. civ. 1104) pour les particuliers ; pas de
+  décision entièrement automatisée (RGPD art. 22).
+- **Ce qui compte** : annulations par l'hôte de réservations payées (une pénalité est née),
+  par site, sur **90 jours glissants** ; une pénalité remise (force majeure) ne compte pas.
+- **Barème** :
+
+| Annulations (90 j, par site) | Mesure | Forme |
+|---|---|---|
+| 1 | Pénalité | Automatique |
+| 2 | Avertissement | Email automatique |
+| 3 et plus | Procédure : l'hôte est invité à présenter ses observations sous **7 jours**, puis un admin peut **suspendre les nouvelles réservations du site 30 jours** | Décision humaine, motivée par écrit ; réservations payées maintenues |
+| Récidive dans les 12 mois | Résiliation avec préavis de 30 jours | Décision humaine, hors application |
+| Manquement grave | Suspension immédiate | Décision humaine motivée |
+
+- **Clause (CGU § 6)** : « Les annulations par l'hôte de réservations payées, hors force
+  majeure reconnue, sont comptabilisées sur 90 jours glissants. À partir de deux annulations,
+  l'hôte reçoit un avertissement. À partir de trois, la plateforme peut, après avoir invité
+  l'hôte à présenter ses observations sous 7 jours, suspendre les nouvelles réservations du site
+  pour 30 jours par décision motivée. En cas de récidive dans les 12 mois, le contrat peut être
+  résilié moyennant un préavis de 30 jours. »

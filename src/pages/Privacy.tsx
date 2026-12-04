@@ -10,7 +10,7 @@ const Privacy = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Politique de confidentialité</h1>
-        <p className="text-sm text-muted-foreground">Version du 18 août 2026</p>
+        <p className="text-sm text-muted-foreground">Version du 4 décembre 2026</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -42,6 +42,15 @@ const Privacy = () => (
             <li>Emails de service et rappels de réservation — exécution du contrat ; notifications facultatives — consentement, révocable depuis votre profil.</li>
             <li>Sécurité (verrouillage après échecs de connexion, journal d'audit, prévention de la fraude) — intérêt légitime.</li>
             <li>Comptabilité et obligations fiscales (commissions, reversements, grand-livre) — obligation légale.</li>
+            <li>
+              Recouvrement des sommes dues (dépassement, pénalité d'annulation) et suivi des annulations
+              répétées d'un hôte — intérêt légitime. Une somme restée impayée après mise en demeure peut
+              restreindre les nouvelles réservations, les nouveaux pass ou la publication de nouvelles
+              conciergeries ; la restriction est levée dès le paiement et disparaît à la prescription
+              (2 ans pour un consommateur). La suspension d'une conciergerie n'est jamais automatique :
+              elle est décidée par une personne de l'équipe, après vos observations, et vous pouvez la
+              contester en nous écrivant.
+            </li>
           </ul>
         </section>
 
@@ -63,6 +72,7 @@ const Privacy = () => (
             <li>Compte et profil : pendant la vie du compte, puis [durée] après sa fermeture.</li>
             <li>Pièces comptables (paiements, commissions, reversements) : 10 ans, conformément aux obligations légales, sous forme anonymisée après suppression du compte.</li>
             <li>Journaux de sécurité et d'audit : [durée].</li>
+            <li>Historique des annulations d'un hôte : 12 mois glissants pour le suivi des annulations répétées ; sommes impayées : jusqu'au paiement ou à la prescription.</li>
             <li>Jetons de session, de réinitialisation et de vérification : de quelques heures à quelques jours selon leur nature.</li>
           </ul>
         </section>

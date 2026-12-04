@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
+import AdminSanctionsCard from '@/components/AdminSanctionsCard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -229,6 +230,8 @@ export default function AdminConcierges() {
           </div>
           {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
         </div>
+
+        <AdminSanctionsCard />
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           {TABS.map((tab) => {

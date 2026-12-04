@@ -8,6 +8,8 @@ import HostPenaltiesCard from './HostPenaltiesCard';
 
 const listPenalties = vi.fn();
 const waivePenalty = vi.fn();
+const createPenaltyIntent = vi.fn();
+const confirmPenaltyPayment = vi.fn();
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
@@ -15,6 +17,8 @@ vi.mock('@/lib/api', async () => {
     api: {
       listPenalties: (...a: unknown[]) => listPenalties(...a),
       waivePenalty: (...a: unknown[]) => waivePenalty(...a),
+      createPenaltyIntent: (...a: unknown[]) => createPenaltyIntent(...a),
+      confirmPenaltyPayment: (...a: unknown[]) => confirmPenaltyPayment(...a),
     },
   };
 });
@@ -141,5 +145,25 @@ describe('HostPenaltiesCard', () => {
     setup('admin');
     expect(await screen.findByText('Impossible de charger les pénalités.')).toBeInTheDocument();
     expect(within(document.body).queryByText('Aucune pénalité.')).not.toBeInTheDocument();
+  });
+
+  it('facturée puis mise en demeure : le dit à l’hôte, qui règle en ligne', async () => {
+    listPenalties.mockResolvedValue([
+      penalty({ invoiced_at: '2030-08-14T10:00:00.000Z', due_at: '2030-09-13T10:00:00.000Z', formal_notice_at: '2030-09-13T10:00:00.000Z' }),
+    ]);
+    createPenaltyIntent.mockResolvedValue({ mock: true, amount: 10 });
+    confirmPenaltyPayment.mockResolvedValue(penalty({ status: 'settled', paid_at: '2030-09-20T10:00:00.000Z', paid_amount: 10 }));
+    setup('owner');
+    expect(await screen.findByText(/Mise en demeure le/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Régler en ligne' }));
+    await waitFor(() => expect(confirmPenaltyPayment).toHaveBeenCalledWith('p1'));
+    expect(createPenaltyIntent).toHaveBeenCalledWith('p1');
+  });
+
+  it("signale à l'admin une injonction de payer possible", async () => {
+    listPenalties.mockResolvedValue([penalty({ amount: 200, injunction_eligible: true, formal_notice_at: '2030-09-13T10:00:00.000Z' })]);
+    setup('admin');
+    expect(await screen.findByText('Injonction possible')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Régler en ligne' })).not.toBeInTheDocument();
   });
 });

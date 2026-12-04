@@ -39,6 +39,7 @@ const ACCOUNTS = [
   'refund',
   'cancellation_fee',
   'host_penalty',
+  'host_payment',
 ] as const;
 
 const ACCOUNT_LABELS: Record<string, string> = {
@@ -49,6 +50,7 @@ const ACCOUNT_LABELS: Record<string, string> = {
   refund: 'Remboursé',
   cancellation_fee: "Frais d'annulation",
   host_penalty: 'Pénalités des hôtes',
+  host_payment: 'Payé directement par les hôtes',
 };
 
 const TYPE_LABELS: Record<string, string> = {

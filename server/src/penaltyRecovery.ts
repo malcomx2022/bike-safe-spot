@@ -1,0 +1,214 @@
+import { Prisma } from '@prisma/client';
+import { prisma } from './prisma.js';
+import { ApiError } from './http.js';
+import { env } from './env.js';
+import { recordLedger } from './ledger.js';
+import { recordAudit } from './audit.js';
+import { penaltyRemaining, recomputePayout } from './penalties.js';
+import { acceptedSanctions } from './terms.js';
+import { sendEmail, penaltyEmailHtml } from './email.js';
+import { logger } from './logger.js';
+
+/**
+ * Pénalité qu'aucun versement ne couvre (DECISIONS_JURIDIQUES § 7.2).
+ *
+ * Un reste dû qu'aucun versement n'a entamé depuis 60 jours est **facturé** (payable sous
+ * 30 jours) ; à l'échéance, **mise en demeure** et, si l'hôte a accepté les CGU qui le
+ * prévoient, refus de mettre en ligne de nouveaux sites jusqu'au paiement. L'hôte paie en
+ * ligne (PaymentIntent `metadata.kind = 'penalty'`) ; `settlePenaltyPayment` solde la pénalité
+ * et écrit le grand-livre (`host_payment` / `host_penalty`) dans la même transaction.
+ * Au-delà de 150 € : injonction de payer, décidée par un admin hors application.
+ */
+
+const DAY_MS = 86_400_000;
+export const PENALTY_UNCOVERED_DAYS = 60;
+export const PENALTY_PAYMENT_DAYS = 30;
+export const PENALTY_INJUNCTION_AMOUNT = 150;
+
+const fmtMoney = (n: number) =>
+  new Intl.NumberFormat('fr-FR', { style: 'currency', currency: env.stripeCurrency.toUpperCase() }).format(n);
+const fmtDay = (d: Date) => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' }).format(d);
+
+const ownerInclude = { owner: { include: { profile: true } }, offsets: { select: { amount: true } } } as const;
+type PenaltyWithOwner = Prisma.HostPenaltyGetPayload<{ include: typeof ownerInclude }>;
+
+async function notifyPenalty(p: PenaltyWithOwner, kind: 'invoice' | 'formal_notice') {
+  try {
+    const to = p.owner.profile?.email ?? p.owner.email;
+    await sendEmail({
+      to,
+      subject: kind === 'invoice' ? 'Pénalité d’annulation à régler' : 'Mise en demeure — pénalité d’annulation',
+      html: penaltyEmailHtml({
+        kind,
+        ownerName: p.owner.profile?.fullName ?? '',
+        amount: fmtMoney(Number(penaltyRemaining(p))),
+        dueDate: p.dueAt ? fmtDay(p.dueAt) : '',
+        announceBlock: kind === 'formal_notice' && acceptedSanctions(p.owner.termsVersion),
+        payUrl: `${env.appUrl}/owner/commissions`,
+      }),
+    });
+  } catch (err) {
+    logger.warn('penalty.notify_failed', { penalty_id: p.id, error: String(err) });
+  }
+}
+
+/**
+ * Facture une pénalité encore due et hors lot (prise atomique : une seule facture). Retourne
+ * vrai si cet appel l'a facturée.
+ */
+export async function invoicePenalty(id: string, now: Date = new Date(), trigger = 'uncovered'): Promise<boolean> {
+  const dueAt = new Date(now.getTime() + PENALTY_PAYMENT_DAYS * DAY_MS);
+  const claim = await prisma.hostPenalty.updateMany({
+    where: { id, status: 'pending', invoicedAt: null, payoutId: null },
+    data: { invoicedAt: now, dueAt },
+  });
+  if (claim.count === 0) return false;
+  const p = await prisma.hostPenalty.findUniqueOrThrow({ where: { id }, include: ownerInclude });
+  await recordAudit({
+    action: 'penalty.invoice',
+    targetType: 'host_penalty',
+    targetId: id,
+    metadata: { amount: Number(penaltyRemaining(p)), due_at: dueAt.toISOString(), owner_id: p.ownerId, trigger },
+  });
+  await notifyPenalty(p, 'invoice');
+  return true;
+}
+
+/** Facturation des restes dus non couverts depuis 60 jours, puis mise en demeure des échues. */
+export async function runPenaltyRecovery(now: Date = new Date()): Promise<{ invoiced: number; noticed: number }> {
+  const cutoff = new Date(now.getTime() - PENALTY_UNCOVERED_DAYS * DAY_MS);
+  const uncovered = await prisma.hostPenalty.findMany({
+    where: {
+      status: 'pending',
+      invoicedAt: null,
+      payoutId: null,
+      createdAt: { lte: cutoff },
+      offsets: { none: { createdAt: { gt: cutoff } } },
+    },
+    select: { id: true },
+    take: 200,
+  });
+  let invoiced = 0;
+  for (const { id } of uncovered) if (await invoicePenalty(id, now)) invoiced += 1;
+
+  const overdue = await prisma.hostPenalty.findMany({
+    where: { status: 'pending', formalNoticeAt: null, dueAt: { lte: now } },
+    select: { id: true },
+    take: 200,
+  });
+  let noticed = 0;
+  for (const { id } of overdue) {
+    const claim = await prisma.hostPenalty.updateMany({
+      where: { id, status: 'pending', formalNoticeAt: null },
+      data: { formalNoticeAt: now },
+    });
+    if (claim.count === 0) continue;
+    const p = await prisma.hostPenalty.findUniqueOrThrow({ where: { id }, include: ownerInclude });
+    const remaining = Number(penaltyRemaining(p));
+    await recordAudit({
+      action: 'penalty.formal_notice',
+      targetType: 'host_penalty',
+      targetId: id,
+      metadata: {
+        amount: remaining,
+        owner_id: p.ownerId,
+        blocks_new_sites: acceptedSanctions(p.owner.termsVersion),
+        injunction_eligible: remaining >= PENALTY_INJUNCTION_AMOUNT,
+      },
+    });
+    await notifyPenalty(p, 'formal_notice');
+    noticed += 1;
+  }
+  return { invoiced, noticed };
+}
+
+/** Pénalité mise en demeure qui bloque la mise en ligne de nouveaux sites (§ 7.2), sinon null. */
+export async function penaltyBlock(ownerId: string) {
+  const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { termsVersion: true } });
+  if (!acceptedSanctions(owner?.termsVersion)) return null;
+  return prisma.hostPenalty.findFirst({
+    where: { ownerId, status: 'pending', formalNoticeAt: { not: null } },
+    select: { id: true },
+  });
+}
+
+export async function assertNoPenaltyBlock(ownerId: string) {
+  if (await penaltyBlock(ownerId)) {
+    throw new ApiError(
+      403,
+      'Une pénalité d’annulation reste impayée après mise en demeure : réglez-la (page Commissions) pour mettre en ligne une nouvelle conciergerie.',
+    );
+  }
+}
+
+/**
+ * Prépare le paiement direct d'une pénalité par son hôte : la sort du lot non versé qui la
+ * compensait (lot recalculé) et la réserve au paiement direct (`payment_intent_id`, posé par
+ * l'appelant) pour qu'aucun lot ne la compense en même temps. Retourne ce qui reste à payer.
+ */
+export async function preparePenaltyPayment(id: string, ownerId: string) {
+  return prisma.$transaction(async (tx) => {
+    const p = await tx.hostPenalty.findUnique({ where: { id }, include: { payout: true, offsets: { select: { amount: true } } } });
+    if (!p || p.ownerId !== ownerId) throw new ApiError(404, 'Pénalité introuvable');
+    if (p.status !== 'pending') throw new ApiError(409, 'Cette pénalité n’est plus due');
+    if (p.payout && !['pending', 'failed', 'cancelled'].includes(p.payout.status)) {
+      throw new ApiError(409, 'Le versement qui compense cette pénalité est en cours : réessayez dans quelques minutes');
+    }
+    if (p.payoutId) {
+      await tx.hostPenalty.update({ where: { id }, data: { payoutId: null, offsetAmount: 0 } });
+      if (p.payout && ['pending', 'failed'].includes(p.payout.status)) await recomputePayout(tx, p.payoutId);
+    }
+    return { penalty: p, remaining: penaltyRemaining(p) };
+  });
+}
+
+/**
+ * Solde une pénalité payée directement (claim atomique `pending → settled`, un seul gagnant
+ * entre /confirm et le webhook) et écrit le grand-livre dans la même transaction. Rejouable.
+ */
+export async function settlePenaltyPayment(id: string, now: Date = new Date()) {
+  const won = await prisma.$transaction(async (tx) => {
+    const p = await tx.hostPenalty.findUnique({ where: { id }, include: { payout: true, offsets: { select: { amount: true } } } });
+    if (!p) throw new ApiError(404, 'Pénalité introuvable');
+    if (p.status !== 'pending') return false;
+    // Rattachée entre-temps à un lot non versé : l'argent est reçu, le lot est recalculé.
+    if (p.payoutId && p.payout && ['pending', 'failed'].includes(p.payout.status)) {
+      await tx.hostPenalty.update({ where: { id }, data: { payoutId: null, offsetAmount: 0 } });
+      await recomputePayout(tx, p.payoutId);
+    }
+    const paid = penaltyRemaining(p);
+    const claim = await tx.hostPenalty.updateMany({
+      where: { id, status: 'pending', payoutId: null },
+      data: { status: 'settled', settledAt: now, paidAt: now, paidAmount: paid, offsetAmount: 0 },
+    });
+    if (claim.count === 0) throw new ApiError(409, 'Cette pénalité vient de changer : réessayez');
+    await recordLedger(
+      tx,
+      {
+        entryType: 'payment',
+        occurredAt: now,
+        reference: `PEN-${id.slice(0, 8).toUpperCase()}`,
+        description: 'Paiement direct pénalité hôte',
+        ownerId: p.ownerId,
+        reservationId: p.reservationId,
+      },
+      [
+        { account: 'host_payment', amount: Number(paid) },
+        { account: 'host_penalty', amount: Number(paid) },
+      ],
+    );
+    return true;
+  });
+  const p = await prisma.hostPenalty.findUniqueOrThrow({ where: { id } });
+  if (!won && p.status !== 'settled') throw new ApiError(409, 'Cette pénalité n’est plus due');
+  if (won) {
+    await recordAudit({
+      actorId: p.ownerId,
+      action: 'penalty.pay',
+      targetType: 'host_penalty',
+      targetId: id,
+      metadata: { amount: Number(p.paidAmount ?? 0), payment_intent_id: p.paymentIntentId },
+    });
+  }
+  return p;
+}

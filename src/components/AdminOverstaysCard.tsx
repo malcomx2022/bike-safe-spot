@@ -24,7 +24,7 @@ import {
 
 type Action = { kind: 'refund' | 'waive'; reservation: ReservationDTO };
 
-const REMINDER_LABEL = ['Aucune relance', '1 relance envoyée', 'Dernier rappel envoyé'];
+const REMINDER_LABEL = ['Aucune relance', '1 relance envoyée', 'Mise en demeure envoyée'];
 
 const who = (r: ReservationDTO) => r.profiles?.full_name || r.profiles?.email || 'Cycliste';
 const site = (r: ReservationDTO) => r.concierge_services?.name ?? 'Site';
@@ -151,6 +151,12 @@ export default function AdminOverstaysCard() {
                         <Badge variant={(r.overstay_reminders ?? 0) >= 2 ? 'destructive' : 'secondary'}>
                           {REMINDER_LABEL[Math.min(r.overstay_reminders ?? 0, 2)]}
                         </Badge>
+                        {r.overstay_restricted && <Badge variant="outline">Compte restreint</Badge>}
+                        {r.manual_follow_up && (
+                          <Badge variant="outline" title="50 € ou plus après mise en demeure : relance et proposition de paiement à faire à la main">
+                            Suivi manuel
+                          </Badge>
+                        )}
                         <Button size="sm" variant="outline" onClick={() => open('waive', r)}>
                           Abandonner
                         </Button>

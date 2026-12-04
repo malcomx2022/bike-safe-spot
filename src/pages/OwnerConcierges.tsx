@@ -213,6 +213,31 @@ export default function OwnerConcierges() {
                     {CONCIERGE_STATE_HINTS[conciergeState(concierge)]}
                   </p>
 
+                  {/* Annulations répétées (§ 7.3) : procédure ou suspension en cours. */}
+                  {concierge.suspended_until && new Date(concierge.suspended_until) > new Date() ? (
+                    <div className="rounded-md border border-destructive/20 bg-destructive/10 p-3 space-y-1" role="note">
+                      <p className="text-sm font-medium text-destructive">
+                        Nouvelles réservations suspendues jusqu'au{' '}
+                        {new Date(concierge.suspended_until).toLocaleDateString('fr-FR')}
+                      </p>
+                      {concierge.suspension_reason && (
+                        <p className="text-xs text-muted-foreground">Motif : {concierge.suspension_reason}</p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        Les réservations déjà payées sont maintenues. Pour contester, répondez à l'email reçu.
+                      </p>
+                    </div>
+                  ) : concierge.sanction_notice_at ? (
+                    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 space-y-1 dark:bg-amber-950/30" role="note">
+                      <p className="text-sm font-medium">Procédure ouverte : annulations répétées</p>
+                      <p className="text-xs text-muted-foreground">
+                        Vous pouvez présenter vos observations jusqu'au{' '}
+                        {new Date(new Date(concierge.sanction_notice_at).getTime() + 7 * 86_400_000).toLocaleDateString('fr-FR')}
+                        {' '}en répondant à l'email reçu. Aucune décision n'est prise avant.
+                      </p>
+                    </div>
+                  ) : null}
+
                   {conciergeState(concierge) === 'rejected' && (
                     <div className="rounded-md border border-destructive/20 bg-destructive/10 p-3 space-y-2">
                       <p className="text-sm font-medium text-destructive">Motif du refus</p>

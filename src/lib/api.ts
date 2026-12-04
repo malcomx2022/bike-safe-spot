@@ -12,6 +12,7 @@ import type {
   CommissionDTO,
   PayoutDTO,
   HostPenaltyDTO,
+  SanctionSiteDTO,
   CommissionSettingsDTO,
   PlatformSettingsDTO,
   EmployerLeadDTO,
@@ -61,6 +62,12 @@ export interface AuthUser {
   role: 'cyclist' | 'owner' | 'admin';
   email_verified?: boolean;
   mfa_enabled?: boolean;
+  /** Version des CGU acceptée par l'utilisateur. */
+  terms_version?: string | null;
+  /** Version en vigueur, à accepter si différente. */
+  terms_required_version?: string;
+  /** false ⇒ la nouvelle version doit être acceptée (TermsUpdateDialog). */
+  terms_current?: boolean;
 }
 
 export interface Profile {
@@ -279,6 +286,13 @@ export const api = {
   },
   me() {
     return request<{ user: AuthUser; profile: Profile | null }>('/auth/me');
+  },
+  /** Accepte la version en vigueur des CGU (409 si `version` n'est plus celle en vigueur). */
+  acceptTerms(version: string) {
+    return request<{ terms_version: string; terms_required_version: string; terms_current: boolean }>(
+      '/auth/accept-terms',
+      { method: 'POST', body: { version } },
+    );
   },
   /** Change the current user's password. Returns a fresh session (old sessions are revoked). */
   changePassword(currentPassword: string, newPassword: string) {
@@ -704,6 +718,30 @@ export const api = {
   /** Admin : remise d'une pénalité encore due (force majeure, erreur). */
   waivePenalty(id: string, reason: string) {
     return request<HostPenaltyDTO>(`/penalties/${id}/waive`, { method: 'POST', body: { reason } });
+  },
+  /** Hôte : paiement en ligne du reste dû d'une pénalité (intent puis confirm). */
+  createPenaltyIntent(id: string) {
+    return request<{ mock: boolean; amount: number; client_secret?: string; publishable_key?: string }>(
+      `/penalties/${id}/payment/intent`,
+      { method: 'POST' },
+    );
+  },
+  confirmPenaltyPayment(id: string) {
+    return request<HostPenaltyDTO>(`/penalties/${id}/payment/confirm`, { method: 'POST' });
+  },
+
+  // ---- Annulations répétées (§ 7.3) : décisions admin, jamais automatiques ----
+  listSanctions() {
+    return request<{ window_days: number; sites: SanctionSiteDTO[] }>('/admin/sanctions');
+  },
+  openSanctionNotice(conciergeId: string, reason: string) {
+    return request<ConciergeDTO>(`/concierges/${conciergeId}/sanction-notice`, { method: 'POST', body: { reason } });
+  },
+  suspendConcierge(conciergeId: string, reason: string) {
+    return request<ConciergeDTO & { recidivism: boolean }>(`/concierges/${conciergeId}/suspend`, { method: 'POST', body: { reason } });
+  },
+  unsuspendConcierge(conciergeId: string, reason: string) {
+    return request<ConciergeDTO>(`/concierges/${conciergeId}/unsuspend`, { method: 'POST', body: { reason } });
   },
 
   // ---- Disputes (litiges) ----

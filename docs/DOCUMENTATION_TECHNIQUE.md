@@ -302,7 +302,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/auth/mfa/setup` | token | Démarre l'enrôlement 2FA (secret + otpauth) |
 | POST | `/auth/mfa/enable` | token | Active la 2FA (`code`, `password`) ; renvoie les codes de secours ; déconnecte les autres appareils |
 | POST | `/auth/mfa/disable` | token | Désactive la 2FA (`code`, `password`) ; déconnecte les autres appareils |
-| GET | `/auth/me` | token | Session courante (avec `email_verified`) |
+| GET | `/auth/me` | token | Session courante (avec `email_verified`, `terms_version`, `terms_required_version`, `terms_current`) |
+| POST | `/auth/accept-terms` | token | Accepte la version des CGU en vigueur (`version`) ; 409 si elle n'est plus en vigueur ; audit `terms.accept` |
 
 ### Profils
 | Méthode | Route | Auth | Description |
@@ -325,6 +326,9 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | PATCH | `/concierges/:id` | owner(own)/admin | Modification. Sur une fiche approuvée, un hôte qui change le nom, la description, l'adresse, les coordonnées, les photos ou un tarif la remet `pending` (hors ligne jusqu'à réapprobation ; audit `concierge.revalidation_required` avec les champs) |
 | DELETE | `/concierges/:id` | owner(own)/admin | Suppression |
 | POST | `/concierges/:id/approve` | admin | Approuve |
+| POST | `/concierges/:id/sanction-notice` | admin | Ouvre la procédure « annulations répétées » (`reason`, ≥ 3 annulations sur 90 j, CGU acceptées) ; email d'observations sous 7 j ; audit `concierge.sanction_notice` |
+| POST | `/concierges/:id/suspend` | admin | Après 7 j d'observations : suspend les nouvelles réservations 30 j (`reason`) ; renvoie `recidivism` ; audit `concierge.suspend` |
+| POST | `/concierges/:id/unsuspend` | admin | Lève la suspension ou clôt la procédure (`reason`) ; audit `concierge.unsuspend` |
 | POST | `/concierges/:id/reject` | admin | Rejette (`reason`) |
 | PATCH | `/concierges/:id/capacity` | owner(own)/admin | MAJ capacité + audit |
 | GET | `/concierges/:id/availability` | public | Disponibilité pour un créneau (`?start=&end=`) |
@@ -345,6 +349,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/reservations/:id/no-show` | hôte du site/admin | Non-présentation après le délai de grâce (`note`) ; frais plafonnés, solde remboursé |
 | POST | `/reservations/:id/overstay/waive` | hôte du site/admin | Abandon d'un dépassement encore dû (`reason`) ; paiement ouvert annulé avant ; audit `overstay.waive` |
 | GET | `/penalties?scope=owner\|admin&status=` | owner(own)/admin | Pénalités d'annulation des hôtes, avec déjà recouvré, reste dû et parts compensées |
+| POST | `/penalties/:id/payment/intent` | hôte de la pénalité | Paiement en ligne du reste dû : sort la pénalité de son lot non versé (recalculé) ; `{ mock }` ou `{ client_secret, publishable_key, amount }` (`metadata.kind = 'penalty'`) |
+| POST | `/penalties/:id/payment/confirm` | hôte de la pénalité | Vérifie le paiement et solde (`settlePenaltyPayment` : `settled`, `paid_amount`, grand-livre `host_payment`/`host_penalty`, référence `PEN-…`) ; idempotent ; audit `penalty.pay` |
 | POST | `/penalties/:id/waive` | admin | Remise du reste dû d'une pénalité (`reason`) ; parts déjà compensées conservées ; lot en attente recalculé ; audit `penalty.waive` (`waived_amount`) |
 
 ### Paiements (Stripe)
@@ -530,8 +536,9 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
-| POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders }` |
-| GET | `/admin/overstays?status=&limit=` | admin | Dépassements par statut (`pending` par défaut, `paid`, `partially_refunded`, `refunded`, `waived`) → `{ count, amount, overstays }` ; impayés du plus ancien au plus récent |
+| POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders, overstays_written_off, penalties_invoiced, penalties_noticed }` (prescription des dépassements, facture et mise en demeure des pénalités) |
+| GET | `/admin/sanctions` | admin | Sites à ≥ 2 annulations d'hôte sur 90 j, procédures ouvertes, suspensions (`cancellations`, `owner_accepted_terms`, `suspensions_12_months`) |
+| GET | `/admin/overstays?status=&limit=` | admin | Dépassements par statut (`pending` par défaut, `paid`, `partially_refunded`, `refunded`, `waived`) → `{ count, amount, overstays }` ; impayés du plus ancien au plus récent ; chaque ligne porte `overstay_restricted` et `manual_follow_up` (≥ 50 € après mise en demeure) |
 | POST | `/admin/reservations/expire-pending/run` | admin | Annule les réservations `pending` impayées échues et clôt les demandes de pass jamais payées depuis 23 h (manuel/cron) → `{ expired, expired_passes }` |
 
 ### Owner

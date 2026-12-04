@@ -30,6 +30,7 @@ vi.mock('@/lib/api', async () => {
       approveConcierge: (...a: unknown[]) => approveConcierge(...a),
       rejectConcierge: (...a: unknown[]) => rejectConcierge(...a),
       resubmitConcierge: (...a: unknown[]) => resubmitConcierge(...a),
+      listSanctions: () => Promise.resolve({ window_days: 90, sites: [] }),
     },
   };
 });

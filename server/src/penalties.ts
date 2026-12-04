@@ -61,7 +61,8 @@ export async function attachPenalties(
   gross: Prisma.Decimal,
 ): Promise<Prisma.Decimal> {
   const due = await tx.hostPenalty.findMany({
-    where: { ownerId, status: 'pending', payoutId: null },
+    // Une pénalité en cours de paiement direct (§ 7.2) ne se compense plus sur un lot.
+    where: { ownerId, status: 'pending', payoutId: null, paymentIntentId: null },
     orderBy: { createdAt: 'asc' },
     select: { id: true, amount: true, offsets: { select: { amount: true } } },
   });
@@ -75,7 +76,7 @@ export async function attachPenalties(
     const part = Prisma.Decimal.min(remaining, room);
     // Garde `payoutId IS NULL` : un lot concurrent ne rattache pas la même pénalité.
     const claimed = await tx.hostPenalty.updateMany({
-      where: { id: penalty.id, status: 'pending', payoutId: null },
+      where: { id: penalty.id, status: 'pending', payoutId: null, paymentIntentId: null },
       data: { payoutId, offsetAmount: part },
     });
     if (claimed.count === 1) total = total.add(part);

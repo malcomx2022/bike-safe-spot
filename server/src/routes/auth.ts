@@ -56,7 +56,19 @@ const router = Router();
  * whenever the legal pages change so new consents are recorded against the new
  * text (existing users keep the version they actually accepted).
  */
-export const TERMS_VERSION = '2026-12-03.3';
+export const TERMS_VERSION = '2026-12-04.1';
+
+/**
+ * Où en est l'utilisateur avec les CGU : la version qu'il a acceptée et celle en vigueur.
+ * `terms_current = false` ⇒ le client lui présente la nouvelle version à accepter.
+ */
+function termsState(version: string | null | undefined) {
+  return {
+    terms_version: version ?? null,
+    terms_required_version: TERMS_VERSION,
+    terms_current: version === TERMS_VERSION,
+  };
+}
 
 const signupSchema = z.object({
   email: z.string().email('Email invalide'),
@@ -146,7 +158,10 @@ async function buildAuthSession(userId: string, email: string, role: Role, ip?: 
   const refreshToken = await issueRefreshToken(userId, ip);
   const [profile, dbUser] = await Promise.all([
     prisma.profile.findUnique({ where: { id: userId } }),
-    prisma.user.findUnique({ where: { id: userId }, select: { emailVerifiedAt: true, totpEnabled: true } }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { emailVerifiedAt: true, totpEnabled: true, termsVersion: true },
+    }),
   ]);
   return {
     refreshToken,
@@ -158,6 +173,7 @@ async function buildAuthSession(userId: string, email: string, role: Role, ip?: 
         role,
         email_verified: dbUser?.emailVerifiedAt != null,
         mfa_enabled: dbUser?.totpEnabled ?? false,
+        ...termsState(dbUser?.termsVersion),
       },
       profile: serializeProfile(profile),
     },
@@ -613,6 +629,38 @@ router.post(
   }),
 );
 
+const acceptTermsSchema = z.object({ version: z.string().min(1).max(32) });
+
+// POST /api/auth/accept-terms — acceptation de la version des CGU en vigueur par un
+// utilisateur inscrit sous une version antérieure. Le client renvoie la version qu'il a
+// affichée : si elle n'est plus la version en vigueur, rien n'est enregistré (409).
+// Horodatée par le serveur et tracée, comme le consentement à l'inscription.
+router.post(
+  '/accept-terms',
+  authenticate,
+  validateBody(acceptTermsSchema),
+  asyncHandler(async (req, res) => {
+    const { version } = req.body as z.infer<typeof acceptTermsSchema>;
+    if (version !== TERMS_VERSION) {
+      throw new ApiError(409, 'Les conditions ont encore changé : rechargez la page pour lire la dernière version');
+    }
+    const user = await prisma.user.update({
+      where: { id: req.user!.id },
+      data: { termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION },
+      select: { termsVersion: true },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'terms.accept',
+      targetType: 'user',
+      targetId: req.user!.id,
+      metadata: { terms_version: TERMS_VERSION },
+      ip: req.ip,
+    });
+    res.json(termsState(user.termsVersion));
+  }),
+);
+
 // GET /api/auth/me
 router.get(
   '/me',
@@ -633,6 +681,7 @@ router.get(
         role,
         email_verified: user.emailVerifiedAt != null,
         mfa_enabled: user.totpEnabled,
+        ...termsState(user.termsVersion),
       },
       profile: serializeProfile(user.profile),
     });

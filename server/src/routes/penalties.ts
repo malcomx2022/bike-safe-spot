@@ -8,6 +8,9 @@ import { validateBody } from '../middleware/validate.js';
 import { serializeHostPenalty } from '../serializers.js';
 import { waivePenalty } from '../penalties.js';
 import { recordAudit } from '../audit.js';
+import { env } from '../env.js';
+import { getStripe } from '../stripe.js';
+import { preparePenaltyPayment, settlePenaltyPayment } from '../penaltyRecovery.js';
 
 const router = Router();
 
@@ -56,6 +59,16 @@ router.post(
   validateBody(waiveSchema),
   asyncHandler(async (req, res) => {
     const { reason } = req.body as z.infer<typeof waiveSchema>;
+    // Un paiement direct ouvert est annulé avant la remise ; abouti ou en cours, il l'emporte.
+    const current = await prisma.hostPenalty.findUnique({ where: { id: req.params.id }, select: { paymentIntentId: true } });
+    const stripe = getStripe();
+    if (stripe && current?.paymentIntentId) {
+      const intent = await stripe.paymentIntents.retrieve(current.paymentIntentId);
+      if (intent.status === 'succeeded' || intent.status === 'processing') {
+        throw new ApiError(409, 'Le paiement de cette pénalité est en cours ou abouti');
+      }
+      if (intent.status !== 'canceled') await stripe.paymentIntents.cancel(intent.id);
+    }
     const waived = await prisma.$transaction((tx) =>
       waivePenalty(tx, req.params.id, { adminId: req.user!.id, reason }),
     );
@@ -77,6 +90,67 @@ router.post(
       ip: req.ip,
     });
     res.json(serialized);
+  }),
+);
+
+// POST /api/penalties/:id/payment/intent — l'hôte règle en ligne le reste dû d'une pénalité
+// (facturée ou non). Elle sort du lot non versé qui la compensait : jamais payée deux fois.
+router.post(
+  '/:id/payment/intent',
+  authenticate,
+  requireRole('owner'),
+  asyncHandler(async (req, res) => {
+    const { penalty, remaining } = await preparePenaltyPayment(req.params.id, req.user!.id);
+    const stripe = getStripe();
+    if (!stripe) return res.json({ mock: true, amount: Number(remaining) });
+    const amount = Math.round(Number(remaining) * 100);
+    if (penalty.paymentIntentId) {
+      const existing = await stripe.paymentIntents.retrieve(penalty.paymentIntentId);
+      if (existing.status !== 'canceled' && existing.status !== 'succeeded' && existing.amount === amount) {
+        return res.json({ mock: false, client_secret: existing.client_secret, publishable_key: env.stripePublishableKey, amount: Number(remaining) });
+      }
+      if (existing.status === 'succeeded') {
+        await settlePenaltyPayment(penalty.id);
+        throw new ApiError(409, 'Cette pénalité est déjà réglée');
+      }
+      if (existing.status !== 'canceled') await stripe.paymentIntents.cancel(existing.id);
+    }
+    const intent = await stripe.paymentIntents.create(
+      {
+        amount,
+        currency: env.stripeCurrency,
+        metadata: { penaltyId: penalty.id, ownerId: penalty.ownerId, kind: 'penalty' },
+        automatic_payment_methods: { enabled: true },
+      },
+      { idempotencyKey: `penalty_${penalty.id}_${amount}_${penalty.paymentIntentId ?? 'first'}` },
+    );
+    await prisma.hostPenalty.update({ where: { id: penalty.id }, data: { paymentIntentId: intent.id } });
+    res.json({ mock: false, client_secret: intent.client_secret, publishable_key: env.stripePublishableKey, amount: Number(remaining) });
+  }),
+);
+
+// POST /api/penalties/:id/payment/confirm — vérifie le paiement (Stripe, ou d'emblée en mock)
+// et solde la pénalité. Idempotent.
+router.post(
+  '/:id/payment/confirm',
+  authenticate,
+  requireRole('owner'),
+  asyncHandler(async (req, res) => {
+    const penalty = await prisma.hostPenalty.findUnique({ where: { id: req.params.id } });
+    if (!penalty || penalty.ownerId !== req.user!.id) throw new ApiError(404, 'Pénalité introuvable');
+    if (penalty.status === 'pending') {
+      const stripe = getStripe();
+      if (stripe) {
+        if (!penalty.paymentIntentId) throw new ApiError(400, 'Aucun paiement en cours pour cette pénalité');
+        const intent = await stripe.paymentIntents.retrieve(penalty.paymentIntentId);
+        if (intent.status !== 'succeeded') throw new ApiError(402, "Le paiement n'est pas confirmé");
+      } else {
+        await preparePenaltyPayment(penalty.id, req.user!.id);
+      }
+    }
+    await settlePenaltyPayment(penalty.id);
+    const full = await prisma.hostPenalty.findUniqueOrThrow({ where: { id: penalty.id }, include: penaltyInclude });
+    res.json(serializeHostPenalty(full));
   }),
 );
 

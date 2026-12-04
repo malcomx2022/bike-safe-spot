@@ -10,6 +10,7 @@ import { getPreferences, setPreferences, NOTIFICATION_TYPES } from '../notificat
 import { verifyPassword } from '../auth/password.js';
 import { clearRefreshCookie } from '../auth/cookies.js';
 import { recordAudit } from '../audit.js';
+import { invoicePenalty } from '../penaltyRecovery.js';
 import { exportUserData, anonymizeUser, AccountDeletionBlocked } from '../gdpr.js';
 
 const router = Router();
@@ -123,6 +124,20 @@ router.delete(
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
     if (!user || !(await verifyPassword(req.body.password, user.passwordHash))) {
       throw new ApiError(401, 'Mot de passe incorrect');
+    }
+
+    // Pénalité encore due (DECISIONS_JURIDIQUES § 7.2) : la fermeture du compte la rend
+    // exigible (facturée) et l'effacement attend son paiement (RGPD art. 17.3.e).
+    const duePenalties = await prisma.hostPenalty.findMany({
+      where: { ownerId: user.id, status: 'pending' },
+      select: { id: true },
+    });
+    if (duePenalties.length > 0) {
+      for (const { id } of duePenalties) await invoicePenalty(id, new Date(), 'account_closure');
+      throw new ApiError(
+        409,
+        "Une pénalité d'annulation reste due : elle vous a été facturée. Réglez-la (page Commissions) avant de fermer votre compte.",
+      );
     }
 
     try {

@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
 import VerificationBanner from "@/components/VerificationBanner";
 import InstallAppPrompt from "@/components/InstallAppPrompt";
+import TermsUpdateDialog from "@/components/TermsUpdateDialog";
 import Index from "./pages/Index"; // eager: landing page (first paint)
 
 // Route pages are lazy-loaded so heavy dependencies (recharts, stripe, …) are
@@ -71,6 +72,7 @@ const App = () => (
         <BrowserRouter>
           <VerificationBanner />
           <InstallAppPrompt />
+          <TermsUpdateDialog />
           <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<Index />} />

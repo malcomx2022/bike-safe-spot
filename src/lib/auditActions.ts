@@ -32,12 +32,16 @@ export const AUDIT_ACTIONS: Record<
   // Modération des conciergeries (admin)
   'concierge.approve': { label: 'Conciergerie approuvée', variant: 'default', group: 'Modération' },
   'concierge.reject': { label: 'Conciergerie rejetée', variant: 'destructive', group: 'Modération' },
+  'concierge.sanction_notice': { label: 'Procédure ouverte (annulations répétées)', variant: 'secondary', group: 'Modération' },
+  'concierge.suspend': { label: 'Conciergerie suspendue', variant: 'destructive', group: 'Modération' },
+  'concierge.unsuspend': { label: 'Suspension levée', variant: 'default', group: 'Modération' },
 
   // Comptes (admin)
   'user.role_change': { label: 'Changement de rôle', variant: 'secondary', group: 'Comptes' },
   'user.suspend': { label: 'Compte suspendu', variant: 'destructive', group: 'Comptes' },
   'user.reactivate': { label: 'Compte réactivé', variant: 'default', group: 'Comptes' },
   'user.delete': { label: 'Compte supprimé', variant: 'destructive', group: 'Comptes' },
+  'terms.accept': { label: 'Nouvelles CGU acceptées', variant: 'secondary', group: 'Comptes' },
 
   // Litiges (admin)
   'dispute.resolve': { label: 'Litige résolu', variant: 'default', group: 'Litiges' },
@@ -55,6 +59,10 @@ export const AUDIT_ACTIONS: Record<
   'reservation.no_show': { label: 'Non-présentation constatée', variant: 'destructive', group: 'Argent' },
   'penalty.waive': { label: "Pénalité d'un hôte remise", variant: 'destructive', group: 'Argent' },
   'overstay.waive': { label: 'Dépassement abandonné', variant: 'destructive', group: 'Argent' },
+  'overstay.write_off': { label: 'Dépassement prescrit', variant: 'secondary', group: 'Argent' },
+  'penalty.invoice': { label: "Pénalité d'un hôte facturée", variant: 'secondary', group: 'Argent' },
+  'penalty.formal_notice': { label: 'Mise en demeure (pénalité)', variant: 'destructive', group: 'Argent' },
+  'penalty.pay': { label: "Pénalité réglée par l'hôte", variant: 'default', group: 'Argent' },
   'overstay.refund': { label: 'Dépassement remboursé', variant: 'destructive', group: 'Argent' },
   'payment.external_refund': { label: 'Remboursement fait dans Stripe', variant: 'destructive', group: 'Argent' },
   'payment.chargeback_opened': { label: 'Contestation bancaire ouverte', variant: 'destructive', group: 'Argent' },

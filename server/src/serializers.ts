@@ -112,6 +112,8 @@ export function serializeConcierge(c: any): any {
     approved_at: iso(c.approvedAt),
     approved_by: c.approvedById ?? null,
     rejection_reason: c.rejectionReason ?? null,
+    /** Suspension des nouvelles réservations (§ 7.3) : publique, sans son motif. */
+    suspended_until: iso(c.suspendedUntil),
     created_at: iso(c.createdAt),
     updated_at: iso(c.updatedAt),
     // Le propriétaire, quand la requête l'a chargé. La file de validation admin
@@ -146,6 +148,8 @@ export function serializeReservation(r: any): any {
     overstay_paid_at: iso(r.overstayPaidAt),
     overstay_due_at: iso(r.overstayDueAt),
     overstay_reminders: r.overstayReminders ?? 0,
+    /** Mise en demeure annonçant la restriction (§ 7.1) ; restriction 8 jours après si impayé. */
+    overstay_formal_notice_at: iso(r.overstayFormalNoticeAt),
     created_at: iso(r.createdAt),
     updated_at: iso(r.updatedAt),
   };
@@ -235,6 +239,16 @@ export function serializePayout(p: any): any {
   return out;
 }
 
+/** Fiche vue par son hôte ou un admin : avec la procédure et le motif de suspension (§ 7.3). */
+export function serializeConciergeForHost(c: any) {
+  return {
+    ...serializeConcierge(c),
+    sanction_notice_at: iso(c.sanctionNoticeAt),
+    sanction_notice_reason: c.sanctionNoticeReason ?? null,
+    suspension_reason: c.suspensionReason ?? null,
+  };
+}
+
 export function serializeHostPenalty(p: any): any {
   if (!p) return null;
   const out: any = {
@@ -249,6 +263,12 @@ export function serializeHostPenalty(p: any): any {
     settled_at: iso(p.settledAt),
     waived_at: iso(p.waivedAt),
     waive_reason: p.waiveReason ?? null,
+    /** Recouvrement (DECISIONS_JURIDIQUES § 7.2) : facture, échéance, mise en demeure, paiement direct. */
+    invoiced_at: iso(p.invoicedAt),
+    due_at: iso(p.dueAt),
+    formal_notice_at: iso(p.formalNoticeAt),
+    paid_at: iso(p.paidAt),
+    paid_amount: p.paidAmount != null ? num(p.paidAmount) : null,
     created_at: iso(p.createdAt),
   };
   if (p.payout) out.payout_reference = p.payout.reference;
@@ -257,6 +277,8 @@ export function serializeHostPenalty(p: any): any {
     const settled = p.offsets.reduce((sum: number, o: any) => sum + (num(o.amount) ?? 0), 0);
     out.recovered_amount = Math.round(settled * 100) / 100;
     out.remaining_amount = p.status === 'pending' ? Math.max(0, Math.round(((num(p.amount) ?? 0) - settled) * 100) / 100) : 0;
+    // Au-delà de 150 € impayés après mise en demeure : injonction de payer à envisager (admin).
+    out.injunction_eligible = p.status === 'pending' && Boolean(p.formalNoticeAt) && out.remaining_amount >= 150;
     out.offsets = p.offsets.map((o: any) => ({
       amount: num(o.amount),
       payout_reference: o.payout?.reference ?? null,

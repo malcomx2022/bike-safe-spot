@@ -2,7 +2,8 @@ import { env } from './env.js';
 import { logger } from './logger.js';
 import { runPayouts, processPayout } from './payouts.js';
 import { sendDueReminders } from './reminders.js';
-import { sendOverstayReminders } from './overstay.js';
+import { sendOverstayReminders, writeOffPrescribedOverstays } from './overstay.js';
+import { runPenaltyRecovery } from './penaltyRecovery.js';
 import { expirePendingReservations } from './reservationExpiry.js';
 import { expirePendingPasses } from './passes.js';
 
@@ -56,6 +57,17 @@ export function startReminderScheduler(): void {
       if (sent > 0) logger.info('overstay.reminders_sent', { count: sent });
     } catch (err) {
       logger.error('overstay.reminders_run_failed', { error: String(err) });
+    }
+    // Recouvrement (DECISIONS_JURIDIQUES § 7) : prescription des dépassements, facturation et
+    // mise en demeure des pénalités non couvertes. Chaque écriture est une prise atomique.
+    try {
+      const writtenOff = await writeOffPrescribedOverstays();
+      const penalties = await runPenaltyRecovery();
+      if (writtenOff + penalties.invoiced + penalties.noticed > 0) {
+        logger.info('recovery.run', { overstays_written_off: writtenOff, ...penalties });
+      }
+    } catch (err) {
+      logger.error('recovery.run_failed', { error: String(err) });
     }
   };
 
