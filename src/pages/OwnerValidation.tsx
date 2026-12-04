@@ -1,3 +1,4 @@
+import QrScanner from "@/components/QrScanner";
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useValidation } from '@/hooks/useValidation';
@@ -83,11 +84,16 @@ export default function OwnerValidation() {
 
   const handleQRValidation = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!qrInput.trim()) return;
+    await validateQr(qrInput);
+  };
+
+  /** Saisi ou lu à la caméra : même validation. */
+  const validateQr = async (value: string) => {
+    if (!value.trim()) return;
 
     setValidating(true);
     try {
-      await validateByQR(qrInput);
+      await validateByQR(value);
       setQrInput('');
       await fetchActiveReservations();
     } finally {
@@ -175,6 +181,7 @@ export default function OwnerValidation() {
 
               <TabsContent value="qr" className="space-y-4 mt-6">
                 <form onSubmit={handleQRValidation} className="space-y-4">
+                  <QrScanner disabled={validating} onDetected={validateQr} />
                   <div className="space-y-2">
                     <Label htmlFor="qr">Code QR scanné</Label>
                     <Input
@@ -186,7 +193,7 @@ export default function OwnerValidation() {
                       disabled={validating}
                     />
                     <p className="text-xs text-muted-foreground">
-                      Utilisez un scanner QR pour capturer le code
+                      Ou collez le code lu par un autre scanner
                     </p>
                   </div>
                   <Button 

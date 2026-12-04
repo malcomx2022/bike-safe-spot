@@ -24,7 +24,7 @@ import { useGeocode, geocodingEnabled } from "@/hooks/useGeocode";
 import { formatDistance, type LatLng } from "@/lib/geo";
 import { filterAndSortConcierges, paginate } from "@/lib/discovery";
 import ConciergeDetail from "./ConciergeDetail";
-import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search, CalendarClock } from "lucide-react";
+import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search, CalendarClock, X } from "lucide-react";
 
 // Section de découverte publique : elle n'est montée que pour les cyclistes et
 // les visiteurs (owners et admins sont redirigés vers leur espace).
@@ -42,6 +42,10 @@ const MapSection = () => {
   const [sort, setSort] = useState<'relevance' | 'price_asc' | 'price_desc' | 'distance'>('relevance');
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
   const [geoError, setGeoError] = useState<string>("");
+  // Adresse choisie dans les suggestions : elle devient le point de référence des
+  // distances, pas un filtre texte (une adresse complète n'apparaît dans aucune fiche).
+  const [searchPlace, setSearchPlace] = useState<string | null>(null);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
 
   // Real-time availability filter: a booking window + a toggle to hide full spots.
@@ -76,6 +80,7 @@ const MapSection = () => {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setSearchPlace(null);
         setSort("distance");
       },
       () => setGeoError("Autorisation de géolocalisation refusée."),
@@ -138,8 +143,24 @@ const MapSection = () => {
     availableSpots: c.capacity,
   }));
 
+  /** Une suggestion choisie : classement par distance depuis cette adresse, liste fermée. */
+  const pickPlace = (place: { name: string; lat: number; lng: number }) => {
+    setUserLocation({ lat: place.lat, lng: place.lng });
+    setSearchPlace(place.name);
+    setSort("distance");
+    setSearch("");
+    setSuggestionsOpen(false);
+  };
+
+  const clearPlace = () => {
+    setSearchPlace(null);
+    setUserLocation(null);
+    setSort((s) => (s === "distance" ? "relevance" : s));
+  };
+
   const resetFilters = () => {
     setSearch("");
+    clearPlace();
     setMaxPrice("");
     setMinCapacity("");
     setSelectedAmenities([]);
@@ -180,25 +201,37 @@ const MapSection = () => {
                 aria-label="Rechercher"
                 placeholder="Rechercher une ville, une adresse, un nom…"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setSuggestionsOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setSuggestionsOpen(false);
+                }}
                 className="pl-9"
+                aria-expanded={suggestionsOpen && addressSuggestions.length > 0}
+                aria-controls="address-suggestions"
               />
               {geocodingEnabled() && geocodeFailed && (
                 <p className="px-3 py-2 text-xs text-muted-foreground">
                   La recherche d'adresse est momentanément indisponible.
                 </p>
               )}
-              {geocodingEnabled() && addressSuggestions.length > 0 && (
-                <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md">
+              {geocodingEnabled() && suggestionsOpen && addressSuggestions.length > 0 && (
+                <div
+                  id="address-suggestions"
+                  role="listbox"
+                  aria-label="Adresses suggérées"
+                  className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md"
+                >
                   {addressSuggestions.map((s) => (
                     <button
                       key={s.id}
                       type="button"
+                      role="option"
+                      aria-selected={false}
                       className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
-                      onClick={() => {
-                        setUserLocation({ lat: s.lat, lng: s.lng });
-                        setSort("distance");
-                      }}
+                      onClick={() => pickPlace(s)}
                     >
                       <MapPin className="w-4 h-4 text-bike-blue" />
                       {s.name}
@@ -230,6 +263,17 @@ const MapSection = () => {
             </Button>
           </div>
 
+          {searchPlace && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <MapPin className="w-4 h-4 text-bike-blue" />
+              <span>
+                Autour de : <strong>{searchPlace}</strong>
+              </span>
+              <Button variant="ghost" size="sm" onClick={clearPlace} aria-label="Effacer l'adresse de référence">
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+          )}
           {geoError && <p className="text-sm text-destructive">{geoError}</p>}
 
           {showFilters && (

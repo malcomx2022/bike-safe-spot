@@ -87,6 +87,35 @@ describe('AccessCheck', () => {
     expect(screen.getByText('Ce code a déjà servi (rejeu)')).toBeInTheDocument();
   });
 
+  it('vérifie aussitôt un QR code lu à la caméra', async () => {
+    const stop = vi.fn();
+    vi.stubGlobal(
+      'BarcodeDetector',
+      class {
+        detect = async () => [{ rawValue: 'BC1.cam.era.654321' }];
+      },
+    );
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) },
+      configurable: true,
+    });
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const ready = vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
+    try {
+      api.verifyAccess.mockResolvedValueOnce({ granted: true, pass_id: PASS, pass_ends_at: bundle.passes[0].ends_at });
+      renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: 'Scanner avec la caméra' }));
+      expect(await screen.findByText('Entrée autorisée')).toBeInTheDocument();
+      expect(api.verifyAccess).toHaveBeenCalledWith({ site_id: SITE, qr: 'BC1.cam.era.654321' });
+      expect(stop).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      play.mockRestore();
+      ready.mockRestore();
+      Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });
+    }
+  });
+
   it('décide seul sans réseau, met l’entrée en file et refuse le même code une seconde fois', async () => {
     api.verifyAccess.mockRejectedValue(offline());
     renderPage();

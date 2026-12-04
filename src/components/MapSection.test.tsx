@@ -1,0 +1,94 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import type { ConciergeDTO } from '@/lib/apiTypes';
+import MapSection from './MapSection';
+
+// Autocomplétion d'adresse : choisir une suggestion fixe le point de référence des
+// distances, ferme la liste et ne filtre pas les fiches sur le texte de l'adresse.
+
+const suggestions = [
+  { id: 'p1', name: '10 Rue de Rivoli, 75001 Paris, France', lat: 48.857, lng: 2.35 },
+];
+let geocodeResults: typeof suggestions = [];
+
+vi.mock('@/hooks/useGeocode', () => ({
+  geocodingEnabled: () => true,
+  useGeocode: (q: string) => ({ results: q.trim().length >= 3 ? geocodeResults : [], failed: false }),
+}));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null }) }));
+vi.mock('@/hooks/useAvailabilities', () => ({ useAvailabilities: () => ({ counts: null, loading: false }) }));
+vi.mock('./Map', () => ({ default: () => <div data-testid="map" /> }));
+vi.mock('./ConciergeDetail', () => ({ default: () => null }));
+
+const concierge = (over: Partial<ConciergeDTO>): ConciergeDTO =>
+  ({
+    description: '',
+    address: '1 rue',
+    postal_code: '00000',
+    hourly_rate: 2,
+    daily_rate: 15,
+    capacity: 5,
+    amenities: [],
+    images: [],
+    ...over,
+  }) as ConciergeDTO;
+
+vi.mock('@/hooks/useConcierges', () => ({
+  useConcierges: () => ({
+    concierges: [
+      concierge({ id: 'aaaaaaaa-1', name: 'Garage Lyon', city: 'Lyon', latitude: 45.76, longitude: 4.84 }),
+      concierge({ id: 'bbbbbbbb-2', name: 'Abri Paris', city: 'Paris', latitude: 48.86, longitude: 2.35 }),
+    ],
+    loading: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+}));
+
+const setup = () =>
+  render(
+    <MemoryRouter>
+      <MapSection />
+    </MemoryRouter>
+  );
+
+describe('MapSection — adresse de référence', () => {
+  beforeEach(() => {
+    geocodeResults = suggestions;
+  });
+
+  it('choisir une suggestion ferme la liste, garde toutes les fiches et les classe par distance', async () => {
+    const user = userEvent.setup();
+    setup();
+    const input = screen.getByRole('textbox', { name: 'Rechercher' });
+    await user.type(input, 'rivoli');
+    // Le texte tapé filtre encore les fiches tant qu'aucune adresse n'est choisie.
+    expect(screen.getByText('0 conciergerie trouvée')).toBeInTheDocument();
+
+    const list = screen.getByRole('listbox', { name: 'Adresses suggérées' });
+    await user.click(within(list).getByRole('option', { name: /10 Rue de Rivoli/ }));
+
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveValue('');
+    expect(screen.getByText(/Autour de :/)).toHaveTextContent('10 Rue de Rivoli, 75001 Paris, France');
+    expect(screen.getByText('2 conciergeries trouvées')).toBeInTheDocument();
+    const names = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent);
+    expect(names).toEqual(['Abri Paris', 'Garage Lyon']);
+
+    await user.click(screen.getByRole('button', { name: "Effacer l'adresse de référence" }));
+    expect(screen.queryByText(/Autour de :/)).not.toBeInTheDocument();
+  });
+
+  it('Échap ferme la liste sans rien choisir', async () => {
+    const user = userEvent.setup();
+    setup();
+    const input = screen.getByRole('textbox', { name: 'Rechercher' });
+    await user.type(input, 'rivoli');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveValue('rivoli');
+  });
+});
