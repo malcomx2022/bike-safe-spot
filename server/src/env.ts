@@ -117,6 +117,12 @@ export const env = {
   reminderIntervalMs: Number(process.env.REMINDER_INTERVAL_MS ?? 0),
   // How many hours before start a reservation reminder is sent.
   reminderLeadHours: Number(process.env.REMINDER_LEAD_HOURS ?? 24),
+  // Purge quotidienne (retention.ts) : jetons expirés, et durées de conservation ci-dessous.
+  // 0 coupe le planificateur intégré (passage manuel : POST /api/admin/retention/run).
+  retentionIntervalMs: Number(process.env.RETENTION_INTERVAL_MS ?? 86_400_000),
+  // Durées de conservation (RELECTURE_JURIDIQUE § 3, D5), en jours ; 0/vide = pas de purge.
+  accessEntryRetentionDays: Number(process.env.ACCESS_ENTRY_RETENTION_DAYS || 0),
+  auditPersonalDataRetentionDays: Number(process.env.AUDIT_PERSONAL_DATA_RETENTION_DAYS || 0),
   // P1-11 : délai de paiement d'une réservation `pending`, en minutes ; au-delà elle est
   // annulée et sa place libérée. 0 désactive l'expiration.
   pendingReservationTtlMinutes: Number(process.env.PENDING_RESERVATION_TTL_MINUTES ?? 30),

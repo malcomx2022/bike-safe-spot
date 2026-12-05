@@ -152,7 +152,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | PWA (manifest, SW prod, installation, shortcuts) | Livré | `vite.config.ts:31-103`, `InstallAppPrompt.tsx` |
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
-| Tests backend | Livré, **87 fichiers** (494 tests) | `server/test/**` |
+| Tests backend | Livré, **88 fichiers** (501 tests) | `server/test/**` |
 | Tests front | Livré, **69 fichiers** (435 tests) | `src/**/*.test.*` |
 | e2e Playwright | Livré | 9 specs (12 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
@@ -270,11 +270,13 @@ seulement une relecture de la doc.
 
 - ✅ Pas de retry sur conflit de sérialisation (`P2034` → 400 « Erreur de base de données ») à
   la réservation : le perdant de la course reçoit un message faux. — *Rejoué depuis.*
-- ⏳ Prix dupliqué client/serveur (`ConciergeDetail.tsx:76-90` vs `reservations.ts:71-90`). — *Toujours
-  vrai : le client affiche une estimation, le serveur fait foi.*
-- ⏳ Listes admin non bornées (commissions, litiges) ; N+1 de disponibilité par conciergerie. —
+- ✅ Prix dupliqué client/serveur (`ConciergeDetail.tsx:76-90` vs `reservations.ts:71-90`). — *Barème
+  dans `server/src/pricing.ts`, copié par `src/lib/pricing.ts` pour l'estimation affichée ;
+  `src/lib/pricing.test.ts` compare les deux sur une grille de durées et de tarifs. Le serveur fait foi.*
+- ✅ Listes admin non bornées (commissions, litiges) ; N+1 de disponibilité par conciergerie. —
   *Commissions et litiges paginés (`GET /disputes` : `limit`/`offset`, onglets ouverts / traités
-  comptés en base) ; la carte interroge encore la disponibilité site par site.*
+  comptés en base) ; la carte charge la disponibilité de tous ses sites en une requête
+  (`GET /concierges/availability?ids=…`, nombre fixe de requêtes SQL).*
 - ✅ SSE d'approbations non récupérable après reconnexion (ticket à usage unique consommé). —
   *`useApprovalStream` rouvre le flux avec un nouveau ticket (délai croissant, 1 s → 30 s) et
   fait recharger la page une fois rétabli.*
@@ -355,7 +357,7 @@ seulement une relecture de la doc.
 | Pages | 41 |
 | Routes API montées | 22 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
-| Tests back | 87 fichiers (494 tests) |
+| Tests back | 88 fichiers (501 tests) |
 | Tests front | 69 fichiers (435 tests) |
 | e2e Playwright | 9 specs (12 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |
