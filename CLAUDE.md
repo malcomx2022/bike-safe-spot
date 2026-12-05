@@ -95,6 +95,10 @@ typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwrig
   principal d'une page sans en-tête passe `as="h1"`. Pas de saut de niveau de titre.
   Tout élément cliquable doit être un `button`/lien (ou `role="button"` + `tabIndex` +
   Entrée/Espace, cf. marqueurs de `Map.tsx`) avec un nom accessible.
+- **Routes réservées** : `components/ProtectedRoute.tsx` dans `App.tsx` (`roles={["admin"]}`,
+  `roles={["owner"]}`, ou sans rôle pour une page de compte). Toute nouvelle route `/admin*` ou
+  `/owner*` la porte — `ProtectedRoute.test.tsx` le vérifie. `/acces` et `/controle` n'en ont
+  pas (fonctionnent hors ligne). Le serveur reste juge (`requireRole`).
 - **Carte** : le popup d'un marqueur est construit en DOM par `src/lib/mapPopup.ts`
   (`textContent`, jamais `setHTML` avec des données de fiche — anti-XSS) et affiche
   les places libres du créneau choisi, ou la capacité sans créneau.
@@ -397,7 +401,12 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - Ne réintroduis **jamais** `refreshToken` dans une réponse JSON : le cookie `httpOnly` est
   la seule voie (tests : `auth.test.ts`, `auth-cookie.test.ts`).
 - Toute écriture d'argent (commission, remboursement, versement) doit passer par
-  `recordLedger` **dans la même transaction** que la mutation. Un `status = 'paid'` sans
+  `recordLedger` **dans la même transaction** que la mutation.
+- **La base impose l'ajout seul et les statuts** (migration `20261205030000_db_invariants`) :
+  `ledger_entries` refuse UPDATE/DELETE/TRUNCATE (corriger = contre-passer) ; `audit_logs` aussi,
+  sauf l'effacement RGPD (IP à NULL, clés de metadata retirées). Les statuts principaux ont une
+  contrainte `CHECK` : **un nouveau statut ou compte du grand-livre exige une migration** qui
+  élargit la contrainte (sinon l'écriture échoue en base). Test : `db-invariants.test.ts`. Un `status = 'paid'` sans
   écriture au grand-livre est un trou comptable.
 - Deux lockfiles existaient (`package-lock.json` + `bun.lockb`) : utiliser npm.
 

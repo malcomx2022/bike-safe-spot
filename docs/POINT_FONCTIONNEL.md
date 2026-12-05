@@ -152,8 +152,8 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | PWA (manifest, SW prod, installation, shortcuts) | Livré | `vite.config.ts:31-103`, `InstallAppPrompt.tsx` |
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
-| Tests backend | Livré, **85 fichiers** (478 tests) | `server/test/**` |
-| Tests front | Livré, **68 fichiers** (425 tests) | `src/**/*.test.*` |
+| Tests backend | Livré, **87 fichiers** (494 tests) | `server/test/**` |
+| Tests front | Livré, **69 fichiers** (435 tests) | `src/**/*.test.*` |
 | e2e Playwright | Livré | 9 specs (12 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
 | Accessibilité | Livré | `lang="fr"` ; zone `main` sur chaque écran et lien « Aller au contenu » ; titres sans saut de niveau (`CardTitle` en `h2`, `h1` sur les écrans de connexion) ; fiche en `role="dialog"` avec focus géré ; étoiles d'avis en groupe radio au clavier ; contrastes AA vérifiés (rouge d'erreur du mode sombre relevé à 4,7:1) ; fiches et marqueurs de carte ouvrables au clavier |
@@ -221,9 +221,13 @@ Ce mode produit deux effets visibles :
    ce qu'elle a écrit — pas toujours la propriété réelle.
 
    *État au 2026-12-04 : le refresh est hors du corps JSON et les versements portent une
-   clé d'idempotence Stripe (`payout_<id>`), testés tous deux. Restent « déclarés » :
-   `audit_logs` et `ledger_entries` « ajout seul » sans trigger SQL qui l'impose, et les
-   statuts en `String` sans contrainte de base.*
+   clé d'idempotence Stripe (`payout_<id>`), testés tous deux. Depuis le 2026-12-05, la base impose
+   aussi le reste (migration `20261205030000_db_invariants`, `server/test/db-invariants.test.ts`) :
+   `ledger_entries` refuse modification, suppression et `TRUNCATE` ; `audit_logs` aussi, sauf
+   l'effacement RGPD (IP vidée, clés de metadata retirées) ; les principaux statuts
+   (réservation, paiement, dépassement, modération, commission, versement, pénalité, litige,
+   pass, comptes et types du grand-livre) sont bornés par des contraintes `CHECK`. La branche
+   Stripe du paiement et du versement est testée SDK simulé (`payments-stripe.test.ts`).*
 
 C'est exactement le type de dépôt où il faut **des tests adverses** (concurrence,
 prod sans clé Stripe, rejeu de webhook) et une **revue humaine des chemins d'argent**, pas
@@ -351,8 +355,8 @@ seulement une relecture de la doc.
 | Pages | 41 |
 | Routes API montées | 22 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
-| Tests back | 85 fichiers (478 tests) |
-| Tests front | 68 fichiers (425 tests) |
+| Tests back | 87 fichiers (494 tests) |
+| Tests front | 69 fichiers (435 tests) |
 | e2e Playwright | 9 specs (12 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |
 | Docs les plus récentes | `PLANNING.md` (19 août 2026), `THREAT_MODEL.md`, `RELECTURE_JURIDIQUE.md` |

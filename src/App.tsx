@@ -8,6 +8,7 @@ import { AuthProvider } from "@/hooks/useAuth";
 import VerificationBanner from "@/components/VerificationBanner";
 import InstallAppPrompt from "@/components/InstallAppPrompt";
 import TermsUpdateDialog from "@/components/TermsUpdateDialog";
+import ProtectedRoute from "@/components/ProtectedRoute";
 import Index from "./pages/Index"; // eager: landing page (first paint)
 
 // Route pages are lazy-loaded so heavy dependencies (recharts, stripe, …) are
@@ -85,40 +86,40 @@ const App = () => (
             <Route path="/employeurs" element={<Employers />} />
             <Route path="/cgu" element={<Terms />} />
             <Route path="/confidentialite" element={<Privacy />} />
-            <Route path="/reservations" element={<Reservations />} />
-            <Route path="/reservation/:id/qr" element={<ReservationQRCode />} />
-            <Route path="/reservation/:reservationId/review" element={<ReviewPage />} />
-          <Route path="/admin" element={<AdminDashboard />} />
-          <Route path="/admin/commissions" element={<AdminCommissions />} />
-          <Route path="/admin/payouts" element={<AdminPayouts />} />
-          <Route path="/admin/concierges" element={<AdminConcierges />} />
-          <Route path="/admin/users" element={<AdminUsers />} />
-          <Route path="/admin/disputes" element={<AdminDisputes />} />
-          <Route path="/admin/reports" element={<AdminReports />} />
-          <Route path="/admin/ledger" element={<AdminLedger />} />
-          <Route path="/admin/audit" element={<AdminAudit />} />
-          <Route path="/admin/settings" element={<AdminSettings />} />
-          <Route path="/admin/leads" element={<AdminLeads />} />
-          <Route path="/admin/organizations" element={<AdminOrganizations />} />
-          <Route path="/operator" element={<OperatorHome />} />
-          <Route path="/operator/:orgId/sites/:siteId" element={<OperatorSite />} />
-          <Route path="/passes" element={<MyPasses />} />
-          <Route path="/acces" element={<PassAccess />} />
-          <Route path="/controle" element={<AccessCheck />} />
-            <Route path="/owner" element={<OwnerDashboard />} />
-            <Route path="/owner/stats" element={<OwnerStats />} />
-          <Route path="/owner/agenda" element={<OwnerAgenda />} />
-            <Route path="/owner/commissions" element={<OwnerCommissions />} />
-            <Route path="/owner/validation" element={<OwnerValidation />} />
-            <Route path="/owner/concierges" element={<OwnerConcierges />} />
-            <Route path="/owner/concierge/new" element={<OwnerConciergeForm />} />
-            <Route path="/owner/concierge/:id" element={<OwnerConciergeDetail />} />
-            <Route path="/owner/concierge/:id/edit" element={<OwnerConciergeForm />} />
-            <Route path="/owner/disputes" element={<Disputes />} />
-            <Route path="/payments" element={<Payments />} />
-            <Route path="/receipt/:id" element={<Receipt />} />
-            <Route path="/profile" element={<Profile />} />
-            <Route path="/disputes" element={<Disputes />} />
+            <Route path="/reservations" element={<ProtectedRoute><Reservations /></ProtectedRoute>} />
+            <Route path="/reservation/:id/qr" element={<ProtectedRoute><ReservationQRCode /></ProtectedRoute>} />
+            <Route path="/reservation/:reservationId/review" element={<ProtectedRoute><ReviewPage /></ProtectedRoute>} />
+            <Route path="/admin" element={<ProtectedRoute roles={["admin"]}><AdminDashboard /></ProtectedRoute>} />
+            <Route path="/admin/commissions" element={<ProtectedRoute roles={["admin"]}><AdminCommissions /></ProtectedRoute>} />
+            <Route path="/admin/payouts" element={<ProtectedRoute roles={["admin"]}><AdminPayouts /></ProtectedRoute>} />
+            <Route path="/admin/concierges" element={<ProtectedRoute roles={["admin"]}><AdminConcierges /></ProtectedRoute>} />
+            <Route path="/admin/users" element={<ProtectedRoute roles={["admin"]}><AdminUsers /></ProtectedRoute>} />
+            <Route path="/admin/disputes" element={<ProtectedRoute roles={["admin"]}><AdminDisputes /></ProtectedRoute>} />
+            <Route path="/admin/reports" element={<ProtectedRoute roles={["admin"]}><AdminReports /></ProtectedRoute>} />
+            <Route path="/admin/ledger" element={<ProtectedRoute roles={["admin"]}><AdminLedger /></ProtectedRoute>} />
+            <Route path="/admin/audit" element={<ProtectedRoute roles={["admin"]}><AdminAudit /></ProtectedRoute>} />
+            <Route path="/admin/settings" element={<ProtectedRoute roles={["admin"]}><AdminSettings /></ProtectedRoute>} />
+            <Route path="/admin/leads" element={<ProtectedRoute roles={["admin"]}><AdminLeads /></ProtectedRoute>} />
+            <Route path="/admin/organizations" element={<ProtectedRoute roles={["admin"]}><AdminOrganizations /></ProtectedRoute>} />
+            <Route path="/operator" element={<ProtectedRoute><OperatorHome /></ProtectedRoute>} />
+            <Route path="/operator/:orgId/sites/:siteId" element={<ProtectedRoute><OperatorSite /></ProtectedRoute>} />
+            <Route path="/passes" element={<ProtectedRoute><MyPasses /></ProtectedRoute>} />
+            <Route path="/acces" element={<PassAccess />} />
+            <Route path="/controle" element={<AccessCheck />} />
+            <Route path="/owner" element={<ProtectedRoute roles={["owner"]}><OwnerDashboard /></ProtectedRoute>} />
+            <Route path="/owner/stats" element={<ProtectedRoute roles={["owner"]}><OwnerStats /></ProtectedRoute>} />
+            <Route path="/owner/agenda" element={<ProtectedRoute roles={["owner"]}><OwnerAgenda /></ProtectedRoute>} />
+            <Route path="/owner/commissions" element={<ProtectedRoute roles={["owner"]}><OwnerCommissions /></ProtectedRoute>} />
+            <Route path="/owner/validation" element={<ProtectedRoute roles={["owner"]}><OwnerValidation /></ProtectedRoute>} />
+            <Route path="/owner/concierges" element={<ProtectedRoute roles={["owner"]}><OwnerConcierges /></ProtectedRoute>} />
+            <Route path="/owner/concierge/new" element={<ProtectedRoute roles={["owner"]}><OwnerConciergeForm /></ProtectedRoute>} />
+            <Route path="/owner/concierge/:id" element={<ProtectedRoute roles={["owner"]}><OwnerConciergeDetail /></ProtectedRoute>} />
+            <Route path="/owner/concierge/:id/edit" element={<ProtectedRoute roles={["owner"]}><OwnerConciergeForm /></ProtectedRoute>} />
+            <Route path="/owner/disputes" element={<ProtectedRoute roles={["owner"]}><Disputes /></ProtectedRoute>} />
+            <Route path="/payments" element={<ProtectedRoute><Payments /></ProtectedRoute>} />
+            <Route path="/receipt/:id" element={<ProtectedRoute><Receipt /></ProtectedRoute>} />
+            <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+            <Route path="/disputes" element={<ProtectedRoute><Disputes /></ProtectedRoute>} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

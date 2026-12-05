@@ -3,7 +3,7 @@ import { api, tokenStore, ApiError, type AuthUser, type Profile } from '@/lib/ap
 import { useToast } from '@/hooks/use-toast';
 import { clearAccessSecrets } from '@/lib/access';
 
-type Role = 'cyclist' | 'owner' | 'admin';
+export type Role = 'cyclist' | 'owner' | 'admin';
 
 interface AuthContextType {
   user: AuthUser | null;

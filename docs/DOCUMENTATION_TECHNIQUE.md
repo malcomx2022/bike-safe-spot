@@ -121,7 +121,7 @@ attempts, failure_reason, stripe_transfer_id, processed_at, created_at, updated_
 `id, reservation_id, cyclist_id, reason, status (open|resolved|rejected),
 resolution, refund_amount, resolved_by, resolved_at, created_at, updated_at`
 
-**ledger_entries** — grand-livre append-only (une ligne par compte impacté et par événement)
+**ledger_entries** — grand-livre append-only, imposé par trigger SQL (une ligne par compte impacté et par événement)
 `id, occurred_at, entry_type (payment|payout|refund|cancellation),
 account (gmv|platform_commission|owner_payable|owner_paid|refund|cancellation_fee),
 amount (signé), owner_id?, reservation_id?, payout_id?, reference, description, created_at`
@@ -166,7 +166,7 @@ historique dans `audit_logs` (`settings.update`). **Public** via `GET /api/confi
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
 
-**audit_logs** — journal append-only des actions sensibles (admin, owner **et** auth)
+**audit_logs** — journal append-only (trigger SQL ; seule exception : effacement RGPD de l’IP et de clés de metadata) des actions sensibles (admin, owner **et** auth)
 `id, actor_id (SetNull), action, target_type (concierge|user|dispute|payout|block|auth),
 target_id, metadata (JSON), ip, created_at` — actions admin :
 `concierge.approve|reject`, `user.role_change`, `dispute.resolve|reject`,
