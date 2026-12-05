@@ -77,6 +77,11 @@ export type AuditAction =
   | 'concierge.revalidation_required'
   | 'concierge.activate'
   | 'concierge.deactivate'
+  // Effacement du compte d'un hôte (`gdpr.ts`) : fiche fermée et anonymisée, ou reprise par
+  // un autre owner de son organisation ; lecture de l'identité légale gardée (admin).
+  | 'concierge.close'
+  | 'concierge.transfer'
+  | 'legal_archive.read'
   // Authentication / account-security events (R — non-repudiation):
   | 'auth.signup'
   | 'auth.login'

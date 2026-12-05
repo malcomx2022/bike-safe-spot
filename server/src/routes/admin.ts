@@ -613,6 +613,36 @@ router.post(
   }),
 );
 
+// GET /api/admin/legal-archive/:userId — identité légale d'un hôte dont le compte a été effacé
+// (DSA, comptabilité), gardée hors de toute fiche publique. Lecture tracée : seul un besoin
+// légal (réquisition, contrôle, litige comptable) la justifie.
+router.get(
+  '/legal-archive/:userId',
+  asyncHandler(async (req, res) => {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.userId)) throw new ApiError(404, 'Aucune identité gardée pour ce compte');
+    const archive = await prisma.erasedAccountArchive.findUnique({ where: { userId: req.params.userId } });
+    if (!archive) throw new ApiError(404, 'Aucune identité gardée pour ce compte');
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'legal_archive.read',
+      targetType: 'user',
+      targetId: archive.userId,
+      ip: req.ip,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      user_id: archive.userId,
+      email: archive.email,
+      full_name: archive.fullName,
+      phone: archive.phone,
+      stripe_account_id: archive.stripeAccountId,
+      erased_at: archive.erasedAt.toISOString(),
+      kyc_retain_until: archive.kycRetainUntil.toISOString(),
+      accounting_retain_until: archive.accountingRetainUntil.toISOString(),
+    });
+  }),
+);
+
 const OVERSTAY_STATUSES = ['pending', 'paid', 'partially_refunded', 'refunded', 'waived'] as const;
 
 // GET /api/admin/overstays?status=pending — dépassements à suivre : impayés (avec leurs

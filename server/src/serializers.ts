@@ -246,6 +246,8 @@ export function serializeConciergeForHost(c: any) {
   return {
     ...serializeConcierge(c),
     sanction_notice_at: iso(c.sanctionNoticeAt),
+    /** Fiche fermée par l'effacement du compte de son hôte (vue admin). */
+    deleted_at: iso(c.deletedAt),
     sanction_notice_reason: c.sanctionNoticeReason ?? null,
     suspension_reason: c.suspensionReason ?? null,
   };

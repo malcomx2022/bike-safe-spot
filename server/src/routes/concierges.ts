@@ -10,6 +10,7 @@ import { serializeConcierge, serializeConciergeForHost, serializeBlock } from '.
 import { assertNoPenaltyBlock } from '../penaltyRecovery.js';
 import { acceptedSanctions } from '../terms.js';
 import {
+  assertSiteNotClosed,
   CANCELLATION_PROCEDURE_AT,
   CANCELLATION_WINDOW_DAYS,
   OBSERVATION_DAYS,
@@ -139,9 +140,16 @@ function sameValue(next: unknown, current: unknown): boolean {
   return next === current;
 }
 
-async function loadOwnedOrAdmin(id: string, userId: string, role: string) {
+/** Une fiche fermée (compte de l'hôte effacé) ne se modifie plus : 410 pour tous, admin compris. */
+async function loadOpenSite(id: string) {
   const concierge = await prisma.conciergeService.findUnique({ where: { id } });
   if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
+  assertSiteNotClosed(concierge);
+  return concierge;
+}
+
+async function loadOwnedOrAdmin(id: string, userId: string, role: string) {
+  const concierge = await loadOpenSite(id);
   if (concierge.ownerId !== userId && role !== 'admin') {
     throw new ApiError(403, 'Accès refusé');
   }
@@ -157,6 +165,7 @@ router.get(
       where: {
         approvalStatus: 'approved',
         isActive: true,
+        deletedAt: null,
         // Site suspendu (§ 7.3) : hors de la liste publique jusqu'à la fin de la suspension.
         OR: [{ suspendedUntil: null }, { suspendedUntil: { lte: new Date() } }],
         ...(city ? { city: { contains: city, mode: 'insensitive' } } : {}),
@@ -368,6 +377,11 @@ router.get(
   asyncHandler(async (req, res) => {
     const concierge = await prisma.conciergeService.findUnique({ where: { id: req.params.id } });
     if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
+    if (concierge.deletedAt && req.user?.role !== 'admin') {
+      // Fiche fermée : rien de son ancien contenu, et rien à garder en cache.
+      res.setHeader('Cache-Control', 'no-store');
+      throw new ApiError(410, 'Ce site a fermé');
+    }
     const isPublic = concierge.approvalStatus === 'approved' && concierge.isActive;
     const isOwnerOrAdmin =
       req.user && (req.user.id === concierge.ownerId || req.user.role === 'admin');
@@ -400,9 +414,10 @@ router.get(
   asyncHandler(async (req, res) => {
     const exists = await prisma.conciergeService.findUnique({
       where: { id: req.params.id },
-      select: { id: true },
+      select: { id: true, deletedAt: true },
     });
     if (!exists) throw new ApiError(404, 'Conciergerie introuvable');
+    assertSiteNotClosed(exists);
 
     const slotKey = `ip:${req.ip}`;
     if (!acquireSseSlot(slotKey)) {
@@ -481,11 +496,11 @@ router.get(
     const token = typeof req.query.token === 'string' ? req.query.token : '';
     const concierge = await prisma.conciergeService.findUnique({
       where: { id: req.params.id },
-      select: { id: true, name: true, calendarSecret: true },
+      select: { id: true, name: true, calendarSecret: true, deletedAt: true },
     });
-    // Même réponse qu'un jeton invalide quand la conciergerie n'existe pas :
+    // Même réponse qu'un jeton invalide quand la conciergerie n'existe pas (ou a fermé) :
     // ce point d'entrée est public, il n'a pas à révéler l'existence d'un id.
-    if (!concierge || !verifyCalendarToken(concierge.id, concierge.calendarSecret, token)) {
+    if (!concierge || concierge.deletedAt || !verifyCalendarToken(concierge.id, concierge.calendarSecret, token)) {
       throw new ApiError(401, 'Lien de calendrier invalide');
     }
 
@@ -739,6 +754,7 @@ router.post(
   authenticate,
   requireRole('admin'),
   asyncHandler(async (req, res) => {
+    await loadOpenSite(req.params.id);
     const concierge = await prisma.conciergeService.update({
       where: { id: req.params.id },
       data: {
@@ -817,6 +833,7 @@ router.post(
   // journal d'audit consignait `reason: null`. L'interface l'exigeait déjà.
   validateBody(z.object({ reason: z.string().trim().min(10).max(1000) })),
   asyncHandler(async (req, res) => {
+    await loadOpenSite(req.params.id);
     const concierge = await prisma.conciergeService.update({
       where: { id: req.params.id },
       data: {
@@ -910,6 +927,7 @@ async function loadSanctionTarget(id: string) {
     include: { owner: { include: { profile: true } } },
   });
   if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
+  assertSiteNotClosed(concierge);
   return concierge;
 }
 
