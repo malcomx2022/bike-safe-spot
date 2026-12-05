@@ -211,7 +211,7 @@ Ils ont été supprimés : ce document est la source unique de l'avancement, et
 | ~~R2~~ | ~~**Suspension de compte (admin)**~~ — ✅ livré le 2026-08-18 : `users.is_active`, refus immédiat côté `authenticate` (pas d'attente d'expiration du token), login/refresh 403, sessions révoquées, bouton dans `/admin/users`, audit `user.suspend` / `user.reactivate` | — | S | ✅ Fait |
 | ~~R3~~ | ~~**Export RGPD & suppression de compte**~~ — ✅ livré le 2026-08-18 : `GET /profiles/me/export` (sans aucun secret) et `DELETE /profiles/me` (mot de passe requis, refus si réservation en cours, anonymisation conservant les pièces comptables, conciergeries désactivées) | — | M | ✅ Fait |
 | ~~R4~~ | ~~**Agenda propriétaire + export `.ics`**~~ — ✅ livré le 2026-08-18 : page `/owner/agenda` (calendrier, détail du jour, prochaines échéances) et flux iCal par conciergerie, sans donnée personnelle | — | M | ✅ Fait |
-| R5 | **Auth téléphone / OTP** : inscription et connexion par SMS | Post-MVP, dépend d'un fournisseur SMS payant | M | Basse |
+| R5 | **SMS** — *login SMS différé (décision du 2026-12-05)* : le SMS ne servira qu'à la vérification du numéro ou aux notifications, jamais comme facteur unique ; email + TOTP restent la référence | Post-MVP, dépend d'un fournisseur SMS payant ; `DECISIONS_JURIDIQUES.md` §9 | M | Basse |
 
 Effort : S ≈ 1 jour · M ≈ 2–3 jours.
 
@@ -224,7 +224,7 @@ Effort : S ≈ 1 jour · M ≈ 2–3 jours.
 | S1 — Conformité | ✅ terminé le 2026-08-18 | R1 (consentement CGU/RGPD) + R2 (suspension de compte) | R1 : migration `terms_consent`, 2 tests back + 1 e2e. R2 : migration `user_suspension`, 4 tests back |
 | S2 — Droits utilisateurs | ✅ terminé le 2026-08-18 | R3 (export + suppression de compte avec anonymisation) | Livré : `gdpr.ts`, migration `account_deletion`, 5 tests back, carte « Mes données personnelles » au profil |
 | S3 — Confort owner | ✅ terminé le 2026-08-18 | R4 (agenda + `.ics`) | Livré : `/owner/agenda`, `server/src/ical.ts`, 3 tests back (jeton, absence de données personnelles, cloisonnement entre propriétaires) |
-| Backlog | — | R5 (OTP SMS) | **Seul reste du planning.** Nécessite le choix (et le budget) d'un fournisseur SMS : à arbitrer avant de démarrer |
+| Backlog | — | R5 (SMS : vérification du numéro, notifications) | **Seul reste du planning.** Login SMS différé, jamais facteur unique. Nécessite le choix (et le budget) d'un fournisseur SMS : à arbitrer avant de démarrer |
 
 Règle de travail inchangée : une branche et une PR par sujet, CI verte avant merge
 (typecheck front + back, tests unitaires, tests d'intégration, e2e Playwright).

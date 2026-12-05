@@ -415,4 +415,4 @@ possible), ou `cancelled` (les commissions rattachées sont libérées).
 - **2FA** : disponible, avec anti-rejeu et verrouillage des échecs (P1-16 livré).
 - **RGPD** : export/suppression en place ; l'effacement doit encore couvrir les textes libres
   et les PII du journal d'audit (lot 2).
-- **Auth téléphone / OTP** et **Mobile Money** : hors périmètre (R5, post-MVP).
+- **Login SMS** : différé (R5) ; le SMS ne servira qu'à la vérification du numéro ou aux notifications, jamais comme facteur unique — email + TOTP restent la référence. **Mobile Money** : hors périmètre (post-MVP).
