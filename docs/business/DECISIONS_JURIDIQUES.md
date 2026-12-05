@@ -428,3 +428,24 @@ dette reste due et se recouvre par les voies ordinaires.
   l'hôte à présenter ses observations sous 7 jours, suspendre les nouvelles réservations du site
   pour 30 jours par décision motivée. En cas de récidive dans les 12 mois, le contrat peut être
   résilié moyennant un préavis de 30 jours. »
+
+---
+
+## 8. Suppression du compte d'un hôte (décidé le 5 décembre 2026)
+
+- **Cadre** : droit à l'effacement (RGPD art. 17) ; conservation des pièces comptables
+  10 ans (C. com. L123-22) et exception de l'art. 17.3.b ; identification des professionnels
+  par la place de marché, conservée 6 mois après la fin de la relation (DSA art. 30).
+- **Décision** :
+  1. chaque fiche de l'hôte est **fermée et anonymisée** : nom « Site fermé », description,
+     adresse, ville, code postal, coordonnées et équipements vidés, **photos supprimées du
+     stockage** ; la fiche répond 410 et ne se rouvre pas ;
+  2. un site rattaché à une **organisation** dont un autre membre `owner` a un compte actif lui
+     est **transféré** et reste en ligne (lien d'agenda révoqué) ; sans autre owner, il est fermé ;
+  3. réservations, avis (sous « Site fermé »), commissions, versements, factures, grand-livre et
+     journal d'audit sont **conservés** ;
+  4. l'identité légale de l'hôte (nom, email, téléphone, compte Stripe) est gardée **hors de la
+     fiche**, en accès admin tracé : téléphone et compte Stripe 6 mois, nom et email 10 ans ;
+  5. l'effacement est refusé tant qu'un cycliste a un **pass en cours** sur une fiche à fermer.
+- **Code** : `server/src/gdpr.ts` (`anonymizeUser`), `storage.ts` (`deleteImage`),
+  `erased_account_archives`, `retention.ts` ; `server/test/host-erasure.test.ts`.

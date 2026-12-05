@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from './prisma.js';
 import { hashPassword } from './auth/password.js';
 import { revokeAllForUser } from './auth/refreshTokens.js';
+import { deleteImage } from './storage.js';
+import { emitAvailabilityChanged } from './events.js';
+import { recordAudit } from './audit.js';
+import { logger } from './logger.js';
 
 /** Reservation statuses that must be settled before an account can be erased. */
 const OPEN_RESERVATION_STATUSES = ['pending', 'confirmed', 'in_progress'];
@@ -10,6 +14,69 @@ const OPEN_PASS_STATUSES = ['active', 'past_due'];
 
 /** Texte mis à la place d'un contenu libre effacé, quand la colonne ne peut pas être vide. */
 export const ERASED_TEXT = '[contenu supprimé]';
+
+/** Nom public d'une fiche dont l'hôte a effacé son compte. */
+export const CLOSED_SITE_NAME = 'Site fermé';
+
+const DAY_MS = 86_400_000;
+/** DSA art. 30 : identification d'un professionnel gardée 6 mois après la fin de la relation. */
+export const KYC_RETENTION_DAYS = 183;
+/** Pièces comptables (versements, commissions) : 10 ans (C. com. L123-22). */
+export const ACCOUNTING_RETENTION_DAYS = 3653;
+
+
+type SitePlan = { id: string; images: string[]; successorId: string | null; orgId: string | null };
+
+/**
+ * Sort des fiches d'un hôte qui efface son compte. Un site rattaché à une organisation dont un
+ * autre membre `owner` (le plus ancien) a un compte actif lui est transféré : il reste en ligne.
+ * Tout autre site est fermé et anonymisé — y compris quand l'organisation n'a plus qu'un
+ * manager : nommer un owner reste une décision de l'organisation.
+ */
+async function planOwnedSites(userId: string): Promise<SitePlan[]> {
+  const sites = await prisma.conciergeService.findMany({
+    where: { ownerId: userId, deletedAt: null },
+    select: { id: true, images: true, orgId: true },
+  });
+  const orgIds = [...new Set(sites.map((s) => s.orgId).filter((id): id is string => Boolean(id)))];
+  const members = orgIds.length
+    ? await prisma.organizationMember.findMany({
+        where: {
+          orgId: { in: orgIds },
+          userId: { not: userId },
+          role: 'owner',
+          user: { isActive: true, deletedAt: null },
+        },
+        orderBy: { createdAt: 'asc' },
+        select: { orgId: true, userId: true },
+      })
+    : [];
+  const successorOf = (orgId: string) => members.find((m) => m.orgId === orgId)?.userId ?? null;
+  return sites.map((s) => ({ id: s.id, images: s.images, orgId: s.orgId, successorId: s.orgId ? successorOf(s.orgId) : null }));
+}
+
+/**
+ * Supprime du stockage les photos des fiches fermées, après la transaction : une suppression
+ * qui échoue est journalisée (la fiche, elle, ne les référence déjà plus) ; une photo encore
+ * utilisée par une autre fiche est gardée.
+ */
+async function deleteClosedSitePhotos(closedIds: string[], urls: string[]): Promise<void> {
+  const unique = [...new Set(urls)];
+  if (unique.length === 0) return;
+  const stillUsed = await prisma.conciergeService.findMany({
+    where: { id: { notIn: closedIds }, images: { hasSome: unique } },
+    select: { images: true },
+  });
+  const keep = new Set(stillUsed.flatMap((c) => c.images));
+  for (const url of unique) {
+    if (keep.has(url)) continue;
+    try {
+      await deleteImage(url);
+    } catch (err) {
+      logger.error('gdpr.photo_delete_failed', { error: String(err) });
+    }
+  }
+}
 
 /**
  * Everything we hold about one user, for the GDPR right of access (art. 15) and
@@ -151,6 +218,20 @@ export async function anonymizeUser(userId: string): Promise<void> {
     throw new AccountDeletionBlocked('Vous avez un pass en cours. Résiliez-le avant de supprimer votre compte.');
   }
 
+  const sitePlans = await planOwnedSites(userId);
+  const closing = sitePlans.filter((p) => !p.successorId);
+  // Fermer un site couperait l'accès des cyclistes qui y ont un pass payé.
+  if (closing.length > 0) {
+    const sitePasses = await prisma.pass.count({
+      where: { conciergeId: { in: closing.map((p) => p.id) }, status: { in: OPEN_PASS_STATUSES } },
+    });
+    if (sitePasses > 0) {
+      throw new AccountDeletionBlocked(
+        'Des cyclistes ont un pass en cours sur vos conciergeries. Attendez leur fin avant de supprimer votre compte.',
+      );
+    }
+  }
+
   // Effacer le compte efface le motif des litiges : on ne le fait pas sous un arbitrage en cours.
   const openDisputes = await prisma.dispute.count({
     where: { status: 'open', OR: [{ cyclistId: userId }, { reservation: { concierge: { ownerId: userId } } }] },
@@ -160,6 +241,18 @@ export async function anonymizeUser(userId: string): Promise<void> {
   }
 
   const disputeIds = (await prisma.dispute.findMany({ where: { cyclistId: userId }, select: { id: true } })).map((d) => d.id);
+
+  // Identité légale d'un hôte (DSA, comptabilité) : gardée à part, en accès restreint, avant
+  // d'être effacée du compte. Un cycliste n'a rien à y laisser.
+  const [profile, hostRecords] = await Promise.all([
+    prisma.profile.findUnique({ where: { id: userId } }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, _count: { select: { concierges: true, commissions: true, payouts: true, hostPenalties: true } } },
+    }),
+  ]);
+  const wasHost = hostRecords ? Object.values(hostRecords._count).some((n) => n > 0) : false;
+  const now = new Date();
 
   // An unusable random password: the row must stay referenceable, never usable.
   const deadPassword = await hashPassword(`${randomUUID()}${randomUUID()}Aa1`);
@@ -208,12 +301,63 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.$executeRaw`
       UPDATE audit_logs SET metadata = metadata - 'resolution' - 'reason'
       WHERE target_type = 'dispute' AND target_id = ANY(${disputeIds}::text[])`,
-    // Owner listings must stop being bookable.
-    // Motifs de procédure ou de suspension (§ 7.3) : textes libres sur la personne.
+    ...(wasHost && hostRecords
+      ? [
+          prisma.erasedAccountArchive.upsert({
+            where: { userId },
+            create: {
+              userId,
+              email: hostRecords.email,
+              fullName: profile?.fullName ?? null,
+              phone: profile?.phone ?? null,
+              stripeAccountId: profile?.stripeAccountId ?? null,
+              erasedAt: now,
+              kycRetainUntil: new Date(now.getTime() + KYC_RETENTION_DAYS * DAY_MS),
+              accountingRetainUntil: new Date(now.getTime() + ACCOUNTING_RETENTION_DAYS * DAY_MS),
+            },
+            update: {},
+          }),
+        ]
+      : []),
+    // Sites d'une organisation : repris par un autre membre, ils restent en ligne. Le lien
+    // d'agenda que l'hôte détenait est révoqué ; sa comptabilité passée reste à son nom.
+    ...sitePlans
+      .filter((p) => p.successorId)
+      .flatMap((p) => [
+        prisma.userRole.upsert({
+          where: { userId_role: { userId: p.successorId!, role: 'owner' } },
+          create: { userId: p.successorId!, role: 'owner' },
+          update: {},
+        }),
+        prisma.conciergeService.update({
+          where: { id: p.id },
+          data: { ownerId: p.successorId!, calendarSecret: randomUUID() },
+        }),
+      ]),
+    // Toute autre fiche est fermée : plus rien de public (nom, adresse, coordonnées, photos,
+    // équipements) ni de motif de sanction (§ 7.3). La ligne reste : réservations, avis,
+    // commissions et grand-livre y renvoient.
     prisma.conciergeService.updateMany({
-      where: { ownerId: userId },
-      data: { isActive: false, sanctionNoticeReason: null, suspensionReason: null },
+      where: { id: { in: closing.map((p) => p.id) } },
+      data: {
+        name: CLOSED_SITE_NAME,
+        description: null,
+        address: '',
+        city: '',
+        postalCode: '',
+        latitude: null,
+        longitude: null,
+        images: [],
+        amenities: [],
+        isActive: false,
+        deletedAt: now,
+        sanctionNoticeReason: null,
+        suspensionReason: null,
+        rejectionReason: null,
+      },
     }),
+    // Lien d'agenda révoqué un à un (chaque site a son propre secret).
+    ...closing.map((p) => prisma.conciergeService.update({ where: { id: p.id }, data: { calendarSecret: randomUUID() } })),
     prisma.profile.update({
       where: { id: userId },
       data: {
@@ -241,4 +385,30 @@ export async function anonymizeUser(userId: string): Promise<void> {
   ]);
 
   await revokeAllForUser(userId);
+
+  for (const p of sitePlans) {
+    emitAvailabilityChanged(p.id);
+    if (p.successorId) {
+      await recordAudit({
+        actorId: userId,
+        action: 'concierge.transfer',
+        targetType: 'concierge',
+        targetId: p.id,
+        metadata: { reason: 'owner_account_deleted', to_user_id: p.successorId, org_id: p.orgId },
+      });
+    }
+  }
+  for (const p of closing) {
+    await recordAudit({
+      actorId: userId,
+      action: 'concierge.close',
+      targetType: 'concierge',
+      targetId: p.id,
+      metadata: { reason: 'owner_account_deleted', photos: p.images.length },
+    });
+  }
+  await deleteClosedSitePhotos(
+    closing.map((p) => p.id),
+    closing.flatMap((p) => p.images),
+  );
 }

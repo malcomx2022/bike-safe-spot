@@ -637,6 +637,15 @@ export default function Profile() {
                 comptables obligatoires (paiements, commissions) sont conservées sous forme
                 anonymisée. La suppression est impossible tant qu'une réservation est en cours.
               </p>
+              {userRole === "owner" && (
+                <p className="text-sm text-muted-foreground">
+                  Vos conciergeries sont fermées : leur nom, leur adresse et leurs photos sont
+                  retirés du site, sauf celles qu'un autre propriétaire de votre organisation
+                  reprend. Votre identité reste conservée à part, sans être publiée, le temps
+                  exigé par la loi (6 mois pour la vérification des professionnels, 10 ans pour
+                  la comptabilité).
+                </p>
+              )}
               <Label htmlFor="delete-password">Confirmez avec votre mot de passe</Label>
               <Input
                 id="delete-password"

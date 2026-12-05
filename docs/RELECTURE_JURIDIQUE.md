@@ -79,9 +79,14 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 - Ce que l'effacement conserve : la ligne du compte (neutralisée), les réservations, pass,
   litiges, commissions, reversements et écritures comptables — dates et montants seulement ;
   les lignes du journal d'audit (action, date, auteur).
-- **À valider** : la fiche d'une conciergerie dont le propriétaire supprime son compte est
-  mise hors ligne mais **garde son nom, son adresse et ses photos**. Si l'adresse est celle
-  d'un particulier, c'est une donnée personnelle qui reste en base.
+- **Décidé (5 décembre 2026)** : la fiche d'une conciergerie dont l'hôte supprime son compte
+  est **fermée et anonymisée** — nom remplacé par « Site fermé », description, adresse,
+  coordonnées, équipements vidés, photos **supprimées du stockage** ; elle répond 410 sur les
+  routes publiques. La ligne reste (réservations, avis, commissions, grand-livre y renvoient).
+  Un site d'une organisation dont un autre membre `owner` existe lui est **transféré** au lieu
+  d'être fermé. L'identité légale de l'hôte (nom, email ; téléphone et compte Stripe) est gardée
+  à part (`erased_account_archives`), en accès admin tracé : 6 mois pour l'identification
+  (DSA art. 30), 10 ans pour la comptabilité, puis purgée par `retention.ts`.
 - **À valider** : l'anonymisation (plutôt que l'effacement) est-elle correctement
   justifiée par l'obligation comptable ? Le texte l'annonce en Privacy § 5.
 - **Non couvert** : rectification et limitation ne passent que par le formulaire de
@@ -116,7 +121,8 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 | Compte après suppression | anonymisé immédiatement, ligne conservée |
 | Réservations, pass, commissions, reversements, écritures comptables | conservés sans limite technique (dates et montants) |
 | Journal d'audit | lignes conservées sans limite ; IP et email retirés à la suppression du compte concerné, ou après `AUDIT_PERSONAL_DATA_RETENTION_DAYS` si fixé |
-| Fiche de conciergerie d'un compte supprimé | mise hors ligne, contenu conservé |
+| Fiche de conciergerie d'un compte supprimé | fermée et anonymisée immédiatement (photos supprimées), ligne conservée ; transférée si un autre owner de l'organisation existe |
+| Identité légale d'un hôte supprimé (`erased_account_archives`) | téléphone et compte Stripe : 6 mois (DSA) ; nom et email : 10 ans (comptabilité) ; accès admin tracé |
 
 **Écart à traiter** : le mécanisme de purge existe (`server/src/retention.ts`, passage
 quotidien), mais les durées des passages et des données personnelles du journal d'audit sont

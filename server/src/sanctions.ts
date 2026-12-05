@@ -42,6 +42,14 @@ export function isSuspended(site: { suspendedUntil: Date | null }, now: Date = n
   return Boolean(site.suspendedUntil && site.suspendedUntil > now);
 }
 
+/**
+ * Site fermé par l'effacement du compte de son hôte (`gdpr.ts`) : 410, distinct d'un site
+ * hors ligne (404) — la fiche ne reviendra pas. À tester avant `isActive`.
+ */
+export function assertSiteNotClosed(site: { deletedAt: Date | null }) {
+  if (site.deletedAt) throw new ApiError(410, 'Ce site a fermé');
+}
+
 /** Refuse une nouvelle réservation ou un nouveau pass sur un site suspendu. */
 export function assertSiteBookable(site: { suspendedUntil: Date | null }, now: Date = new Date()) {
   if (isSuspended(site, now)) {

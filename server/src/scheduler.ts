@@ -130,7 +130,9 @@ export function startRetentionScheduler(): void {
         tokens.password_reset_tokens +
         tokens.email_verification_tokens +
         retention.access_entries_deleted +
-        retention.audit_logs_cleared;
+        retention.audit_logs_cleared +
+        retention.legal_archive_kyc_cleared +
+        retention.legal_archive_deleted;
       if (total > 0) logger.info('retention.run', { ...tokens, ...retention });
     } catch (err) {
       logger.error('retention.run_failed', { error: String(err) });

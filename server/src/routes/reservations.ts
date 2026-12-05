@@ -31,7 +31,7 @@ import { env } from '../env.js';
 import { getSettings } from '../platformSettings.js';
 import { hostPenaltyAmount, recordHostPenalty } from '../penalties.js';
 import { assertNoOverstayRestriction, notifyOverstay } from '../overstay.js';
-import { afterHostCancellation, assertSiteBookable } from '../sanctions.js';
+import { afterHostCancellation, assertSiteBookable, assertSiteNotClosed } from '../sanctions.js';
 
 /** Tentatives d'une réservation prise dans un conflit de sérialisation (P2034). */
 const BOOKING_ATTEMPTS = 3;
@@ -210,6 +210,7 @@ router.post(
     }
 
     const concierge = await prisma.conciergeService.findUnique({ where: { id: body.concierge_id } });
+    if (concierge) assertSiteNotClosed(concierge);
     if (!concierge || !concierge.isActive || concierge.approvalStatus !== 'approved') {
       throw new ApiError(404, 'Conciergerie indisponible');
     }
