@@ -10,7 +10,7 @@ import { commissionTerms, recordSale } from './settlement.js';
 import { pickPinCode } from './routes/reservations.js';
 import { computeOccupancy } from './availability.js';
 import { assertNoOverstayRestriction } from './overstay.js';
-import { assertSiteBookable } from './sanctions.js';
+import { assertSiteBookable, assertSiteNotClosed } from './sanctions.js';
 import { SUBSCRIPTION_MONTHS } from './pricing.js';
 
 /**
@@ -83,6 +83,7 @@ export async function startPass(userId: string, input: { planCode: string; conci
   const plan = await prisma.passPlan.findUnique({ where: { code: input.planCode } });
   if (!plan || !plan.isActive) throw new ApiError(404, 'Formule introuvable');
   const site = await prisma.conciergeService.findUnique({ where: { id: input.conciergeId } });
+  if (site) assertSiteNotClosed(site);
   if (!site || !site.isActive || site.approvalStatus !== 'approved') throw new ApiError(404, 'Conciergerie introuvable');
   // Recouvrement et sanctions (DECISIONS_JURIDIQUES § 7.1, 7.3).
   assertSiteBookable(site);

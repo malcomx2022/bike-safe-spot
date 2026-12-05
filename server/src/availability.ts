@@ -114,7 +114,8 @@ export async function getAvailabilities(
   if (ids.length === 0) return {};
   const [concierges, reserved, blocks, pending] = await Promise.all([
     client.conciergeService.findMany({
-      where: { id: { in: ids } },
+      // Un site fermé (compte de l'hôte effacé) n'a plus de disponibilité publique.
+      where: { id: { in: ids }, deletedAt: null },
       select: { id: true, capacity: true, availableCapacity: true },
     }),
     client.reservation.groupBy({

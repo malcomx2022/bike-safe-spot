@@ -126,7 +126,7 @@ server/
     settlement.ts       # écriture unique d'une vente encaissée (recordSale : commission + grand-livre)
     stripeReconciliation.ts # rapprochement lecture seule avec Stripe (PaymentIntents, remboursements, transferts) — /admin/reconciliation/stripe
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
-    storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER
+    storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER ; deleteImage (n'efface que ses propres clés)
     middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
     penalties.ts        # pénalité de l'hôte qui annule (barème, compensation en plusieurs lots, remise admin)
@@ -244,6 +244,15 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   L'effacement vide aussi les textes libres (demandes particulières, motif et décision des
   litiges) et retire IP et email des lignes d'audit de la personne — seule exception au
   journal « ajout seul ». Il est refusé (409) sous réservation, pass ou litige en cours.
+  **Hôte effacé** : chaque fiche est fermée (`concierge_services.deleted_at`, nom « Site fermé »,
+  adresse, coordonnées, description, équipements vidés) et ses photos supprimées du stockage
+  (`deleteImage`, `storage.ts`) — sauf un site d'organisation repris par un autre membre `owner`
+  (`concierge.transfer`). Une fiche fermée répond **410** (`assertSiteNotClosed`, `sanctions.ts`) sur
+  le détail, la réservation, le pass, la disponibilité, et ne se modifie plus, admin compris ;
+  toute nouvelle route publique d'un site doit la tester. L'identité légale de l'hôte va dans
+  `erased_account_archives` (accès admin tracé `legal_archive.read` ; 6 mois / 10 ans, purgée par
+  `retention.ts`) : jamais dans une réponse publique. Effacement refusé (409) si un cycliste a un
+  pass en cours sur une fiche à fermer.
   **Conservation** (`retention.ts`, planificateur quotidien + `POST /admin/retention/run`, tracé
   `retention.run`) : jetons expirés depuis 30 jours supprimés ; passages sur les sites
   (`ACCESS_ENTRY_RETENTION_DAYS`, plancher 8 j = resynchronisation hors ligne + 1) et IP/email du

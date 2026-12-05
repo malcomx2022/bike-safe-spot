@@ -288,7 +288,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/concierges/:id/calendar-url` | owner(sien)/admin | URL d'abonnement iCal (jeton HMAC dérivé de `JWT_ACCESS_SECRET`) |
 | GET | `/concierges/:id/calendar.ics?token=` | jeton | Flux iCalendar des créneaux réservés et bloqués. Public par nécessité (les agendas ne posent pas d'en-tête) : **aucune donnée personnelle** n'y figure |
 | GET | `/profiles/me/export` | authentifié | Export RGPD (art. 15/20) : compte, profil, réservations, avis, litiges, conciergeries, commissions, reversements ; aucun secret Le secret du flux iCal des conciergeries n'y figure pas |
-| DELETE | `/profiles/me` | authentifié | Suppression RGPD (art. 17) : exige le mot de passe, refuse (409) si une réservation est en cours, **anonymise** le compte (`deleted_at`) et révoque les sessions Refuse aussi (409) sous pass ou litige en cours ; efface les demandes particulières, le motif et la décision des litiges, et retire IP et email des lignes d'audit de la personne (P1-15) |
+| DELETE | `/profiles/me` | authentifié | Suppression RGPD (art. 17) : exige le mot de passe, refuse (409) si une réservation est en cours, **anonymise** le compte (`deleted_at`) et révoque les sessions Refuse aussi (409) sous pass ou litige en cours ; efface les demandes particulières, le motif et la décision des litiges, et retire IP et email des lignes d'audit de la personne (P1-15). Hôte : ses fiches sont fermées et anonymisées (photos supprimées du stockage, `concierge_services.deleted_at`, 410 sur les routes publiques) ou transférées à un autre owner de leur organisation ; refus (409) si un cycliste a un pass en cours sur une fiche à fermer ; identité légale gardée dans `erased_account_archives` |
 | PATCH | `/admin/users/:id/status` | admin | Suspend (`is_active: false`) ou réactive un compte ; la suspension révoque les sessions et bloque login/refresh/access token (403). `reason` optionnelle, tracée à l'audit |
 | POST | `/auth/signup` | public | Inscription (`role` cyclist/owner ; admin exige `adminCode`) ; politique de mot de passe ; **`acceptTerms: true` obligatoire** — le serveur horodate le consentement (`users.terms_accepted_at`) et enregistre sa propre version des CGU (`users.terms_version`, constante `TERMS_VERSION`) |
 | POST | `/auth/login` | public | Connexion ; verrouillage après N échecs (`423`) ; `code` 2FA requis si activée (`401 { mfa_required }`) |
@@ -540,7 +540,8 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
-| POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, access_entries_deleted, audit_logs_cleared, policy }` |
+| POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, access_entries_deleted, audit_logs_cleared, legal_archive_kyc_cleared, legal_archive_deleted, policy }` |
+| GET | `/admin/legal-archive/:userId` | admin | Identité légale gardée d'un hôte dont le compte a été effacé (lecture tracée `legal_archive.read`, `no-store`) ; 404 sinon |
 | POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders, overstays_written_off, penalties_invoiced, penalties_noticed }` (prescription des dépassements, facture et mise en demeure des pénalités) |
 | GET | `/admin/sanctions` | admin | Sites à ≥ 2 annulations d'hôte sur 90 j, procédures ouvertes, suspensions (`cancellations`, `owner_accepted_terms`, `suspensions_12_months`) |
 | GET | `/admin/overstays?status=&limit=` | admin | Dépassements par statut (`pending` par défaut, `paid`, `partially_refunded`, `refunded`, `waived`) → `{ count, amount, overstays }` ; impayés du plus ancien au plus récent ; chaque ligne porte `overstay_restricted` et `manual_follow_up` (≥ 50 € après mise en demeure) |
@@ -888,6 +889,9 @@ supprime toujours les jetons (refresh, réinitialisation, vérification d'email)
 30 jours. `ACCESS_ENTRY_RETENTION_DAYS` (passages sur les sites, plancher 8 jours) et
 `AUDIT_PERSONAL_DATA_RETENTION_DAYS` (IP et email retirés du journal d'audit, la ligne reste)
 sont vides par défaut : rien n'est purgé par ancienneté tant que les durées ne sont pas fixées.
+L'identité légale des hôtes effacés (`erased_account_archives`) suit des durées fixées par la
+loi, posées sur chaque ligne à l'effacement : téléphone et compte Stripe retirés après 6 mois,
+ligne supprimée après 10 ans.
 
 Notifications push (optionnel) : `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (vides = push
 désactivé), `VAPID_SUBJECT` (contact `mailto:`/`https:`). Générer la paire une fois avec

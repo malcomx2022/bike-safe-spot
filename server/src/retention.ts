@@ -50,6 +50,9 @@ export interface RetentionPolicy {
 export interface RetentionResult {
   access_entries_deleted: number;
   audit_logs_cleared: number;
+  /** Identité légale des hôtes effacés (`erased_account_archives`), durées légales fixes. */
+  legal_archive_kyc_cleared: number;
+  legal_archive_deleted: number;
   policy: { access_entry_days: number; audit_personal_data_days: number };
 }
 
@@ -92,9 +95,19 @@ export async function applyRetention(
         AND (ip IS NOT NULL OR (jsonb_typeof(metadata) = 'object' AND metadata ? 'email'))`;
   }
 
+  // Toujours appliquée : ces durées sont fixées par la loi (DSA 6 mois, comptabilité 10 ans),
+  // pas par le déploiement ; elles sont posées sur chaque ligne à l'effacement (`gdpr.ts`).
+  const kycCleared = await prisma.erasedAccountArchive.updateMany({
+    where: { kycRetainUntil: { lt: now }, OR: [{ phone: { not: null } }, { stripeAccountId: { not: null } }] },
+    data: { phone: null, stripeAccountId: null },
+  });
+  const archiveDeleted = await prisma.erasedAccountArchive.deleteMany({ where: { accountingRetainUntil: { lt: now } } });
+
   return {
     access_entries_deleted: accessDeleted,
     audit_logs_cleared: auditCleared,
+    legal_archive_kyc_cleared: kycCleared.count,
+    legal_archive_deleted: archiveDeleted.count,
     policy: { access_entry_days: accessDays, audit_personal_data_days: auditDays },
   };
 }

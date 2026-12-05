@@ -72,6 +72,7 @@ model User {
   memberships        OrganizationMember[]
   passes             Pass[]                   @relation("CyclistPasses")
   accessChecks       AccessEntry[]            @relation("AccessVerifiedBy")
+  legalArchive       ErasedAccountArchive?
 
   @@map("users")
 }
@@ -270,6 +271,9 @@ model ConciergeService {
   calendarSecret          String    @default(uuid()) @map("calendar_secret") @db.Uuid
   /// Organisation (opérateur) qui exploite ce site. Null : site d'un hôte indépendant.
   orgId                   String?   @map("org_id") @db.Uuid
+  /// Fiche fermée par l'effacement du compte de son hôte (`gdpr.ts`) : nom, adresse, photos et
+  /// coordonnées vidés, hors de toute route publique (410). La ligne reste pour la comptabilité.
+  deletedAt               DateTime? @map("deleted_at")
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
@@ -837,4 +841,29 @@ model NoShowRelet {
   @@index([noShowReservationId])
   @@index([status])
   @@map("no_show_relets")
+}
+
+/// Identité légale d'un hôte dont le compte a été effacé (`anonymizeUser`) : la fiche publique
+/// ne garde rien, mais la plateforme doit pouvoir dire avec qui elle a traité (DSA art. 30 :
+/// 6 mois après la fin de la relation ; comptabilité : 10 ans, C. com. L123-22). Accès admin
+/// seulement, tracé (`legal_archive.read`). Purgée par `retention.ts` à chaque échéance.
+model ErasedAccountArchive {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @unique @map("user_id") @db.Uuid
+  /// Pièces de l'identification (DSA) : effacées à `kycRetainUntil`.
+  phone                 String?
+  stripeAccountId       String?   @map("stripe_account_id")
+  /// Identité de la contrepartie des versements et factures : supprimée à `accountingRetainUntil`.
+  email                 String
+  fullName              String?   @map("full_name")
+  erasedAt              DateTime  @map("erased_at")
+  kycRetainUntil        DateTime  @map("kyc_retain_until")
+  accountingRetainUntil DateTime  @map("accounting_retain_until")
+  createdAt             DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([kycRetainUntil])
+  @@index([accountingRetainUntil])
+  @@map("erased_account_archives")
 }
