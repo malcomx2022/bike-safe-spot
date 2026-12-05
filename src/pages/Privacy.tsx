@@ -10,7 +10,7 @@ const Privacy = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Politique de confidentialité</h1>
-        <p className="text-sm text-muted-foreground">Version du 4 décembre 2026 (révision 2)</p>
+        <p className="text-sm text-muted-foreground">Version du 5 décembre 2026</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -27,7 +27,7 @@ const Privacy = () => (
           <ul className="list-disc space-y-1 pl-5">
             <li>Compte : nom, adresse email, mot de passe (stocké haché), rôle, téléphone si renseigné.</li>
             <li>Consentement : date et version des conditions acceptées à l'inscription.</li>
-            <li>Réservations : conciergerie, dates, montants, statut, codes de validation ; en cas de retard, les tentatives de l'hôte pour vous joindre (moyen, date, note éventuelle).</li>
+            <li>Réservations : conciergerie, dates, montants, statut, codes de validation ; en cas de retard, les tentatives de l'hôte pour vous joindre (moyen, date, note éventuelle) et, en cas de non-présentation, la photo facultative de l'emplacement vide prise par l'hôte (sans personne ni plaque, métadonnées supprimées), visible de l'hôte et de notre équipe seulement.</li>
             <li>Paiements : identifiants de transaction et montants (les numéros de carte sont traités par le prestataire de paiement, jamais par nos serveurs).</li>
             <li>Conciergeries (propriétaires) : adresse, coordonnées géographiques, tarifs, photos.</li>
             <li>Sécurité et journalisation : adresse IP, tentatives de connexion, actions sensibles horodatées.</li>
@@ -74,6 +74,7 @@ const Privacy = () => (
             <li>Journaux de sécurité et d'audit : [durée].</li>
             <li>Historique des annulations d'un hôte : 12 mois glissants pour le suivi des annulations répétées ; sommes impayées : jusqu'au paiement ou à la prescription.</li>
             <li>Jetons de session, de réinitialisation et de vérification : de quelques heures à quelques jours selon leur nature.</li>
+            <li>Photo d'un constat de non-présentation : 30 jours après le constat, ou 30 jours après la clôture d'une réclamation sur cette réservation.</li>
           </ul>
         </section>
 

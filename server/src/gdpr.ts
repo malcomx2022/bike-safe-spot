@@ -3,6 +3,7 @@ import { prisma } from './prisma.js';
 import { hashPassword } from './auth/password.js';
 import { revokeAllForUser } from './auth/refreshTokens.js';
 import { deleteImage } from './storage.js';
+import { deleteEvidence } from './evidence.js';
 import { emitAvailabilityChanged } from './events.js';
 import { recordAudit } from './audit.js';
 import { logger } from './logger.js';
@@ -171,7 +172,8 @@ export async function exportUserData(userId: string) {
       push_devices: pushSubs.length,
     },
     profile,
-    reservations,
+    // Décision 2 : la clé de stockage de la photo d'un constat est interne ; sa présence suffit.
+    reservations: reservations.map(({ noShowPhotoKey, ...r }) => ({ ...r, noShowPhoto: noShowPhotoKey != null })),
     reviews,
     disputes,
     // P1-15 : le secret du flux iCal ouvre l'agenda de la conciergerie à qui le détient —
@@ -241,6 +243,12 @@ export async function anonymizeUser(userId: string): Promise<void> {
   }
 
   const disputeIds = (await prisma.dispute.findMany({ where: { cyclistId: userId }, select: { id: true } })).map((d) => d.id);
+  // Décision 2 : photos des constats de non-présentation de la personne (aucun litige ouvert
+  // ici, sinon l'effacement est refusé plus haut) — supprimées du stockage privé.
+  const noShowPhotos = await prisma.reservation.findMany({
+    where: { cyclistId: userId, noShowPhotoKey: { not: null } },
+    select: { noShowPhotoKey: true },
+  });
 
   // Identité légale d'un hôte (DSA, comptabilité) : gardée à part, en accès restreint, avant
   // d'être effacée du compte. Un cycliste n'a rien à y laisser.
@@ -272,6 +280,10 @@ export async function anonymizeUser(userId: string): Promise<void> {
     // P1-15 — textes libres rédigés par ou sur la personne : la réservation et le litige
     // restent (montants, dates), leur contenu personnel non.
     prisma.reservation.updateMany({ where: { cyclistId: userId }, data: { specialRequests: null } }),
+    prisma.reservation.updateMany({
+      where: { cyclistId: userId, noShowPhotoKey: { not: null } },
+      data: { noShowPhotoKey: null },
+    }),
     // Motif d'annulation saisi par l'hôte à propos de la personne (le code `no_show` reste).
     prisma.reservation.updateMany({
       where: { cyclistId: userId, cancellationReason: { not: null }, NOT: { cancellationReason: 'no_show' } },
@@ -411,4 +423,10 @@ export async function anonymizeUser(userId: string): Promise<void> {
     closing.map((p) => p.id),
     closing.flatMap((p) => p.images),
   );
+  for (const r of noShowPhotos) {
+    // Best-effort : la ligne ne la référence plus ; un fichier resté orphelin ne sert plus.
+    await deleteEvidence(r.noShowPhotoKey!).catch((err) =>
+      logger.error('gdpr.no_show_photo_delete_failed', { error: String(err) }),
+    );
+  }
 }

@@ -293,6 +293,11 @@ ADMIN_SIGNUP_CODE="<code secret si un jour ADMIN_SIGNUP_ENABLED=true>"
 # recommandé si plusieurs instances). Voir .env.example pour les clés S3_*.
 STORAGE_DRIVER="local"
 UPLOAD_DIR="/opt/bikeconciergerie/server/uploads"
+# Preuves privées (photo d'un constat de non-présentation) : HORS de UPLOAD_DIR (servi en
+# public), volume persistant, droits restreints. Driver s3 : EVIDENCE_S3_BUCKET, bucket PRIVÉ
+# distinct de S3_BUCKET (obligatoire, sinon le premier envoi échoue).
+EVIDENCE_DIR="/opt/bikeconciergerie/server/evidence"
+EVIDENCE_S3_BUCKET=""
 
 # Paiement : OBLIGATOIRE en production. Sans STRIPE_SECRET_KEY (et sans
 # ALLOW_MOCK_PAYMENTS=true explicite), le serveur REFUSE de démarrer — le mode mock
@@ -540,6 +545,8 @@ npm run build                   # regénère dist/ (Nginx sert automatiquement l
 | `host_penalty_offsets` | Compensation d'une pénalité en plusieurs versements (`host_penalties.offset_amount`, table `host_penalty_offsets`) | Reprise incluse : pénalités rattachées à un lot non versé et pénalités déjà soldées |
 | `recovery_and_sanctions` | Recouvrement et sanctions (DECISIONS_JURIDIQUES § 7) : `reservations.overstay_formal_notice_at`, facture et paiement direct des pénalités (`host_penalties.invoiced_at`, `due_at`, `formal_notice_at`, `payment_intent_id`, `paid_*`), suspension des sites (`concierge_services.sanction_notice_*`, `suspended_until`, `suspension_reason`) | **Nouvelles CGU (2026-12-04.1)** : chaque utilisateur les accepte à sa prochaine connexion ; aucune sanction ne vise qui ne l'a pas fait. Factures et mises en demeure partent avec les rappels (`REMINDER_INTERVAL_MS` > 0 ou cron `POST /admin/reminders/run`). Nouveau compte de grand-livre `host_payment` (pénalités payées directement) : tout outil comptable externe doit l'ajouter aux entrées |
 | `no_show_contacts_relets` | Non-présentation (P1-11) : tentatives de contact (table `no_show_contacts`), places relouées (table `no_show_relets`, `reservations.relet_claimed_at`) | **Nouvelles CGU (2026-12-04.2)**, acceptées à la prochaine connexion. Les crédits « place relouée » partent après chaque paiement et avec les rappels (`REMINDER_INTERVAL_MS` > 0 ou cron `POST /admin/reminders/run`) |
+| `host_erasure` | Effacement d'un hôte (`concierge_services.deleted_at`, table `erased_account_archives`) | Purge des archives légales avec la tâche de conservation quotidienne |
+| `no_show_photo` | Photo facultative du constat de non-présentation (`reservations.no_show_photo_key`, `no_show_photo_at`) | Créer `EVIDENCE_DIR` (ou le bucket privé `EVIDENCE_S3_BUCKET`) ; **nouvelles CGU (2026-12-05.1)**, acceptées à la prochaine connexion. Purge à 30 jours avec la tâche de conservation (`RETENTION_INTERVAL_MS`) |
 
 Tâches planifiées intégrées au processus de l'API :
 

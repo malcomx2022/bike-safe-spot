@@ -95,6 +95,13 @@ export const env = {
   uploadDir: process.env.UPLOAD_DIR
     ? path.resolve(process.env.UPLOAD_DIR)
     : path.resolve(process.cwd(), 'uploads'),
+  // Preuves privées (photo de non-présentation, Décision 2) : jamais sous UPLOAD_DIR, qui est
+  // servi publiquement sur /uploads. Défaut : <server>/evidence.
+  evidenceDir: process.env.EVIDENCE_DIR
+    ? path.resolve(process.env.EVIDENCE_DIR)
+    : path.resolve(process.cwd(), 'evidence'),
+  // Driver s3 : bucket **privé** distinct de S3_BUCKET (aucune URL publique), mêmes identifiants.
+  evidenceS3Bucket: process.env.EVIDENCE_S3_BUCKET ?? '',
   // Max upload size per image, in bytes (default 5 MB).
   uploadMaxBytes: Number(process.env.UPLOAD_MAX_BYTES ?? 5 * 1024 * 1024),
   // Image storage driver: 'local' (disk, served on /uploads) or 's3' (S3/MinIO).

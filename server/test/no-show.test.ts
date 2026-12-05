@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { api, signup, auth, ADMIN_CODE, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, ADMIN_CODE, pinCommissionRate, noShowWithPhoto } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { sentEmails } from '../src/email.js';
 import { creditNoShowRelets, peakPaidOccupancy } from '../src/noShow.js';
@@ -63,7 +63,8 @@ async function noShowOn(conciergeId: string, owner: { token: string }) {
   await startedAgo(b.id, 3);
   expect((await contact(owner.token, b.id, { channel: 'sms' })).status).toBe(201);
   expect((await contact(owner.token, b.id, { channel: 'phone' })).status).toBe(201);
-  const res = await noShow(owner.token, b.id);
+  // Photo jointe et attestée : barème complet (Décision 2), 12 € retenus.
+  const res = await noShowWithPhoto(owner.token, b.id);
   expect(res.body).toMatchObject({ cancellation_fee: 12, refund_amount: 12 });
   return b;
 }

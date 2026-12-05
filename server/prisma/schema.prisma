@@ -316,6 +316,11 @@ model Reservation {
   cancellationReason String?   @map("cancellation_reason")
   /// Non-présentation constatée par l'hôte après le délai de grâce.
   noShowAt           DateTime? @map("no_show_at")
+  /// Photo facultative du constat (Décision 2) : clé dans le stockage **privé** des preuves
+  /// (`evidence.ts`), jamais servie publiquement. Purgée 30 jours après le constat, ou
+  /// 30 jours après la clôture d'un litige sur la réservation.
+  noShowPhotoKey     String?   @map("no_show_photo_key")
+  noShowPhotoAt      DateTime? @map("no_show_photo_at")
   /// Prise du traitement « place relouée » de cette non-présentation (`noShow.ts`) :
   /// une seule instance à la fois, reprise après 15 minutes si elle s'est arrêtée.
   reletClaimedAt     DateTime? @map("relet_claimed_at")

@@ -25,6 +25,7 @@ import { fr } from 'date-fns/locale';
 import { formatMoney } from '@/lib/money';
 import type { DisputeDTO } from '@/lib/apiTypes';
 import ListPager from '@/components/ListPager';
+import NoShowPhotoButton from '@/components/NoShowPhotoButton';
 
 const PAGE_SIZE = 20;
 type Tab = 'open' | 'closed';
@@ -222,6 +223,15 @@ export default function AdminDisputes() {
         <p className="text-xs text-muted-foreground mt-2">
           Ouvert le {format(new Date(d.created_at), 'dd MMM yyyy à HH:mm', { locale: fr })}
         </p>
+        {/* Décision 2 : photo privée du constat de non-présentation, pour trancher. */}
+        {d.reservations?.no_show_photo && (
+          <div className="mt-2">
+            <NoShowPhotoButton
+              reservationId={d.reservation_id}
+              label={d.cyclist_profile?.full_name || `#${d.reservation_id.slice(0, 8)}`}
+            />
+          </div>
+        )}
 
         {d.status !== 'open' && (
           <div className="text-sm mt-2">

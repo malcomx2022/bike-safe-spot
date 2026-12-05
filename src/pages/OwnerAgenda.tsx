@@ -332,7 +332,7 @@ export default function OwnerAgenda() {
   };
 
   /** Annulation par l'hôte ou non-présentation : le serveur calcule remboursement et frais. */
-  const submitDecision = async (text: string) => {
+  const submitDecision = async (text: string, photo?: File | null) => {
     if (!decision || !selectedId) return;
     const { kind, item } = decision;
     setDecisionBusy(true);
@@ -347,7 +347,7 @@ export default function OwnerAgenda() {
       const result: { refund_amount: number; cancellation_fee: number; host_penalty?: number } =
         kind === "owner_cancel"
           ? await api.ownerCancelReservation(item.id, text)
-          : await api.markNoShow(item.id, text);
+          : await api.markNoShow(item.id, text, photo);
       const refund =
         result.refund_amount > 0
           ? `${formatMoney(result.refund_amount)} remboursé(s) au cycliste`

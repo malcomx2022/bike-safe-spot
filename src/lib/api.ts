@@ -166,7 +166,9 @@ interface RequestOptions {
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, auth = true } = opts;
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // Un FormData (envoi de fichier) fixe lui-même son Content-Type multipart et sa frontière.
+  const multipart = body instanceof FormData;
+  if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
   if (auth && tokenStore.access) headers.Authorization = `Bearer ${tokenStore.access}`;
 
   const res = await fetch(`${API_URL}${path}`, {
@@ -174,7 +176,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     headers,
     // Send cookies (the httpOnly refresh cookie) so token refresh works cross-origin.
     credentials: 'include',
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: multipart ? body : body !== undefined ? JSON.stringify(body) : undefined,
   });
 
   if (res.status === 401 && auth && !opts._retried) {
@@ -560,12 +562,29 @@ export const api = {
       { method: 'POST', body: input },
     );
   },
-  /** L'hôte constate une non-présentation après le délai de grâce et deux tentatives de contact : frais plafonnés, solde remboursé. */
-  markNoShow(id: string, note: string) {
+  /**
+   * L'hôte constate une non-présentation après le délai de grâce et deux tentatives de
+   * contact : frais plafonnés, solde remboursé. Photo facultative (Décision 2) : sans elle,
+   * frais limités à la première heure (ou au premier jour) ; avec elle, l'hôte atteste
+   * qu'elle ne montre ni personne, ni plaque, ni vélo d'un tiers.
+   */
+  markNoShow(id: string, note: string, photo?: File | null) {
+    let body: unknown = { note };
+    if (photo) {
+      const form = new FormData();
+      form.append('note', note);
+      form.append('attestation', 'true');
+      form.append('photo', photo);
+      body = form;
+    }
     return request<ReservationDTO & { refund_amount: number; cancellation_fee: number }>(
       `/reservations/${id}/no-show`,
-      { method: 'POST', body: { note } },
+      { method: 'POST', body },
     );
+  },
+  /** Photo privée d'un constat (hôte du site ou admin), jamais une URL publique. */
+  getNoShowPhoto(id: string): Promise<Blob> {
+    return downloadBlob(`/reservations/${id}/no-show-photo`, 'Photo indisponible');
   },
 
   // ---- Payments ----

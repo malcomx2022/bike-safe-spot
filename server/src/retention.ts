@@ -1,6 +1,7 @@
 import { prisma } from './prisma.js';
 import { env } from './env.js';
 import { OFFLINE_SYNC_MAX_MS } from './access.js';
+import { deleteEvidence, EVIDENCE_RETENTION_DAYS } from './evidence.js';
 
 const DAY_MS = 86_400_000;
 
@@ -53,6 +54,8 @@ export interface RetentionResult {
   /** Identité légale des hôtes effacés (`erased_account_archives`), durées légales fixes. */
   legal_archive_kyc_cleared: number;
   legal_archive_deleted: number;
+  /** Photos de non-présentation purgées (Décision 2, 30 jours). */
+  no_show_photos_deleted: number;
   policy: { access_entry_days: number; audit_personal_data_days: number };
 }
 
@@ -103,11 +106,52 @@ export async function applyRetention(
   });
   const archiveDeleted = await prisma.erasedAccountArchive.deleteMany({ where: { accountingRetainUntil: { lt: now } } });
 
+  const photosDeleted = await purgeNoShowPhotos(now);
+
   return {
     access_entries_deleted: accessDeleted,
     audit_logs_cleared: auditCleared,
     legal_archive_kyc_cleared: kycCleared.count,
     legal_archive_deleted: archiveDeleted.count,
+    no_show_photos_deleted: photosDeleted,
     policy: { access_entry_days: accessDays, audit_personal_data_days: auditDays },
   };
+}
+
+/**
+ * Décision 2 : la photo d'un constat de non-présentation ne sert qu'à trancher une
+ * contestation. Elle est supprimée `EVIDENCE_RETENTION_DAYS` (30) jours après le constat ; un
+ * litige sur la réservation la retient tant qu'il est ouvert, puis 30 jours après sa clôture.
+ * Toujours appliquée (durée fixée par la décision, pas par le déploiement). Le fichier est
+ * supprimé avant la colonne : en cas d'échec, la ligne reste et le passage suivant réessaie.
+ */
+export async function purgeNoShowPhotos(now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - EVIDENCE_RETENTION_DAYS * DAY_MS);
+  const due = await prisma.reservation.findMany({
+    where: {
+      noShowPhotoKey: { not: null },
+      noShowPhotoAt: { lt: cutoff },
+      disputes: {
+        none: {
+          OR: [
+            { status: 'open' },
+            { resolvedAt: { gte: cutoff } },
+            { resolvedAt: null, updatedAt: { gte: cutoff } },
+          ],
+        },
+      },
+    },
+    select: { id: true, noShowPhotoKey: true },
+    take: 500,
+  });
+  let deleted = 0;
+  for (const r of due) {
+    await deleteEvidence(r.noShowPhotoKey!);
+    const done = await prisma.reservation.updateMany({
+      where: { id: r.id, noShowPhotoKey: r.noShowPhotoKey },
+      data: { noShowPhotoKey: null },
+    });
+    deleted += done.count;
+  }
+  return deleted;
 }

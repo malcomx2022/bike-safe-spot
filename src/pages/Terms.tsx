@@ -11,7 +11,7 @@ const Terms = () => (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <h1 className="text-3xl font-bold">Conditions générales d'utilisation</h1>
-        <p className="text-sm text-muted-foreground">Version du 4 décembre 2026 (révision 2)</p>
+        <p className="text-sm text-muted-foreground">Version du 5 décembre 2026</p>
       </div>
 
       <div className="space-y-6 text-sm leading-relaxed">
@@ -130,7 +130,13 @@ const Terms = () => (
             vous joindre (email, SMS ou appel), tracées. Des frais de non-présentation
             sont alors retenus : pour une réservation de 24 heures au plus, le plus élevé entre le
             tarif d'une heure, 50 % du montant et 5 € ; au-delà, le plus élevé entre le tarif d'une
-            journée et 25 % du montant, dans la limite de sept journées. Ces frais ne dépassent
+            journée et 25 % du montant, dans la limite de sept journées. Ce barème suppose que la
+            conciergerie joigne à son constat une photo de l'emplacement vide, sans personne, sans
+            plaque d'immatriculation ni vélo d'un tiers ; sans photo, les frais sont limités au tarif
+            d'une heure (d'une journée pour une réservation de plus de 24 heures). La photo n'est
+            visible que de la conciergerie et de notre équipe, sert uniquement à examiner une
+            contestation et est supprimée 30 jours après le constat (ou 30 jours après la clôture
+            de votre réclamation). Ces frais ne dépassent
             jamais le montant payé et le solde vous est remboursé sous 14 jours. Si la place libérée
             est relouée alors que la conciergerie était complète, ces frais sont réduits de ce que
             la nouvelle location a rapporté sur votre créneau, et la différence vous est remboursée

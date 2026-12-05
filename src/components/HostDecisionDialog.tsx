@@ -8,8 +8,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { noShowPhotoProblem } from "@/lib/noShowPhoto";
 
 export type HostDecisionKind = "owner_cancel" | "no_show" | "waive_overstay";
 
@@ -57,15 +60,24 @@ interface Props {
   busy: boolean;
   /** Avertissement propre à cette décision (pénalité de l'hôte), annoncé avant de confirmer. */
   notice?: string | null;
-  onConfirm: (text: string) => void;
+  /** `photo` : constat de non-présentation seulement, facultative, déjà attestée. */
+  onConfirm: (text: string, photo?: File | null) => void;
   onClose: () => void;
 }
 
 /** Confirmation d'une décision de l'hôte : conséquences annoncées avant, motif obligatoire. */
 export default function HostDecisionDialog({ kind, subject, busy, notice, onConfirm, onClose }: Props) {
   const [text, setText] = useState("");
-  // Un motif saisi pour une réservation ne doit pas réapparaître sur la suivante.
-  useEffect(() => setText(""), [kind, subject]);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [attested, setAttested] = useState(false);
+  // Un motif ou une photo saisis pour une réservation ne doivent pas réapparaître sur la suivante.
+  useEffect(() => {
+    setText("");
+    setPhoto(null);
+    setPhotoError(null);
+    setAttested(false);
+  }, [kind, subject]);
 
   // Garder le dernier contenu pendant l'animation de fermeture.
   const [lastKind, setLastKind] = useState<HostDecisionKind>("owner_cancel");
@@ -73,7 +85,8 @@ export default function HostDecisionDialog({ kind, subject, busy, notice, onConf
     if (kind) setLastKind(kind);
   }, [kind]);
   const copy = COPY[kind ?? lastKind];
-  const valid = text.trim().length >= MIN;
+  const withPhoto = kind === "no_show" && photo !== null;
+  const valid = text.trim().length >= MIN && (!withPhoto || attested);
 
   return (
     <Dialog open={kind !== null} onOpenChange={(open) => !open && !busy && onClose()}>
@@ -82,7 +95,7 @@ export default function HostDecisionDialog({ kind, subject, busy, notice, onConf
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (valid && !busy) onConfirm(text.trim());
+            if (valid && !busy) onConfirm(text.trim(), kind === "no_show" ? photo : undefined);
           }}
         >
           <DialogHeader>
@@ -108,6 +121,55 @@ export default function HostDecisionDialog({ kind, subject, busy, notice, onConf
               {copy.hint} {MIN} caractères au moins.
             </p>
           </div>
+          {kind === "no_show" && (
+            <fieldset className="space-y-2 rounded-md border p-3">
+              <legend className="px-1 text-sm font-medium">Photo de l&apos;emplacement vide (facultative)</legend>
+              <p id="no-show-photo-rules" className="text-xs text-muted-foreground">
+                Photographiez seulement l&apos;emplacement : <strong>pas de personne, pas de plaque</strong>, pas de
+                vélo d&apos;un tiers. JPEG ou PNG, 5 Mo au plus. La photo reste privée (vous et l&apos;équipe
+                BikeConciergerie) et est supprimée après 30 jours. Sans photo, les frais retenus sont limités à la
+                première heure (au premier jour pour plus de 24 h réservées).
+              </p>
+              <Label htmlFor="no-show-photo" className="sr-only">
+                Photo de l&apos;emplacement vide
+              </Label>
+              <Input
+                id="no-show-photo"
+                type="file"
+                accept="image/jpeg,image/png"
+                aria-describedby="no-show-photo-rules"
+                aria-invalid={photoError ? true : undefined}
+                disabled={busy}
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  const problem = file ? noShowPhotoProblem(file) : null;
+                  setPhotoError(problem);
+                  setPhoto(file && !problem ? file : null);
+                  setAttested(false);
+                  if (problem) e.target.value = "";
+                }}
+              />
+              {photoError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {photoError}
+                </p>
+              )}
+              {photo && (
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="no-show-photo-attestation"
+                    checked={attested}
+                    onCheckedChange={(checked) => setAttested(checked === true)}
+                    disabled={busy}
+                  />
+                  <Label htmlFor="no-show-photo-attestation" className="text-sm font-normal leading-snug">
+                    J&apos;atteste que cette photo ne montre que l&apos;emplacement : ni personne, ni plaque, ni vélo
+                    d&apos;un tiers.
+                  </Label>
+                </div>
+              )}
+            </fieldset>
+          )}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
               Retour
