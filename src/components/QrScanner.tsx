@@ -14,7 +14,8 @@ interface Props {
 
 /**
  * Bouton « Scanner avec la caméra » : ouvre la caméra arrière, lit le premier QR code
- * puis la coupe. Sans `BarcodeDetector`, il l'annonce et laisse la saisie manuelle.
+ * puis la coupe. Sans `BarcodeDetector` (Safari/iPhone), il renvoie à l'appareil photo du
+ * téléphone — le QR est un lien vers /controle — ou à la saisie manuelle.
  */
 export default function QrScanner({ onDetected, disabled }: Props) {
   const [supported] = useState(qrScanSupported);
@@ -72,8 +73,8 @@ export default function QrScanner({ onDetected, disabled }: Props) {
   if (!supported) {
     return (
       <p className="text-xs text-muted-foreground">
-        Ce navigateur ne lit pas les QR codes depuis la caméra : saisissez le code, ou ouvrez cette page avec
-        Chrome.
+        Ce navigateur ne lit pas les QR codes ici : scannez le QR du cycliste avec l’appareil photo du
+        téléphone (il ouvre cette page et vérifie le pass), ou saisissez le code PIN.
       </p>
     );
   }

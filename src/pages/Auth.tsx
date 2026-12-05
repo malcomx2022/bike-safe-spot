@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,6 +12,7 @@ import { AlertCircle } from 'lucide-react';
 import { z } from 'zod';
 import { ApiError } from '@/lib/api';
 import { passwordSchema, PASSWORD_HINT } from '@/lib/password';
+import { returnPath } from '@/lib/returnPath';
 
 const loginSchema = z.object({
   email: z.string().email('Email invalide'),
@@ -57,6 +58,8 @@ function AuthError({ message }: { message: string | null }) {
 
 const Auth = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const destination = returnPath(location.state);
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, signIn, signUp } = useAuth();
   // Le bouton « Inscription » de la barre de navigation menait ici sans pouvoir
@@ -86,13 +89,14 @@ const Auth = () => {
   // Redirect if already logged in
   useEffect(() => {
     if (user) {
-      navigate('/');
+      navigate(destination, { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, destination]);
 
   const selectTab = (tab: 'login' | 'signup') => {
     setActiveTab(tab);
-    setSearchParams(tab === 'signup' ? { tab: 'signup' } : {}, { replace: true });
+    // `state` gardé : changer d'onglet ne fait pas perdre la page de retour.
+    setSearchParams(tab === 'signup' ? { tab: 'signup' } : {}, { replace: true, state: location.state });
   };
 
   const zodFieldErrors = (error: unknown) => {
@@ -127,7 +131,7 @@ const Auth = () => {
         setMfaRequired(true);
         if (loginCode.trim()) setErrors({ code: 'Code de vérification invalide' });
       } else if (!error) {
-        navigate('/');
+        navigate(destination, { replace: true });
       } else {
         setLoginError(
           error instanceof ApiError ? error.message : 'Une erreur est survenue lors de la connexion',
@@ -169,7 +173,7 @@ const Auth = () => {
       );
 
       if (!error) {
-        navigate('/');
+        navigate(destination, { replace: true });
       } else {
         setSignupError(
           error instanceof ApiError

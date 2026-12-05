@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { ApiError } from '@/lib/api';
 import type { OfflineBundleDTO } from '@/lib/apiTypes';
-import { readQueue, readRejects, saveQueue, totpCode } from '@/lib/access';
+import { buildQrUrl, readQueue, readRejects, saveBundle, saveQueue, totpCode } from '@/lib/access';
 import AccessCheck from './AccessCheck';
 
 const api = vi.hoisted(() => ({
@@ -16,8 +16,14 @@ const api = vi.hoisted(() => ({
   verifyAccess: vi.fn(),
   revokePassAccess: vi.fn(),
 }));
+const authState = vi.hoisted(() => ({ signedIn: true }));
 vi.mock('@/hooks/useAuth', () => ({
-  useAuth: () => ({ user: { id: 'o1', email: 'o@example.com', role: 'owner' }, userRole: 'owner', loading: false, signOut: vi.fn() }),
+  useAuth: () => ({
+    user: authState.signedIn ? { id: 'o1', email: 'o@example.com', role: 'owner' } : null,
+    userRole: authState.signedIn ? 'owner' : null,
+    loading: false,
+    signOut: vi.fn(),
+  }),
 }));
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
@@ -50,12 +56,31 @@ async function qrNow() {
 }
 
 const offline = () => new TypeError('Failed to fetch');
-const renderPage = () =>
+/** Adresse courante, et `state` transmis à /auth, pour vérifier ce que la page fait de l'URL. */
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{`${loc.pathname}${loc.search}${loc.hash}|${(loc.state as { from?: string } | null)?.from ?? ''}`}</output>;
+}
+/** Un autre lien scanné alors que la page est déjà ouverte : seul le fragment change. */
+let openLink: (path: string) => void = () => {};
+function LinkOpener() {
+  const navigate = useNavigate();
+  openLink = (path) => navigate(path);
+  return null;
+}
+const renderPage = (path = '/controle') =>
   render(
-    <MemoryRouter>
-      <AccessCheck />
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/controle" element={<AccessCheck />} />
+        <Route path="/auth" element={<p>Page de connexion</p>} />
+      </Routes>
+      <Where />
+      <LinkOpener />
     </MemoryRouter>,
   );
+/** Lien du QR tel que l'affiche « Mon accès » (`PassAccess`), relatif à l'origine de test. */
+const linkPath = (qr: string) => buildQrUrl(qr).slice(window.location.origin.length);
 async function scan(qr: string) {
   const input = await screen.findByLabelText('QR code scanné');
   await userEvent.clear(input);
@@ -67,6 +92,7 @@ async function scan(qr: string) {
 describe('AccessCheck', () => {
   beforeEach(() => {
     localStorage.clear();
+    authState.signedIn = true;
     Object.values(api).forEach((f) => f.mockReset());
     api.listMyConcierges.mockResolvedValue([{ id: SITE, name: 'Abri Test' }]);
     api.listMyOrganizations.mockResolvedValue([]);
@@ -152,5 +178,111 @@ describe('AccessCheck', () => {
     expect(await screen.findByText(/1 entrée hors ligne à faire confirmer/)).toBeInTheDocument();
     expect(readQueue()).toHaveLength(1);
     expect(readRejects()).toEqual([]);
+  });
+
+  it('vérifie aussitôt le QR ouvert par l’appareil photo, puis retire le jeton de l’adresse', async () => {
+    api.verifyAccess.mockResolvedValueOnce({ granted: true, pass_id: PASS, pass_ends_at: bundle.passes[0].ends_at });
+    const qr = await qrNow();
+    renderPage(linkPath(qr));
+    expect(await screen.findByText('Entrée autorisée')).toBeInTheDocument();
+    expect(api.verifyAccess).toHaveBeenCalledTimes(1);
+    expect(api.verifyAccess).toHaveBeenCalledWith({ site_id: SITE, qr });
+    // Un rechargement ne renverrait pas le code : le fragment est effacé.
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/controle|'));
+  });
+
+  it('vérifie aussi un lien ouvert dans l’onglet déjà affiché', async () => {
+    api.verifyAccess
+      .mockResolvedValueOnce({ granted: true, pass_id: PASS, pass_ends_at: null })
+      .mockRejectedValueOnce(new ApiError(409, 'Ce code a déjà servi (rejeu)'));
+    const qr = await qrNow();
+    renderPage(linkPath(qr));
+    expect(await screen.findByText('Entrée autorisée')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/controle|'));
+
+    act(() => openLink(linkPath(qr)));
+    expect(await screen.findByText('Ce code a déjà servi (rejeu)')).toBeInTheDocument();
+    expect(api.verifyAccess).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/controle|'));
+  });
+
+  it('se place sur le site du pass quand le compte en contrôle plusieurs', async () => {
+    const OTHER = '33333333-3333-4333-8333-333333333333';
+    api.listMyConcierges.mockResolvedValue([
+      { id: OTHER, name: 'Autre abri' },
+      { id: SITE, name: 'Abri Test' },
+    ]);
+    api.verifyAccess.mockResolvedValueOnce({ granted: true, pass_id: PASS, pass_ends_at: null });
+    const qr = await qrNow();
+    renderPage(linkPath(qr));
+    expect(await screen.findByText('Entrée autorisée')).toBeInTheDocument();
+    expect(api.verifyAccess).toHaveBeenCalledWith({ site_id: SITE, qr });
+    // La navigation du routeur est une transition : l'adresse suit d'un rendu au plus.
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/controle?site=${SITE}|`));
+    expect(screen.getByLabelText('Site')).toHaveValue(SITE);
+  });
+
+  it('vérifie hors ligne le QR ouvert par l’appareil photo', async () => {
+    saveBundle({ ...bundle, site_name: 'Abri Test' }); // paquet gardé lors d'une visite en ligne
+    api.verifyAccess.mockRejectedValue(offline());
+    const qr = await qrNow();
+    renderPage(linkPath(qr));
+    expect(await screen.findByText(/Accès accordé hors ligne/)).toBeInTheDocument();
+    expect(readQueue()).toMatchObject([{ site_id: SITE, qr, pass_id: PASS }]);
+  });
+
+  it('accepte un lien collé dans le champ, et refuse sans appel ce qui n’est pas un pass', async () => {
+    api.verifyAccess.mockResolvedValueOnce({ granted: true, pass_id: PASS, pass_ends_at: null });
+    renderPage();
+    expect(await screen.findByText(/Paquet hors ligne : 1 pass/)).toBeInTheDocument();
+    await scan('https://ailleurs.example/controle?qr=BC1.a.b.123456');
+    expect(await screen.findByText('Entrée autorisée')).toBeInTheDocument();
+    expect(api.verifyAccess).toHaveBeenCalledWith({ site_id: SITE, qr: 'BC1.a.b.123456' });
+
+    await scan('https://ailleurs.example/promo');
+    expect(await screen.findByText('QR code invalide')).toBeInTheDocument();
+    expect(screen.getByText('Entrée refusée')).toBeInTheDocument();
+    expect(api.verifyAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('signale un lien illisible sans appeler le serveur', async () => {
+    renderPage('/controle#qr=pas-un-jeton');
+    expect(await screen.findByText('QR code invalide')).toBeInTheDocument();
+    expect(api.verifyAccess).not.toHaveBeenCalled();
+  });
+
+  it('sans compte ni paquet, renvoie vers la connexion en gardant le lien scanné', async () => {
+    authState.signedIn = false;
+    const qr = await qrNow();
+    renderPage(linkPath(qr));
+    expect(await screen.findByText('Page de connexion')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe(`/auth|${linkPath(qr)}`));
+    expect(api.verifyAccess).not.toHaveBeenCalled();
+  });
+
+  it('sans compte mais avec le paquet du site, vérifie le lien sur l’appareil', async () => {
+    authState.signedIn = false;
+    saveBundle({ ...bundle, site_name: 'Abri Test' });
+    api.verifyAccess.mockRejectedValue(offline());
+    const qr = await qrNow();
+    renderPage(linkPath(qr));
+    expect(await screen.findByText(/Accès accordé hors ligne/)).toBeInTheDocument();
+  });
+
+  it('le code PIN reste vérifié en ligne et hors ligne', async () => {
+    const pin = await totpCode(new Uint8Array(createHmac('sha256', siteKey).update(PASS).digest().subarray(0, 20)));
+    api.verifyAccess.mockResolvedValueOnce({ granted: true, pass_id: PASS, pass_ends_at: null }).mockRejectedValue(offline());
+    renderPage();
+    expect(await screen.findByText(/Paquet hors ligne : 1 pass/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /Code PIN/ }));
+    await userEvent.type(screen.getByLabelText('Code PIN (6 chiffres)'), '123456');
+    await userEvent.click(screen.getByRole('button', { name: /Vérifier le code PIN/ }));
+    expect(await screen.findByText('Entrée autorisée')).toBeInTheDocument();
+    expect(api.verifyAccess).toHaveBeenCalledWith({ site_id: SITE, pin: '123456' });
+
+    await userEvent.type(screen.getByLabelText('Code PIN (6 chiffres)'), pin);
+    await userEvent.click(screen.getByRole('button', { name: /Vérifier le code PIN/ }));
+    expect(await screen.findByText(/Accès accordé hors ligne/)).toBeInTheDocument();
+    expect(readQueue()).toMatchObject([{ site_id: SITE, pin, pass_id: PASS }]);
   });
 });

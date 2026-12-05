@@ -77,3 +77,36 @@ test('accès par pass : PIN du cycliste contrôlé en ligne, QR contrôlé hors 
   await expect(ownerPage.getByText('Aucune entrée hors ligne en attente.')).toBeVisible();
   await expect(ownerPage.getByText(/refusées par le serveur/)).toHaveCount(0);
 });
+
+test('QR lu à l’appareil photo (iPhone) : le lien ouvre /controle, passe par la connexion puis vérifie seul', async ({ browser }) => {
+  const admin = await signup('admin', { adminCode: ADMIN_CODE });
+  const owner = await signup('owner');
+  const site = await createApprovedConcierge(admin, owner, {
+    name: `E2EQ${Date.now()}`, address: '2 rue du Lien', city: 'Lyon', postal_code: '69002',
+    hourly_rate: 2, daily_rate: 8, monthly_rate: 25, capacity: 5,
+  });
+  const cyclist = await signup('cyclist');
+  const { pass } = await call('/passes', cyclist.token, { plan_code: 'monthly', concierge_id: site.id });
+
+  // Ce que l'appareil photo ouvre : le lien encodé dans le QR de « Mon accès » (`buildQrUrl`).
+  // Code du pas suivant : il reste valable le temps de la connexion.
+  const cred = await call(`/access/passes/${pass.id}/credential`, cyclist.token);
+  const qr = `${cred.token}.${totp(cred.pin_secret, Date.now() + 30_000)}`;
+
+  // Téléphone du personnel, jamais connecté : le lien mène à la connexion, sans perdre le jeton.
+  const staffPage = await (await browser.newContext()).newPage();
+  await staffPage.goto(`/controle#qr=${encodeURIComponent(qr)}`);
+  await staffPage.waitForURL((url) => url.pathname === '/auth');
+  await staffPage.locator('#login-email').fill(owner.email);
+  await staffPage.locator('#login-password').fill(TEST_PASSWORD);
+  await staffPage.getByRole('button', { name: 'Se connecter' }).click();
+
+  // Retour sur /controle : vérification immédiate, et le jeton quitte l'adresse.
+  await staffPage.waitForURL((url) => url.pathname === '/controle');
+  await expect(staffPage.getByText('Entrée autorisée')).toBeVisible();
+  expect(new URL(staffPage.url()).hash).toBe('');
+
+  // Le même lien rouvert ne fait pas entrer une seconde fois (anti-rejeu du serveur).
+  await staffPage.goto(`/controle#qr=${encodeURIComponent(qr)}`);
+  await expect(staffPage.getByText('Entrée refusée')).toBeVisible();
+});

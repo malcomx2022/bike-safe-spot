@@ -9,7 +9,7 @@ import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { api, ApiError } from '@/lib/api';
-import { fromB64url, opensNow, readCards, saveCards, STEP_MS, totpCode, type AccessCard } from '@/lib/access';
+import { buildQrUrl, fromB64url, opensNow, readCards, saveCards, STEP_MS, totpCode, type AccessCard } from '@/lib/access';
 
 const day = (iso: string) => format(new Date(iso), 'd MMMM yyyy', { locale: fr });
 
@@ -50,7 +50,8 @@ function AccessCardView({ card }: { card: AccessCard }) {
     let live = true;
     (async () => {
       const c = await totpCode(fromB64url(card.pin_secret), step * STEP_MS);
-      const url = await QRCode.toDataURL(`${card.token}.${c}`, { width: 300, margin: 2 });
+      // Un lien, et non le jeton brut : l'appareil photo d'un iPhone l'ouvre sur /controle.
+      const url = await QRCode.toDataURL(buildQrUrl(`${card.token}.${c}`), { width: 300, margin: 2 });
       if (live) {
         setCode(c);
         setQr(url);
@@ -130,8 +131,8 @@ export default function PassAccess() {
         <div>
           <h1 className="text-2xl font-bold">Mon accès</h1>
           <p className="text-sm text-muted-foreground">
-            Présentez le QR code à l’entrée, ou dictez le code PIN. Une capture d’écran ne sert pas : le code change
-            toutes les 30 secondes.
+            Présentez le QR code à l’entrée — il se lit avec l’appareil photo de n’importe quel téléphone —, ou
+            dictez le code PIN. Une capture d’écran ne sert pas : le code change toutes les 30 secondes.
           </p>
         </div>
 

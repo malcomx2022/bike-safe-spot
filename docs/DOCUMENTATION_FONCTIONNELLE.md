@@ -54,6 +54,7 @@ par la plateforme (validé côté serveur).
 - Soumission à **validation** de la plateforme (statut en attente → approuvée/rejetée).
 - Gestion de la **capacité disponible** (avec journal d'audit).
 - **Check-in** des cyclistes par saisie du PIN ou scan du QR (à la caméra du téléphone avec Chrome/Edge — `BarcodeDetector` natif —, sinon code collé ou saisi).
+- **Contrôle des pass** (`/controle`) : le QR de « Mon accès » est un lien ; scanné avec l'**appareil photo** de n'importe quel téléphone (iPhone compris), il ouvre la page de contrôle et vérifie le pass aussitôt. Personnel non connecté : connexion, puis retour automatique au contrôle. Le code PIN reste toujours possible.
   indisponibles sur une période.
 - **Check-in** des cyclistes par saisie du PIN ou scan du QR.
 - **Check-out** des cyclistes ; un **dépassement** d'horaire est calculé et dû par le
