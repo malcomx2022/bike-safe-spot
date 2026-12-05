@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle, Key, Loader2, QrCode, RefreshCw, WifiOff, XCircle } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -16,6 +16,8 @@ import { api, ApiError } from '@/lib/api';
 import {
   cachedBundles,
   checkOffline,
+  parseQrInput,
+  qrSiteId,
   readBundle,
   readQueue,
   readRejects,
@@ -38,6 +40,11 @@ const FINAL = [400, 403, 404, 409];
  * reviendra « déjà servi (rejeu) » à la synchronisation — fausse alerte, sans double entrée.
  */
 const ONLINE_TIMEOUT_MS = 6000;
+/** Jeton porté par le fragment du lien scanné (`/controle#qr=…`) : '' sans lien, null si illisible. */
+const linkedToken = (hash: string) => {
+  if (!new URLSearchParams(hash.slice(1)).has('qr')) return '';
+  return parseQrInput(`/controle${hash}`);
+};
 const withTimeout = <T,>(p: Promise<T>) =>
   Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ONLINE_TIMEOUT_MS))]);
 
@@ -65,8 +72,14 @@ export default function AccessCheck() {
   const { user, userRole, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  // QR lu par l'appareil photo (iPhone) : le lien ouvre cette page avec le jeton en fragment —
+  // au chargement, ou plus tard dans un onglet déjà ouvert (seul le fragment change).
+  const linked = linkedToken(location.hash);
+  const handledHash = useRef('');
   const [sites, setSites] = useState<Site[] | null>(null);
-  const [bundle, setBundle] = useState<CachedBundle | null>(null);
+  const [bundleState, setBundle] = useState<CachedBundle | null>(null);
   const [bundleError, setBundleError] = useState<string | null>(null);
   const [queue, setQueue] = useState(readQueue);
   const [rejects, setRejects] = useState(readRejects);
@@ -150,17 +163,10 @@ export default function AccessCheck() {
     };
   }, [sync]);
 
-  if (authLoading || sites === null) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="w-8 h-8 animate-spin" />
-      </div>
-    );
-  }
-  if (!user && sites.length === 0) return <Navigate to="/auth" replace />;
-
   /** Décision locale, sur le paquet en cache ; anti-rejeu local par (pass, pas TOTP). */
-  const decideOffline = async (input: { qr: string } | { pin: string }): Promise<Result> => {
+  const decideOffline = async (input: { qr: string } | { pin: string }, site: string): Promise<Result> => {
+    // Le cache local fait foi tant que l'état n'est pas encore chargé (lien ouvert à froid).
+    const bundle = (site === siteId ? bundleState : null) ?? readBundle(site);
     if (!bundle) return { granted: false, offline: true, message: 'Aucun paquet hors ligne pour ce site : connectez l’appareil une fois.' };
     const r = await checkOffline(bundle, input);
     if ('reason' in r) return { granted: false, offline: true, message: r.reason };
@@ -168,7 +174,7 @@ export default function AccessCheck() {
     if (pending.some((e) => e.pass_id === r.passId && e.counter === r.counter)) {
       return { granted: false, offline: true, message: 'Ce code a déjà servi (rejeu)' };
     }
-    const next = [...pending, { site_id: siteId, ...input, occurred_at: new Date().toISOString(), pass_id: r.passId, counter: r.counter }];
+    const next = [...pending, { site_id: site, ...input, occurred_at: new Date().toISOString(), pass_id: r.passId, counter: r.counter }];
     saveQueue(next);
     setQueue(next);
     return { granted: true, offline: true, passId: r.passId, message: 'Accès accordé hors ligne : confirmé à la prochaine synchronisation.' };
@@ -176,17 +182,25 @@ export default function AccessCheck() {
 
   const submit = (e: React.FormEvent, input: { qr: string } | { pin: string }) => {
     e.preventDefault();
-    return verify(input);
+    return 'qr' in input ? verifyQr(input.qr) : verify(input);
   };
 
-  const verify = async (input: { qr: string } | { pin: string }) => {
-    if (!siteId) return;
+  /** QR scanné, collé ou tapé : jeton brut ou lien `/controle#qr=…` / `?qr=…`. */
+  const verifyQr = (value: string, site = siteId) => {
+    const token = parseQrInput(value);
+    if (token) return verify({ qr: token }, site);
+    setQr('');
+    setResult({ granted: false, offline: false, message: 'QR code invalide' });
+  };
+
+  const verify = async (input: { qr: string } | { pin: string }, site = siteId) => {
+    if (!site) return;
     setBusy(true);
     setResult(null);
     try {
       if (navigator.onLine) {
         try {
-          const r = await withTimeout(api.verifyAccess({ site_id: siteId, ...input }));
+          const r = await withTimeout(api.verifyAccess({ site_id: site, ...input }));
           const until = r.pass_ends_at ? ` — pass valable jusqu’au ${when(r.pass_ends_at)}` : '';
           setResult({ granted: true, offline: false, passId: r.pass_id, message: `Accès accordé${until}.` });
           return;
@@ -198,7 +212,7 @@ export default function AccessCheck() {
           // Réseau tombé en cours de route : décision locale.
         }
       }
-      setResult(await decideOffline(input));
+      setResult(await decideOffline(input, site));
     } finally {
       setBusy(false);
       setQr('');
@@ -220,6 +234,48 @@ export default function AccessCheck() {
     }
   };
 
+  // Lien scanné : une fois le compte et ses sites connus, on retire le jeton de l'URL (pas de
+  // nouvel envoi au rechargement), on se place sur le site du pass s'il est contrôlable, et on
+  // vérifie aussitôt. Sans compte ni paquet hors ligne, la redirection vers /auth garde le lien.
+  const verifyQrRef = useRef(verifyQr);
+  verifyQrRef.current = verifyQr;
+  const ready = !authLoading && sites !== null && (!!user || sites.length > 0);
+  useEffect(() => {
+    if (linked === '') {
+      handledHash.current = '';
+      return;
+    }
+    // Le retrait du fragment est une transition du routeur : ne pas traiter deux fois le même.
+    if (!ready || handledHash.current === location.hash) return;
+    handledHash.current = location.hash;
+    const target = linked ? qrSiteId(linked) : null;
+    const site = target && sites?.some((s) => s.id === target) ? target : siteId;
+    // Une seule navigation : fragment retiré et, au besoin, site du pass sélectionné.
+    const search = new URLSearchParams(location.search);
+    if (site !== siteId) search.set('site', site);
+    const query = search.toString();
+    navigate({ pathname: location.pathname, search: query ? `?${query}` : '' }, { replace: true });
+    if (linked === null) {
+      verifyQrRef.current('');
+      return;
+    }
+    setQr(linked);
+    verifyQrRef.current(linked, site);
+  }, [ready, linked, sites, siteId, navigate, location.pathname, location.search, location.hash]);
+
+  if (authLoading || sites === null) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    );
+  }
+  if (!user && sites.length === 0) {
+    const from = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to="/auth" replace state={{ from }} />;
+  }
+
+  const bundle = bundleState;
   const expired = bundle && Date.now() >= Date.parse(bundle.refresh_before);
   const navType = userRole === 'admin' ? 'admin' : userRole === 'owner' ? 'owner' : 'user';
 
@@ -230,8 +286,8 @@ export default function AccessCheck() {
         <div>
           <h1 className="text-2xl font-bold">Contrôle des pass</h1>
           <p className="text-sm text-muted-foreground">
-            Scannez le QR code du cycliste ou saisissez son code PIN. Sans réseau, l’appareil vérifie seul et
-            resynchronise ensuite.
+            Scannez le QR code du cycliste — ici, ou avec l’appareil photo du téléphone, qui ouvre cette page —
+            ou saisissez son code PIN. Sans réseau, l’appareil vérifie seul et resynchronise ensuite.
           </p>
         </div>
 
@@ -291,9 +347,9 @@ export default function AccessCheck() {
                 <TabsContent value="qr" className="mt-4">
                   <form onSubmit={(e) => submit(e, { qr: qr.trim() })} className="space-y-3">
                     {/* Lu à la caméra, le code est vérifié aussitôt, comme une saisie validée. */}
-                    <QrScanner disabled={busy} onDetected={(value) => verify({ qr: value.trim() })} />
+                    <QrScanner disabled={busy} onDetected={(value) => verifyQr(value)} />
                     <Label htmlFor="qr">QR code scanné</Label>
-                    <Input id="qr" value={qr} onChange={(e) => setQr(e.target.value)} placeholder="BC1.…" disabled={busy} autoComplete="off" />
+                    <Input id="qr" value={qr} onChange={(e) => setQr(e.target.value)} placeholder="BC1.… ou lien …/controle#qr=…" disabled={busy} autoComplete="off" />
                     <Button type="submit" className="w-full" disabled={!qr.trim() || busy}>
                       {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-2" />}
                       Vérifier le QR code

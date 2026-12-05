@@ -17,9 +17,9 @@ vi.mock('react-router-dom', async () => {
   return { ...actual, useNavigate: () => navigate };
 });
 
-const renderAt = (path = '/auth') =>
+const renderAt = (path = '/auth', state?: unknown) =>
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[{ pathname: path.split('?')[0], search: path.includes('?') ? `?${path.split('?')[1]}` : '', state }]}>
       <Auth />
     </MemoryRouter>,
   );
@@ -142,5 +142,27 @@ describe('Auth', () => {
       await screen.findByText(/Vous devez accepter les CGU/),
     ).toBeInTheDocument();
     expect(signUp).not.toHaveBeenCalled();
+  });
+
+  it('ramène après connexion à la page d’origine, lien de contrôle scanné compris', async () => {
+    const from = '/controle#qr=BC1.a.b.123456';
+    const user = userEvent.setup();
+    renderAt('/auth', { from });
+    // Changer d'onglet ne fait pas perdre la page de retour.
+    await user.click(screen.getByRole('tab', { name: 'Inscription' }));
+    await user.click(screen.getByRole('tab', { name: 'Connexion' }));
+    await fillLogin(user);
+    expect(navigate).toHaveBeenCalledWith(from, { replace: true });
+  });
+
+  it('ne renvoie jamais hors de l’application après connexion', async () => {
+    for (const from of ['https://evil.example/', '//evil.example/x', '/\\evil.example', 'controle', 42]) {
+      navigate.mockReset();
+      const user = userEvent.setup();
+      const { unmount } = renderAt('/auth', { from });
+      await fillLogin(user);
+      expect(navigate).toHaveBeenCalledWith('/', { replace: true });
+      unmount();
+    }
   });
 });

@@ -212,6 +212,15 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   identifiants en `localStorage` pour présenter le pass sans réseau ; `/controle` (personnel) vérifie hors
   ligne avec le paquet du site, met l'entrée en file et la rejoue avec `occurred_at`. `signOut` efface ces
   secrets (`clearAccessSecrets`). Une décision hors ligne reste provisoire : le serveur tranche.
+  **QR lisible par l'appareil photo (Décision 3, iPhone)** : le QR de `/acces` encode un **lien**
+  `buildQrUrl` → `<origine>/controle#qr=<jeton>` (jamais le jeton brut seul) ; l'appareil photo de tout
+  téléphone l'ouvre. `/controle` lit le fragment (`location.hash`, à chaque changement), le retire de
+  l'adresse, se place sur le site du pass (`qrSiteId`, non vérifié) et vérifie aussitôt ; tout ce qui est
+  scanné ou collé passe par `parseQrInput` (jeton brut, `#qr=`, `?qr=` ; sinon « QR code invalide », sans
+  appel). Le jeton reste dans le **fragment** : jamais envoyé au serveur ni dans ses journaux. Sans compte ni
+  paquet hors ligne, redirection vers `/auth` avec `state.from` (lien complet) ; `Auth.tsx` y revient après
+  connexion (`returnPath` : chemin interne seulement, anti-redirection ouverte). Pas de bibliothèque de
+  scan : `BarcodeDetector` (`QrScanner`) reste un confort Chrome/Edge, jamais le seul chemin ; PIN inchangé.
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).

@@ -67,6 +67,6 @@ describe('QrScanner', () => {
     vi.unstubAllGlobals();
     render(<QrScanner onDetected={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Scanner avec la caméra' })).not.toBeInTheDocument();
-    expect(screen.getByText(/ne lit pas les QR codes depuis la caméra/)).toBeInTheDocument();
+    expect(screen.getByText(/scannez le QR du cycliste avec l’appareil photo/)).toBeInTheDocument();
   });
 });

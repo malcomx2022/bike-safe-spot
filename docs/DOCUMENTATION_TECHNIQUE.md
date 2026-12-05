@@ -505,7 +505,9 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 - **`/acces`** (`PassAccess.tsx`, cycliste) : recharge en ligne les identifiants de chaque pass qui ouvre un site
   (`opensNow`, même règle que `entitled`) et les garde en `localStorage` (`bc_access_cards`, par compte) ; affiche le
   QR (`token` + code du moment, via `qrcode`) et le PIN, renouvelés toutes les 30 s, **sans réseau** ni session
-  restaurée. Un pass coupé (409 au rechargement) disparaît de l'appareil.
+  restaurée. Un pass coupé (409 au rechargement) disparaît de l'appareil. Le QR encode un **lien**
+  `<origine>/controle#qr=<jeton>` (`buildQrUrl`), que l'appareil photo d'un iPhone (Safari n'a pas
+  `BarcodeDetector`) ou de tout téléphone ouvre directement.
 - **`/controle`** (`AccessCheck.tsx`, personnel) : sites de l'hôte et de ses organisations opérateur (rôle
   owner/manager/staff, première page de 100 sites) ; paquet hors ligne en cache (`bc_access_bundle:<site>`), rafraîchi
   à chaque ouverture en ligne. En ligne, `POST /access/verify` décide. Sans réseau (`navigator.onLine` faux, ou requête
@@ -516,6 +518,13 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
   ouverture de la page, bouton), chaque entrée est rejouée avec son `occurred_at` : succès ⇒ retirée ; 400/403/404/409
   ⇒ listée « refusée par le serveur » (`bc_access_rejects`, 50 dernières) ; réseau, 401, 429, 5xx ⇒ réessai plus tard.
   Après un contrôle réussi en ligne, un gestionnaire peut couper l'accès du pass (motif obligatoire).
+  **Lien scanné** : à chaque fragment `#qr=…` (ouverture de la page ou nouveau lien dans l'onglet), la page retire le
+  fragment de l'adresse en une navigation (`replace`), se place sur le site annoncé par le jeton s'il fait partie des
+  siens (`qrSiteId`, lecture non vérifiée : la signature reste contrôlée par le serveur ou `checkOffline`), préremplit
+  le champ et vérifie. Champ et caméra passent par `parseQrInput` (jeton `BC1.…` brut, lien `#qr=` ou `?qr=`) ; le
+  reste ⇒ « QR code invalide » sans appel. Le jeton ne quitte jamais le navigateur dans une URL (fragment). Sans compte
+  ni paquet en cache : `<Navigate to="/auth" state={{ from }}>` avec le lien complet ; `Auth.tsx` y revient après
+  connexion ou inscription (`returnPath` : chemin commençant par `/`, jamais `//` ni URL absolue).
 - **Déconnexion** (`signOut`) : `clearAccessSecrets` efface les secrets PIN des pass et les clés PIN des sites ; la
   file (codes à usage unique déjà présentés) est gardée pour être synchronisée.
 - Le QR est lu comme du **texte** (douchette ou application de scan qui saisit son contenu, comme

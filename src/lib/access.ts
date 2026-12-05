@@ -58,6 +58,52 @@ export async function matchTotp(secret: Uint8Array<ArrayBuffer>, code: string, a
 export const passSecret = async (sitePinKey: Uint8Array<ArrayBuffer>, passId: string) =>
   (await hmac('SHA-256', sitePinKey, enc.encode(passId))).slice(0, 20);
 
+// ---- QR lisible par l'appareil photo (Décision 3 : iPhone sans BarcodeDetector) ----
+//
+// Le QR du cycliste porte un **lien** vers `/controle` dont le fragment contient le jeton :
+// l'appareil photo d'un iPhone (ou de tout téléphone) le reconnaît et ouvre la page de
+// contrôle, qui lit le fragment et vérifie aussitôt. Le fragment (`#…`) ne quitte jamais le
+// navigateur : le jeton n'apparaît dans aucun journal de serveur.
+
+/** Jeton du moment, tel que vérifié : `BC1.<charge>.<signature>.<code à 6 chiffres>`. */
+const QR_TOKEN = /^BC1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.\d{6}$/;
+
+/** Lien du QR : `<origine>/controle#qr=<jeton>`. */
+export const buildQrUrl = (token: string, origin = window.location.origin) =>
+  `${origin}/controle#qr=${encodeURIComponent(token)}`;
+
+/**
+ * Jeton extrait de ce qui a été scanné ou collé : le jeton brut `BC1…`, un lien
+ * `/controle#qr=…` (QR actuels) ou `/controle?qr=…`. Null si rien d'exploitable.
+ */
+export function parseQrInput(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  if (!/^https?:\/\//i.test(v) && !v.startsWith('/')) return QR_TOKEN.test(v) ? v : null;
+  let url: URL;
+  try {
+    url = new URL(v, window.location.origin);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol) || url.pathname.replace(/\/+$/, '') !== '/controle') return null;
+  const token = (new URLSearchParams(url.hash.slice(1)).get('qr') ?? url.searchParams.get('qr') ?? '').trim();
+  return QR_TOKEN.test(token) ? token : null;
+}
+
+/**
+ * Site annoncé par un jeton, **non vérifié** : sert seulement à présélectionner le site à
+ * contrôler. La décision reste celle du serveur (ou de `checkOffline`), signature comprise.
+ */
+export function qrSiteId(token: string): string | null {
+  try {
+    const claims = JSON.parse(new TextDecoder().decode(fromB64url(token.split('.')[1] ?? '')));
+    return typeof claims?.site === 'string' ? claims.site : null;
+  } catch {
+    return null;
+  }
+}
+
 export type OfflineCheck =
   | { ok: true; passId: string; counter: number; method: 'qr' | 'pin' }
   | { ok: false; reason: string };

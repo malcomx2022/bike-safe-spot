@@ -121,7 +121,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Soumission/validation/re-soumission | Livré | `concierges.ts` ; une modification du contenu validé repasse la fiche `pending` (`REVALIDATED_FIELDS`, P1-12) |
 | Capacité + journal d'audit | Livré | `concierges.ts:744-787`, `CapacityAuditLog` |
 | Blocages de créneaux | Livré | `concierges.ts:458-514`, `CapacityBlocks.tsx` |
-| Check-in PIN / QR | OK | PIN saisi, QR collé ou **scanné à la caméra** (`QrScanner.tsx`, `BarcodeDetector` natif : Chrome/Edge ; ailleurs, saisie manuelle) sur `/owner/validation` et `/controle` |
+| Check-in PIN / QR | OK | PIN saisi, QR collé ou **scanné à la caméra** (`QrScanner.tsx`, `BarcodeDetector` natif : Chrome/Edge ; ailleurs, saisie manuelle) sur `/owner/validation` et `/controle` ; QR de pass = lien `/controle#qr=…` lu par l'**appareil photo** (iPhone compris) |
 | Check-out + surcoût de dépassement | OK | `overstay.ts` : tolérance 15 min, plafond, paiement séparé, vente au grand-livre ; relances J+3, mise en demeure J+10 puis restriction des nouvelles réservations, prescription 2 ans, remboursement admin, webhook Stripe routé vers le dépassement |
 | Recouvrement des pénalités, annulations répétées | OK | `penaltyRecovery.ts` (facture à 60 j, paiement en ligne, mise en demeure, blocage des nouveaux sites) ; `sanctions.ts` (avertissement à 2, procédure et suspension décidées par un admin) ; opposables seulement après acceptation des CGU 2026-12-04.1 |
 | Non-présentation : contact et place relouée (P1-11) | OK | Deux tentatives de contact tracées exigées avant le constat (`/reservations/:id/contact-attempts`, `no_show_contacts`) ; frais réduits automatiquement si la place est relouée alors que le site est complet (`noShow.ts`, `no_show_relets`) ; CGU 2026-12-04.2 |
@@ -154,7 +154,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
 | Tests backend | Livré, **90 fichiers** (518 tests) | `server/test/**` |
-| Tests front | Livré, **71 fichiers** (442 tests) | `src/**/*.test.*` |
+| Tests front | Livré, **71 fichiers** (459 tests) | `src/**/*.test.*` |
 | e2e Playwright | Livré | 9 specs (12 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
 | Accessibilité | Livré | `lang="fr"` ; zone `main` sur chaque écran et lien « Aller au contenu » ; titres sans saut de niveau (`CardTitle` en `h2`, `h1` sur les écrans de connexion) ; fiche en `role="dialog"` avec focus géré ; étoiles d'avis en groupe radio au clavier ; contrastes AA vérifiés (rouge d'erreur du mode sombre relevé à 4,7:1) ; fiches et marqueurs de carte ouvrables au clavier |
@@ -192,8 +192,8 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 
 - ✅ **§3.2/§4.3 « scan du QR »** : il n'y avait qu'un champ texte à coller. — *Lecture caméra
   (`QrScanner`, `BarcodeDetector`) au check-in de l'hôte et au contrôle des pass ; le champ
-  texte reste le repli. Safari (iPhone) n'a pas `BarcodeDetector` : saisie du PIN, décision
-  ouverte.*
+  texte reste le repli. Safari (iPhone) n'a pas `BarcodeDetector` : le QR du pass est un lien
+  `/controle#qr=…` que l'appareil photo ouvre (Décision 3, Q-10).*
 - ✅ **§5 « surcoût facturé »** : le montant était ajouté à `total_amount`, jamais encaissé. —
   *Paiement séparé (`overstay.ts`), `total_amount` intact.*
 - ✅ **§3.3/§4.6 « marquer les commissions payées à l'unité ou en lot »** : seules les routes
@@ -359,7 +359,7 @@ seulement une relecture de la doc.
 | Routes API montées | 22 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
 | Tests back | 90 fichiers (518 tests) |
-| Tests front | 71 fichiers (442 tests) |
+| Tests front | 71 fichiers (459 tests) |
 | e2e Playwright | 9 specs (12 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |
 | Docs les plus récentes | `PLANNING.md` (19 août 2026), `THREAT_MODEL.md`, `RELECTURE_JURIDIQUE.md` |

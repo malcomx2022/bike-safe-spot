@@ -4,14 +4,15 @@ import { MemoryRouter } from 'react-router-dom';
 import { randomBytes } from 'node:crypto';
 import type { PassDTO } from '@/lib/apiTypes';
 import { ApiError } from '@/lib/api';
-import { fromB64url, readCards, saveCards, totpCode } from '@/lib/access';
+import { fromB64url, parseQrInput, readCards, saveCards, totpCode } from '@/lib/access';
 import PassAccess from './PassAccess';
 
 const listMyPasses = vi.fn();
 const getPassCredential = vi.fn();
 const authState = vi.hoisted(() => ({ userId: 'u1' as string | null }));
 
-vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,AAA' } }));
+const toDataURL = vi.hoisted(() => vi.fn(async (_text: string, _opts?: unknown) => 'data:image/png;base64,AAA'));
+vi.mock('qrcode', () => ({ default: { toDataURL } }));
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
     user: authState.userId ? { id: authState.userId, email: 'c@example.com', role: 'cyclist' } : null,
@@ -81,6 +82,15 @@ describe('PassAccess', () => {
     expect(await expectedCodes()).toContain(pin.textContent);
     expect(screen.getByRole('img', { name: /QR code d’accès à Abri Part-Dieu/ })).toBeInTheDocument();
     expect(readCards()).toMatchObject({ user_id: 'u1', cards: [{ pass_id: 'p1', token: credential.token }] });
+  });
+
+  it('encode dans le QR un lien vers /controle, lisible par l’appareil photo d’un iPhone', async () => {
+    renderPage();
+    const pin = await screen.findByText(/^\d{6}$/);
+    const text = toDataURL.mock.calls.at(-1)![0];
+    expect(text.startsWith(`${window.location.origin}/controle#qr=`)).toBe(true);
+    // Le contrôle en extrait exactement le jeton signé suivi du code affiché en PIN.
+    expect(parseQrInput(text)).toBe(`${credential.token}.${pin.textContent}`);
   });
 
   it('présente le pass sans réseau, depuis les identifiants enregistrés', async () => {

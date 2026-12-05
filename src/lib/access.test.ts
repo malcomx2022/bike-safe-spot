@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { checkOffline, totpCode } from './access';
+import { buildQrUrl, checkOffline, parseQrInput, qrSiteId, totpCode } from './access';
 import type { OfflineBundleDTO } from './apiTypes';
 
 // Même construction que `server/src/access.ts` (signPassToken, passPinSecret, offlineBundle).
@@ -75,5 +75,58 @@ describe('vérification hors ligne', () => {
       ok: false,
       reason: expect.stringMatching(/Paquet hors ligne périmé/),
     });
+  });
+});
+
+describe('QR lisible par l’appareil photo (iPhone)', () => {
+  const raw = `${token({})}.123456`;
+
+  it('génère un lien vers /controle portant le jeton en fragment', () => {
+    const url = buildQrUrl(raw, 'https://bikeconciergerie.example');
+    expect(url).toBe(`https://bikeconciergerie.example/controle#qr=${encodeURIComponent(raw)}`);
+    expect(buildQrUrl(raw)).toBe(`${window.location.origin}/controle#qr=${encodeURIComponent(raw)}`);
+    // Aller-retour : ce que l'appareil de contrôle lit est exactement le jeton signé.
+    expect(parseQrInput(url)).toBe(raw);
+  });
+
+  it('accepte le jeton brut, le lien en fragment et le lien en paramètre', () => {
+    const enc = encodeURIComponent(raw);
+    expect(parseQrInput(raw)).toBe(raw);
+    expect(parseQrInput(`  ${raw}\n`)).toBe(raw);
+    expect(parseQrInput(`https://bikeconciergerie.example/controle#qr=${enc}`)).toBe(raw);
+    expect(parseQrInput(`https://bikeconciergerie.example/controle/?qr=${enc}`)).toBe(raw);
+    expect(parseQrInput(`/controle#qr=${enc}`)).toBe(raw);
+    expect(parseQrInput(`/controle?site=s1&qr=${raw}`)).toBe(raw);
+  });
+
+  it('refuse ce qui n’est pas un jeton de pass', () => {
+    const enc = encodeURIComponent(raw);
+    for (const bad of [
+      '',
+      '   ',
+      '123456',
+      'BC1.a.b',
+      'BC1.a.b.12345',
+      'BC2.a.b.123456',
+      `${raw}<script>`,
+      `https://bikeconciergerie.example/acces#qr=${enc}`,
+      'https://bikeconciergerie.example/controle',
+      'https://bikeconciergerie.example/controle#qr=pas-un-jeton',
+      `javascript:alert(1)//controle#qr=${enc}`,
+      'http://[::1',
+    ]) {
+      expect(parseQrInput(bad), bad).toBeNull();
+    }
+  });
+
+  it('lit le site annoncé par le jeton, sans s’y fier pour décider', () => {
+    expect(qrSiteId(raw)).toBe(SITE);
+    expect(qrSiteId('BC1.%%%.x.123456')).toBeNull();
+    expect(qrSiteId('n’importe quoi')).toBeNull();
+  });
+
+  it('le jeton extrait d’un lien se vérifie hors ligne comme le jeton brut', async () => {
+    const qr = parseQrInput(buildQrUrl(`${token({})}.${await code()}`, 'https://x.example'))!;
+    expect(await checkOffline(bundle(), { qr }, now)).toMatchObject({ ok: true, passId: PASS, method: 'qr' });
   });
 });
