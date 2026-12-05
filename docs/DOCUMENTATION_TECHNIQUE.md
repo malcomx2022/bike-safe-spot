@@ -23,11 +23,11 @@ stationnement sécurisé de vélos. Elle a été migrée d'une architecture Supa
 
 | Couche | Technologies |
 |--------|--------------|
-| Frontend | React 18, Vite 5, TypeScript, React Router, @tanstack/react-query, shadcn/ui (Radix), Tailwind CSS, react-hook-form, zod, Mapbox GL, PWA (vite-plugin-pwa / Workbox) |
+| Frontend | React 18, Vite 7, TypeScript 5, React Router 7, @tanstack/react-query, shadcn/ui (Radix), Tailwind CSS, react-hook-form, zod, Mapbox GL, PWA (vite-plugin-pwa / Workbox) |
 | Backend | Node.js, Express 4, Prisma 5, zod |
 | Auth | JWT (jsonwebtoken), bcryptjs |
 | Base de données | PostgreSQL 16 |
-| Outillage | tsx, ESLint, Docker Compose, Vitest (unit front + back), Playwright (e2e) |
+| Outillage | tsx, ESLint, Docker Compose, Vitest 4 (unit front + back), Playwright (e2e) |
 
 ## 3. Organisation du dépôt
 
@@ -331,6 +331,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/concierges/:id/unsuspend` | admin | Lève la suspension ou clôt la procédure (`reason`) ; audit `concierge.unsuspend` |
 | POST | `/concierges/:id/reject` | admin | Rejette (`reason`) |
 | PATCH | `/concierges/:id/capacity` | owner(own)/admin | MAJ capacité + audit |
+| GET | `/concierges/availability` | public | Disponibilité de plusieurs sites sur un créneau (`?ids=a,b,…&start=&end=`, au plus 100 identifiants UUID) : `{ [id]: { capacity, available_capacity, booked, blocked, available } }`, un identifiant inconnu est absent ; 400 si liste vide, trop longue, identifiant ou créneau invalide |
 | GET | `/concierges/:id/availability` | public | Disponibilité pour un créneau (`?start=&end=`) |
 | GET | `/concierges/:id/availability/stream` | public | Flux **SSE** poussant les changements de dispo d'**une** conciergerie |
 | GET | `/concierges/availability/stream` | public | Flux **SSE global** : chaque event `changed` porte `{ concierge_id }` (une seule connexion pour surveiller toute une liste) |

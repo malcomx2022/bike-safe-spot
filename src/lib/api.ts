@@ -100,6 +100,18 @@ export interface NotificationPrefs {
   concierge_decision: boolean;
 }
 
+/** Plafond de `GET /concierges/availability` (`AVAILABILITY_BATCH_MAX` côté serveur). */
+export const AVAILABILITY_BATCH_MAX = 100;
+
+/** Disponibilité d'un site sur un créneau (`GET /concierges/:id/availability`). */
+export interface AvailabilityDTO {
+  capacity: number;
+  available_capacity: number;
+  booked: number;
+  blocked: number;
+  available: number;
+}
+
 export class ApiError extends Error {
   status: number;
   /** Full parsed response body (e.g. to read flags like `mfa_required`). */
@@ -403,16 +415,18 @@ export const api = {
   },
   /** Availability for a booking window. */
   getAvailability(conciergeId: string, start: string, end: string) {
-    return request<{
-      capacity: number;
-      available_capacity: number;
-      booked: number;
-      blocked: number;
-      available: number;
-    }>(
+    return request<AvailabilityDTO>(
       `/concierges/${conciergeId}/availability?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
       { auth: false },
     );
+  },
+  /**
+   * Disponibilité de plusieurs sites sur un même créneau, en une requête (au plus
+   * {@link AVAILABILITY_BATCH_MAX} identifiants ; un identifiant inconnu est absent).
+   */
+  getAvailabilities(conciergeIds: string[], start: string, end: string) {
+    const q = new URLSearchParams({ ids: conciergeIds.join(','), start, end });
+    return request<Record<string, AvailabilityDTO>>(`/concierges/availability?${q.toString()}`, { auth: false });
   },
   /** URL of the Server-Sent Events stream that pushes availability changes. */
   availabilityStreamUrl(conciergeId: string) {

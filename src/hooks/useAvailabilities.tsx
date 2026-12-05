@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, AVAILABILITY_BATCH_MAX } from '@/lib/api';
 
 export interface AvailabilityWindow {
   start: string; // ISO
@@ -9,11 +9,17 @@ export interface AvailabilityWindow {
 /**
  * Live availability for a set of concierges over a booking window.
  *
- * Fetches the free-spot count for each id and keeps it fresh via a SINGLE
- * Server-Sent Events stream that reports which concierge changed (one connection
- * for the whole list — opening one stream per concierge would exhaust the browser's
- * per-host connection limit and stall further requests). Returns `null` counts
- * (feature off) when no window is provided.
+ * Chargement groupé : `GET /concierges/availability?ids=…` (par paquets de
+ * AVAILABILITY_BATCH_MAX) au lieu d'une requête par site — cinquante sites sur la carte
+ * faisaient cinquante requêtes à chaque changement de créneau.
+ *
+ * Kept fresh via a SINGLE Server-Sent Events stream that reports which concierge changed
+ * (one connection for the whole list — opening one stream per concierge would exhaust the
+ * browser's per-host connection limit and stall further requests) ; seul le site changé
+ * est relu. Après une coupure, `EventSource` se reconnecte seul mais les événements émis
+ * entre-temps sont perdus : à la réouverture, tout est rechargé.
+ *
+ * Returns `null` counts (feature off) when no window is provided.
  *
  * Une requête en échec vaut `null` dans la table, pas `0` : le hook écrivait
  * auparavant zéro, ce que l'interface lisait « complet sur ce créneau ». Une
@@ -36,8 +42,30 @@ export function useAvailabilities(ids: string[], window: AvailabilityWindow | nu
     }
 
     let cancelled = false;
-    const watched = new Set(ids);
+    const all = [...new Set(ids)];
+    const watched = new Set(all);
     setLoading(true);
+
+    const fetchChunk = async (chunk: string[]) => {
+      let found: Record<string, { available: number }> = {};
+      try {
+        found = await api.getAvailabilities(chunk, window.start, window.end);
+      } catch {
+        /* décompte inconnu pour tout le paquet */
+      }
+      if (cancelled) return;
+      setCounts((prev) => {
+        const next = { ...(prev ?? {}) };
+        for (const id of chunk) next[id] = found[id] ? found[id].available : null;
+        return next;
+      });
+    };
+
+    const fetchAll = () => {
+      const chunks: string[][] = [];
+      for (let i = 0; i < all.length; i += AVAILABILITY_BATCH_MAX) chunks.push(all.slice(i, i + AVAILABILITY_BATCH_MAX));
+      return Promise.all(chunks.map(fetchChunk));
+    };
 
     const fetchOne = async (id: string) => {
       try {
@@ -48,12 +76,13 @@ export function useAvailabilities(ids: string[], window: AvailabilityWindow | nu
       }
     };
 
-    Promise.all(ids.map(fetchOne)).finally(() => {
+    fetchAll().finally(() => {
       if (!cancelled) setLoading(false);
     });
 
     // One stream for the whole list; refetch only the concierge that changed.
     const es = new EventSource(api.availabilityStreamAllUrl());
+    let interrupted = false;
     es.addEventListener('changed', (ev) => {
       try {
         const { concierge_id } = JSON.parse((ev as MessageEvent).data);
@@ -62,6 +91,14 @@ export function useAvailabilities(ids: string[], window: AvailabilityWindow | nu
         /* ignore malformed event */
       }
     });
+    es.onerror = () => {
+      interrupted = true;
+    };
+    es.onopen = () => {
+      if (!interrupted) return;
+      interrupted = false;
+      void fetchAll();
+    };
 
     return () => {
       cancelled = true;

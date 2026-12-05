@@ -150,8 +150,14 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 ## Règles métier à connaître (ne pas réimplémenter côté client)
 
 - **Prix de réservation** calculé **côté serveur** à partir des tarifs de la
-  conciergerie et de la durée (voir `server/src/routes/reservations.ts`). Le client
-  n'envoie jamais le montant.
+  conciergerie et de la durée (`server/src/pricing.ts` : `computeTotal`, `billedHours`,
+  `subscriptionPrice`). Le client n'envoie jamais le montant ; la fiche n'**affiche**
+  qu'une estimation par `src/lib/pricing.ts`, copie du barème que `src/lib/pricing.test.ts`
+  compare au serveur sur une grille de cas — modifier les deux, sinon le test échoue.
+- **Disponibilité de plusieurs sites** : `GET /concierges/availability?ids=…&start=&end=`
+  (`getAvailabilities`, nombre fixe de requêtes, au plus `AVAILABILITY_BATCH_MAX` = 100
+  sites) ; `getAvailability` (un site) passe par la même fonction. `useAvailabilities` charge
+  en un appel, relit le seul site signalé par le SSE et recharge tout à la reconnexion.
 - **Réglages plateforme** (`server/src/platformSettings.ts`, table `platform_settings`) :
   flags (`passes_enabled`, `hourly_enabled`) et tarifs proposés, lus par `getSettings()`
   (clé absente = défaut). Publics via `GET /api/config` — **n'y mettre aucun secret** ;

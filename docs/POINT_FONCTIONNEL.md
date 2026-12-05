@@ -5,8 +5,8 @@
 > **Mise à jour (2026-12-04)** : les tableaux du §3 et les repères du §8 décrivent l'état
 > actuel du code, vérifié fichier par fichier et par les tests (CI verte). Tous les points
 > P0 et P1 du §5 sont livrés (voir [`PLAN_CORRECTION.md`](./PLAN_CORRECTION.md)) ; le §5 garde
-> le constat de départ, avec l'état de chaque point P2. Les §1, §4 et §6-§7 restent le constat
-> du 2026-11-19.
+> le constat de départ, avec l'état de chaque point P2. Le §4 est revérifié au 2026-12-04
+> (chaque écart porte son état). Les §1 et §6-§7 restent le constat du 2026-11-19.
 >
 > **Suivi (2026-11-19)** : les cinq points P0 du §5 ont été corrigés dans le **lot 1** du
 > [`PLAN_CORRECTION.md`](./PLAN_CORRECTION.md) (mock Stripe, refresh dans le corps, emails
@@ -152,8 +152,8 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | PWA (manifest, SW prod, installation, shortcuts) | Livré | `vite.config.ts:31-103`, `InstallAppPrompt.tsx` |
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
-| Tests backend | Livré, **84 fichiers** (475 tests) | `server/test/**` |
-| Tests front | Livré, **66 fichiers** (419 tests) | `src/**/*.test.*` |
+| Tests backend | Livré, **85 fichiers** (478 tests) | `server/test/**` |
+| Tests front | Livré, **68 fichiers** (425 tests) | `src/**/*.test.*` |
 | e2e Playwright | Livré | 9 specs (12 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
 | Accessibilité | Livré | `lang="fr"` ; zone `main` sur chaque écran et lien « Aller au contenu » ; titres sans saut de niveau (`CardTitle` en `h2`, `h1` sur les écrans de connexion) ; fiche en `role="dialog"` avec focus géré ; étoiles d'avis en groupe radio au clavier ; contrastes AA vérifiés (rouge d'erreur du mode sombre relevé à 4,7:1) ; fiches et marqueurs de carte ouvrables au clavier |
@@ -173,28 +173,36 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 
 ### 4.2 En retard
 
-| Doc | Affirmation | Réalité |
+*Revérifié le 2026-12-04 : tous ces écarts sont corrigés.*
+
+| Doc | Affirmation (2026-11-19) | État au 2026-12-04 |
 |---|---|---|
-| `DOCUMENTATION_FONCTIONNELLE.md` §8 | « uploads, reçus PDF, emails à venir », « recherche géo à implémenter », « litiges non finalisés », « paiement simulé » | tout est livré |
-| §7 (écrans) | 23 routes | 34 routes : 11 manquantes (`/admin/reports`, `/admin/ledger`, `/admin/audit`, `/admin/disputes`, `/owner/stats`, `/disputes`, `/owner/disputes`, `/forgot-password`, `/reset-password`, `/verify-email`, `/owner/concierge/:id/edit`) |
-| §4.2 | « paiement aujourd'hui simulé » | Stripe Elements + intents + webhooks + refunds ; mock seulement sans clé |
-| §6 | cycle paiement sans `partially_refunded` | utilisé par les litiges (`disputes.ts:176-180`) |
-| `PLANNING.md` §État au 2026-08-19 | 189 tests / 41 fichiers back, 26 tests / 5 fichiers front | 57 fichiers back, 38 fichiers front |
-| `README.md` | `npx prisma db push`, « bordereaux à venir », paiements mock | contraire à `CLAUDE.md` (migrations versionnées) ; bordereaux livrés |
-| `DOCUMENTATION_TECHNIQUE.md` §2 | Vite 5, React Router (générique) | Vite 7, React Router 7, Vitest 4 (`package.json`) |
+| `DOCUMENTATION_FONCTIONNELLE.md` §8 | « uploads, reçus PDF, emails à venir », « recherche géo à implémenter », « litiges non finalisés », « paiement simulé » | ✅ §8 décrit l'existant (Stripe, mock en dev/test seulement) |
+| §7 (écrans) | 23 routes | ✅ toutes les routes de `App.tsx` y figurent (pass, accès, contrôle, console opérateur, réglages, prospects, organisations ajoutés) |
+| §4.2 | « paiement aujourd'hui simulé » | ✅ corrigé |
+| §6 | cycle paiement sans `partially_refunded` | ✅ décrit |
+| `PLANNING.md` §État au 2026-08-19 | 189 tests / 41 fichiers back, 26 tests / 5 fichiers front | ✅ compteurs retirés : §8 ci-dessous fait foi |
+| `README.md` | `npx prisma db push`, « bordereaux à venir », paiements mock | ✅ migrations versionnées, bordereaux livrés, mock limité au dev/test |
+| `DOCUMENTATION_TECHNIQUE.md` §2 | Vite 5, React Router (générique) | ✅ Vite 7, TypeScript 5, React Router 7, Vitest 4 |
 
 ### 4.3 En avance ou faux
 
-- **§3.2/§4.3 « scan du QR »** : il n'y a qu'un champ texte à coller.
-- **§5 « surcoût facturé »** : le montant est ajouté à `total_amount`, jamais encaissé.
-- **§3.3/§4.6 « marquer les commissions payées à l'unité ou en lot »** : l'UI a été retirée,
-  seules les routes API subsistent.
-- **`DOCUMENTATION_TECHNIQUE.md` l.166 et `CLAUDE.md` : « le refresh n'est jamais exposé
-  au JavaScript »** — **faux** : `buildAuthResponse` renvoie `refreshToken` dans le corps
-  JSON (`auth.ts:104-123`), et `/auth/refresh` le renvoie aussi (`auth.ts:333-338`), alors
-  que le front l'ignore (`src/lib/api.ts:98-114`). La mitigation anti-XSS est annulée par
-  le serveur lui-même.
-- **Accessibilité « passe a11y ✅ »** : partiellement faux (voir §3.6).
+*Revérifié le 2026-12-04.*
+
+- ✅ **§3.2/§4.3 « scan du QR »** : il n'y avait qu'un champ texte à coller. — *Lecture caméra
+  (`QrScanner`, `BarcodeDetector`) au check-in de l'hôte et au contrôle des pass ; le champ
+  texte reste le repli. Safari (iPhone) n'a pas `BarcodeDetector` : saisie du PIN, décision
+  ouverte.*
+- ✅ **§5 « surcoût facturé »** : le montant était ajouté à `total_amount`, jamais encaissé. —
+  *Paiement séparé (`overstay.ts`), `total_amount` intact.*
+- ✅ **§3.3/§4.6 « marquer les commissions payées à l'unité ou en lot »** : seules les routes
+  API subsistaient. — *Routes retirées (P1-13) ; une commission ne passe `paid` que par un
+  versement.*
+- ✅ **`DOCUMENTATION_TECHNIQUE.md` et `CLAUDE.md` : « le refresh n'est jamais exposé au
+  JavaScript »** — c'était faux : le corps JSON le contenait. — *Corrigé au lot 1 : cookie
+  `httpOnly` seul, vérifié par `auth.test.ts` et `auth-cookie.test.ts`.*
+- ✅ **Accessibilité « passe a11y ✅ »** : partiellement faux. — *Audit et correctifs livrés
+  (voir §3.6).*
 
 ### 4.4 Ce que cela dit du développement assisté par Claude Code
 
@@ -211,6 +219,11 @@ Ce mode produit deux effets visibles :
    sans trigger SQL ; le code dit « idempotent » sans clé d'idempotence ; les statuts sont
    des `String` sans contrainte. L'IA écrit ce qu'elle *veut* garantir, et le test vérifie
    ce qu'elle a écrit — pas toujours la propriété réelle.
+
+   *État au 2026-12-04 : le refresh est hors du corps JSON et les versements portent une
+   clé d'idempotence Stripe (`payout_<id>`), testés tous deux. Restent « déclarés » :
+   `audit_logs` et `ledger_entries` « ajout seul » sans trigger SQL qui l'impose, et les
+   statuts en `String` sans contrainte de base.*
 
 C'est exactement le type de dépôt où il faut **des tests adverses** (concurrence,
 prod sans clé Stripe, rejeu de webhook) et une **revue humaine des chemins d'argent**, pas
@@ -338,8 +351,8 @@ seulement une relecture de la doc.
 | Pages | 41 |
 | Routes API montées | 22 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
-| Tests back | 84 fichiers (475 tests) |
-| Tests front | 66 fichiers (419 tests) |
+| Tests back | 85 fichiers (478 tests) |
+| Tests front | 68 fichiers (425 tests) |
 | e2e Playwright | 9 specs (12 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |
 | Docs les plus récentes | `PLANNING.md` (19 août 2026), `THREAT_MODEL.md`, `RELECTURE_JURIDIQUE.md` |

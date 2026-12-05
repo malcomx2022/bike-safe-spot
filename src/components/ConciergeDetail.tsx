@@ -18,6 +18,7 @@ import { useConfig } from '@/hooks/useConfig';
 import { api, ApiError, assetUrl } from '@/lib/api';
 import { useReservations } from '@/hooks/useReservations';
 import { RESERVATION_START_TOLERANCE_MINUTES } from '@/lib/reservationStatus';
+import { billedHours as billedHoursOf, computeTotal, subscriptionPrice as passPeriodPrice } from '@/lib/pricing';
 import { useReviews } from '@/hooks/useReviews';
 import RatingDisplay from '@/components/RatingDisplay';
 import ReviewsList from '@/components/ReviewsList';
@@ -83,10 +84,10 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const startMs = start?.getTime();
   const endMs = end?.getTime();
   const validWindow = startMs !== undefined && endMs !== undefined && endMs > startMs;
-  const billedHours = validWindow ? Math.ceil((endMs - startMs) / 3_600_000) : 0;
-  // Estimation client (le serveur fait foi) : mensuel = tarif mensuel du site, annuel = 10 ×.
+  const billedHours = validWindow ? billedHoursOf(start!, end!) : 0;
+  // Estimation client (le serveur fait foi) : barème de `lib/pricing.ts`, copie du serveur.
   const monthlyRate = Number(concierge.monthly_rate) || 0;
-  const subscriptionPrice = Math.round(monthlyRate * (formula === 'yearly' ? 10 : 1) * 100) / 100;
+  const subscriptionPrice = isSubscription ? passPeriodPrice(formula, monthlyRate) : 0;
   // Même seuil que le serveur, qui refuserait ce créneau (403).
   const hourlyBlocked = validWindow && !hourlyEnabled && billedHours < 24;
   // Même règle que le serveur (POST /reservations) : pas de créneau déjà commencé, à la
@@ -162,23 +163,18 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
   const isFull = availability !== null && availability.available <= 0;
 
-  // Estimation client (le serveur fait foi). Mêmes paliers que le backend.
+  // Estimation client (le serveur fait foi) : mêmes paliers que le serveur (`lib/pricing.ts`).
   const calculatePrice = () => {
     if (isSubscription) return subscriptionPrice;
     if (!validWindow) return 0;
-    const r2 = (n: number) => Math.round(n * 100) / 100;
-    const hours = Math.max(1, billedHours);
-    const weekly = concierge.weekly_rate ? Number(concierge.weekly_rate) : 0;
-    const monthly = concierge.monthly_rate ? Number(concierge.monthly_rate) : 0;
-
-    if (hours < 24) return r2(hours * concierge.hourly_rate);
-    const days = Math.ceil(hours / 24);
-    if (days < 7) return r2(days * concierge.daily_rate);
-    if (days < 30) return r2(weekly > 0 ? Math.ceil(days / 7) * weekly : days * concierge.daily_rate);
-    if (monthly > 0) return r2(Math.ceil(days / 30) * monthly);
-    if (weekly > 0) return r2(Math.ceil(days / 7) * weekly);
-    return r2(days * concierge.daily_rate);
+    return computeTotal(start!, end!, {
+      hourly: Number(concierge.hourly_rate),
+      daily: Number(concierge.daily_rate),
+      weekly: concierge.weekly_rate ? Number(concierge.weekly_rate) : null,
+      monthly: concierge.monthly_rate ? Number(concierge.monthly_rate) : null,
+    });
   };
+
 
   const subscribe = async () => {
     setIsSubmitting(true);

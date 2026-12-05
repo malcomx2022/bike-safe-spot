@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { computeTotal, billedHours } from '../pricing.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
@@ -75,39 +76,8 @@ const createSchema = z.object({
   special_requests: z.string().max(1000).optional().nullable(),
 });
 
-interface Rates {
-  hourly: number;
-  daily: number;
-  weekly?: number | null;
-  monthly?: number | null;
-}
-
-/**
- * Server-side price computation. The old client sent `total_amount` directly,
- * which let a user book at any price. We derive it from the concierge's rates and
- * the booked duration, choosing the largest available pricing tier that fits and
- * falling back to a smaller unit when a weekly/monthly rate is not set.
- */
-export function computeTotal(start: Date, end: Date, rates: Rates): number {
-  const ms = end.getTime() - start.getTime();
-  const hours = Math.max(1, Math.ceil(ms / (1000 * 60 * 60)));
-  const r2 = (n: number) => Math.round(n * 100) / 100;
-
-  if (hours < 24) return r2(hours * rates.hourly);
-
-  const days = Math.ceil(hours / 24);
-  if (days < 7) return r2(days * rates.daily);
-
-  if (days < 30) {
-    if (rates.weekly && rates.weekly > 0) return r2(Math.ceil(days / 7) * rates.weekly);
-    return r2(days * rates.daily);
-  }
-
-  // 30+ days: prefer monthly, then weekly, then daily.
-  if (rates.monthly && rates.monthly > 0) return r2(Math.ceil(days / 30) * rates.monthly);
-  if (rates.weekly && rates.weekly > 0) return r2(Math.ceil(days / 7) * rates.weekly);
-  return r2(days * rates.daily);
-}
+// Barème : `pricing.ts` (copié par le front, `src/lib/pricing.ts`).
+export { computeTotal } from '../pricing.js';
 
 const reservationInclude = {
   concierge: true,
@@ -235,8 +205,7 @@ router.post(
       throw new ApiError(400, 'Le début de la réservation est déjà passé');
     }
     // Même seuil que `computeTotal` : moins de 24 heures entamées = tarif horaire.
-    const billedHours = Math.ceil((end.getTime() - start.getTime()) / 3_600_000);
-    if (billedHours < 24 && !(await getSettings()).hourly_enabled) {
+    if (billedHours(start, end) < 24 && !(await getSettings()).hourly_enabled) {
       throw new ApiError(403, "La réservation à l'heure est désactivée");
     }
 
