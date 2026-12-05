@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { computeTotal, billedHours } from '../pricing.js';
 import { Prisma } from '@prisma/client';
@@ -32,6 +33,15 @@ import { getSettings } from '../platformSettings.js';
 import { hostPenaltyAmount, recordHostPenalty } from '../penalties.js';
 import { assertNoOverstayRestriction, notifyOverstay } from '../overstay.js';
 import { afterHostCancellation, assertSiteBookable, assertSiteNotClosed } from '../sanctions.js';
+import {
+  EVIDENCE_MAX_BYTES,
+  EVIDENCE_MIME,
+  deleteEvidence,
+  evidenceContentType,
+  openEvidence,
+  putEvidence,
+  reencodeEvidence,
+} from '../evidence.js';
 
 /** Tentatives d'une réservation prise dans un conflit de sérialisation (P2034). */
 const BOOKING_ATTEMPTS = 3;
@@ -412,16 +422,23 @@ export function noShowGraceHours(r: { startDate: Date; endDate: Date }): number 
  * - jusqu'à 24 h : la première heure ou 50 % du montant, 5 € au moins ;
  * - au-delà : le premier jour ou 25 % du montant, dans la limite de 7 jours.
  * Le solde est remboursé : une retenue de tout le montant serait une clause pénale excessive.
+ *
+ * Décision 2 : ce barème complet suppose que l'hôte joigne une photo de l'emplacement vide et
+ * atteste qu'elle ne montre ni personne, ni plaque, ni vélo d'un tiers. Sans photo, les frais
+ * sont plafonnés à la première heure (≤ 24 h) ou au premier jour (> 24 h). La photo n'emporte
+ * aucune décision automatique : elle sert seulement à trancher une contestation.
  */
 export function noShowFee(
   r: { startDate: Date; endDate: Date },
   paid: number,
   rates: { hourly: number; daily: number },
+  { photo }: { photo: boolean },
 ): number {
-  const fee =
-    bookedHours(r) <= DAY_HOURS
-      ? Math.max(rates.hourly, 0.5 * paid, 5)
-      : Math.min(7 * rates.daily, Math.max(rates.daily, 0.25 * paid));
+  const short = bookedHours(r) <= DAY_HOURS;
+  let fee = short
+    ? Math.max(rates.hourly, 0.5 * paid, 5)
+    : Math.min(7 * rates.daily, Math.max(rates.daily, 0.25 * paid));
+  if (!photo) fee = Math.min(fee, short ? rates.hourly : rates.daily);
   return round2(Math.min(paid, fee));
 }
 
@@ -730,18 +747,57 @@ router.post(
   }),
 );
 
-const noShowSchema = z.object({ note: z.string().trim().min(3).max(500) });
+// Photo facultative du constat (Décision 2) : multipart, un seul fichier, 5 Mo, JPEG ou PNG.
+// Gardée en mémoire puis ré-encodée (métadonnées retirées) avant d'être rangée en privé.
+const evidenceUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: EVIDENCE_MAX_BYTES, files: 1, fields: 4 },
+  fileFilter: (_req, file, cb) => {
+    if (EVIDENCE_MIME.has(file.mimetype)) return cb(null, true);
+    cb(new ApiError(400, 'Photo au format JPEG ou PNG attendue'));
+  },
+});
+
+/** Lit une photo facultative (`photo`) ; une requête JSON passe telle quelle. */
+const optionalPhoto: RequestHandler = (req, res, next) => {
+  evidenceUpload.single('photo')(req, res, (err: unknown) => {
+    if (err instanceof multer.MulterError) {
+      const message =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? `Photo trop volumineuse (${EVIDENCE_MAX_BYTES / (1024 * 1024)} Mo au plus)`
+          : 'Une seule photo est acceptée';
+      return next(new ApiError(400, message));
+    }
+    next(err);
+  });
+};
+
+const noShowSchema = z.object({
+  note: z.string().trim().min(3).max(500),
+  // Multipart : les champs arrivent en texte.
+  attestation: z.preprocess((v) => v === true || v === 'true', z.boolean()).optional(),
+});
 
 // POST /api/reservations/:id/no-show — l'hôte (ou un admin) constate que le cycliste ne
 // s'est pas présenté. Possible seulement après le délai de grâce ; des frais plafonnés
 // sont retenus, le solde est remboursé. La commission ne porte que sur les frais retenus.
+// Photo facultative (Décision 2) : sans elle, les frais sont plafonnés à la première heure
+// ou au premier jour ; avec elle et l'attestation, le barème complet s'applique.
 router.post(
   '/:id/no-show',
   authenticate,
+  optionalPhoto,
   validateBody(noShowSchema),
   asyncHandler(async (req, res) => {
-    const { note } = req.body as z.infer<typeof noShowSchema>;
+    const { note, attestation } = req.body as z.infer<typeof noShowSchema>;
+    const file = req.file;
     const reservation = await loadForHost(req.params.id, req.user!);
+    if (file && attestation !== true) {
+      throw new ApiError(
+        400,
+        "Attestez que la photo ne montre que l'emplacement : ni personne, ni plaque, ni vélo d'un tiers",
+      );
+    }
     if (reservation.passId) {
       throw new ApiError(409, "Une période de pass ne se clôt pas en non-présentation : le pass se résilie");
     }
@@ -763,21 +819,40 @@ router.post(
       );
     }
 
+    // Ré-encodage (EXIF, GPS retirés) et rangement privé avant l'argent : une photo refusée
+    // n'emporte aucun remboursement ; un remboursement refusé efface la photo rangée.
+    const photoKey = file
+      ? await reencodeEvidence(file.buffer).then((clean) => putEvidence(clean.buffer, clean.mimetype))
+      : null;
+
     const acquired = acquiredAmount(reservation);
     const fee = Math.min(
       acquired,
-      noShowFee(reservation, Number(reservation.totalAmount), {
-        hourly: Number(reservation.concierge.hourlyRate),
-        daily: Number(reservation.concierge.dailyRate),
-      }),
+      noShowFee(
+        reservation,
+        Number(reservation.totalAmount),
+        { hourly: Number(reservation.concierge.hourlyRate), daily: Number(reservation.concierge.dailyRate) },
+        { photo: photoKey !== null },
+      ),
     );
     const refund = round2(acquired - fee);
-    const { updated } = await refundAndClose(
-      reservation,
-      refund,
-      refund > 0 ? 'Non-présentation — frais retenus, solde remboursé' : 'Non-présentation — frais retenus',
-      { cancelledBy: 'owner', cancellationReason: 'no_show', noShowAt: now },
-    );
+    let updated;
+    try {
+      ({ updated } = await refundAndClose(
+        reservation,
+        refund,
+        refund > 0 ? 'Non-présentation — frais retenus, solde remboursé' : 'Non-présentation — frais retenus',
+        {
+          cancelledBy: 'owner',
+          cancellationReason: 'no_show',
+          noShowAt: now,
+          ...(photoKey ? { noShowPhotoKey: photoKey, noShowPhotoAt: now } : {}),
+        },
+      ));
+    } catch (err) {
+      if (photoKey) await deleteEvidence(photoKey).catch(() => undefined);
+      throw err;
+    }
 
     emitAvailabilityChanged(reservation.conciergeId);
     await recordAudit({
@@ -785,11 +860,39 @@ router.post(
       action: 'reservation.no_show',
       targetType: 'reservation',
       targetId: reservation.id,
-      metadata: { note, fee, refund_amount: refund, concierge_id: reservation.conciergeId, by_admin: req.user!.role === 'admin' },
+      metadata: {
+        note,
+        fee,
+        refund_amount: refund,
+        with_photo: photoKey !== null,
+        concierge_id: reservation.conciergeId,
+        by_admin: req.user!.role === 'admin',
+      },
       ip: req.ip,
     });
     await notifyCyclist(reservation, 'no_show', refund, { fee });
     res.json({ ...serializeReservation(updated), refund_amount: refund, cancellation_fee: fee });
+  }),
+);
+
+// GET /api/reservations/:id/no-show-photo — la photo du constat, à l'hôte du site et aux
+// admins seulement (jamais publique, jamais en cache), servie en flux depuis le stockage privé.
+router.get(
+  '/:id/no-show-photo',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const reservation = await loadForHost(req.params.id, req.user!);
+    const key = reservation.noShowPhotoKey;
+    if (!key) throw new ApiError(404, 'Aucune photo pour ce constat');
+    const stream = await openEvidence(key);
+    res.set({
+      'Content-Type': evidenceContentType(key),
+      'Cache-Control': 'private, no-store',
+      'Content-Disposition': 'inline; filename="constat-non-presentation"',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
   }),
 );
 

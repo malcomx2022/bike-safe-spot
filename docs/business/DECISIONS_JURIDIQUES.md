@@ -136,7 +136,8 @@ place, les frais doivent être réduits ou remboursés pour éviter une double r
 > (point 2) se tracent depuis l'agenda de l'hôte (`POST /reservations/:id/contact-attempts`,
 > table `no_show_contacts`) : deux au moins, depuis l'heure de début, sinon le constat est
 > refusé ; par email, la plateforme prévient elle-même le cycliste. Le constat (point 3)
-> repose sur l'horodatage et la note de l'hôte ; la photo de la place vide n'est pas exigée.
+> repose sur l'horodatage et la note de l'hôte ; la photo de la place vide n'est pas exigée
+> (voir § 2.6).
 > Place relouée (§ 2.2) : si une réservation payée, prise **après** le constat, occupe le
 > reste du créneau alors que le site est complet, les frais sont réduits de ce qu'elle
 > rapporte sur ce créneau (au prorata du temps), dans la limite des frais retenus ; le
@@ -154,6 +155,24 @@ fixes de dossier explicitement prévus).
 > « En cas de non-présentation, et après un délai de grâce de X heures et deux tentatives
 > de contact, des frais de non-présentation de Y € (plafonnés à Z) sont retenus ; le solde
 > vous est remboursé. Ces frais ne s'appliquent pas si l'accès au site était impossible. »
+
+### 2.6 Photo du constat (décidé le 5 décembre 2026)
+
+- **Facultative**, jamais bloquante : le constat reste possible sans elle.
+- **Effet sur les frais** : sans photo, les frais sont plafonnés à la **première heure**
+  (réservation ≤ 24 h) ou au **premier jour** (> 24 h) ; avec photo et attestation, le barème
+  du § 2.2 s'applique. La photo **ne décide rien** : elle sert seulement à l'arbitrage d'une
+  contestation (§ 2.3, point 5).
+- **Contenu** : l'emplacement vide seulement — ni personne, ni plaque d'immatriculation, ni vélo
+  d'un tiers ; l'hôte l'atteste à l'envoi. JPEG ou PNG, 5 Mo au plus, **ré-encodée** (EXIF,
+  position GPS et modèle d'appareil retirés).
+- **Accès** : stockage privé (jamais `/uploads` ni URL publique), lu par l'hôte du site et
+  l'équipe de la plateforme seulement.
+- **Conservation** : 30 jours après le constat ; un litige ouvert la retient, puis 30 jours
+  après sa clôture. Supprimée à l'effacement du compte du cycliste.
+- **Code** : `server/src/evidence.ts`, `routes/reservations.ts` (`noShowFee`, `/no-show`,
+  `/no-show-photo`), `retention.ts` (`purgeNoShowPhotos`) ; `server/test/no-show-photo.test.ts` ;
+  CGU § 7 et politique de confidentialité, version 2026-12-05.1.
 
 ---
 

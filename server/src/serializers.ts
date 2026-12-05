@@ -141,6 +141,10 @@ export function serializeReservation(r: any): any {
     cancelled_by: r.cancelledBy ?? null,
     cancellation_reason: r.cancellationReason ?? null,
     no_show_at: iso(r.noShowAt),
+    // Décision 2 : présence d'une photo du constat (jamais sa clé), lisible par l'hôte et
+    // les admins sur /reservations/:id/no-show-photo jusqu'à sa purge.
+    no_show_photo: r.noShowPhotoKey != null,
+    no_show_photo_at: iso(r.noShowPhotoAt),
     // Dépassement constaté au check-out : information, hors du montant payé (P1-8).
     overstay_amount: r.overstayAmount != null ? num(r.overstayAmount) : null,
     overstay_hours: r.overstayHours ?? null,

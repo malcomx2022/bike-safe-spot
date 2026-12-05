@@ -83,3 +83,25 @@ export async function pinCommissionRate(rate = 0.15, fixedFee = 0) {
   }
   return admin;
 }
+
+/**
+ * Photo JPEG de constat (Décision 2) portant des métadonnées EXIF identifiantes, pour vérifier
+ * que le ré-encodage les retire.
+ */
+export async function evidencePhoto(): Promise<Buffer> {
+  const { default: sharp } = await import('sharp');
+  return sharp({ create: { width: 24, height: 16, channels: 3, background: '#7a7a7a' } })
+    .jpeg()
+    .withExif({ IFD0: { Artist: 'Plaque AB-123-CD', Copyright: 'GPS 45.76 4.83' } })
+    .toBuffer();
+}
+
+/** Constat de non-présentation avec photo et attestation (barème complet). */
+export async function noShowWithPhoto(token: string, id: string, note = 'Place vide, photo jointe') {
+  return api()
+    .post(`/api/reservations/${id}/no-show`)
+    .set(auth(token))
+    .field('note', note)
+    .field('attestation', 'true')
+    .attach('photo', await evidencePhoto(), { filename: 'constat.jpg', contentType: 'image/jpeg' });
+}

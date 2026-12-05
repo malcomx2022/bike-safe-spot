@@ -125,6 +125,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | Check-out + surcoût de dépassement | OK | `overstay.ts` : tolérance 15 min, plafond, paiement séparé, vente au grand-livre ; relances J+3, mise en demeure J+10 puis restriction des nouvelles réservations, prescription 2 ans, remboursement admin, webhook Stripe routé vers le dépassement |
 | Recouvrement des pénalités, annulations répétées | OK | `penaltyRecovery.ts` (facture à 60 j, paiement en ligne, mise en demeure, blocage des nouveaux sites) ; `sanctions.ts` (avertissement à 2, procédure et suspension décidées par un admin) ; opposables seulement après acceptation des CGU 2026-12-04.1 |
 | Non-présentation : contact et place relouée (P1-11) | OK | Deux tentatives de contact tracées exigées avant le constat (`/reservations/:id/contact-attempts`, `no_show_contacts`) ; frais réduits automatiquement si la place est relouée alors que le site est complet (`noShow.ts`, `no_show_relets`) ; CGU 2026-12-04.2 |
+| Photo du constat de non-présentation (Décision 2) | OK | Facultative, attestée, ré-encodée sans EXIF, stockage privé (`evidence.ts`), lecture hôte/admin (`/reservations/:id/no-show-photo`, bouton dans les litiges admin), purge 30 jours ; sans photo, frais plafonnés à la première heure / au premier jour ; CGU 2026-12-05.1 |
 | Revenus, historique, export CSV | Livré | `commissions.ts:53-179`, `OwnerCommissions.tsx` |
 | Stripe Connect (onboarding, statut) | Livré | `routes/payouts.ts:47-103`, `PayoutAccountCard.tsx` |
 | Agenda + flux iCal | Livré | `OwnerAgenda.tsx`, `concierges.ts:357-442` |
@@ -152,8 +153,8 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | PWA (manifest, SW prod, installation, shortcuts) | Livré | `vite.config.ts:31-103`, `InstallAppPrompt.tsx` |
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
-| Tests backend | Livré, **89 fichiers** (510 tests) | `server/test/**` |
-| Tests front | Livré, **69 fichiers** (435 tests) | `src/**/*.test.*` |
+| Tests backend | Livré, **90 fichiers** (518 tests) | `server/test/**` |
+| Tests front | Livré, **71 fichiers** (442 tests) | `src/**/*.test.*` |
 | e2e Playwright | Livré | 9 specs (12 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
 | Accessibilité | Livré | `lang="fr"` ; zone `main` sur chaque écran et lien « Aller au contenu » ; titres sans saut de niveau (`CardTitle` en `h2`, `h1` sur les écrans de connexion) ; fiche en `role="dialog"` avec focus géré ; étoiles d'avis en groupe radio au clavier ; contrastes AA vérifiés (rouge d'erreur du mode sombre relevé à 4,7:1) ; fiches et marqueurs de carte ouvrables au clavier |
@@ -357,8 +358,8 @@ seulement une relecture de la doc.
 | Pages | 41 |
 | Routes API montées | 22 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
-| Tests back | 89 fichiers (510 tests) |
-| Tests front | 69 fichiers (435 tests) |
+| Tests back | 90 fichiers (518 tests) |
+| Tests front | 71 fichiers (442 tests) |
 | e2e Playwright | 9 specs (12 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |
 | Docs les plus récentes | `PLANNING.md` (19 août 2026), `THREAT_MODEL.md`, `RELECTURE_JURIDIQUE.md` |

@@ -86,6 +86,9 @@ export interface ReservationDTO {
   /** Motif saisi par l'hôte, ou `no_show`. */
   cancellation_reason?: string | null;
   no_show_at?: string | null;
+  /** Une photo du constat est conservée (privée, purgée après 30 jours). */
+  no_show_photo?: boolean;
+  no_show_photo_at?: string | null;
   /** Tentatives de contact tracées par l'hôte avant un constat de non-présentation (P1-11). */
   no_show_contacts?: number;
   /** Dépassement constaté au check-out : information, non inclus dans `total_amount`. */

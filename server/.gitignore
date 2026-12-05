@@ -6,3 +6,5 @@ dist
 # Uploaded user content (served from disk)
 uploads/*
 !uploads/.gitkeep
+# Preuves privées (photo de non-présentation) : jamais versionnées ni servies.
+evidence/

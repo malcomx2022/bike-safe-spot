@@ -426,8 +426,36 @@ describe('OwnerAgenda', () => {
       await user.type(within(dialog).getByLabelText('Ce que vous avez constaté'), 'Personne ne s\'est présenté');
       await user.click(within(dialog).getByRole('button', { name: 'Déclarer la non-présentation' }));
 
-      expect(markNoShow).toHaveBeenCalledWith('r1', "Personne ne s'est présenté");
+      // Sans photo : rien d'autre n'est envoyé (frais plafonnés côté serveur).
+      expect(markNoShow).toHaveBeenCalledWith('r1', "Personne ne s'est présenté", null);
       expect(await screen.findByText(/5,00\s€ de frais retenus/)).toBeInTheDocument();
+    });
+
+    it("joint une photo facultative, seulement après l'attestation (Décision 2)", async () => {
+      markNoShow.mockResolvedValue({ ...reservation(), refund_amount: 3, cancellation_fee: 5 });
+      const user = userEvent.setup({ applyAccept: false });
+      setup([reservation({ no_show_contacts: 2 })]);
+      await user.click(
+        await screen.findByRole('button', { name: 'Déclarer la non-présentation de Jean Cycliste' }),
+      );
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(/pas de personne, pas de plaque/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Sans photo, les frais retenus sont limités à la première heure/)).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText('Ce que vous avez constaté'), 'Place vide');
+      const input = within(dialog).getByLabelText("Photo de l'emplacement vide");
+
+      // Un format refusé est signalé et n'est pas retenu.
+      await user.upload(input, new File(['gif'], 'p.gif', { type: 'image/gif' }));
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('JPEG ou PNG');
+
+      const photo = new File(['jpeg'], 'constat.jpg', { type: 'image/jpeg' });
+      await user.upload(input, photo);
+      const confirm = within(dialog).getByRole('button', { name: 'Déclarer la non-présentation' });
+      expect(confirm).toBeDisabled();
+      await user.click(within(dialog).getByLabelText(/J'atteste que cette photo ne montre que l'emplacement/));
+      expect(confirm).toBeEnabled();
+      await user.click(confirm);
+      expect(markNoShow).toHaveBeenCalledWith('r1', 'Place vide', photo);
     });
 
     it('exige deux tentatives de contact tracées avant la non-présentation (P1-11)', async () => {

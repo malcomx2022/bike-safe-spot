@@ -92,6 +92,23 @@ describe('AdminDisputes', () => {
     await vi.waitFor(() => expect(rejectDispute).toHaveBeenCalledWith('d1', 'Dommage antérieur au dépôt'));
   });
 
+  it('propose la photo du constat de non-présentation quand elle existe (Décision 2)', async () => {
+    listDisputes.mockResolvedValue(
+      pageOf([
+        dispute({ reservations: { total_amount: 20, payment_status: 'partially_refunded', no_show_photo: true } as never }),
+      ]),
+    );
+    renderPage();
+    expect(await screen.findByRole('button', { name: /Voir la photo du constat/ })).toBeInTheDocument();
+  });
+
+  it("n'affiche aucun bouton photo sans photo conservée", async () => {
+    listDisputes.mockResolvedValue(pageOf([dispute()]));
+    renderPage();
+    await screen.findByRole('button', { name: /Rejeter/ });
+    expect(screen.queryByRole('button', { name: /Voir la photo du constat/ })).not.toBeInTheDocument();
+  });
+
   it('disables the refund the server would reject anyway', async () => {
     listDisputes.mockResolvedValue(pageOf([
       dispute({ reservations: { total_amount: 20, payment_status: 'partially_refunded' } as never }),

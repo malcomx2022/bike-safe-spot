@@ -56,7 +56,7 @@ const router = Router();
  * whenever the legal pages change so new consents are recorded against the new
  * text (existing users keep the version they actually accepted).
  */
-export const TERMS_VERSION = '2026-12-04.2';
+export const TERMS_VERSION = '2026-12-05.1';
 
 /**
  * Où en est l'utilisateur avec les CGU : la version qu'il a acceptée et celle en vigueur.

@@ -131,6 +131,7 @@ server/
     auth/               # password (bcrypt), passwordPolicy, tokens (JWT), refreshTokens (rotation), passwordReset, emailVerification, totp + mfa (2FA), roles
     penalties.ts        # pénalité de l'hôte qui annule (barème, compensation en plusieurs lots, remise admin)
     noShow.ts           # non-présentation : tentatives de contact exigées (2), frais réduits si la place est relouée (P1-11)
+    evidence.ts         # preuves PRIVÉES (photo du constat de non-présentation) : EVIDENCE_DIR hors /uploads ou EVIDENCE_S3_BUCKET, ré-encodage sans EXIF, jamais d'URL
     penaltyRecovery.ts  # pénalité non couverte : facture (60 j), paiement en ligne, mise en demeure, blocage des nouveaux sites
     sanctions.ts        # annulations répétées : compte 90 j, avertissement, suspension des sites (décision admin)
     retention.ts        # purge quotidienne : jetons expirés (+30 j) ; durées de conservation (passages, IP/email d'audit) fixées par env, désactivées par défaut
@@ -278,7 +279,7 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Décisions de l'hôte** (`routes/reservations.ts`, `docs/business/DECISIONS_JURIDIQUES.md`) :
   `POST /reservations/:id/owner-cancel` (hôte du site ou admin, motif) rembourse **tout** ce
   qui reste acquis, commission comprise — jamais de frais retenus sur un service non rendu.
-  `POST /reservations/:id/no-show` (note) n'est possible qu'après le délai de grâce (2 h ; 24 h
+  `POST /reservations/:id/no-show` (note, photo facultative) n'est possible qu'après le délai de grâce (2 h ; 24 h
   au-delà de 24 h réservées), jamais sur une période de pass, et ne retient que `noShowFee`
   (plafonné, jamais plus que le montant payé) ; le solde est remboursé et la commission ne
   porte que sur les frais. Les deux passent par `recordRefund` (`cancellation: true`,
@@ -292,6 +293,19 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   créneau abandonné, si le site était complet (`peakPaidOccupancy`), plafonné aux frais ; une
   ligne `no_show_relets` par réservation qui reloue (unique), non-présentation prise
   (`relet_claimed_at`), remboursement par `recordRefund({ fromCancellationFee: true })`.
+  **Photo du constat (Décision 2)** : `/no-show` accepte en multipart une photo **facultative**
+  (`photo`, JPEG/PNG, 5 Mo) avec `attestation=true` (ni personne, ni plaque, ni vélo d'un tiers),
+  ré-encodée par sharp (EXIF/GPS retirés) puis rangée **en privé** (`evidence.ts` :
+  `EVIDENCE_DIR`, jamais sous `UPLOAD_DIR` ; driver s3 ⇒ `EVIDENCE_S3_BUCKET` distinct et privé).
+  Sans photo, `noShowFee(..., { photo: false })` plafonne les frais à la première heure (≤ 24 h)
+  ou au premier jour ; avec photo, barème complet. Aucune décision automatique. Colonnes
+  `no_show_photo_key` (jamais servie : l'API expose `no_show_photo` booléen et
+  `no_show_photo_at`), lecture en flux `GET /reservations/:id/no-show-photo` (hôte du site ou
+  admin, `private, no-store`), purge 30 jours après le constat ou la clôture d'un litige
+  (`purgeNoShowPhotos`, `retention.ts`, tâche quotidienne) ; supprimée à l'effacement du
+  cycliste (`gdpr.ts`). Front : champ photo + attestation dans `HostDecisionDialog.tsx`
+  (`src/lib/noShowPhoto.ts`), consultation admin dans `AdminDisputes.tsx`
+  (`NoShowPhotoButton.tsx`).
   Front : boutons dans l'agenda de l'hôte (`OwnerAgenda.tsx` + `HostDecisionDialog.tsx`,
   `ContactAttemptDialog.tsx`) ;
   `src/lib/hostDecisions.ts` reprend les conditions du serveur pour n'offrir que ce qu'il

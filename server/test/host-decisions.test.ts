@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { api, signup, auth, ADMIN_CODE, pinCommissionRate } from './helpers.js';
+import { noShowWithPhoto, api, signup, auth, ADMIN_CODE, pinCommissionRate } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { sentEmails } from '../src/email.js';
 import { noShowFee, noShowGraceHours } from '../src/routes/reservations.js';
@@ -188,14 +188,22 @@ describe('non-présentation', () => {
     const rates = { hourly: 2, daily: 15 };
     expect(noShowGraceHours(short)).toBe(2);
     expect(noShowGraceHours(long)).toBe(24);
-    // ≤ 24 h : première heure, 50 % ou 5 € — le plus élevé, sans dépasser le montant payé.
-    expect(noShowFee(short, 24, rates)).toBe(12);
-    expect(noShowFee(short, 4, rates)).toBe(4);
-    expect(noShowFee(short, 8, { hourly: 6, daily: 15 })).toBe(6);
+    const photo = { photo: true };
+    // Avec photo et attestation — ≤ 24 h : première heure, 50 % ou 5 € — le plus élevé,
+    // sans dépasser le montant payé.
+    expect(noShowFee(short, 24, rates, photo)).toBe(12);
+    expect(noShowFee(short, 4, rates, photo)).toBe(4);
+    expect(noShowFee(short, 8, { hourly: 6, daily: 15 }, photo)).toBe(6);
     // > 24 h : premier jour ou 25 %, dans la limite de 7 jours.
-    expect(noShowFee(long, 45, rates)).toBe(15);
-    expect(noShowFee(long, 200, rates)).toBe(50);
-    expect(noShowFee(long, 600, rates)).toBe(105);
+    expect(noShowFee(long, 45, rates, photo)).toBe(15);
+    expect(noShowFee(long, 200, rates, photo)).toBe(50);
+    expect(noShowFee(long, 600, rates, photo)).toBe(105);
+    // Décision 2 — sans photo : plafonnés à la première heure ou au premier jour.
+    const none = { photo: false };
+    expect(noShowFee(short, 24, rates, none)).toBe(2);
+    expect(noShowFee(short, 1.5, rates, none)).toBe(1.5);
+    expect(noShowFee(long, 45, rates, none)).toBe(15);
+    expect(noShowFee(long, 600, rates, none)).toBe(15);
   });
 
   it('refuse avant la fin du délai de grâce', async () => {
@@ -213,7 +221,8 @@ describe('non-présentation', () => {
     await contacted(b.owner.token, b.id);
     const mailsBefore = sentEmails.length;
 
-    const res = await noShow(b.owner.token, b.id);
+    // Photo jointe et attestée : barème complet (Décision 2).
+    const res = await noShowWithPhoto(b.owner.token, b.id, 'Deux appels sans réponse, place vide');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       status: 'cancelled',
@@ -237,7 +246,12 @@ describe('non-présentation', () => {
     expect(ledger.sum('cancellation_fee')).toBeCloseTo(1.8, 5);
 
     const audit = await prisma.auditLog.findFirst({ where: { action: 'reservation.no_show', targetId: b.id } });
-    expect(audit?.metadata).toMatchObject({ fee: 12, refund_amount: 12, note: 'Deux appels sans réponse, place vide' });
+    expect(audit?.metadata).toMatchObject({
+      fee: 12,
+      refund_amount: 12,
+      note: 'Deux appels sans réponse, place vide',
+      with_photo: true,
+    });
     const mail = sentEmails.slice(mailsBefore).find((m) => m.to === b.cyclist.email);
     expect(mail?.subject).toContain('Non-présentation');
   });
