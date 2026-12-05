@@ -57,9 +57,12 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 - La **date** et la **version** acceptées sont horodatées par le serveur
   (`users.terms_accepted_at`, `users.terms_version`). La version courante est la
   constante `TERMS_VERSION` — actuellement `2026-12-03.3`.
-- **Conséquence à valider** : en cas de modification des textes, faut-il redemander
-  le consentement aux comptes existants ? Le mécanisme le permet (la version reste
-  celle acceptée), mais rien ne le déclenche aujourd'hui.
+- **Nouvelle version des textes** : à la connexion, un compte qui a accepté une version
+  antérieure se voit présenter la nouvelle (`TermsUpdateDialog`), et son acceptation est
+  horodatée par `POST /auth/accept-terms`. Les sanctions (§ 7 des décisions juridiques) ne
+  visent que les comptes qui ont accepté les CGU qui les prévoient (`server/src/terms.ts`).
+  La fenêtre ne se referme pas : accepter ou se déconnecter. **À valider** : ce blocage
+  convient-il, ou faut-il un délai pendant lequel l'ancienne version reste applicable ?
 
 ### Droits d'accès et d'effacement
 - `GET /profiles/me/export` : export JSON de toutes les données du compte, sans
@@ -103,22 +106,25 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 | Jeton de réinitialisation de mot de passe | 1 h |
 | Jeton de vérification d'email | 24 h |
 | Refresh token | selon `JWT_REFRESH_TTL` (config déploiement) |
+| Jetons expirés (refresh, réinitialisation, vérification d'email) | lignes supprimées 30 jours après expiration (`retention.ts`) |
 | Réservation jamais payée | annulée après 30 min (`PENDING_RESERVATION_TTL_MINUTES`) ; la ligne annulée est conservée |
 | Demande de pass jamais payée | close après 23 h ; la ligne est conservée |
 | Prospect employeur | purgé après 3 ans sans contact |
-| Passages sur les sites (`access_entries`) | jusqu'à la suppression du compte ; aucune purge par ancienneté |
+| Passages sur les sites (`access_entries`) | `ACCESS_ENTRY_RETENTION_DAYS` si fixé (8 jours minimum), sinon jusqu'à la suppression du compte |
 | Avis | jusqu'à la suppression du compte |
 | Demandes particulières, motif et décision des litiges | jusqu'à la suppression du compte |
 | Compte après suppression | anonymisé immédiatement, ligne conservée |
 | Réservations, pass, commissions, reversements, écritures comptables | conservés sans limite technique (dates et montants) |
-| Journal d'audit | lignes conservées sans limite ; IP et email retirés à la suppression du compte concerné |
+| Journal d'audit | lignes conservées sans limite ; IP et email retirés à la suppression du compte concerné, ou après `AUDIT_PERSONAL_DATA_RETENTION_DAYS` si fixé |
 | Fiche de conciergerie d'un compte supprimé | mise hors ligne, contenu conservé |
 
-**Écart à traiter** : rien n'est purgé par ancienneté, hors prospects employeurs. Tant
-que le compte existe, passages, journal d'audit (avec adresse IP) et écritures
-comptables s'accumulent sans limite. Si le juriste fixe des durées (D5), il faudra les
-implémenter — ce n'est pas qu'une question de rédaction. Les mentions `[durée]` de la
-politique de confidentialité restent à compléter en conséquence.
+**Écart à traiter** : le mécanisme de purge existe (`server/src/retention.ts`, passage
+quotidien), mais les durées des passages et des données personnelles du journal d'audit sont
+**vides par défaut** : rien n'est purgé tant que le juriste ne les a pas fixées (D5). Il suffira
+alors de renseigner `ACCESS_ENTRY_RETENTION_DAYS` et `AUDIT_PERSONAL_DATA_RETENTION_DAYS` dans
+le déploiement. Écritures comptables, réservations et lignes d'audit restent sans limite
+(obligation comptable, journal en ajout seul). Les mentions `[durée]` de la politique de
+confidentialité restent à compléter en conséquence.
 
 ---
 

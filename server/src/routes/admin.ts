@@ -32,6 +32,7 @@ import { runPenaltyRecovery } from '../penaltyRecovery.js';
 import { expirePendingReservations } from '../reservationExpiry.js';
 import { expirePendingPasses } from '../passes.js';
 import { toCsv } from '../csv.js';
+import { applyRetention, purgeExpiredTokens } from '../retention.js';
 import { reconcileWithStripe } from '../stripeReconciliation.js';
 
 const router = Router();
@@ -591,6 +592,24 @@ router.post(
       penalties_invoiced: penalties.invoiced,
       penalties_noticed: penalties.noticed,
     });
+  }),
+);
+
+// POST /api/admin/retention/run — purge de conservation à la demande (ou cron externe) :
+// jetons expirés, puis durées fixées par le déploiement. Tracée : elle supprime des données.
+router.post(
+  '/retention/run',
+  asyncHandler(async (req, res) => {
+    const tokens = await purgeExpiredTokens();
+    const retention = await applyRetention();
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'retention.run',
+      targetType: 'platform',
+      metadata: { ...tokens, ...retention },
+      ip: req.ip,
+    });
+    res.json({ ...tokens, ...retention });
   }),
 );
 

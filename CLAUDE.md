@@ -133,6 +133,7 @@ server/
     noShow.ts           # non-présentation : tentatives de contact exigées (2), frais réduits si la place est relouée (P1-11)
     penaltyRecovery.ts  # pénalité non couverte : facture (60 j), paiement en ligne, mise en demeure, blocage des nouveaux sites
     sanctions.ts        # annulations répétées : compte 90 j, avertissement, suspension des sites (décision admin)
+    retention.ts        # purge quotidienne : jetons expirés (+30 j) ; durées de conservation (passages, IP/email d'audit) fixées par env, désactivées par défaut
     terms.ts            # SANCTIONS_TERMS_VERSION : aucune sanction sans les CGU qui la prévoient
     refunds.ts          # écriture unique des remboursements (recordRefund, règles prorata/owner_first)
     stripeSync.ts       # webhook : remboursements faits dans Stripe, contestations (gel/dégel/perte)
@@ -243,6 +244,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   L'effacement vide aussi les textes libres (demandes particulières, motif et décision des
   litiges) et retire IP et email des lignes d'audit de la personne — seule exception au
   journal « ajout seul ». Il est refusé (409) sous réservation, pass ou litige en cours.
+  **Conservation** (`retention.ts`, planificateur quotidien + `POST /admin/retention/run`, tracé
+  `retention.run`) : jetons expirés depuis 30 jours supprimés ; passages sur les sites
+  (`ACCESS_ENTRY_RETENTION_DAYS`, plancher 8 j = resynchronisation hors ligne + 1) et IP/email du
+  journal d'audit (`AUDIT_PERSONAL_DATA_RETENTION_DAYS`) purgés au-delà de la durée fixée — 0/vide
+  par défaut, en attente de la décision D5. Une nouvelle donnée à durée limitée s'y ajoute.
 - **Emails** : toute donnée utilisateur interpolée dans le HTML d'un email doit passer par
   `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing.
 - **Paiement** : le mode mock (sans `STRIPE_SECRET_KEY`) n'est autorisé qu'en dev/test.
@@ -401,13 +407,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - Ne réintroduis **jamais** `refreshToken` dans une réponse JSON : le cookie `httpOnly` est
   la seule voie (tests : `auth.test.ts`, `auth-cookie.test.ts`).
 - Toute écriture d'argent (commission, remboursement, versement) doit passer par
-  `recordLedger` **dans la même transaction** que la mutation.
+  `recordLedger` **dans la même transaction** que la mutation. Un `status = 'paid'` sans
+  écriture au grand-livre est un trou comptable.
 - **La base impose l'ajout seul et les statuts** (migration `20261205030000_db_invariants`) :
   `ledger_entries` refuse UPDATE/DELETE/TRUNCATE (corriger = contre-passer) ; `audit_logs` aussi,
   sauf l'effacement RGPD (IP à NULL, clés de metadata retirées). Les statuts principaux ont une
   contrainte `CHECK` : **un nouveau statut ou compte du grand-livre exige une migration** qui
-  élargit la contrainte (sinon l'écriture échoue en base). Test : `db-invariants.test.ts`. Un `status = 'paid'` sans
-  écriture au grand-livre est un trou comptable.
+  élargit la contrainte (sinon l'écriture échoue en base). Test : `db-invariants.test.ts`.
 - Deux lockfiles existaient (`package-lock.json` + `bun.lockb`) : utiliser npm.
 
 ## Docs

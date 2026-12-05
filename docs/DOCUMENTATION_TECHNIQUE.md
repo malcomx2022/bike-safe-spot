@@ -540,6 +540,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/admin/users` | admin | Utilisateurs + rôle |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
+| POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, access_entries_deleted, audit_logs_cleared, policy }` |
 | POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders, overstays_written_off, penalties_invoiced, penalties_noticed }` (prescription des dépassements, facture et mise en demeure des pénalités) |
 | GET | `/admin/sanctions` | admin | Sites à ≥ 2 annulations d'hôte sur 90 j, procédures ouvertes, suspensions (`cancellations`, `owner_accepted_terms`, `suspensions_12_months`) |
 | GET | `/admin/overstays?status=&limit=` | admin | Dépassements par statut (`pending` par défaut, `paid`, `partially_refunded`, `refunded`, `waived`) → `{ count, amount, overstays }` ; impayés du plus ancien au plus récent ; chaque ligne porte `overstay_restricted` et `manual_follow_up` (≥ 50 € après mise en demeure) |
@@ -880,6 +881,13 @@ d'expiration) est le délai de paiement d'une réservation `pending` ; au-delà 
 fréquence du passage. Un PaymentIntent ouvert est annulé avant la réservation ; s'il est
 `succeeded` ou `processing`, ou si Stripe ne répond pas, la réservation est laissée telle
 quelle.
+
+Conservation (`retention.ts`) : `RETENTION_INTERVAL_MS` (déf. 86400000 ; 0 coupe le
+planificateur intégré, passage manuel par `POST /admin/retention/run`) règle la purge. Elle
+supprime toujours les jetons (refresh, réinitialisation, vérification d'email) expirés depuis
+30 jours. `ACCESS_ENTRY_RETENTION_DAYS` (passages sur les sites, plancher 8 jours) et
+`AUDIT_PERSONAL_DATA_RETENTION_DAYS` (IP et email retirés du journal d'audit, la ligne reste)
+sont vides par défaut : rien n'est purgé par ancienneté tant que les durées ne sont pas fixées.
 
 Notifications push (optionnel) : `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (vides = push
 désactivé), `VAPID_SUBJECT` (contact `mailto:`/`https:`). Générer la paire une fois avec

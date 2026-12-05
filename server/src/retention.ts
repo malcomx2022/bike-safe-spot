@@ -1,0 +1,100 @@
+import { prisma } from './prisma.js';
+import { env } from './env.js';
+import { OFFLINE_SYNC_MAX_MS } from './access.js';
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Marge après expiration avant de supprimer un jeton. Un refresh token tourné puis
+ * présenté à nouveau révoque toute sa famille (`refreshTokens.ts`) : tant qu'il est en base,
+ * ce signal de vol existe. Au-delà de l'expiration plus cette marge, le jeton serait de toute
+ * façon refusé, et sa ligne n'a plus d'usage.
+ */
+export const TOKEN_PURGE_GRACE_DAYS = 30;
+
+/**
+ * Un passage reste nécessaire tant qu'une entrée hors ligne du même pas TOTP peut encore être
+ * resynchronisée (`OFFLINE_SYNC_MAX_MS`, 7 jours) : `(pass_id, totp_counter)` unique y fait
+ * barrage au rejeu. Une durée plus courte est relevée à ce plancher.
+ */
+export const ACCESS_ENTRY_RETENTION_MIN_DAYS = Math.ceil(OFFLINE_SYNC_MAX_MS / DAY_MS) + 1;
+
+export interface TokenPurgeResult {
+  refresh_tokens: number;
+  password_reset_tokens: number;
+  email_verification_tokens: number;
+}
+
+/** Supprime les jetons expirés depuis plus de `TOKEN_PURGE_GRACE_DAYS` (hachés, sans usage). */
+export async function purgeExpiredTokens(now: Date = new Date()): Promise<TokenPurgeResult> {
+  const where = { expiresAt: { lt: new Date(now.getTime() - TOKEN_PURGE_GRACE_DAYS * DAY_MS) } };
+  const [refresh, reset, verification] = await Promise.all([
+    prisma.refreshToken.deleteMany({ where }),
+    prisma.passwordResetToken.deleteMany({ where }),
+    prisma.emailVerificationToken.deleteMany({ where }),
+  ]);
+  return {
+    refresh_tokens: refresh.count,
+    password_reset_tokens: reset.count,
+    email_verification_tokens: verification.count,
+  };
+}
+
+export interface RetentionPolicy {
+  /** Passages sur les sites (`access_entries`) ; 0 = conservés jusqu'à la suppression du compte. */
+  accessEntryDays: number;
+  /** IP et email du journal d'audit ; 0 = conservés (la ligne, elle, reste toujours). */
+  auditPersonalDataDays: number;
+}
+
+export interface RetentionResult {
+  access_entries_deleted: number;
+  audit_logs_cleared: number;
+  policy: { access_entry_days: number; audit_personal_data_days: number };
+}
+
+export function retentionPolicyFromEnv(): RetentionPolicy {
+  return {
+    accessEntryDays: env.accessEntryRetentionDays,
+    auditPersonalDataDays: env.auditPersonalDataRetentionDays,
+  };
+}
+
+/**
+ * Durées de conservation (RELECTURE_JURIDIQUE § 3, décision D5). Désactivées par défaut :
+ * le juriste fixe les durées, le déploiement les renseigne. Le journal d'audit n'est jamais
+ * supprimé (ajout seul, imposé par la base) : seules son adresse IP et la clé `email` de ses
+ * metadata sont retirées — la seule modification que le trigger `audit_logs_append_only`
+ * accepte.
+ */
+export async function applyRetention(
+  now: Date = new Date(),
+  policy: RetentionPolicy = retentionPolicyFromEnv(),
+): Promise<RetentionResult> {
+  const accessDays =
+    policy.accessEntryDays > 0 ? Math.max(policy.accessEntryDays, ACCESS_ENTRY_RETENTION_MIN_DAYS) : 0;
+  const auditDays = Math.max(0, policy.auditPersonalDataDays);
+
+  let accessDeleted = 0;
+  if (accessDays > 0) {
+    const cutoff = new Date(now.getTime() - accessDays * DAY_MS);
+    accessDeleted = (await prisma.accessEntry.deleteMany({ where: { occurredAt: { lt: cutoff } } })).count;
+  }
+
+  let auditCleared = 0;
+  if (auditDays > 0) {
+    const cutoff = new Date(now.getTime() - auditDays * DAY_MS);
+    auditCleared = await prisma.$executeRaw`
+      UPDATE audit_logs
+      SET ip = NULL,
+          metadata = CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'email' ELSE metadata END
+      WHERE created_at < ${cutoff}
+        AND (ip IS NOT NULL OR (jsonb_typeof(metadata) = 'object' AND metadata ? 'email'))`;
+  }
+
+  return {
+    access_entries_deleted: accessDeleted,
+    audit_logs_cleared: auditCleared,
+    policy: { access_entry_days: accessDays, audit_personal_data_days: auditDays },
+  };
+}

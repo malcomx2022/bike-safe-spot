@@ -7,6 +7,7 @@ import { sendOverstayReminders, writeOffPrescribedOverstays } from './overstay.j
 import { runPenaltyRecovery } from './penaltyRecovery.js';
 import { expirePendingReservations } from './reservationExpiry.js';
 import { expirePendingPasses } from './passes.js';
+import { applyRetention, purgeExpiredTokens } from './retention.js';
 
 /**
  * Optional in-process scheduler for periodic automatic payout runs. Enabled only
@@ -109,4 +110,33 @@ export function startPendingExpiryScheduler(): void {
     interval_ms: env.pendingExpiryIntervalMs,
     ttl_minutes: env.pendingReservationTtlMinutes,
   });
+}
+
+/**
+ * Purge de conservation (retention.ts), une fois par jour par défaut : jetons expirés, puis
+ * durées de conservation si le déploiement les fixe. Mono-instance comme les autres tâches ;
+ * en multi-instances, appeler POST /api/admin/retention/run depuis un cron externe. Les deux
+ * opérations sont idempotentes (un double passage ne fait rien de plus).
+ */
+export function startRetentionScheduler(): void {
+  if (env.retentionIntervalMs <= 0) return;
+
+  const tick = async () => {
+    try {
+      const tokens = await purgeExpiredTokens();
+      const retention = await applyRetention();
+      const total =
+        tokens.refresh_tokens +
+        tokens.password_reset_tokens +
+        tokens.email_verification_tokens +
+        retention.access_entries_deleted +
+        retention.audit_logs_cleared;
+      if (total > 0) logger.info('retention.run', { ...tokens, ...retention });
+    } catch (err) {
+      logger.error('retention.run_failed', { error: String(err) });
+    }
+  };
+
+  setInterval(tick, env.retentionIntervalMs).unref();
+  logger.info('retention.scheduler_enabled', { interval_ms: env.retentionIntervalMs });
 }

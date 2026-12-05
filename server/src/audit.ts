@@ -47,6 +47,7 @@ export type AuditAction =
   | 'payment.chargeback_closed'
   // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.
   | 'settings.update'
+  | 'retention.run'
   // Organisations B2B (lot B2) : création, validation admin, membres et sites rattachés.
   | 'organization.create'
   | 'organization.status_change'
@@ -99,6 +100,7 @@ export interface AuditInput {
   | 'host_penalty'
     | 'commission'
     | 'commission_settings'
+    | 'platform'
     | 'platform_settings'
     | 'employer_lead'
     | 'organization'
