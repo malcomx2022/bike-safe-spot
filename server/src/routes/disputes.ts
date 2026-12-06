@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
@@ -46,15 +46,25 @@ router.post(
       throw new ApiError(409, 'Un litige est déjà ouvert pour cette réservation');
     }
 
-    const dispute = await prisma.dispute.create({
-      data: {
-        reservationId: reservation.id,
-        cyclistId: req.user!.id,
-        reason: req.body.reason,
-        status: 'open',
-      },
-      include: disputeInclude,
-    });
+    // Lot F (F5) : deux envois simultanés passent tous deux le contrôle ci-dessus ; l'index
+    // unique partiel `disputes(reservation_id) WHERE status = 'open'` n'en garde qu'un.
+    let dispute;
+    try {
+      dispute = await prisma.dispute.create({
+        data: {
+          reservationId: reservation.id,
+          cyclistId: req.user!.id,
+          reason: req.body.reason,
+          status: 'open',
+        },
+        include: disputeInclude,
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ApiError(409, 'Un litige est déjà ouvert pour cette réservation');
+      }
+      throw err;
+    }
     res.status(201).json(serializeDispute(dispute));
   }),
 );
@@ -165,7 +175,7 @@ router.post(
       },
     });
     if (!dispute) throw new ApiError(404, 'Litige introuvable');
-    if (dispute.status !== 'open') throw new ApiError(400, 'Ce litige est déjà tranché');
+    if (dispute.status !== 'open') throw new ApiError(409, 'Ce litige est déjà tranché');
 
     const reservation = dispute.reservation;
     const refund = round2(req.body.refund_amount);
@@ -176,6 +186,9 @@ router.post(
       load: (tx) =>
         tx.reservation.findUnique({ where: { id: reservation.id }, include: { commission: { include: { payout: true } } } }),
       plan: async (r, tx) => {
+        // Lot F (F5) : verrou de la ligne du litige — un rejet concurrent attend la fin de cet
+        // arbitrage, puis trouve le litige tranché (409).
+        await tx.$queryRaw`SELECT id FROM disputes WHERE id = ${dispute.id}::uuid FOR UPDATE`;
         const fresh = await tx.dispute.findUniqueOrThrow({ where: { id: dispute.id } });
         if (fresh.status !== 'open') throw new ApiError(409, 'Ce litige vient d’être tranché');
         // P1-10 : un litige peut viser une réservation déjà remboursée en partie ; il se tranche
@@ -262,18 +275,21 @@ router.post(
   asyncHandler(async (req, res) => {
     const dispute = await prisma.dispute.findUnique({ where: { id: req.params.id } });
     if (!dispute) throw new ApiError(404, 'Litige introuvable');
-    if (dispute.status !== 'open') throw new ApiError(400, 'Ce litige est déjà tranché');
+    if (dispute.status !== 'open') throw new ApiError(409, 'Ce litige est déjà tranché');
 
-    const updated = await prisma.dispute.update({
-      where: { id: dispute.id },
+    // Lot F (F5) : passage conditionnel — un arbitrage ou un rejet concurrent gagne, celui-ci
+    // reçoit 409 et n'écrit rien (ni statut, ni trace).
+    const claim = await prisma.dispute.updateMany({
+      where: { id: dispute.id, status: 'open' },
       data: {
         status: 'rejected',
         resolution: req.body.resolution ?? null,
         resolvedById: req.user!.id,
         resolvedAt: new Date(),
       },
-      include: disputeInclude,
     });
+    if (claim.count === 0) throw new ApiError(409, 'Ce litige vient d’être tranché');
+    const updated = await prisma.dispute.findUniqueOrThrow({ where: { id: dispute.id }, include: disputeInclude });
     await recordAudit({
       actorId: req.user!.id,
       action: 'dispute.reject',

@@ -285,6 +285,31 @@ export async function anonymizeUser(userId: string): Promise<void> {
     }
   }
 
+  // Lot F : l'effacement retire le compte Stripe de l'hôte — ce qui lui reste dû ne pourrait
+  // plus jamais être viré. On attend le versement (commissions dues, lots non versés).
+  const owedToOwner = await prisma.commission.count({
+    where: { ownerId: userId, status: { in: ['pending', 'on_hold'] }, ownerPayoutAmount: { gt: 0 } },
+  });
+  const openPayouts = await prisma.payout.count({
+    where: { ownerId: userId, status: { in: ['pending', 'processing', 'failed'] } },
+  });
+  if (owedToOwner + openPayouts > 0) {
+    throw new AccountDeletionBlocked(
+      'Des revenus vous sont encore dus : attendez leur versement (compte de versement configuré) avant de supprimer votre compte.',
+    );
+  }
+
+  // Lot F : un dépassement impayé reste une dette ; effacé, le cycliste ne recevrait plus ses
+  // relances et elle deviendrait irrécouvrable (RGPD art. 17.3.e, comme une pénalité d'hôte).
+  const unpaidOverstays = await prisma.reservation.count({
+    where: { cyclistId: userId, overstayStatus: 'pending' },
+  });
+  if (unpaidOverstays > 0) {
+    throw new AccountDeletionBlocked(
+      'Un dépassement reste à régler (page Paiements) : réglez-le avant de supprimer votre compte.',
+    );
+  }
+
   // Effacer le compte efface le motif des litiges : on ne le fait pas sous un arbitrage en cours.
   const openDisputes = await prisma.dispute.count({
     where: { status: 'open', OR: [{ cyclistId: userId }, { reservation: { concierge: { ownerId: userId } } }] },

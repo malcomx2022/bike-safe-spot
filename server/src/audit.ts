@@ -44,6 +44,7 @@ export type AuditAction =
   // bancaire ouverte (commission gelée) puis close (gagnée : dégelée ; perdue : remboursée).
   | 'payment.external_refund'
   | 'payment.orphan_refund'
+  | 'pass.orphan_refund'
   | 'payment.chargeback_opened'
   | 'payment.chargeback_closed'
   // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.

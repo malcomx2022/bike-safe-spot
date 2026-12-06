@@ -118,6 +118,16 @@ Serveur : aucune dépendance inutilisée (types et outils seulement). Aucune nou
 Restent hors lot : `glob`/`minimatch` (outillage de build seulement, correctif non rétrocompatible), `multer` 2.x
 (aucune faille signalée), Dockerfile. Aucune nouvelle dépendance.
 
+## Lot F — Intégrité de l'argent et des réservations, revue du 2026-12-06
+
+| # | Défaut | État |
+|---|---|---|
+| F-1 | Annulation, non-présentation et dépassement lisaient les tarifs et la politique **actuels** de la fiche : un hôte qui durcissait sa politique après paiement changeait le remboursement d'une réservation déjà conclue | ✅ Conditions figées sur la réservation (`booked_hourly_rate`, `booked_daily_rate`, `booked_cancellation_cutoff_hours`, `booked_cancellation_fee_rate`, migration avec reprise des lignes existantes) ; `bookingTerms.ts` (serveur) les applique, `src/lib/bookingTerms.ts` les affiche |
+| F-2 | L'effacement d'un hôte vidait `stripe_account_id` alors que des commissions ou un lot restaient à verser (argent bloqué) ; un cycliste s'effaçait avec un dépassement impayé | ✅ `anonymizeUser` refuse (409) : commission `pending`/`on_hold` à verser ou lot `pending`/`processing`/`failed`, dépassement `pending` |
+| F-3 | Facture de pass payée après résiliation ou expiration : vente et période écrites, mais aucun accès (pass terminé) | ✅ `onInvoicePaid` → `refundOrphanPassInvoice` (`stripeSync.ts`) : remboursement intégral (clé `pass_orphan_<facture>`, `APP_REFUND_METADATA`), ni période ni vente, audit `pass.orphan_refund` (une fois par facture), admins alertés ; une facture en retard d'une période couverte s'écrit normalement |
+| F-4 | Check-in non conditionnel : une annulation ou un remboursement concurrent laissait un vélo « en cours » sur une réservation remboursée ; deux check-out écrivaient deux fois | ✅ Check-in sous le verrou de la réservation (`lockReservation`), code pris par passage conditionnel (`is_validated = false`), réservation `confirmed` et payée exigée, sinon 409 ; check-out conditionnel (`in_progress`) |
+| F-5 | Deux litiges ouverts possibles sur une réservation (envois simultanés) ; un rejet pouvait écraser un arbitrage concurrent | ✅ Index unique partiel `disputes(reservation_id) WHERE status = 'open'` (P2002 ⇒ 409) ; rejet par passage conditionnel, arbitrage sous verrou de la ligne du litige ; litige déjà tranché ⇒ 409 |
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -155,3 +165,7 @@ Restent hors lot : `glob`/`minimatch` (outillage de build seulement, correctif n
 33. **Rien ne démarre en production sans sa configuration de production** : `NODE_ENV` explicite pour le serveur compilé ; secrets, Stripe, Resend et URLs https vérifiés au démarrage ; aucun mot de passe par défaut dans le seed.
 34. **Une écriture qui ne vaut que si un email arrive attend sa livraison** : une mise en demeure n'est datée que si `sendEmail` a renvoyé `true`.
 35. **Une tâche périodique survit aux redéploiements** : premier passage au démarrage (sauf les versements), un seul passage à la fois, attendu à l'arrêt.
+36. **Une réservation garde les conditions acceptées** : remboursement, frais et dépassement se calculent sur ses `booked_*`, jamais sur la fiche du jour.
+37. **On n'efface pas un compte à qui l'on doit, ou qui doit** : revenus à verser ou dépassement impayé ⇒ 409.
+38. **Un paiement sans service est rendu** : facture de pass payée après la fin du pass, paiement sur réservation annulée — remboursés, jamais écrits en vente.
+39. **Toute transition d'état disputée est un passage conditionnel** (`updateMany` sur l'état attendu, ou verrou) : le perdant reçoit 409 et n'écrit rien.

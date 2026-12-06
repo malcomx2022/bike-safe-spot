@@ -1,4 +1,5 @@
 import { Prisma, type PassPlan } from '@prisma/client';
+import { bookedTermsOf } from './bookingTerms.js';
 import type Stripe from 'stripe';
 import { prisma } from './prisma.js';
 import { getStripe } from './stripe.js';
@@ -12,6 +13,7 @@ import { computeOccupancy } from './availability.js';
 import { assertNoOverstayRestriction } from './overstay.js';
 import { assertSiteBookable, assertSiteNotClosed } from './sanctions.js';
 import { SUBSCRIPTION_MONTHS } from './pricing.js';
+import { refundOrphanPassInvoice } from './stripeSync.js';
 
 /**
  * Lot B3 — pass vendus en abonnement Stripe.
@@ -190,6 +192,7 @@ export async function recordPassPeriod(p: {
           startDate: p.periodStart,
           endDate: p.periodEnd,
           totalAmount: round2(p.amount),
+          ...bookedTermsOf(site),
           status: 'confirmed',
           paymentStatus: 'paid',
           passId: pass.id,
@@ -242,12 +245,24 @@ export async function onInvoicePaid(invoice: Stripe.Invoice): Promise<void> {
   }
   const line = invoice.lines?.data?.[0];
   if (!line) return;
+  const periodEnd = new Date(line.period.end * 1000);
+  // Lot F (F3) : une facture payée pour un pass déjà terminé, au-delà de ce qu'il couvrait, ne
+  // donne aucun accès — elle est rendue, sans période ni vente. Une période déjà couverte (livraison
+  // en retard d'une facture antérieure à la résiliation) s'écrit normalement.
+  if (
+    ['cancelled', 'expired'].includes(pass.status) &&
+    (!pass.endsAt || periodEnd > pass.endsAt) &&
+    !(await prisma.reservation.findUnique({ where: { stripeInvoiceId: invoice.id }, select: { id: true } }))
+  ) {
+    await refundOrphanPassInvoice({ id: invoice.id, amount_paid: invoice.amount_paid }, pass.id);
+    return;
+  }
   await recordPassPeriod({
     passId: pass.id,
     invoiceId: invoice.id,
     amount: invoice.amount_paid / 100,
     periodStart: new Date(line.period.start * 1000),
-    periodEnd: new Date(line.period.end * 1000),
+    periodEnd,
   });
 }
 

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { bookedRates } from '../bookingTerms.js';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
@@ -8,6 +9,7 @@ import { validateBody } from '../middleware/validate.js';
 import { serializeValidationCode } from '../serializers.js';
 import { emitAvailabilityChanged } from '../events.js';
 import { overstayCharge, notifyOverstay } from '../overstay.js';
+import { lockReservation } from '../refunds.js';
 
 const router = Router();
 
@@ -70,19 +72,28 @@ async function validateAndConsume(field: 'pinCode' | 'qrCode', value: string, us
   if (!DEPOSIT_PAYMENT_STATUSES.includes(code.reservation.paymentStatus)) {
     throw new ApiError(409, "Cette réservation n'est pas payée");
   }
-  const updated = await prisma.$transaction(async (tx) => {
-    const v = await tx.validationCode.update({
-      where: { id: code.id },
+  // Lot F (F4) : passages conditionnels. Entre la lecture ci-dessus et l'écriture, une
+  // annulation, un remboursement ou un autre check-in du même code peuvent passer : on ne
+  // valide que ce qui est encore valable (code non utilisé, réservation `confirmed` et payée),
+  // sinon 409 et rien n'est écrit.
+  // Même verrou que les remboursements (`lockReservation`) : une annulation en cours relit
+  // l'état sous ce verrou, elle voit donc le dépôt (et le refuse) ou le dépôt la voit.
+  return prisma.$transaction(async (tx) => {
+    await lockReservation(tx, code.reservationId);
+    const claim = await tx.validationCode.updateMany({
+      where: { id: code.id, isValidated: false },
       data: { isValidated: true, validatedAt: new Date(), validatedById: userId },
     });
-    // Mark reservation as in progress at check-in.
-    await tx.reservation.update({
-      where: { id: code.reservationId },
+    if (claim.count === 0) throw new ApiError(409, 'Ce code a déjà été utilisé');
+    const started = await tx.reservation.updateMany({
+      where: { id: code.reservationId, status: 'confirmed', paymentStatus: { in: DEPOSIT_PAYMENT_STATUSES } },
       data: { status: 'in_progress' },
     });
-    return v;
+    if (started.count === 0) {
+      throw new ApiError(409, "Cette réservation n'est plus valable pour un dépôt (annulée, remboursée ou déjà en cours)");
+    }
+    return tx.validationCode.findUniqueOrThrow({ where: { id: code.id } });
   });
-  return updated;
 }
 
 // POST /api/validation/check-in/pin — owner validates a PIN
@@ -143,18 +154,16 @@ router.post(
     // le renouvellement de l'abonnement.
     const { hours, amount } = reservation.passId
       ? { hours: 0, amount: 0 }
-      : overstayCharge(reservation, new Date(), {
-          hourly: Number(reservation.concierge.hourlyRate),
-          daily: Number(reservation.concierge.dailyRate),
-        });
+      : overstayCharge(reservation, new Date(), bookedRates(reservation));
     const billable = amount > 0;
 
     // Le dépassement est une somme **à part** : il ne rejoint jamais `totalAmount` (le
     // montant payé, celui du reçu). Il reste dû (`pending`) jusqu'à son propre paiement, qui
     // seul écrit commission et grand-livre (`settleOverstay`). Le vélo est rendu dans tous
     // les cas — aucun droit de rétention.
-    const updated = await prisma.reservation.update({
-      where: { id: reservation.id },
+    // Lot F (F4) : passage conditionnel — deux check-out simultanés n'en écrivent qu'un.
+    const closed = await prisma.reservation.updateMany({
+      where: { id: reservation.id, status: 'in_progress' },
       data: {
         status: 'completed',
         overstayAmount: billable ? amount : null,
@@ -162,10 +171,16 @@ router.post(
         overstayStatus: billable ? 'pending' : null,
         overstayDueAt: billable ? new Date() : null,
       },
-      include: { concierge: true, cyclist: { include: { profile: true } } },
     });
+    if (closed.count === 0) throw new ApiError(409, "Cette réservation a déjà fait l'objet d'un check-out");
     emitAvailabilityChanged(reservation.conciergeId);
-    if (billable) await notifyOverstay(updated, 'due');
+    if (billable) {
+      const updated = await prisma.reservation.findUniqueOrThrow({
+        where: { id: reservation.id },
+        include: { concierge: true, cyclist: { include: { profile: true } } },
+      });
+      await notifyOverstay(updated, 'due');
+    }
     res.json({ success: true, surcharge: amount, overstay_hours: hours, billable });
   }),
 );

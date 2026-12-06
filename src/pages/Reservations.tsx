@@ -32,6 +32,7 @@ import {
   CreditCard,
   ReceiptText,
 } from 'lucide-react';
+import { reservationCancellationPolicy } from '@/lib/bookingTerms';
 import {
   allowsDeposit,
   paymentStatusClass,
@@ -60,17 +61,17 @@ function formatDuration(startIso: string, endIso: string): string {
   return `${days} jour${days > 1 ? 's' : ''}`;
 }
 
-/** Rappelle la politique d'annulation réelle de la conciergerie réservée. */
+/** Rappelle la politique d'annulation acceptée en réservant (lot F : figée, pas celle du jour). */
 function cancellationNotice(reservation: Reservation): string {
-  const concierge = reservation.concierge_services;
   if (!['paid', 'partially_refunded'].includes(reservation.payment_status)) {
     return "Cette réservation n'a pas encore été payée : son annulation est sans frais.";
   }
-  if (!concierge) {
+  const policy = reservationCancellationPolicy(reservation);
+  if (!policy) {
     return "Le remboursement dépend de la politique d'annulation de la conciergerie.";
   }
-  const cutoff = concierge.cancellation_cutoff_hours;
-  const rate = Number(concierge.cancellation_fee_rate);
+  const cutoff = policy.cutoffHours;
+  const rate = policy.feeRate;
   if (!rate) {
     return `Annulation gratuite jusqu'à ${cutoff} h avant le début ; le montant vous est remboursé.`;
   }

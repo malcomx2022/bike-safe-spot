@@ -6,6 +6,8 @@ import { ensurePassPlans } from '../src/passPlans.js';
 // C1 — console opérateur : périmètre de l'organisation, agrégats, pagination, performance.
 
 const admin = { token: '' };
+/** Conditions figées à la réservation (lot F) : celles des sites créés ci-dessous. */
+const BOOKED = { bookedHourlyRate: 2, bookedDailyRate: 6, bookedCancellationCutoffHours: 24, bookedCancellationFeeRate: 0 };
 
 async function siteOf(owner: Account, name: string, capacity = 4) {
   const c = await api()
@@ -47,6 +49,7 @@ describe('operator console (C1)', () => {
       data: {
         cyclistId: cyclist.userId, conciergeId: siteIds[0], startDate: new Date(now - 3_600_000),
         endDate: new Date(now + 3_600_000), totalAmount: 4, status: 'in_progress', paymentStatus: 'paid',
+        ...BOOKED,
       },
     });
     // Une réservation payée (4 € ⇒ part hôte 3,40 €) sur le site B.
@@ -116,6 +119,7 @@ describe('operator console (C1)', () => {
         totalAmount: 2,
         status: 'completed',
         paymentStatus: 'paid',
+        ...BOOKED,
       })),
     });
     await overview(owner.token, orgId); // chauffe (connexions, plans de requête)

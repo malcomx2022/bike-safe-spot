@@ -132,6 +132,15 @@ export function serializeReservation(r: any): any {
     start_date: iso(r.startDate),
     end_date: iso(r.endDate),
     total_amount: num(r.totalAmount),
+    // Lot F : conditions acceptées en réservant (tarifs, politique d'annulation), figées.
+    ...(r.bookedHourlyRate !== undefined
+      ? {
+          booked_hourly_rate: num(r.bookedHourlyRate),
+          booked_daily_rate: num(r.bookedDailyRate),
+          booked_cancellation_cutoff_hours: r.bookedCancellationCutoffHours,
+          booked_cancellation_fee_rate: num(r.bookedCancellationFeeRate),
+        }
+      : {}),
     status: r.status,
     payment_status: r.paymentStatus,
     payment_intent_id: r.paymentIntentId ?? null,

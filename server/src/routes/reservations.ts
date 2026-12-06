@@ -1,4 +1,5 @@
 import { Router, type RequestHandler } from 'express';
+import { bookedRates, bookedTermsOf, cancellationFeeRateAt } from '../bookingTerms.js';
 import multer from 'multer';
 import { z } from 'zod';
 import { computeTotal, billedHours } from '../pricing.js';
@@ -251,6 +252,7 @@ router.post(
             startDate: start,
             endDate: end,
             totalAmount: total,
+            ...bookedTermsOf(concierge),
             specialRequests: body.special_requests ?? null,
             status: 'pending',
             paymentStatus: 'pending',
@@ -384,9 +386,8 @@ router.post(
         if (['in_progress', 'completed', 'cancelled'].includes(r.status) || !['paid', 'partially_refunded'].includes(r.paymentStatus)) {
           throw new ApiError(409, 'Cette réservation vient de changer : rechargez-la');
         }
-        const hoursUntilStart = (r.startDate.getTime() - Date.now()) / 3_600_000;
-        const feeRate =
-          hoursUntilStart >= r.concierge.cancellationCutoffHours ? 0 : Math.min(1, Number(r.concierge.cancellationFeeRate));
+        // Politique acceptée en réservant (lot F), jamais celle de la fiche aujourd'hui.
+        const feeRate = cancellationFeeRateAt(r);
         return { refund: Math.round(acquiredAmount(r) * (1 - feeRate) * 100) / 100, rule: 'prorata' };
       },
       write: async (tx, r, refund, clawbackId) => {
@@ -836,7 +837,7 @@ router.post(
         noShowFee(
           r,
           Number(r.totalAmount),
-          { hourly: Number(r.concierge.hourlyRate), daily: Number(r.concierge.dailyRate) },
+          bookedRates(r),
           { photo: photoKey !== null },
         ),
       );

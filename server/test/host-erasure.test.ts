@@ -36,6 +36,9 @@ async function siteWithHistory() {
   await prisma.review.create({
     data: { reservationId: r.body.id, conciergeId: concierge.id, cyclistId: cyclist.userId, rating: 4, comment: 'Bien' },
   });
+  // Lot F (F2) : l'effacement attend que l'hôte ait reçu ce qui lui est dû.
+  expect((await api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: true })).status).toBe(201);
+  expect(await prisma.commission.findFirstOrThrow({ where: { reservationId: r.body.id } })).toMatchObject({ status: 'paid' });
   return { owner, admin, cyclist, concierge, photos, reservationId: r.body.id as string };
 }
 

@@ -16,6 +16,7 @@ import type { ReservationDTO } from '@/lib/apiTypes';
 import { overstayEstimate } from '@/lib/overstay';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { reservationRates } from '@/lib/bookingTerms';
 
 export default function OwnerValidation() {
   const { user, userRole, loading: authLoading } = useAuth();
@@ -262,11 +263,10 @@ export default function OwnerValidation() {
             ) : (
               <div className="space-y-4">
                 {activeReservations.map((reservation) => {
-                  const hourlyRate = Number(reservation.concierge_services?.hourly_rate ?? 0);
-                  const late = overstayEstimate(reservation, {
-                    hourly: hourlyRate,
-                    daily: Number(reservation.concierge_services?.daily_rate ?? 0),
-                  });
+                  // Tarifs figés à la réservation (lot F) : ceux que le serveur appliquera.
+                  const rates = reservationRates(reservation);
+                  const hourlyRate = rates.hourly;
+                  const late = overstayEstimate(reservation, rates);
                   const busy = checkingOutId === reservation.id;
 
                   return (
