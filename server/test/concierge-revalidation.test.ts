@@ -9,7 +9,7 @@ const BASE = {
   address: '4 rue des Halles', city: 'Lyon', postal_code: '69001', latitude: 45.76, longitude: 4.83,
   hourly_rate: 2, daily_rate: 15, weekly_rate: null, monthly_rate: 24.9,
   cancellation_cutoff_hours: 24, cancellation_fee_rate: 0.5,
-  capacity: 6, amenities: ['Vidéosurveillance'], images: ['/uploads/a.jpg'],
+  capacity: 6, amenities: ['Vidéosurveillance'], images: ['/uploads/11111111-1111-4111-8111-111111111111.jpg'],
 };
 
 async function approvedSite() {
@@ -27,7 +27,7 @@ const isListed = async (id: string) =>
 
 describe('concierge re-validation (P1-12)', () => {
   it('sends an approved listing back to review when its address, photos or rates change', async () => {
-    for (const change of [{ address: '99 rue Ailleurs' }, { images: ['/uploads/b.jpg'] }, { daily_rate: 40 }, { name: 'Tout autre nom' }]) {
+    for (const change of [{ address: '99 rue Ailleurs' }, { images: ['/uploads/22222222-2222-4222-8222-222222222222.jpg'] }, { daily_rate: 40 }, { name: 'Tout autre nom' }]) {
       const { owner, id } = await approvedSite();
       expect(await isListed(id)).toBe(true);
 
@@ -82,6 +82,6 @@ describe('concierge re-validation (P1-12)', () => {
 
     await api().post(`/api/concierges/${id}/reject`).set(auth(admin.token)).send({ reason: 'Photos non conformes au lieu.' });
     // Corriger une fiche refusée ne la resoumet pas : c'est le rôle de /resubmit.
-    expect((await patch(owner.token, id, { images: ['/uploads/c.jpg'] })).body.approval_status).toBe('rejected');
+    expect((await patch(owner.token, id, { images: ['/uploads/33333333-3333-4333-8333-333333333333.jpg'] })).body.approval_status).toBe('rejected');
   });
 });

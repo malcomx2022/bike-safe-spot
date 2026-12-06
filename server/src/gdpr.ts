@@ -190,6 +190,20 @@ export async function exportUserData(userId: string) {
     ]);
 
   if (!user) return null;
+  // Lot B — invitations reçues à son adresse (l'invitant n'est pas restitué : donnée d'un tiers).
+  const invitations = await prisma.organizationInvitation.findMany({
+    where: { email: user.email.toLowerCase() },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      role: true,
+      createdAt: true,
+      expiresAt: true,
+      acceptedAt: true,
+      declinedAt: true,
+      revokedAt: true,
+      org: { select: { name: true, type: true } },
+    },
+  });
 
   return {
     exported_at: new Date().toISOString(),
@@ -219,6 +233,7 @@ export async function exportUserData(userId: string) {
     payouts,
     host_penalties: hostPenalties,
     organizations: memberships,
+    organization_invitations: invitations,
     passes,
     access_entries: accessEntries,
   };
@@ -307,6 +322,10 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.mfaRecoveryCode.deleteMany({ where: { userId } }),
     prisma.passwordResetToken.deleteMany({ where: { userId } }),
     prisma.emailVerificationToken.deleteMany({ where: { userId } }),
+    // Lot B — sessions : déjà révoquées, mais chaque ligne garde l'IP de sa création.
+    prisma.refreshToken.deleteMany({ where: { userId } }),
+    // Lot B — invitations à une organisation adressées à son email (en attente ou non).
+    prisma.organizationInvitation.deleteMany({ where: { email: (hostRecords?.email ?? '').toLowerCase() } }),
     // Appartenances B2B : aucune valeur comptable, l'organisation garde ses autres membres.
     prisma.organizationMember.deleteMany({ where: { userId } }),
     // Historique des passages : aucune valeur comptable, effacé avec le compte (lot C2).

@@ -32,6 +32,7 @@ import { env } from '../env.js';
 import { sendEmail, passwordResetEmailHtml, emailVerificationEmailHtml } from '../email.js';
 import { serializeProfile } from '../serializers.js';
 import { recordAudit } from '../audit.js';
+import { assertCurrentPassword, assertFactor, countLoginFailure, LOCKED_MESSAGE } from '../auth/lockout.js';
 
 /** Creates a verification token for the user and emails the confirmation link (best-effort). */
 async function sendVerificationEmail(userId: string, email: string, fullName: string | null): Promise<void> {
@@ -113,24 +114,6 @@ const resetPasswordSchema = z.object({
   newPassword: passwordSchema,
 });
 
-/**
- * Compte un échec de connexion (mot de passe ou second facteur) et verrouille le compte au
- * seuil. L'incrément est fait en base, pour que des tentatives simultanées comptent toutes.
- * Retourne true si cet échec vient de verrouiller le compte.
- */
-async function countLoginFailure(user: { id: string }): Promise<boolean> {
-  const { failedLoginAttempts } = await prisma.user.update({
-    where: { id: user.id },
-    data: { failedLoginAttempts: { increment: 1 } },
-    select: { failedLoginAttempts: true },
-  });
-  if (failedLoginAttempts < env.authMaxFailedAttempts) return false;
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { failedLoginAttempts: 0, lockedUntil: new Date(Date.now() + env.authLockDurationMs) },
-  });
-  return true;
-}
 
 /**
  * P1-16 : après un changement de second facteur, ferme les sessions des autres appareils et
@@ -270,7 +253,7 @@ router.post(
         metadata: { email, reason: 'locked' },
         ip: req.ip,
       });
-      throw new ApiError(423, 'Compte temporairement verrouillé suite à trop de tentatives. Réessayez plus tard.');
+      throw new ApiError(423, LOCKED_MESSAGE);
     }
 
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
@@ -433,9 +416,11 @@ router.post(
     const { currentPassword, newPassword } = req.body as z.infer<typeof changePasswordSchema>;
     const user = await prisma.user.findUnique({ where: { id: req.user!.id }, include: { roles: true } });
     if (!user) throw new ApiError(404, 'Utilisateur introuvable');
-    if (!(await verifyPassword(currentPassword, user.passwordHash))) {
-      throw new ApiError(400, 'Mot de passe actuel incorrect');
-    }
+    await assertCurrentPassword(user, currentPassword, {
+      context: 'password_change',
+      ip: req.ip,
+      failure: new ApiError(400, 'Mot de passe actuel incorrect'),
+    });
     if (await verifyPassword(newPassword, user.passwordHash)) {
       throw new ApiError(400, "Le nouveau mot de passe doit différer de l'actuel");
     }
@@ -589,9 +574,13 @@ router.post(
     if (!user) throw new ApiError(404, 'Utilisateur introuvable');
     if (user.totpEnabled) throw new ApiError(400, 'La double authentification est déjà activée');
     if (!user.totpSecret) throw new ApiError(400, 'Commencez par /mfa/setup');
-    if (!(await verifyPassword(req.body.password, user.passwordHash))) {
-      throw new ApiError(400, 'Mot de passe incorrect');
-    }
+    await assertCurrentPassword(user, req.body.password, {
+      context: 'mfa_enable',
+      ip: req.ip,
+      failure: new ApiError(400, 'Mot de passe incorrect'),
+    });
+    // Le code confirme l'enrôlement de l'application : une erreur de saisie n'est pas une
+    // tentative d'intrusion (le mot de passe vient d'être vérifié), elle n'est pas comptée.
     if (!(await consumeTotp(user, req.body.code))) {
       throw new ApiError(400, 'Code de vérification invalide');
     }
@@ -613,12 +602,17 @@ router.post(
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
     if (!user) throw new ApiError(404, 'Utilisateur introuvable');
     if (!user.totpEnabled) throw new ApiError(400, 'La double authentification n’est pas activée');
-    if (!(await verifyPassword(req.body.password, user.passwordHash))) {
-      throw new ApiError(400, 'Mot de passe incorrect');
-    }
-    if (!(await verifyMfaCode(user, req.body.code))) {
-      throw new ApiError(400, 'Code de vérification invalide');
-    }
+    await assertCurrentPassword(user, req.body.password, {
+      context: 'mfa_disable',
+      ip: req.ip,
+      failure: new ApiError(400, 'Mot de passe incorrect'),
+    });
+    // Comme à la connexion (P1-16) : un second facteur faux compte dans le verrouillage.
+    await assertFactor(user, () => verifyMfaCode(user, req.body.code), {
+      context: 'mfa_disable_code',
+      ip: req.ip,
+      failure: new ApiError(400, 'Code de vérification invalide'),
+    });
     await prisma.$transaction([
       prisma.user.update({ where: { id: user.id }, data: { totpEnabled: false, totpSecret: null, lastTotpStep: null } }),
       prisma.mfaRecoveryCode.deleteMany({ where: { userId: user.id } }),

@@ -129,6 +129,7 @@ export function startRetentionScheduler(): void {
         tokens.refresh_tokens +
         tokens.password_reset_tokens +
         tokens.email_verification_tokens +
+        tokens.organization_invitations +
         retention.access_entries_deleted +
         retention.audit_logs_cleared +
         retention.legal_archive_kyc_cleared +

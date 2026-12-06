@@ -5,16 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <!-- Content Security Policy: blocks injected/inline script execution (the primary XSS
-         vector) while allowing the app's third parties (Stripe, Mapbox). connect-src is
-         injected with the API origin at build time via %VITE_API_URL% (unknown tokens are
-         ignored by the browser, so it never breaks). Tighten connect-src at the CDN/host
-         with your exact API origin in production if desired.
+         vector) while allowing the app's third parties (Stripe, Mapbox). connect-src only
+         allows the ORIGIN of VITE_API_URL, injected at build time (%CSP_API_ORIGIN%,
+         vite.config.ts) ; http://localhost:4000 is allowed by the dev server only.
          frame-ancestors is deliberately absent here: browsers ignore that directive in a
          <meta> CSP. Anti-clickjacking is sent as an HTTP header instead — see
          vite.config.ts (dev/preview) and the nginx block in docs/DEPLOIEMENT.md. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' http://localhost:4000 https://*.mapbox.com https://api.stripe.com %VITE_API_URL%; worker-src 'self' blob:; frame-src https://js.stripe.com https://hooks.stripe.com; object-src 'none'; base-uri 'self'; form-action 'self'"
+      content="default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.mapbox.com https://api.stripe.com %CSP_API_ORIGIN%; worker-src 'self' blob:; frame-src https://js.stripe.com https://hooks.stripe.com; object-src 'none'; base-uri 'self'; form-action 'self'"
     />
 
     <!-- Polices auto-hébergées (public/fonts/, CSP `font-src 'self'`). On ne précharge

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import client from 'prom-client';
 import { env } from './env.js';
@@ -48,15 +49,31 @@ export function metricsMiddleware(req: Request, res: Response, next: NextFunctio
   next();
 }
 
-/** GET /metrics handler — Prometheus text exposition. Optional bearer-token gate. */
+/** Comparaison à temps constant (le jeton ne se devine pas caractère par caractère). */
+function sameToken(given: string | undefined, expected: string): boolean {
+  if (!given) return false;
+  const a = createHash('sha256').update(given).digest();
+  const b = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * GET /metrics handler — Prometheus text exposition.
+ * Lot B : en production, `/metrics` est **fermé** (404) tant que `METRICS_TOKEN` n'est pas
+ * défini — les routes, volumes et erreurs ne sont jamais publics par oubli. Hors production,
+ * sans jeton, il reste ouvert (dev, CI). Le jeton se passe en `Authorization: Bearer`.
+ */
 export async function metricsHandler(req: Request, res: Response): Promise<void> {
   if (env.metricsToken) {
     const auth = req.headers.authorization;
     const token = auth?.startsWith('Bearer ') ? auth.slice(7) : (req.query.token as string | undefined);
-    if (token !== env.metricsToken) {
+    if (!sameToken(token, env.metricsToken)) {
       res.status(401).json({ error: 'Non autorisé' });
       return;
     }
+  } else if (env.nodeEnv === 'production') {
+    res.status(404).json({ error: 'Not found' });
+    return;
   }
   res.setHeader('Content-Type', registry.contentType);
   res.end(await registry.metrics());

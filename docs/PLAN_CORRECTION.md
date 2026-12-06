@@ -61,6 +61,20 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 | A-6 | Remboursement ou contestation Stripe pendant un versement `processing` : la commission changeait sous un virement en cours | ✅ Erreur transitoire ⇒ webhook 5xx ⇒ Stripe rejoue après le versement |
 | A-7 | Remboursement Stripe abouti puis écriture locale échouée : écart invisible | ✅ Clé d'idempotence stable : un nouvel essai retombe sur le même remboursement et l'écrit |
 
+## Lot B — Sécurité, revue du 2026-12-06
+
+| # | Défaut | État |
+|---|---|---|
+| B-1 | Organisations : n'importe quel owner/manager ajoutait un compte par son email, sans son accord, et apprenait si le compte existait et son nom | ✅ Invitations (`organization_invitations`) : réponse identique qu'un compte existe ou non, acceptation par la personne (email vérifié), refus, retrait, expiration 14 j ; organisation validée seulement (pas de relais d'emails) ; carte « Invitations reçues » sur le profil. `POST /:id/members` supprimé |
+| B-2 | Les vérifications de mot de passe d'un utilisateur connecté (changement de mot de passe, 2FA, suppression du compte) et le code 2FA à la désactivation ne comptaient pas dans le verrouillage | ✅ `auth/lockout.ts` (`assertCurrentPassword`, `assertFactor`) : même compteur, 423 |
+| B-3 | Un code de secours 2FA pouvait servir deux fois sous des requêtes simultanées | ✅ Prise atomique (`updateMany … usedAt: null`) |
+| B-4 | `/metrics` ouvert si `METRICS_TOKEN` vide, y compris en production | ✅ 404 en production sans jeton ; comparaison à temps constant |
+| B-5 | CSP de production autorisant `http://localhost:4000` | ✅ `connect-src` = origine de `VITE_API_URL` (plugin `vite.config.ts`) ; localhost en dev seulement |
+| B-6 | Photos d'une fiche : URL externe acceptée (pistage des visiteurs, contenu changé après modération) | ✅ Seules les références du stockage de l'application, 8 au plus |
+| B-7 | RGPD : IP de création des refresh tokens conservée après l'effacement | ✅ Sessions supprimées à l'anonymisation |
+
+Tests : `server/test/lot-b-security.test.ts`, `src/components/OrganizationInvitationsCard.test.tsx`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -88,3 +102,6 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 23. **Un remboursement de réservation ne s'émet que par `refundReservation`** : sous le verrou de la réservation, montant recalculé sur l'état frais, clé d'idempotence Stripe dérivée de l'état, écriture dans la même transaction. Jamais au seul grand-livre quand Stripe est actif (pas de PaymentIntent ⇒ 409).
 24. **Une période de pass ne se rembourse pas dans l'application** : elle se résilie ; un remboursement fait sur sa facture dans Stripe est écrit par la synchronisation.
 25. **Une fiche avec un historique ne se supprime jamais** : elle se ferme (410) ; la base refuse la suppression d'un site qui a des réservations.
+26. **On n'ajoute personne à une organisation sans son accord** : invitation acceptée par un compte dont l'email vérifié est celui invité ; aucune réponse ne révèle l'existence d'un compte.
+27. **Toute vérification d'un facteur (mot de passe, code 2FA) compte dans le verrouillage**, connexion ou non (`auth/lockout.ts`).
+28. **Rien de public par défaut en production** : `/metrics` exige `METRICS_TOKEN` ; la CSP n'autorise que l'origine de l'API ; une fiche n'affiche que des photos de notre stockage.

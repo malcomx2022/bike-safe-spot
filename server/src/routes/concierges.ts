@@ -33,6 +33,7 @@ import {
 } from '../events.js';
 import { recordAudit } from '../audit.js';
 import { closeSite } from '../gdpr.js';
+import { imageKey } from '../storage.js';
 import { buildCalendar, calendarToken, verifyCalendarToken } from '../ical.js';
 import { sendEmail, conciergeDecisionEmailHtml } from '../email.js';
 import { isNotificationEnabled } from '../notifications.js';
@@ -76,6 +77,23 @@ async function notifyOwnerOfDecision(params: {
   }
 }
 
+/** Nombre de photos d'une fiche (le formulaire en propose 8). */
+const MAX_SITE_PHOTOS = 8;
+
+/**
+ * Lot B — une photo de fiche est une image envoyée par `/uploads/images` (référence rendue
+ * par `putImage`, reconnue par `imageKey`), jamais une URL externe : sinon une fiche affiche
+ * à chaque visiteur une image hébergée ailleurs (pistage par IP, contenu changé après la
+ * modération). `keep` : les photos déjà sur la fiche, gardées telles quelles à la mise à jour.
+ */
+function assertOwnImages(images: string[] | undefined, keep: string[] = []): void {
+  if (!images) return;
+  const foreign = images.filter((ref) => !keep.includes(ref) && imageKey(ref) === null);
+  if (foreign.length > 0) {
+    throw new ApiError(400, 'Photo refusée : ajoutez vos photos avec le bouton d’envoi de la fiche');
+  }
+}
+
 const conciergeInput = z.object({
   name: z.string().min(2),
   description: z.string().optional().nullable(),
@@ -92,7 +110,7 @@ const conciergeInput = z.object({
   cancellation_fee_rate: z.number().min(0).max(1).optional(),
   capacity: z.number().int().min(1),
   amenities: z.array(z.string()).optional(),
-  images: z.array(z.string()).optional(),
+  images: z.array(z.string().max(1000)).max(MAX_SITE_PHOTOS, `${MAX_SITE_PHOTOS} photos au plus`).optional(),
 });
 
 function toData(body: z.infer<typeof conciergeInput>) {
@@ -617,6 +635,7 @@ router.post(
   asyncHandler(async (req, res) => {
     // Pénalité impayée après mise en demeure (DECISIONS_JURIDIQUES § 7.2) : pas de nouveau site.
     if (req.user!.role === 'owner') await assertNoPenaltyBlock(req.user!.id);
+    assertOwnImages(req.body.images);
     const data = toData(req.body);
     const concierge = await prisma.conciergeService.create({
       data: {
@@ -678,7 +697,10 @@ router.patch(
       if (b.capacity < existing.availableCapacity) data.availableCapacity = b.capacity;
     }
     if (b.amenities !== undefined) data.amenities = b.amenities;
-    if (b.images !== undefined) data.images = b.images;
+    if (b.images !== undefined) {
+      assertOwnImages(b.images, existing.images);
+      data.images = b.images;
+    }
     const activation = (req.body as { is_active?: boolean }).is_active;
     if (activation !== undefined) data.isActive = activation;
 

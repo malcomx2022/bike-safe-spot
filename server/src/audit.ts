@@ -55,6 +55,11 @@ export type AuditAction =
   | 'organization.member_add'
   | 'organization.member_role_change'
   | 'organization.member_remove'
+  // Lot B — invitations : émise par un owner / manager, retirée, refusée par l'invité·e
+  // (l'acceptation est tracée `organization.member_add`, l'invité·e étant l'acteur).
+  | 'organization.invitation_send'
+  | 'organization.invitation_revoke'
+  | 'organization.invitation_decline'
   | 'organization.site_attach'
   | 'organization.site_detach'
   // Pass en abonnement (lot B3) : souscription et résiliation par le cycliste.

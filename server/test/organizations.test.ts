@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, ADMIN_CODE, createApprovedConcierge } from './helpers.js';
+import { api, signup, auth, ADMIN_CODE, createApprovedConcierge, inviteAndAccept, type Account } from './helpers.js';
 
 // B2 — organisations : appartenance lue en base, IDOR, auto-promotion, validation admin.
 
@@ -12,8 +12,8 @@ async function createOrg(token: string, type: 'operator' | 'employer' = 'operato
   return res.body as { id: string; status: string; role: string; siret: string };
 }
 
-const addMember = (token: string, orgId: string, email: string, role: string) =>
-  api().post(`/api/organizations/${orgId}/members`).set(auth(token)).send({ email, role });
+// Lot B : un membre entre par invitation acceptée (plus d'ajout direct par email).
+const addMember = (token: string, orgId: string, member: Account, role: string) => inviteAndAccept(token, orgId, member, role);
 
 describe('organizations (B2)', () => {
   it('creates a pending organisation owned by its creator, listed in /me', async () => {
@@ -39,7 +39,7 @@ describe('organizations (B2)', () => {
     for (const path of ['', '/members', '/sites']) {
       expect((await api().get(`/api/organizations/${org.id}${path}`).set(auth(stranger.token))).status).toBe(404);
     }
-    expect((await addMember(stranger.token, org.id, stranger.email, 'owner')).status).toBe(404);
+    expect((await addMember(stranger.token, org.id, stranger, 'owner')).status).toBe(404);
     expect((await api().get('/api/organizations/not-a-uuid').set(auth(stranger.token))).status).toBe(404);
   });
 
@@ -48,14 +48,19 @@ describe('organizations (B2)', () => {
     const manager = await signup('cyclist');
     const staff = await signup('cyclist');
     const org = await createOrg(owner.token);
-    expect((await addMember(owner.token, org.id, manager.email, 'manager')).status).toBe(201);
-    expect((await addMember(owner.token, org.id, staff.email, 'staff')).status).toBe(201);
-    expect((await addMember(owner.token, org.id, staff.email, 'billing')).status).toBe(409);
-    expect((await addMember(owner.token, org.id, 'nobody@example.com', 'staff')).status).toBe(404);
+    expect((await addMember(owner.token, org.id, manager, 'manager')).status).toBe(201);
+    expect((await addMember(owner.token, org.id, staff, 'staff')).status).toBe(201);
+    expect((await addMember(owner.token, org.id, staff, 'billing')).status).toBe(409);
+    // Une adresse sans compte reçoit une invitation comme une autre : aucune énumération.
+    const nobody = await api()
+      .post(`/api/organizations/${org.id}/invitations`)
+      .set(auth(owner.token))
+      .send({ email: 'nobody@example.com', role: 'staff' });
+    expect(nobody.status).toBe(201);
 
     const outsider = await signup('cyclist');
-    expect((await addMember(staff.token, org.id, outsider.email, 'staff')).status).toBe(403);
-    expect((await addMember(manager.token, org.id, outsider.email, 'owner')).status).toBe(403);
+    expect((await addMember(staff.token, org.id, outsider, 'staff')).status).toBe(403);
+    expect((await addMember(manager.token, org.id, outsider, 'owner')).status).toBe(403);
     const selfPromote = await api()
       .patch(`/api/organizations/${org.id}/members/${manager.userId}`)
       .set(auth(manager.token))
@@ -80,7 +85,7 @@ describe('organizations (B2)', () => {
     const owner = await signup('owner');
     const member = await signup('cyclist');
     const org = await createOrg(owner.token);
-    await addMember(owner.token, org.id, member.email, 'staff');
+    await addMember(owner.token, org.id, member, 'staff');
     expect((await api().get(`/api/organizations/${org.id}`).set(auth(member.token))).status).toBe(200);
 
     const removed = await api().delete(`/api/organizations/${org.id}/members/${member.userId}`).set(auth(owner.token));
@@ -112,7 +117,7 @@ describe('organizations (B2)', () => {
     const other = await createApprovedConcierge(2);
     const org = await createOrg(owner.token);
     const staff = await signup('cyclist');
-    await addMember(owner.token, org.id, staff.email, 'staff');
+    await addMember(owner.token, org.id, staff, 'staff');
 
     const attach = (conciergeId: string) =>
       api().post(`/api/organizations/${org.id}/sites`).set(auth(owner.token)).send({ concierge_id: conciergeId });

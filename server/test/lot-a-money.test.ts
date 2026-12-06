@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 
 // Lot A — trous d'argent relevés par la revue du 2026-12-06 :
@@ -25,6 +26,10 @@ import { api, signup, auth, createApprovedConcierge, pinCommissionRate, ADMIN_CO
 import { prisma } from '../src/prisma.js';
 import { ensurePassPlans } from '../src/passPlans.js';
 import { refundOrphanPayment, syncExternalRefunds } from '../src/stripeSync.js';
+
+// Identifiants Stripe propres à chaque exécution : la base de test locale est réutilisée
+// (`stripe_invoice_id` unique, recherche par PaymentIntent).
+const RUN = randomUUID().slice(0, 8);
 
 const HOUR = 3_600_000;
 
@@ -87,7 +92,7 @@ describe('Lot A — argent', () => {
         where: { id: b.concierge.id },
         data: { cancellationCutoffHours: 48, cancellationFeeRate: 0.5 },
       });
-      await prisma.reservation.update({ where: { id: b.id }, data: { paymentIntentId: 'pi_race' } });
+      await prisma.reservation.update({ where: { id: b.id }, data: { paymentIntentId: `pi_race_${RUN}` } });
       stripeState.enabled = true;
 
       const [a, c] = await Promise.all([
@@ -98,7 +103,7 @@ describe('Lot A — argent', () => {
       expect(stripe.refunds.create).toHaveBeenCalledTimes(1);
       const total = Number((await prisma.reservation.findUniqueOrThrow({ where: { id: b.id } })).totalAmount);
       expect(stripe.refunds.create).toHaveBeenCalledWith(
-        { payment_intent: 'pi_race', amount: Math.round(total * 50), metadata: { source: 'bikeconciergerie' } },
+        { payment_intent: `pi_race_${RUN}`, amount: Math.round(total * 50), metadata: { source: 'bikeconciergerie' } },
         { idempotencyKey: `refund_${b.id}_${Math.round(total * 100)}_${Math.round(total * 50)}` },
       );
       expect(await refundLines(b.id)).toHaveLength(1);
@@ -157,20 +162,20 @@ describe('Lot A — argent', () => {
 
     it('un remboursement fait dans Stripe sur la facture du pass est écrit sur la période', async () => {
       const p = await passPeriod();
-      await prisma.reservation.update({ where: { id: p.period.id }, data: { stripeInvoiceId: 'in_pass_1' } });
+      await prisma.reservation.update({ where: { id: p.period.id }, data: { stripeInvoiceId: `in_pass_1_${RUN}` } });
       stripeState.enabled = true;
-      stripe.invoicePayments.list.mockResolvedValue({ data: [{ invoice: 'in_pass_1' }] });
+      stripe.invoicePayments.list.mockResolvedValue({ data: [{ invoice: `in_pass_1_${RUN}` }] });
       stripe.refunds.list.mockResolvedValue({ data: [{ amount: 1000, status: 'succeeded', metadata: {} }] });
 
-      expect(await syncExternalRefunds('pi_invoice_1')).toBe(10);
+      expect(await syncExternalRefunds(`pi_invoice_1_${RUN}`)).toBe(10);
       expect(stripe.invoicePayments.list).toHaveBeenCalledWith({
-        payment: { type: 'payment_intent', payment_intent: 'pi_invoice_1' },
+        payment: { type: 'payment_intent', payment_intent: `pi_invoice_1_${RUN}` },
         limit: 1,
       });
       const after = await prisma.reservation.findUniqueOrThrow({ where: { id: p.period.id } });
       expect(after.paymentStatus).toBe('partially_refunded');
       expect(await refundLines(p.period.id)).toHaveLength(1);
-      expect(await syncExternalRefunds('pi_invoice_1')).toBe(0); // rejouée : rien de plus
+      expect(await syncExternalRefunds(`pi_invoice_1_${RUN}`)).toBe(0); // rejouée : rien de plus
     });
   });
 
@@ -180,15 +185,15 @@ describe('Lot A — argent', () => {
       const run = await api().post('/api/payouts/run').set(auth(b.admin.token)).send({});
       const payout = run.body.payouts.find((x: { owner_id: string }) => x.owner_id === b.owner.userId);
       await prisma.payout.update({ where: { id: payout.id }, data: { status: 'processing' } });
-      await prisma.reservation.update({ where: { id: b.id }, data: { paymentIntentId: 'pi_proc' } });
+      await prisma.reservation.update({ where: { id: b.id }, data: { paymentIntentId: `pi_proc_${RUN}` } });
       stripeState.enabled = true;
       stripe.refunds.list.mockResolvedValue({ data: [{ amount: 100, status: 'succeeded', metadata: {} }] });
 
-      await expect(syncExternalRefunds('pi_proc')).rejects.toThrow(/payout_processing/);
+      await expect(syncExternalRefunds(`pi_proc_${RUN}`)).rejects.toThrow(/payout_processing/);
       expect(await refundLines(b.id)).toHaveLength(0);
 
       await prisma.payout.update({ where: { id: payout.id }, data: { status: 'pending' } });
-      expect(await syncExternalRefunds('pi_proc')).toBe(1);
+      expect(await syncExternalRefunds(`pi_proc_${RUN}`)).toBe(1);
     });
   });
 
@@ -201,24 +206,24 @@ describe('Lot A — argent', () => {
       const r = await api().post('/api/reservations').set(auth(cyclist.token)).send({
         concierge_id: concierge.id, start_date: new Date(start).toISOString(), end_date: new Date(start + 2 * HOUR).toISOString(),
       });
-      await prisma.reservation.update({ where: { id: r.body.id }, data: { paymentIntentId: 'pi_open' } });
+      await prisma.reservation.update({ where: { id: r.body.id }, data: { paymentIntentId: `pi_open_${RUN}` } });
       return { id: r.body.id as string, cyclist };
     }
 
     it('annuler annule d’abord le paiement Stripe ouvert', async () => {
       const r = await pending();
       stripeState.enabled = true;
-      stripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_open', status: 'requires_payment_method' });
+      stripe.paymentIntents.retrieve.mockResolvedValue({ id: `pi_open_${RUN}`, status: 'requires_payment_method' });
       const res = await api().post(`/api/reservations/${r.id}/cancel`).set(auth(r.cyclist.token));
       expect(res.status).toBe(200);
-      expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith('pi_open');
+      expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith(`pi_open_${RUN}`);
       expect(res.body.status).toBe('cancelled');
     });
 
     it('refuse l’annulation pendant un paiement en cours (409), sans rien changer', async () => {
       const r = await pending();
       stripeState.enabled = true;
-      stripe.paymentIntents.retrieve.mockResolvedValue({ id: 'pi_open', status: 'processing' });
+      stripe.paymentIntents.retrieve.mockResolvedValue({ id: `pi_open_${RUN}`, status: 'processing' });
       const res = await api().post(`/api/reservations/${r.id}/cancel`).set(auth(r.cyclist.token));
       expect(res.status).toBe(409);
       expect(stripe.paymentIntents.cancel).not.toHaveBeenCalled();
@@ -229,10 +234,10 @@ describe('Lot A — argent', () => {
       const r = await pending();
       await prisma.reservation.update({ where: { id: r.id }, data: { status: 'cancelled' } });
       stripeState.enabled = true;
-      expect(await refundOrphanPayment({ id: 'pi_open', amount_received: 400 }, r.id)).toBe(true);
+      expect(await refundOrphanPayment({ id: `pi_open_${RUN}`, amount_received: 400 }, r.id)).toBe(true);
       expect(stripe.refunds.create).toHaveBeenCalledWith(
-        { payment_intent: 'pi_open', amount: 400, metadata: { source: 'bikeconciergerie' } },
-        { idempotencyKey: 'orphan_pi_open' },
+        { payment_intent: `pi_open_${RUN}`, amount: 400, metadata: { source: 'bikeconciergerie' } },
+        { idempotencyKey: `orphan_pi_open_${RUN}` },
       );
       expect(await prisma.ledgerEntry.count({ where: { reservationId: r.id } })).toBe(0);
     });

@@ -70,6 +70,7 @@ model User {
   auditLogs          AuditLog[]               @relation("AuditActor")
   pushSubscriptions  PushSubscription[]
   memberships        OrganizationMember[]
+  orgInvitationsSent OrganizationInvitation[] @relation("OrgInvitationsSent")
   passes             Pass[]                   @relation("CyclistPasses")
   accessChecks       AccessEntry[]            @relation("AccessVerifiedBy")
   legalArchive       ErasedAccountArchive?
@@ -667,8 +668,9 @@ model Organization {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  members   OrganizationMember[]
-  sites     ConciergeService[]
+  members     OrganizationMember[]
+  invitations OrganizationInvitation[]
+  sites       ConciergeService[]
   passes    Pass[]               @relation("EmployerPasses")
   contracts Contract[]
   invoices  Invoice[]
@@ -690,6 +692,30 @@ model OrganizationMember {
   @@unique([orgId, userId])
   @@index([userId])
   @@map("organization_members")
+}
+
+/// Lot B — invitation à rejoindre une organisation. Un owner / manager invite une adresse
+/// email ; la personne accepte (ou refuse) depuis son compte, vérifié à cette adresse. Rien
+/// n'est révélé à l'invitant sur l'existence d'un compte. Un statut par horodatage : en
+/// attente tant que ni `accepted_at`, ni `declined_at`, ni `revoked_at`, et avant `expires_at`.
+model OrganizationInvitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  email       String // en minuscules
+  role        String // owner | manager | staff | billing
+  invitedById String?   @map("invited_by") @db.Uuid
+  expiresAt   DateTime  @map("expires_at")
+  acceptedAt  DateTime? @map("accepted_at")
+  declinedAt  DateTime? @map("declined_at")
+  revokedAt   DateTime? @map("revoked_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invitedBy User?        @relation("OrgInvitationsSent", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([orgId])
+  @@index([email])
+  @@map("organization_invitations")
 }
 
 /// Formule de pass. `price` nul : prix dérivé du site (D1 — mensuel = `monthly_rate`,

@@ -20,6 +20,7 @@ import type {
   EmployerLeadDTO,
   AdminOrganizationDTO,
   MyOrganizationDTO,
+  MyInvitationsDTO,
   OperatorOverviewDTO,
   OperatorSitesPageDTO,
   OperatorSiteDetailDTO,
@@ -861,6 +862,16 @@ export const api = {
   // ---- Console opérateur (lot C1) ----
   listMyOrganizations() {
     return request<MyOrganizationDTO[]>('/organizations/me');
+  },
+  // ---- Invitations aux organisations (lot B) ----
+  listMyInvitations() {
+    return request<MyInvitationsDTO>('/organizations/invitations/mine');
+  },
+  acceptInvitation(id: string) {
+    return request<MyOrganizationDTO>(`/organizations/invitations/${id}/accept`, { method: 'POST' });
+  },
+  declineInvitation(id: string) {
+    return request<void>(`/organizations/invitations/${id}/decline`, { method: 'POST' });
   },
   getOperatorOverview(orgId: string) {
     return request<OperatorOverviewDTO>(`/operator/${orgId}/overview`);

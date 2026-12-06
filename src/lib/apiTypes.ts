@@ -318,6 +318,22 @@ export interface MyOrganizationDTO extends OrganizationDTO {
   role: string;
 }
 
+/** Lot B — invitation reçue à rejoindre une organisation (adressée à l'email du compte). */
+export interface ReceivedInvitationDTO {
+  id: string;
+  org_name: string;
+  org_type: 'operator' | 'employer';
+  role: string;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface MyInvitationsDTO {
+  /** L'acceptation exige une adresse vérifiée (sinon 403). */
+  email_verified: boolean;
+  invitations: ReceivedInvitationDTO[];
+}
+
 /** Console opérateur (lot C1) : indicateurs consolidés, sur les 30 derniers jours pour l'argent. */
 export interface OperatorOverviewDTO {
   organization: MyOrganizationDTO;

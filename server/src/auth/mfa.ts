@@ -44,12 +44,11 @@ export async function verifyMfaCode(user: { id: string; totpSecret: string | nul
   // sur les codes de secours, qui ont un autre format).
   if (/^\d{6}$/.test(code.trim())) return consumeTotp(user, code);
 
-  const rec = await prisma.mfaRecoveryCode.findFirst({
+  // Lot B : prise atomique (`usedAt: null` dans la condition) — deux requêtes simultanées
+  // portant le même code de secours n'en font passer qu'une.
+  const claim = await prisma.mfaRecoveryCode.updateMany({
     where: { userId: user.id, codeHash: hashCode(code), usedAt: null },
+    data: { usedAt: new Date() },
   });
-  if (rec) {
-    await prisma.mfaRecoveryCode.update({ where: { id: rec.id }, data: { usedAt: new Date() } });
-    return true;
-  }
-  return false;
+  return claim.count > 0;
 }
