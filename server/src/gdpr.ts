@@ -56,6 +56,42 @@ async function planOwnedSites(userId: string): Promise<SitePlan[]> {
   return sites.map((s) => ({ id: s.id, images: s.images, orgId: s.orgId, successorId: s.orgId ? successorOf(s.orgId) : null }));
 }
 
+/** Une fiche fermée : plus rien de public (nom, adresse, coordonnées, photos, équipements). */
+export function closedSiteData(now: Date) {
+  return {
+    name: CLOSED_SITE_NAME,
+    description: null,
+    address: '',
+    city: '',
+    postalCode: '',
+    latitude: null,
+    longitude: null,
+    images: [],
+    amenities: [],
+    isActive: false,
+    deletedAt: now,
+    sanctionNoticeReason: null,
+    suspensionReason: null,
+    rejectionReason: null,
+  };
+}
+
+/**
+ * Lot A — fermeture d'une fiche par son hôte (`DELETE /concierges/:id`) quand elle a un
+ * historique : la ligne reste (réservations, commissions, pénalités, avis, grand-livre y
+ * renvoient), anonymisée comme à l'effacement d'un hôte ; ses photos quittent le stockage et
+ * son lien d'agenda est révoqué. Les routes publiques répondent ensuite 410.
+ */
+export async function closeSite(siteId: string): Promise<void> {
+  const site = await prisma.conciergeService.findUniqueOrThrow({ where: { id: siteId }, select: { images: true } });
+  await prisma.conciergeService.update({
+    where: { id: siteId },
+    data: { ...closedSiteData(new Date()), calendarSecret: randomUUID() },
+  });
+  emitAvailabilityChanged(siteId);
+  await deleteClosedSitePhotos([siteId], site.images);
+}
+
 /**
  * Supprime du stockage les photos des fiches fermées, après la transaction : une suppression
  * qui échoue est journalisée (la fiche, elle, ne les référence déjà plus) ; une photo encore
@@ -351,22 +387,7 @@ export async function anonymizeUser(userId: string): Promise<void> {
     // commissions et grand-livre y renvoient.
     prisma.conciergeService.updateMany({
       where: { id: { in: closing.map((p) => p.id) } },
-      data: {
-        name: CLOSED_SITE_NAME,
-        description: null,
-        address: '',
-        city: '',
-        postalCode: '',
-        latitude: null,
-        longitude: null,
-        images: [],
-        amenities: [],
-        isActive: false,
-        deletedAt: now,
-        sanctionNoticeReason: null,
-        suspensionReason: null,
-        rejectionReason: null,
-      },
+      data: closedSiteData(now),
     }),
     // Lien d'agenda révoqué un à un (chaque site a son propre secret).
     ...closing.map((p) => prisma.conciergeService.update({ where: { id: p.id }, data: { calendarSecret: randomUUID() } })),

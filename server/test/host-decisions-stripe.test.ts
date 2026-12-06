@@ -58,7 +58,10 @@ describe('annulation par l’hôte — Stripe', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ payment_status: 'refunded', refund_amount: 4 });
     expect(createReversal).toHaveBeenCalledWith('tr_host', expect.objectContaining({ amount: 340 }), expect.anything());
-    expect(refundsCreate).toHaveBeenCalledWith({ payment_intent: 'pi_host', amount: 400, metadata: APP_REFUND_METADATA });
+    expect(refundsCreate).toHaveBeenCalledWith(
+      { payment_intent: 'pi_host', amount: 400, metadata: APP_REFUND_METADATA },
+      { idempotencyKey: `refund_${b.id}_400_400` },
+    );
     expect(createReversal.mock.invocationCallOrder[0]).toBeLessThan(refundsCreate.mock.invocationCallOrder[0]);
   });
 

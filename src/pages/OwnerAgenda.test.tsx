@@ -487,7 +487,7 @@ describe('OwnerAgenda', () => {
       expect(screen.getByRole('button', { name: 'Annuler la réservation de Jean Cycliste' })).toBeInTheDocument();
     });
 
-    it("ne propose ni annulation ni non-présentation une fois le vélo déposé, ni la non-présentation sur un pass", async () => {
+    it("ne propose ni annulation ni non-présentation une fois le vélo déposé, ni l’une ni l’autre sur un pass", async () => {
       setup([
         reservation({ id: 'r1', status: 'in_progress' }),
         reservation({
@@ -500,7 +500,8 @@ describe('OwnerAgenda', () => {
       await cyclistRendered();
       expect(screen.queryByRole('button', { name: /Jean Cycliste/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /non-présentation de Marie Pass/i })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Annuler la réservation de Marie Pass' })).toBeInTheDocument();
+      // Lot A : une période de pass ne s'annule pas non plus (réglée par l'abonnement).
+      expect(screen.queryByRole('button', { name: 'Annuler la réservation de Marie Pass' })).not.toBeInTheDocument();
     });
 
     it("garde la fenêtre ouverte et affiche le refus du serveur", async () => {

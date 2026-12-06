@@ -346,7 +346,8 @@ model Reservation {
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
   cyclist        User             @relation("CyclistReservations", fields: [cyclistId], references: [id], onDelete: Cascade)
-  concierge      ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Cascade)
+  /// Lot A : un site avec des réservations ne se supprime pas (il se ferme, `closeSite`).
+  concierge      ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Restrict)
   validationCode ValidationCode?
   commission     Commission?
   overstayCommission Commission? @relation("OverstayCommission")

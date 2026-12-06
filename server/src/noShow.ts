@@ -1,7 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
-import { getStripe } from './stripe.js';
-import { APP_REFUND_METADATA, acquiredAmount, assertRefundable, clawbackOwnerShare, recordRefund } from './refunds.js';
+import { acquiredAmount, recordRefund, refundReservation } from './refunds.js';
 import { noShowReletEmailHtml, sendEmail } from './email.js';
 import { recordAudit } from './audit.js';
 import { logger } from './logger.js';
@@ -189,30 +188,33 @@ async function refundRelet(row: { id: string; noShowReservationId: string; relet
     await prisma.noShowRelet.updateMany({ where: { id: row.id, status: 'pending' }, data: { status: 'void', processedAt: now } });
     return false;
   }
-  assertRefundable(ns);
-  const clawbackId = await clawbackOwnerShare(ns, refund, 'prorata');
-  const stripe = getStripe();
-  if (stripe && ns.paymentIntentId) {
-    await stripe.refunds.create(
-      { payment_intent: ns.paymentIntentId, amount: Math.round(refund * 100), metadata: APP_REFUND_METADATA },
-      { idempotencyKey: `no_show_relet_${row.id}` },
-    );
-  }
-  await prisma.$transaction(async (tx) => {
-    const done = await tx.noShowRelet.updateMany({
-      where: { id: row.id, status: 'pending' },
-      data: { status: 'refunded', amount: refund, processedAt: now },
-    });
-    if (done.count !== 1) throw new Error(`Relocation ${row.id} déjà traitée`);
-    await recordRefund(tx, {
-      reservation: ns,
-      refund,
-      rule: 'prorata',
-      cancellation: false,
-      fromCancellationFee: true,
-      clawbackId,
-      description: 'Place relouée après non-présentation — frais réduits',
-    });
+  // Lot A : remboursement, reprise et écriture sous le verrou de la réservation absente ; le
+  // crédit est relu dans la transaction (un crédit déjà traité n'émet rien chez Stripe).
+  // ponytail: une non-présentation n'est jamais une période de pass (refusée au constat).
+  await refundReservation({
+    reservationId: ns.id,
+    key: `no_show_relet_${row.id}`,
+    load: (tx) => tx.reservation.findUnique({ where: { id: ns.id }, include: { commission: { include: { payout: true } } } }),
+    plan: async (r, tx) => {
+      const fresh = await tx.noShowRelet.findUniqueOrThrow({ where: { id: row.id } });
+      if (fresh.status !== 'pending') throw new Error(`Relocation ${row.id} déjà traitée`);
+      if (round2(Math.min(Number(row.amount), acquiredAmount(r))) !== refund) {
+        throw new Error(`Relocation ${row.id} : montant changé, reprise au prochain passage`);
+      }
+      return { refund, rule: 'prorata' };
+    },
+    write: async (tx, r, amount, clawbackId) => {
+      await tx.noShowRelet.update({ where: { id: row.id }, data: { status: 'refunded', amount, processedAt: now } });
+      await recordRefund(tx, {
+        reservation: r,
+        refund: amount,
+        rule: 'prorata',
+        cancellation: false,
+        fromCancellationFee: true,
+        clawbackId,
+        description: 'Place relouée après non-présentation — frais réduits',
+      });
+    },
   });
   await recordAudit({
     action: 'reservation.no_show_relet',

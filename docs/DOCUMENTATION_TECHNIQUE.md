@@ -324,7 +324,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/concierges/:id` | public* | Détail (*owner/admin si non approuvée) |
 | POST | `/concierges` | owner/admin | Création (statut `pending`) |
 | PATCH | `/concierges/:id` | owner(own)/admin | Modification. Sur une fiche approuvée, un hôte qui change le nom, la description, l'adresse, les coordonnées, les photos ou un tarif la remet `pending` (hors ligne jusqu'à réapprobation ; audit `concierge.revalidation_required` avec les champs) |
-| DELETE | `/concierges/:id` | owner(own)/admin | Suppression |
+| DELETE | `/concierges/:id` | owner(own)/admin | Suppression (Lot A). Refusée (409) sous réservation à venir ou en cours, pass en cours ou litige ouvert. Avec un historique (réservations, pass, contrats), la fiche est **fermée** comme à l'effacement d'un hôte (`closeSite` : anonymisée, photos supprimées, `deleted_at`, 410 ensuite) — réservations, commissions, pénalités et avis restent ; sans historique, elle est supprimée. La base refuse la suppression d'un site qui a des réservations (`ON DELETE RESTRICT`) ; audit `concierge.delete` (`closed`) |
 | POST | `/concierges/:id/approve` | admin | Approuve |
 | POST | `/concierges/:id/sanction-notice` | admin | Ouvre la procédure « annulations répétées » (`reason`, ≥ 3 annulations sur 90 j, CGU acceptées) ; email d'observations sous 7 j ; audit `concierge.sanction_notice` |
 | POST | `/concierges/:id/suspend` | admin | Après 7 j d'observations : suspend les nouvelles réservations 30 j (`reason`) ; renvoie `recidivism` ; audit `concierge.suspend` |

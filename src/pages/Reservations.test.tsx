@@ -177,4 +177,20 @@ describe('Reservations', () => {
     expect(within(tabs[1]).getByText('Terminées (1)')).toBeInTheDocument();
     expect(within(tabs[2]).getByText('Annulées (1)')).toBeInTheDocument();
   });
+
+  it('ne propose pas d’annuler une période de pass : elle se gère depuis le pass', () => {
+    reservationsState.reservations = [
+      reservation({ id: 'rp', status: 'confirmed', payment_status: 'paid', pass_id: 'p1' }),
+    ];
+    renderPage();
+    expect(screen.queryByRole('button', { name: 'Annuler la réservation' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Gérer mon pass' })).toBeInTheDocument();
+  });
+
+  it('propose d’annuler une réservation ordinaire', () => {
+    reservationsState.reservations = [reservation({ id: 'ro', status: 'confirmed', payment_status: 'paid' })];
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Annuler la réservation' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gérer mon pass' })).not.toBeInTheDocument();
+  });
 });
