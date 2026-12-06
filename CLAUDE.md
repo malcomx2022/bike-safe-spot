@@ -202,6 +202,15 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   change son propre rôle, le dernier owner reste. La console opérateur (`routes/operator.ts`,
   C1) suit les mêmes règles et calcule chaque indicateur en une requête pour tous les sites
   (pas de N+1) ; l'équipe n'y est servie qu'aux owners et managers.
+  **Invitations (Lot B, sécurité)** : on n'ajoute **jamais** un compte directement par son email.
+  `POST /organizations/:id/invitations` (owner/manager, organisation `active`) crée une
+  `organization_invitations` (14 j, 50 ouvertes au plus) et envoie un email ; la réponse est la
+  même qu'un compte existe ou non (pas d'énumération, aucun nom). L'invité·e accepte ou refuse
+  (`/organizations/invitations/:id/accept|decline`) depuis son profil
+  (`OrganizationInvitationsCard`), avec un compte dont l'email **vérifié** est celui invité
+  (sinon 404 / 403) ; prise atomique, usage unique (410). L'adresse invitée n'entre pas au
+  journal d'audit ; invitations couvertes par `gdpr.ts` (export, effacement) et purgées 30 j
+  après expiration (`purgeExpiredTokens`).
 - **Accès aux sites (lot C2)** : `access.ts` — QR = jeton **Ed25519** `{pass, site, exp, kid}` + code
   TOTP 30 s ; PIN = ce code tapé. **Aucun secret dans le QR** ; clés dérivées (HKDF) de `ACCESS_SECRET`
   (à défaut `JWT_ACCESS_SECRET`). Une entrée ne s'écrit **que** par `verifyAccess` (`access_entries`,
@@ -407,7 +416,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - Montants et commissions calculés serveur, jamais confiance au client.
 - Mots de passe bcrypt + **politique** (≥ 8 car., minuscule/majuscule/chiffre — schéma
   zod partagé `server/src/auth/passwordPolicy.ts` ↔ `src/lib/password.ts`).
-- **Verrouillage de compte** après N échecs de connexion (`users.locked_until`).
+- **Verrouillage de compte** après N échecs de connexion (`users.locked_until`). **Lot B** : les
+  vérifications demandées à un utilisateur déjà connecté (mot de passe actuel pour changer de mot
+  de passe, activer/désactiver la 2FA, supprimer le compte ; code 2FA à la désactivation) passent
+  par `assertCurrentPassword` / `assertFactor` (`server/src/auth/lockout.ts`) : même compteur,
+  même 423. Un succès ne remet pas le compteur à zéro (seule une connexion complète le fait).
 - **Refresh tokens persistés et à rotation** (`refresh_tokens` ; usage unique,
   réutilisation d'un jeton **déjà tourné** ⇒ révocation de la famille ; un jeton révoqué
   par déconnexion ou changement de mot de passe est seulement refusé). Voir
@@ -423,7 +436,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `mfa_recovery_codes` hachés). Voir `server/src/auth/totp.ts` (RFC 6238 maison) et
   `mfa.ts`. `login` exige un `code` quand activée. Ne jamais logguer le secret TOTP.
   Durcie (P1-16) : un code faux compte dans le verrouillage ; un pas TOTP ne sert qu'une
-  fois (`users.last_totp_step`, toujours passer par `consumeTotp` / `verifyMfaCode`) ;
+  fois (`users.last_totp_step`, toujours passer par `consumeTotp` / `verifyMfaCode`) ; un code
+  de secours est pris atomiquement (Lot B : deux connexions simultanées n'en font passer qu'une) ;
   activer ou désactiver exige le mot de passe et déconnecte les autres appareils.
 - **SMS** (Décision 4) : login SMS différé ; le SMS ne servira qu'à la vérification du numéro ou
   aux notifications, **jamais comme facteur unique** ; email + TOTP restent la référence. Aucun
@@ -436,7 +450,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `signup`/`login`/`refresh`/`change-password` ne contiennent que l'access token, l'utilisateur
   et le profil. Le front ne garde que l'access token et envoie `credentials: 'include'`.
   Ne remets pas le refresh en `localStorage` **ni dans une réponse**. CSP stricte
-  dans `index.html` (script-src 'self' + Stripe). En prod, secrets JWT forts imposés
+  dans `index.html` (script-src 'self' + Stripe ; `connect-src` = origine de `VITE_API_URL`
+  injectée par `vite.config.ts`, `localhost:4000` en dev seulement — Lot B). `/metrics` est fermé
+  (404) en production sans `METRICS_TOKEN` (`metrics.ts`). En prod, secrets JWT forts imposés
   (`assertProductionSecrets`) et paiement Stripe obligatoire (`assertProductionPayments`).
 - **Journal d'audit** : toute nouvelle action sensible (admin **ou** owner) doit appeler
   `recordAudit` (`server/src/audit.ts`) — table append-only `audit_logs`, best-effort (ne
@@ -451,6 +467,12 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (`REVALIDATED_FIELDS` dans `routes/concierges.ts` : nom, description, adresse, coordonnées,
   photos, tarifs) repasse `pending`, hors ligne jusqu'à réapprobation. Tout nouveau champ
   visible du public et vérifié par la modération doit rejoindre cette liste.
+- **Photos d'une fiche** (Lot B) : uniquement des images envoyées par `/uploads/images`
+  (`imageKey`, `storage.ts`), 8 au plus ; une URL externe ou un chemin fabriqué ⇒ 400
+  (`assertOwnImages`, `routes/concierges.ts`). À la modification, une photo déjà présente sur la
+  fiche reste acceptée telle quelle.
+- **Effacement RGPD et sessions** (Lot B) : `anonymizeUser` supprime les `refresh_tokens` (IP de
+  création comprise) et les invitations adressées à l'email de la personne.
 
 ## Pièges
 

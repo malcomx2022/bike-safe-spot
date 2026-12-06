@@ -494,3 +494,41 @@ export function noShowReletEmailHtml(params: {
       <p>Le remboursement est émis sur votre moyen de paiement et vous parvient sous 14 jours au plus tard.</p>
     </div>`;
 }
+
+const ORG_ROLE_LABELS: Record<string, string> = {
+  owner: 'responsable (owner)',
+  manager: 'gestionnaire',
+  staff: 'personnel',
+  billing: 'facturation',
+};
+
+/**
+ * Lot B — invitation à rejoindre une organisation. Le nom de l'organisation est une saisie
+ * libre de son créateur : toujours échappé. L'objet de l'email est fixe (aucune saisie dans
+ * un en-tête).
+ */
+export function organizationInvitationEmailHtml(params: {
+  orgName: string;
+  role: string;
+  expiresAt: Date;
+  url: string;
+}): string {
+  const role = ORG_ROLE_LABELS[params.role] ?? params.role;
+  const expires = params.expiresAt.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p>Bonjour,</p>
+      <p>Vous êtes invité·e à rejoindre l'organisation <strong>${escapeHtml(params.orgName)}</strong>
+         en tant que <strong>${escapeHtml(role)}</strong>.</p>
+      <p>Connectez-vous (ou créez votre compte) avec cette adresse email, puis acceptez ou refusez
+         l'invitation depuis votre profil. Rien n'est partagé avec l'organisation tant que vous
+         n'avez pas accepté.</p>
+      <p style="margin:20px 0">
+        <a href="${params.url}" style="background:#16a34a;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">
+          Voir l'invitation</a>
+      </p>
+      <p style="color:#6b7280;font-size:13px">Invitation valable jusqu'au ${escapeHtml(expires)}.
+         Si vous ne connaissez pas cette organisation, ignorez simplement ce message.</p>
+    </div>`;
+}

@@ -7,7 +7,7 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeProfile } from '../serializers.js';
 import { getPreferences, setPreferences, NOTIFICATION_TYPES } from '../notifications.js';
-import { verifyPassword } from '../auth/password.js';
+import { assertCurrentPassword } from '../auth/lockout.js';
 import { clearRefreshCookie } from '../auth/cookies.js';
 import { recordAudit } from '../audit.js';
 import { invoicePenalty } from '../penaltyRecovery.js';
@@ -122,9 +122,12 @@ router.delete(
   validateBody(z.object({ password: z.string().min(1, 'Mot de passe requis') })),
   asyncHandler(async (req, res) => {
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
-    if (!user || !(await verifyPassword(req.body.password, user.passwordHash))) {
-      throw new ApiError(401, 'Mot de passe incorrect');
-    }
+    if (!user) throw new ApiError(401, 'Mot de passe incorrect');
+    await assertCurrentPassword(user, req.body.password, {
+      context: 'account_delete',
+      ip: req.ip,
+      failure: new ApiError(401, 'Mot de passe incorrect'),
+    });
 
     // Pénalité encore due (DECISIONS_JURIDIQUES § 7.2) : la fermeture du compte la rend
     // exigible (facturée) et l'effacement attend son paiement (RGPD art. 17.3.e).

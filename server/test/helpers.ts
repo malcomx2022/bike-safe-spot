@@ -105,3 +105,21 @@ export async function noShowWithPhoto(token: string, id: string, note = 'Place v
     .field('attestation', 'true')
     .attach('photo', await evidencePhoto(), { filename: 'constat.jpg', contentType: 'image/jpeg' });
 }
+
+/**
+ * Lot B — fait entrer un compte dans une organisation par le vrai parcours : l'organisation
+ * est validée (une organisation `pending` n'invite pas), l'owner / manager invite l'adresse,
+ * l'invité·e vérifie son email puis accepte. Renvoie la réponse de l'invitation si elle est
+ * refusée, sinon celle de l'acceptation.
+ */
+export async function inviteAndAccept(inviterToken: string, orgId: string, member: Account, role: string) {
+  const { prisma } = await import('../src/prisma.js');
+  await prisma.organization.updateMany({ where: { id: orgId, status: 'pending' }, data: { status: 'active' } });
+  const invitation = await api()
+    .post(`/api/organizations/${orgId}/invitations`)
+    .set(auth(inviterToken))
+    .send({ email: member.email, role });
+  if (invitation.status !== 201) return invitation;
+  await prisma.user.update({ where: { id: member.userId }, data: { emailVerifiedAt: new Date() } });
+  return api().post(`/api/organizations/invitations/${invitation.body.id}/accept`).set(auth(member.token));
+}

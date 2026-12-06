@@ -24,20 +24,24 @@ export interface TokenPurgeResult {
   refresh_tokens: number;
   password_reset_tokens: number;
   email_verification_tokens: number;
+  /** Lot B — invitations aux organisations (adresse d'un tiers) expirées depuis 30 jours. */
+  organization_invitations: number;
 }
 
 /** Supprime les jetons expirés depuis plus de `TOKEN_PURGE_GRACE_DAYS` (hachés, sans usage). */
 export async function purgeExpiredTokens(now: Date = new Date()): Promise<TokenPurgeResult> {
   const where = { expiresAt: { lt: new Date(now.getTime() - TOKEN_PURGE_GRACE_DAYS * DAY_MS) } };
-  const [refresh, reset, verification] = await Promise.all([
+  const [refresh, reset, verification, invitations] = await Promise.all([
     prisma.refreshToken.deleteMany({ where }),
     prisma.passwordResetToken.deleteMany({ where }),
     prisma.emailVerificationToken.deleteMany({ where }),
+    prisma.organizationInvitation.deleteMany({ where }),
   ]);
   return {
     refresh_tokens: refresh.count,
     password_reset_tokens: reset.count,
     email_verification_tokens: verification.count,
+    organization_invitations: invitations.count,
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { api, signup, auth, ADMIN_CODE, window, pinCommissionRate, type Account } from './helpers.js';
+import { api, signup, auth, ADMIN_CODE, window, pinCommissionRate, inviteAndAccept, type Account } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { ensurePassPlans } from '../src/passPlans.js';
 
@@ -94,7 +94,7 @@ describe('operator console (C1)', () => {
 
     const { owner: o2, orgId: org2, siteIds } = await operatorWithSites(1);
     const staff = await signup('cyclist');
-    await api().post(`/api/organizations/${org2}/members`).set(auth(o2.token)).send({ email: staff.email, role: 'staff' });
+    expect((await inviteAndAccept(o2.token, org2, staff, 'staff')).status).toBe(201);
     const asOwner = await api().get(`/api/operator/${org2}/sites/${siteIds[0]}`).set(auth(o2.token));
     expect(asOwner.body.team.map((t: { role: string }) => t.role)).toEqual(['owner', 'staff']);
     expect(asOwner.body.rates).toMatchObject({ hourly: 2, daily: 6, monthly: 24.9 });

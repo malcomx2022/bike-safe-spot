@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { api, ApiError, tokenStore, type NotificationPrefs } from "@/lib/api";
 import PushNotificationsCard from "@/components/PushNotificationsCard";
+import OrganizationInvitationsCard from "@/components/OrganizationInvitationsCard";
 import { passwordSchema, PASSWORD_HINT } from "@/lib/password";
 import { useAuth } from "@/hooks/useAuth";
 import { roleLabel, receivesOwnerNotifications } from "@/lib/roles";
@@ -394,6 +395,8 @@ export default function Profile() {
             </div>
           </CardContent>
         </Card>
+
+        <OrganizationInvitationsCard />
 
         <Card>
           <CardHeader>

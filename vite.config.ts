@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import { VitePWA } from "vite-plugin-pwa";
 import path from "path";
@@ -11,8 +11,39 @@ const securityHeaders = {
   "X-Frame-Options": "DENY",
 };
 
+/**
+ * Lot B — CSP : `connect-src` n'autorise que l'**origine** de l'API (`VITE_API_URL`, lue au
+ * build), jamais `http://localhost:4000` en production. Une source CSP avec un chemin sans
+ * « / » final ne couvre que ce chemin exact : on n'y met donc que l'origine. Sans
+ * `VITE_API_URL`, le client vise http://localhost:4000/api (`src/lib/api.ts`) : seul le
+ * serveur de dev l'autorise alors ; un build de prod sans API publique est une erreur de
+ * configuration que la CSP révèle au lieu de la masquer.
+ */
+export function cspApiOrigin(apiUrl: string | undefined, command: "serve" | "build"): string {
+  if (apiUrl) {
+    try {
+      return new URL(apiUrl).origin;
+    } catch {
+      throw new Error(`VITE_API_URL invalide : ${apiUrl}`);
+    }
+  }
+  return command === "serve" ? "http://localhost:4000" : "";
+}
+
+function cspPlugin(apiUrl: string | undefined, command: "serve" | "build"): Plugin {
+  return {
+    name: "csp-api-origin",
+    transformIndexHtml: (html) => {
+      const out = html.replaceAll("%CSP_API_ORIGIN%", cspApiOrigin(apiUrl, command));
+      // Un marqueur oublié laisserait la CSP sans l'origine de l'API (toutes les requêtes bloquées).
+      if (out.includes("%CSP_API_ORIGIN%")) throw new Error("index.html : %CSP_API_ORIGIN% non remplacé");
+      return out;
+    },
+  };
+}
+
 // https://vitejs.dev/config/
-export default defineConfig(() => ({
+export default defineConfig(({ mode, command }) => ({
   server: {
     host: "::",
     port: 8080,
@@ -23,6 +54,7 @@ export default defineConfig(() => ({
   },
   plugins: [
     react(),
+    cspPlugin(loadEnv(mode, process.cwd(), "VITE_").VITE_API_URL, command),
     // Installable PWA: web manifest + service worker (Workbox). The SW is only
     // generated for production builds (not `vite dev`), precaches the static app
     // shell and falls back to index.html for SPA deep links, and runtime-caches

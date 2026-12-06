@@ -590,7 +590,7 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
 - [ ] PostgreSQL et Redis en écoute **locale uniquement**, hors pare-feu.
 - [ ] Fichier `.env` **non committé** (déjà dans `.gitignore`) et lisible par le seul user `deploy`.
 - [ ] Sauvegardes base + uploads planifiées et testées.
-- [ ] `METRICS_TOKEN` défini si `/metrics` est accessible hors réseau de confiance.
+- [ ] `METRICS_TOKEN` défini (sans lui, `/metrics` répond 404 en production).
 - [ ] Pour du **multi-instances** : `REDIS_URL` configuré (SSE + rate-limit + tickets partagés)
       et `STORAGE_DRIVER=s3` (photos partagées entre répliques).
 

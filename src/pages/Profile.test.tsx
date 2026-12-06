@@ -26,6 +26,7 @@ vi.mock('@/lib/api', async () => {
     tokenStore: { set: vi.fn(), access: null },
     api: {
       getNotificationPrefs: (...a: unknown[]) => getNotificationPrefs(...a),
+      listMyInvitations: async () => ({ email_verified: true, invitations: [] }),
       updateNotificationPrefs: vi.fn(),
       getProfile: async () => authState.profile,
       updateMyProfile: vi.fn(),

@@ -440,7 +440,12 @@ ou organisation `suspended` ⇒ **403**. Toutes les écritures sont tracées (`o
 | PATCH | `/organizations/:id/status` | admin | `active` (validation) ou `suspended` ; `from`/`to` audités |
 | GET | `/organizations/:id` | membre | Détail + mon rôle |
 | GET | `/organizations/:id/members` | owner, manager | Membres (email, nom, rôle) |
-| POST | `/organizations/:id/members` | owner, manager | Ajoute un **compte existant** par email (404 sinon, 409 si déjà membre) ; seul un owner nomme un owner |
+| POST | `/organizations/:id/invitations` | owner, manager | **Lot B** — invite une adresse email (201, même réponse qu'il existe un compte ou non ; email envoyé ; 409 si déjà membre ou invitation en attente ; 403 si l'organisation n'est pas validée) ; seul un owner invite un owner ; validité 14 j, 50 en attente au plus |
+| GET | `/organizations/:id/invitations` | owner, manager | Invitations en attente |
+| DELETE | `/organizations/:id/invitations/:invitationId` | owner, manager | Retire une invitation (un manager ne retire pas celle d'un owner) |
+| GET | `/organizations/invitations/mine` | connecté | Invitations en attente adressées à mon email (`email_verified`, `invitations`) |
+| POST | `/organizations/invitations/:invitationId/accept` | invité·e | Rejoint l'organisation (email du compte = email invité **et vérifié**, sinon 404 / 403 ; close ⇒ 410) |
+| POST | `/organizations/invitations/:invitationId/decline` | invité·e | Refuse l'invitation |
 | PATCH | `/organizations/:id/members/:userId` | owner | Change un rôle — jamais le sien (400) ; le dernier owner reste owner (400) |
 | DELETE | `/organizations/:id/members/:userId` | membre (soi) / owner, manager | Retire un membre ; un manager ne retire pas un owner ; le dernier owner ne part pas |
 | GET | `/organizations/:id/sites` | membre | Sites (conciergeries) rattachés |
@@ -828,7 +833,7 @@ Redis (`rate-limit-redis`) donc le plafond par IP tient sur toute la flotte ; sa
 chaque instance compte en mémoire (limite effective = max × nombre d'instances). `TRUST_PROXY`
 (déf. 1) fixe le nombre de sauts de proxy inverse à qui faire confiance pour l'IP client
 (`X-Forwarded-For`) — une valeur trop permissive laisse usurper l'IP et contourner le
-rate-limit. Métriques : `METRICS_TOKEN` (vide = `/metrics` ouvert ; sinon Bearer requis).
+rate-limit. Métriques : `METRICS_TOKEN` (Bearer requis s'il est défini ; vide = `/metrics` ouvert hors production, **fermé (404) en production** — lot B).
 
 Verrouillage de compte : `AUTH_MAX_FAILED_ATTEMPTS` (déf. 5), `AUTH_LOCK_DURATION_MS`
 (déf. 15 min). Réinitialisation de mot de passe : `PASSWORD_RESET_TTL_MS` (déf. 1 h ; le
@@ -972,9 +977,9 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   l'IP client de confiance issue de `X-Forwarded-*` sur laquelle repose le rate-limit.
 - **Content-Security-Policy** (front, `<meta>` dans `index.html`) : `default-src 'self'`,
   `script-src 'self'` (+ Stripe) — **bloque l'exécution de script injecté/inline** (vecteur
-  XSS principal) — `object-src 'none'`, `base-uri 'self'` ; `connect-src` inclut l'origine
-  API (injectée au build via `%VITE_API_URL%`), Mapbox et Stripe. Durcir `connect-src` au
-  niveau du CDN/hébergeur en prod si souhaité.
+  XSS principal) — `object-src 'none'`, `base-uri 'self'` ; `connect-src` n'autorise que
+  l'**origine** de `VITE_API_URL` (injectée au build par `vite.config.ts`, `%CSP_API_ORIGIN%`),
+  Mapbox et Stripe ; `http://localhost:4000` n'est autorisé que par le serveur de dev (lot B).
 - **Session anti-XSS** : refresh token en **cookie `httpOnly`** (jamais en `localStorage`,
   ni dans un corps JSON) ; seul l'access token court reste accessible au JS (voir §5).
 - **Paiement réel en production** : le démarrage est refusé sans clé Stripe

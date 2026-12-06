@@ -8,6 +8,8 @@ import { validateBody } from '../middleware/validate.js';
 import { ORG_ROLES, requireOrgRole, type OrgRole } from '../middleware/orgRole.js';
 import { serializeConcierge, serializeOrganization } from '../serializers.js';
 import { recordAudit } from '../audit.js';
+import { sendEmail, organizationInvitationEmailHtml } from '../email.js';
+import { env } from '../env.js';
 
 /**
  * Organisations B2B (lot B2). Le rôle d'un utilisateur dans une organisation vit dans
@@ -65,6 +67,114 @@ router.post(
       ip: req.ip,
     });
     res.status(201).json({ ...serializeOrganization(org), role: 'owner' });
+  }),
+);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Lot B — l'invitation d'un compte : adressée à **son** email, et ce compte a vérifié cette
+ * adresse (sinon quiconque s'inscrirait avec l'email d'un autre accepterait à sa place).
+ * Toute autre invitation répond 404, comme une invitation inexistante.
+ */
+async function loadMyInvitation(invitationId: string, userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
+  const invitation = UUID.test(invitationId)
+    ? await prisma.organizationInvitation.findUnique({ where: { id: invitationId }, include: { org: true } })
+    : null;
+  if (!user || !invitation || invitation.email !== user.email.toLowerCase()) {
+    throw new ApiError(404, 'Invitation introuvable');
+  }
+  if (!user.emailVerifiedAt) {
+    throw new ApiError(403, 'Vérifiez d’abord votre adresse email (lien reçu à l’inscription, ou depuis votre profil)');
+  }
+  if (invitation.acceptedAt || invitation.declinedAt || invitation.revokedAt || invitation.expiresAt <= new Date()) {
+    throw new ApiError(410, 'Cette invitation n’est plus valable');
+  }
+  return invitation;
+}
+
+// GET /api/organizations/invitations/mine — invitations en attente adressées à mon email.
+router.get(
+  '/invitations/mine',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { email: true, emailVerifiedAt: true } });
+    if (!user) throw new ApiError(404, 'Utilisateur introuvable');
+    const invitations = await prisma.organizationInvitation.findMany({
+      where: { email: user.email.toLowerCase(), ...openInvitation(new Date()), org: { status: { not: 'suspended' } } },
+      include: { org: { select: { name: true, type: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({
+      email_verified: user.emailVerifiedAt != null,
+      invitations: invitations.map((i) => ({
+        id: i.id,
+        org_name: i.org.name,
+        org_type: i.org.type,
+        role: i.role,
+        created_at: i.createdAt,
+        expires_at: i.expiresAt,
+      })),
+    });
+  }),
+);
+
+// POST /api/organizations/invitations/:invitationId/accept — l'invité·e rejoint l'organisation.
+router.post(
+  '/invitations/:invitationId/accept',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const invitation = await loadMyInvitation(req.params.invitationId, req.user!.id);
+    if (invitation.org.status === 'suspended') throw new ApiError(403, 'Organisation suspendue');
+    const already = await prisma.organizationMember.findUnique({
+      where: { orgId_userId: { orgId: invitation.orgId, userId: req.user!.id } },
+    });
+    if (already) throw new ApiError(409, 'Vous êtes déjà membre de cette organisation');
+
+    const member = await prisma.$transaction(async (tx) => {
+      // Prise atomique : deux clics (ou un retrait simultané) n'en font passer qu'un.
+      const claim = await tx.organizationInvitation.updateMany({
+        where: { id: invitation.id, acceptedAt: null, declinedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+        data: { acceptedAt: new Date() },
+      });
+      if (claim.count === 0) throw new ApiError(410, 'Cette invitation n’est plus valable');
+      return tx.organizationMember.create({
+        data: { orgId: invitation.orgId, userId: req.user!.id, role: invitation.role },
+      });
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'organization.member_add',
+      targetType: 'organization',
+      targetId: invitation.orgId,
+      metadata: { user_id: req.user!.id, role: member.role, invitation_id: invitation.id },
+      ip: req.ip,
+    });
+    res.status(201).json({ ...serializeOrganization(invitation.org), role: member.role });
+  }),
+);
+
+// POST /api/organizations/invitations/:invitationId/decline — l'invité·e refuse.
+router.post(
+  '/invitations/:invitationId/decline',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const invitation = await loadMyInvitation(req.params.invitationId, req.user!.id);
+    const claim = await prisma.organizationInvitation.updateMany({
+      where: { id: invitation.id, acceptedAt: null, declinedAt: null, revokedAt: null },
+      data: { declinedAt: new Date() },
+    });
+    if (claim.count === 0) throw new ApiError(410, 'Cette invitation n’est plus valable');
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'organization.invitation_decline',
+      targetType: 'organization',
+      targetId: invitation.orgId,
+      metadata: { invitation_id: invitation.id },
+      ip: req.ip,
+    });
+    res.status(204).end();
   }),
 );
 
@@ -160,37 +270,141 @@ router.get(
 
 const roleSchema = z.enum(ORG_ROLES);
 
-// POST /api/organizations/:id/members — owner / manager. Seul un owner nomme un owner.
+/** Lot B — durée de validité d'une invitation, et plafond des invitations ouvertes. */
+export const INVITATION_TTL_DAYS = 14;
+export const MAX_OPEN_INVITATIONS = 50;
+
+/** Une invitation encore ouverte : ni acceptée, ni refusée, ni retirée, ni expirée. */
+const openInvitation = (now: Date) => ({
+  acceptedAt: null,
+  declinedAt: null,
+  revokedAt: null,
+  expiresAt: { gt: now },
+});
+
+type InvitationRow = { id: string; email: string; role: string; createdAt: Date; expiresAt: Date };
+const serializeInvitation = (i: InvitationRow) => ({
+  id: i.id,
+  email: i.email,
+  role: i.role,
+  created_at: i.createdAt,
+  expires_at: i.expiresAt,
+});
+
+// POST /api/organizations/:id/invitations — owner / manager invitent une adresse email.
+// Lot B : plus d'ajout direct d'un compte. La réponse est la même que l'adresse ait un
+// compte ou non (aucune énumération, aucun nom révélé) ; la personne accepte depuis son
+// compte. Seul un owner invite un owner ; une organisation non validée n'invite personne
+// (le formulaire servirait sinon à envoyer des emails à n'importe qui).
 router.post(
-  '/:id/members',
+  '/:id/invitations',
   authenticate,
   requireOrgRole('owner', 'manager'),
-  validateBody(z.object({ email: z.string().trim().toLowerCase().email(), role: roleSchema })),
+  validateBody(z.object({ email: z.string().trim().toLowerCase().email().max(254), role: roleSchema })),
   asyncHandler(async (req, res) => {
-    const me = res.locals.membership as { role: OrgRole };
+    const { org, role: myRole } = res.locals.membership as { org: { id: string; name: string; status: string }; role: OrgRole };
     const role = req.body.role as OrgRole;
-    if (role === 'owner' && me.role !== 'owner') {
-      throw new ApiError(403, 'Seul un owner peut nommer un owner');
+    const email = req.body.email as string;
+    if (role === 'owner' && myRole !== 'owner') throw new ApiError(403, 'Seul un owner peut nommer un owner');
+    if (org.status !== 'active') {
+      throw new ApiError(403, 'L’organisation doit être validée avant d’inviter des membres');
     }
-    // ponytail: ajout d'un compte existant par email ; les invitations par jeton (comptes à
-    // créer, salariés) arrivent avec le portail employeur (B4).
-    const user = await prisma.user.findUnique({ where: { email: req.body.email } });
-    if (!user || !user.isActive || user.deletedAt) throw new ApiError(404, 'Aucun compte actif avec cet email');
-    const exists = await prisma.organizationMember.findUnique({
-      where: { orgId_userId: { orgId: req.params.id, userId: user.id } },
-    });
-    if (exists) throw new ApiError(409, 'Ce compte est déjà membre de l’organisation');
+    // Déjà membre : l'invitant voit déjà la liste des membres, rien n'est révélé.
+    const member = await prisma.organizationMember.findFirst({ where: { orgId: org.id, user: { email } } });
+    if (member) throw new ApiError(409, 'Cette personne est déjà membre de l’organisation');
 
-    const member = await prisma.organizationMember.create({ data: { orgId: req.params.id, userId: user.id, role } });
+    const now = new Date();
+    const invitation = await prisma.$transaction(async (tx) => {
+      // Une invitation expirée (jamais close) ne bloque pas la suivante.
+      await tx.organizationInvitation.updateMany({
+        where: { orgId: org.id, email, acceptedAt: null, declinedAt: null, revokedAt: null, expiresAt: { lte: now } },
+        data: { revokedAt: now },
+      });
+      const open = await tx.organizationInvitation.count({ where: { orgId: org.id, ...openInvitation(now) } });
+      if (open >= MAX_OPEN_INVITATIONS) {
+        throw new ApiError(409, `Trop d’invitations en attente (${MAX_OPEN_INVITATIONS}) : retirez-en avant d’en envoyer d’autres`);
+      }
+      const pending = await tx.organizationInvitation.findFirst({ where: { orgId: org.id, email, ...openInvitation(now) } });
+      if (pending) throw new ApiError(409, 'Une invitation est déjà en attente pour cette adresse');
+      return tx.organizationInvitation.create({
+        data: {
+          orgId: org.id,
+          email,
+          role,
+          invitedById: req.user!.id,
+          expiresAt: new Date(now.getTime() + INVITATION_TTL_DAYS * 24 * 3600 * 1000),
+        },
+      });
+    });
+
+    await sendEmail({
+      to: email,
+      subject: 'Invitation à rejoindre une organisation sur BikeConciergerie',
+      html: organizationInvitationEmailHtml({
+        orgName: org.name,
+        role,
+        expiresAt: invitation.expiresAt,
+        url: `${env.appUrl.replace(/\/$/, '')}/profile#invitations`,
+      }),
+    });
+    // L'adresse invitée n'entre pas dans le journal (donnée d'un tiers, peut-être sans compte).
     await recordAudit({
       actorId: req.user!.id,
-      action: 'organization.member_add',
+      action: 'organization.invitation_send',
       targetType: 'organization',
-      targetId: req.params.id,
-      metadata: { user_id: user.id, role },
+      targetId: org.id,
+      metadata: { invitation_id: invitation.id, role },
       ip: req.ip,
     });
-    res.status(201).json({ user_id: member.userId, role: member.role, created_at: member.createdAt });
+    res.status(201).json(serializeInvitation(invitation));
+  }),
+);
+
+// GET /api/organizations/:id/invitations — owner / manager : invitations en attente.
+router.get(
+  '/:id/invitations',
+  authenticate,
+  requireOrgRole('owner', 'manager'),
+  asyncHandler(async (req, res) => {
+    const invitations = await prisma.organizationInvitation.findMany({
+      where: { orgId: req.params.id, ...openInvitation(new Date()) },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json(invitations.map(serializeInvitation));
+  }),
+);
+
+// DELETE /api/organizations/:id/invitations/:invitationId — owner / manager retirent une
+// invitation en attente (un manager ne retire pas l'invitation d'un owner).
+router.delete(
+  '/:id/invitations/:invitationId',
+  authenticate,
+  requireOrgRole('owner', 'manager'),
+  asyncHandler(async (req, res) => {
+    const me = res.locals.membership as { role: OrgRole };
+    const now = new Date();
+    const invitation = UUID.test(req.params.invitationId)
+      ? await prisma.organizationInvitation.findFirst({
+          where: { id: req.params.invitationId, orgId: req.params.id, ...openInvitation(now) },
+        })
+      : null;
+    if (!invitation) throw new ApiError(404, 'Invitation introuvable');
+    if (invitation.role === 'owner' && me.role !== 'owner') {
+      throw new ApiError(403, 'Seul un owner peut retirer l’invitation d’un owner');
+    }
+    await prisma.organizationInvitation.updateMany({
+      where: { id: invitation.id, acceptedAt: null, declinedAt: null, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'organization.invitation_revoke',
+      targetType: 'organization',
+      targetId: req.params.id,
+      metadata: { invitation_id: invitation.id, role: invitation.role },
+      ip: req.ip,
+    });
+    res.status(204).end();
   }),
 );
 
