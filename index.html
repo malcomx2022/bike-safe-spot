@@ -6,7 +6,7 @@
 
     <!-- Content Security Policy: blocks injected/inline script execution (the primary XSS
          vector) while allowing the app's third parties (Stripe, Mapbox). connect-src only
-         allows the ORIGIN of VITE_API_URL, injected at build time (%CSP_API_ORIGIN%,
+         allows the ORIGIN of VITE_API_URL, injected at build time (cspPlugin,
          vite.config.ts) ; http://localhost:4000 is allowed by the dev server only.
          frame-ancestors is deliberately absent here: browsers ignore that directive in a
          <meta> CSP. Anti-clickjacking is sent as an HTTP header instead — see

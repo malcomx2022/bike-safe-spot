@@ -33,7 +33,12 @@ export function cspApiOrigin(apiUrl: string | undefined, command: "serve" | "bui
 function cspPlugin(apiUrl: string | undefined, command: "serve" | "build"): Plugin {
   return {
     name: "csp-api-origin",
-    transformIndexHtml: (html) => html.replace("%CSP_API_ORIGIN%", cspApiOrigin(apiUrl, command)),
+    transformIndexHtml: (html) => {
+      const out = html.replaceAll("%CSP_API_ORIGIN%", cspApiOrigin(apiUrl, command));
+      // Un marqueur oublié laisserait la CSP sans l'origine de l'API (toutes les requêtes bloquées).
+      if (out.includes("%CSP_API_ORIGIN%")) throw new Error("index.html : %CSP_API_ORIGIN% non remplacé");
+      return out;
+    },
   };
 }
 

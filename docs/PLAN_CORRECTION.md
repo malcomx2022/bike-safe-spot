@@ -73,7 +73,7 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 | B-6 | Photos d'une fiche : URL externe acceptée (pistage des visiteurs, contenu changé après modération) | ✅ Seules les références du stockage de l'application, 8 au plus |
 | B-7 | RGPD : IP de création des refresh tokens conservée après l'effacement | ✅ Sessions supprimées à l'anonymisation |
 
-Tests : `server/test/lot-b-security.test.ts`, `src/components/OrganizationInvitationsCard.test.tsx`.
+Tests : `server/test/lot-b-security.test.ts`, `src/components/OrganizationInvitationsCard.test.tsx`, `src/lib/cspMeta.test.ts`.
 
 ## Invariants issus de ce plan (à ne pas régresser)
 
