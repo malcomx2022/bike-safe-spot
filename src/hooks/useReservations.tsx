@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { formatMoney } from '@/lib/money';
 import { api, ApiError } from '@/lib/api';
 import type { ReservationDTO } from '@/lib/apiTypes';
 import { useAuth } from '@/hooks/useAuth';
@@ -87,8 +88,8 @@ export function useReservations() {
       const description =
         refund > 0
           ? fee > 0
-            ? `Remboursement de ${refund}€ (frais d'annulation retenus : ${fee}€).`
-            : `Remboursement intégral de ${refund}€.`
+            ? `Remboursement de ${formatMoney(refund)} (frais d'annulation retenus : ${formatMoney(fee)}).`
+            : `Remboursement intégral de ${formatMoney(refund)}.`
           : 'Votre réservation a été annulée.';
       toast({ title: 'Réservation annulée', description });
       await fetchReservations();

@@ -72,6 +72,15 @@ const cardOf = async (text: string | RegExp) => {
   return card as HTMLElement;
 };
 
+/** Forme paginée de `GET /admin/users` (lot C) ; `active` = comptes non effacés. */
+const usersPage = (users: AdminUserDTO[], over: { total?: number; active?: number } = {}) => ({
+  users,
+  total: over.total ?? users.length,
+  limit: 25,
+  offset: 0,
+  active: over.active ?? users.filter((u) => !u.deleted_at).length,
+});
+
 describe('AdminUsers', () => {
   beforeEach(() => {
     setUserActive.mockClear();
@@ -81,7 +90,7 @@ describe('AdminUsers', () => {
   });
 
   it("empêche l'administrateur d'agir sur son propre compte", async () => {
-    adminUsers.mockResolvedValue([me, account()]);
+    adminUsers.mockResolvedValue(usersPage([me, account()]));
     renderPage();
 
     const mine = await cardOf('admin@example.com');
@@ -94,7 +103,7 @@ describe('AdminUsers', () => {
   });
 
   it('transmet le motif de suspension au serveur', async () => {
-    adminUsers.mockResolvedValue([account()]);
+    adminUsers.mockResolvedValue(usersPage([account()]));
     renderPage();
 
     const card = await cardOf('jean@example.com');
@@ -110,7 +119,7 @@ describe('AdminUsers', () => {
   });
 
   it('demande confirmation avant un changement de rôle et prévient pour une promotion admin', async () => {
-    adminUsers.mockResolvedValue([account()]);
+    adminUsers.mockResolvedValue(usersPage([account()]));
     renderPage();
 
     const card = await cardOf('jean@example.com');
@@ -128,9 +137,11 @@ describe('AdminUsers', () => {
   });
 
   it('verrouille un compte effacé au titre du RGPD', async () => {
-    adminUsers.mockResolvedValue([
-      account({ is_active: false, deleted_at: '2031-02-01T00:00:00.000Z', full_name: 'Compte supprimé' }),
-    ]);
+    adminUsers.mockResolvedValue(
+      usersPage([
+        account({ is_active: false, deleted_at: '2031-02-01T00:00:00.000Z', full_name: 'Compte supprimé' }),
+      ]),
+    );
     renderPage();
 
     // `anonymizeUser` renomme le compte « Compte supprimé » : c'est la date
@@ -151,5 +162,31 @@ describe('AdminUsers', () => {
     expect(await screen.findByText('Service indisponible')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /réessayer/i })).toBeInTheDocument();
     expect(screen.queryByText(/aucun utilisateur ne correspond/i)).not.toBeInTheDocument();
+  });
+
+  it('cherche et filtre côté serveur, après une pause de frappe (lot C)', async () => {
+    adminUsers.mockResolvedValue(usersPage([account()]));
+    renderPage();
+    await cardOf('jean@example.com');
+    expect(adminUsers).toHaveBeenLastCalledWith({ q: undefined, role: undefined, limit: 25, offset: 0 });
+
+    await userEvent.type(screen.getByLabelText('Rechercher un utilisateur'), 'jean');
+    await waitFor(() =>
+      expect(adminUsers).toHaveBeenLastCalledWith({ q: 'jean', role: undefined, limit: 25, offset: 0 }),
+    );
+    // Une requête par pause, pas une par touche.
+    expect(adminUsers.mock.calls.filter(([p]) => p.q && p.q !== 'jean')).toHaveLength(0);
+  });
+
+  it('pagine la liste et garde le compteur de la plateforme (lot C)', async () => {
+    adminUsers.mockResolvedValue(usersPage([account()], { total: 60, active: 57 }));
+    renderPage();
+    await cardOf('jean@example.com');
+    expect(screen.getByRole('heading', { name: 'Utilisateurs (57)' })).toBeInTheDocument();
+    expect(screen.getByText('Page 1 sur 3')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Page suivante' }));
+    await waitFor(() =>
+      expect(adminUsers).toHaveBeenLastCalledWith({ q: undefined, role: undefined, limit: 25, offset: 25 }),
+    );
   });
 });

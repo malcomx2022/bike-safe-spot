@@ -154,8 +154,8 @@ describe('late cancellation (P1-9 / P1-10)', () => {
     await api().post(`/api/reservations/${reservationId}/cancel`).set(auth(cyclist.token));
 
     // Le montant du lot était figé : sans détachement, il aurait versé 3,40 € au lieu de 1,70 €.
-    const payouts = await api().get('/api/payouts').query({ scope: 'admin' }).set(auth(admin.token));
-    expect(payouts.body.find((p: { id: string }) => p.id === first!.id).status).toBe('cancelled');
+    const payouts = await api().get('/api/payouts').query({ scope: 'admin', limit: 100 }).set(auth(admin.token));
+    expect(payouts.body.payouts.find((p: { id: string }) => p.id === first!.id).status).toBe('cancelled');
     expect((await commissionOf(admin.token, reservationId)).payout_reference).toBeUndefined();
 
     const second = mine((await run()).body);

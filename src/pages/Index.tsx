@@ -37,7 +37,7 @@ const Index = () => {
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <Navigation userType="user" />
-      <main className="flex-1">
+      <main id="contenu" className="flex-1">
         <HeroHome />
         <FeaturesSection />
         <HowItWorksSection />

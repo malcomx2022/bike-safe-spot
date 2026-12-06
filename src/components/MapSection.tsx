@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/money";
 import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
@@ -485,8 +486,8 @@ const MapSection = () => {
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="text-2xl font-bold text-bike-green">{concierge.hourly_rate}€/h</p>
-                      <p className="text-sm text-muted-foreground">{concierge.daily_rate}€/jour</p>
+                      <p className="text-2xl font-bold text-bike-green">{formatMoney(concierge.hourly_rate)}/h</p>
+                      <p className="text-sm text-muted-foreground">{formatMoney(concierge.daily_rate)}/jour</p>
                     </div>
                   </div>
 

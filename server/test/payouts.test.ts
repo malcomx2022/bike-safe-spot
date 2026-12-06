@@ -140,11 +140,11 @@ describe('automatic payouts (batch reversements)', () => {
     // Another owner cannot see this payout.
     const other = await signup('owner');
     const otherList = await api().get('/api/payouts').query({ scope: 'owner' }).set(auth(other.token));
-    expect(otherList.body.some((p: any) => p.id === payout.id)).toBe(false);
+    expect(otherList.body.payouts.some((p: any) => p.id === payout.id)).toBe(false);
 
     // The rightful owner sees it.
     const ownerList = await api().get('/api/payouts').query({ scope: 'owner' }).set(auth(owner.token));
-    expect(ownerList.body.some((p: any) => p.id === payout.id)).toBe(true);
+    expect(ownerList.body.payouts.some((p: any) => p.id === payout.id)).toBe(true);
 
     // Non-admin cannot run or process.
     expect((await api().post('/api/payouts/run').set(auth(owner.token)).send({})).status).toBe(403);

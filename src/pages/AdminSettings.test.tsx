@@ -92,6 +92,14 @@ describe('AdminSettings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Service indisponible');
   });
 
+  it('propose de réessayer après un échec de chargement (lot C)', async () => {
+    getConfig.mockReset().mockRejectedValueOnce(new ApiError(503, 'Service indisponible')).mockResolvedValueOnce(config);
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('Parcours')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('renvoie un non-admin à l’accueil', async () => {
     authState.role = 'owner';
     renderPage();

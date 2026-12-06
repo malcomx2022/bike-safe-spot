@@ -33,6 +33,7 @@ import {
   ReceiptText,
 } from 'lucide-react';
 import {
+  allowsDeposit,
   paymentStatusClass,
   paymentStatusLabel,
   reservationGroup,
@@ -131,7 +132,10 @@ export default function Reservations() {
     const canCancel = !isPassPeriod && (reservation.status === 'pending' || reservation.status === 'confirmed');
     // Le code de dépôt n'a de sens qu'une fois la réservation payée : le serveur
     // refuse d'ailleurs le check-in d'une réservation impayée.
-    const canShowCode = isPaid && (reservation.status === 'confirmed' || reservation.status === 'in_progress');
+    // Lot C : un remboursement partiel laisse la réservation due, son code reste affiché.
+    const canShowCode =
+      allowsDeposit(reservation.payment_status) &&
+      (reservation.status === 'confirmed' || reservation.status === 'in_progress');
 
     return (
       <Card key={reservation.id}>
@@ -248,7 +252,8 @@ export default function Reservations() {
               </Button>
             )}
 
-            {isPaid && (
+            {/* Le reçu reste dû après un remboursement partiel (la page /receipt l'affiche). */}
+            {allowsDeposit(reservation.payment_status) && (
               <Button
                 variant="outline"
                 onClick={() => navigate(`/receipt/${reservation.id}`)}
@@ -323,7 +328,7 @@ export default function Reservations() {
     <div className="min-h-screen bg-background">
       <Navigation userType={userType} />
 
-      <main className="container mx-auto px-4 py-8">
+      <main id="contenu" className="container mx-auto px-4 py-8">
         <div className="mb-8">
           <h1 className="text-4xl font-bold mb-2">Mes réservations</h1>
           <p className="text-muted-foreground">Gérez toutes vos réservations de conciergeries vélo</p>

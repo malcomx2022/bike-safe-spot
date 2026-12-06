@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -16,6 +16,7 @@ import {
 import { api, ApiError, saveBlob } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import { useToast } from '@/hooks/use-toast';
+import ListPager from '@/components/ListPager';
 
 interface Payout {
   id: string;
@@ -47,6 +48,9 @@ const STATUS: Record<Payout['status'], { label: string; variant: 'default' | 'se
 const statusOf = (status: string) =>
   STATUS[status as Payout['status']] ?? { label: status, variant: 'secondary' as const, icon: Clock };
 
+/** Lots par page (lot C : la liste est paginée côté serveur). */
+export const PAYOUTS_PAGE_SIZE = 20;
+
 /**
  * `onBatchesChanged` prévient la page hôte : générer, verser ou annuler un lot
  * change le rattachement des commissions qu'elle affiche à côté.
@@ -54,25 +58,44 @@ const statusOf = (status: string) =>
 export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?: () => void } = {}) {
   const { toast } = useToast();
   const [payouts, setPayouts] = useState<Payout[]>([]);
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
+  // Reste à verser sur tous les lots, calculé par le serveur (pas sur la seule page).
+  const [dueTotal, setDueTotal] = useState(0);
+  const loadSeq = useRef(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null); // payout id or 'run'
   const [loadError, setLoadError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{ payout: Payout; action: 'process' | 'cancel' } | null>(null);
 
   const load = useCallback(async () => {
+    // Un changement de page rapide ne doit pas laisser une réponse plus ancienne écraser la page affichée.
+    const seq = ++loadSeq.current;
     setLoadError(null);
     try {
-      const data = await api.listPayouts('admin');
-      setPayouts(data as Payout[]);
+      const data = await api.listPayouts('admin', {
+        limit: PAYOUTS_PAGE_SIZE,
+        offset: page * PAYOUTS_PAGE_SIZE,
+      });
+      if (seq !== loadSeq.current) return;
+      // Dernière page vidée (lot annulé) : revenir à la précédente.
+      if (data.payouts.length === 0 && page > 0 && data.total > 0) {
+        setPage(Math.max(0, Math.ceil(data.total / PAYOUTS_PAGE_SIZE) - 1));
+        return;
+      }
+      setPayouts(data.payouts as Payout[]);
+      setTotal(data.total);
+      setDueTotal(data.due_total);
     } catch (error) {
+      if (seq !== loadSeq.current) return;
       // Un toast seul laissait la liste vide, indiscernable d'« aucun lot ».
       setLoadError(
         error instanceof ApiError ? error.message : 'Impossible de charger les reversements.',
       );
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     load();
@@ -152,10 +175,6 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
     );
   }
 
-  const pendingTotal = payouts
-    .filter((p) => p.status === 'pending' || p.status === 'failed')
-    .reduce((s, p) => s + Number(p.amount), 0);
-
   const confirmAction = async () => {
     if (!confirming) return;
     const { payout, action } = confirming;
@@ -205,9 +224,9 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
           </div>
         ) : (
           <>
-            {pendingTotal > 0 && (
+            {dueTotal > 0 && (
               <p className="text-sm text-muted-foreground mb-4">
-                Reste à verser : <span className="font-semibold text-foreground">{formatMoney(pendingTotal)}</span>
+                Reste à verser : <span className="font-semibold text-foreground">{formatMoney(dueTotal)}</span>
               </p>
             )}
             <div className="space-y-3">
@@ -304,6 +323,7 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
                 );
               })}
             </div>
+            <ListPager page={page} pageSize={PAYOUTS_PAGE_SIZE} total={total} onPageChange={setPage} />
           </>
         )}
       </CardContent>

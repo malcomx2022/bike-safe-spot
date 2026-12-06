@@ -75,6 +75,22 @@ Légende : ✅ fait · 🟡 partiel · ⏳ à faire · 🧭 décision produit re
 
 Tests : `server/test/lot-b-security.test.ts`, `src/components/OrganizationInvitationsCard.test.tsx`, `src/lib/cspMeta.test.ts`.
 
+## Lot C — Front, revue du 2026-12-06
+
+| # | Défaut | État |
+|---|---|---|
+| C-1 | Agenda de l'hôte : en changeant vite de site, la réponse du site quitté pouvait arriver après et afficher son planning et son lien iCal | ✅ Compteur de requête dans `OwnerAgenda.tsx` : une réponse périmée est ignorée ; le lien iCal régénéré n'est appliqué que si le site est encore sélectionné |
+| C-2 | Lien d'évitement « Aller au contenu » cassé sur 19 pages (`<main>` sans `id="contenu"`) | ✅ Toutes les pages ; garde `src/pages/mainLandmark.test.ts` |
+| C-3 | Listes admin non bornées (commissions, utilisateurs, lots de reversement) et totaux sommés côté client | ✅ `GET /commissions/admin`, `GET /admin/users` (`q`, `role`), `GET /payouts` paginés (100 max) ; totaux, effectifs et reste à verser calculés en base ; recherche admin avec délai de frappe |
+| C-4 | `AdminSettings` : erreur de chargement sans « Réessayer » | ✅ |
+| C-5 | Code de dépôt (et reçu) masqués après un remboursement partiel, check-in refusé (« pas payée ») | ✅ `partially_refunded` ouvre le dépôt, front (`allowsDeposit`) et serveur (`validation.ts`) ; `refunded` reste refusé (409) |
+| C-6 | Montants « 12.5€ » (toast d'annulation, dépassement, tarifs des fiches) | ✅ `formatMoney` (« 12,50 € ») |
+| C-7 | Minuteurs non nettoyés (copie d'un code, relectures après paiement d'un pass, délai du contrôle d'accès) | ✅ Annulés au démontage / dès la réponse |
+
+Tests : `server/test/lot-c-pagination.test.ts`, `server/test/validation-checkin.test.ts`, `src/pages/OwnerAgenda.test.tsx`, `src/pages/mainLandmark.test.ts`, `src/components/PayoutBatches.test.tsx`, `src/hooks/useReservations.test.tsx`, `src/components/shared/CodeBlock.test.tsx` et les tests des pages admin.
+
+Reste hors lot : `GET /commissions?scope=admin` (non paginé) n'est plus appelé par le front mais reste servi (tests existants) ; à retirer avec la dette (lot D).
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -105,3 +121,6 @@ Tests : `server/test/lot-b-security.test.ts`, `src/components/OrganizationInvita
 26. **On n'ajoute personne à une organisation sans son accord** : invitation acceptée par un compte dont l'email vérifié est celui invité ; aucune réponse ne révèle l'existence d'un compte.
 27. **Toute vérification d'un facteur (mot de passe, code 2FA) compte dans le verrouillage**, connexion ou non (`auth/lockout.ts`).
 28. **Rien de public par défaut en production** : `/metrics` exige `METRICS_TOKEN` ; la CSP n'autorise que l'origine de l'API ; une fiche n'affiche que des photos de notre stockage.
+29. **Un total affiché ne se calcule jamais sur la page reçue** : il vient du serveur, calculé en base sur tout le périmètre filtré.
+30. **Une réponse arrivée pour un écran déjà quitté (site, page, recherche) est ignorée.**
+31. **Un remboursement partiel ne retire pas le service restant** : dépôt, code et reçu restent disponibles (`paid` ou `partially_refunded`).

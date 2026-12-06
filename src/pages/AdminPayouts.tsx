@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { Navigate } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
@@ -11,54 +11,68 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
-import { commissionStatus, countsAsRevenue, sumBy } from '@/lib/commissionStatus';
-import type { CommissionDTO } from '@/lib/apiTypes';
+import { commissionStatus } from '@/lib/commissionStatus';
+import type { AdminCommissionsDTO, CommissionDTO } from '@/lib/apiTypes';
+import ListPager from '@/components/ListPager';
 import PayoutBatches from '@/components/PayoutBatches';
 import HostPenaltiesCard from '@/components/HostPenaltiesCard';
 
+/** Commissions par page dans chaque onglet (lot C : paginées côté serveur). */
+export const PAYOUT_COMMISSIONS_PAGE_SIZE = 20;
+
 export default function AdminPayouts() {
   const { user, userRole, loading: authLoading } = useAuth();
-  const [commissions, setCommissions] = useState<CommissionDTO[]>([]);
+  const [pendingData, setPendingData] = useState<AdminCommissionsDTO | null>(null);
+  const [paidData, setPaidData] = useState<AdminCommissionsDTO | null>(null);
+  const [pendingPage, setPendingPage] = useState(0);
+  const [paidPage, setPaidPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoadError(null);
     try {
       // Le scope admin renvoie déjà le profil du propriétaire, la conciergerie et
-      // la référence du lot : la page faisait auparavant deux requêtes par ligne
-      // pour des données qu'elle recevait déjà.
-      setCommissions(await api.listCommissions('admin'));
+      // la référence du lot. Lot C : chaque onglet charge sa page ; les totaux et
+      // effectifs viennent du serveur, calculés sur toutes les commissions.
+      const size = PAYOUT_COMMISSIONS_PAGE_SIZE;
+      const [due, done] = await Promise.all([
+        api.adminCommissions({ status: 'pending', limit: size, offset: pendingPage * size }),
+        api.adminCommissions({ status: 'paid', limit: size, offset: paidPage * size }),
+      ]);
+      if (seq !== loadSeq.current) return;
+      setPendingData(due);
+      setPaidData(done);
     } catch (error) {
+      if (seq !== loadSeq.current) return;
       // Sans ce message, un échec réseau affichait 0,00 € sur un écran financier.
       setLoadError(
         error instanceof ApiError ? error.message : 'Impossible de charger les commissions.',
       );
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, []);
+  }, [pendingPage, paidPage]);
 
   const userId = user?.id;
   useEffect(() => {
     if (userId && userRole === 'admin') load();
   }, [userId, userRole, load]);
 
-  const { pending, paid, refundedCount, totalPending, totalPaid, platformRevenue } = useMemo(() => {
-    const pendingRows = commissions.filter((c) => c.status === 'pending');
-    const paidRows = commissions.filter((c) => c.status === 'paid');
-    return {
-      pending: pendingRows,
-      paid: paidRows,
-      // Ni dues ni payées : ces lignes n'apparaissent dans aucun onglet, alors
-      // qu'elles étaient jusqu'ici comptées dans les revenus. L'écart doit se lire.
-      refundedCount: commissions.filter((c) => !countsAsRevenue(c)).length,
-      totalPending: sumBy(pendingRows, (c) => c.owner_payout_amount),
-      totalPaid: sumBy(paidRows, (c) => c.owner_payout_amount),
-      // Même définition que /admin/stats et /admin/reports.
-      platformRevenue: sumBy(commissions.filter(countsAsRevenue), (c) => c.platform_amount),
-    };
-  }, [commissions]);
+  const pending = pendingData?.commissions ?? [];
+  const paid = paidData?.commissions ?? [];
+  const counts = pendingData?.counts;
+  const totals = pendingData?.totals;
+  const pendingCount = counts?.pending ?? 0;
+  const paidCount = counts?.paid ?? 0;
+  // Ni dues ni payées : ces lignes n'apparaissent dans aucun onglet. L'écart doit se lire.
+  const refundedCount = counts?.refunded ?? 0;
+  const totalPending = totals?.pending ?? 0;
+  const totalPaid = totals?.paid ?? 0;
+  // Même définition que /admin/stats et /admin/reports.
+  const platformRevenue = totals?.platform_revenue ?? 0;
 
   if (authLoading || loading) {
     return (
@@ -117,7 +131,19 @@ export default function AdminPayouts() {
     );
   };
 
-  const CommissionList = ({ rows, empty }: { rows: CommissionDTO[]; empty: string }) => {
+  const CommissionList = ({
+    rows,
+    empty,
+    page,
+    total,
+    onPageChange,
+  }: {
+    rows: CommissionDTO[];
+    empty: string;
+    page: number;
+    total: number;
+    onPageChange: (page: number) => void;
+  }) => {
     if (loadError) {
       return (
         <div className="text-center py-8 space-y-3">
@@ -136,6 +162,12 @@ export default function AdminPayouts() {
         {rows.map((c) => (
           <CommissionRow key={c.id} c={c} />
         ))}
+        <ListPager
+          page={page}
+          pageSize={PAYOUT_COMMISSIONS_PAGE_SIZE}
+          total={total}
+          onPageChange={onPageChange}
+        />
       </div>
     );
   };
@@ -173,8 +205,8 @@ export default function AdminPayouts() {
             <CardContent>
               <div className="text-2xl font-bold text-bike-orange">{formatMoney(totalPending)}</div>
               <p className="text-xs text-muted-foreground mt-1">
-                {pending.length} commission{pending.length > 1 ? 's' : ''} due
-                {pending.length > 1 ? 's' : ''}
+                {pendingCount} commission{pendingCount > 1 ? 's' : ''} due
+                {pendingCount > 1 ? 's' : ''}
               </p>
             </CardContent>
           </Card>
@@ -187,8 +219,8 @@ export default function AdminPayouts() {
             <CardContent>
               <div className="text-2xl font-bold text-bike-green">{formatMoney(totalPaid)}</div>
               <p className="text-xs text-muted-foreground mt-1">
-                {paid.length} commission{paid.length > 1 ? 's' : ''} payée
-                {paid.length > 1 ? 's' : ''}
+                {paidCount} commission{paidCount > 1 ? 's' : ''} payée
+                {paidCount > 1 ? 's' : ''}
               </p>
             </CardContent>
           </Card>
@@ -217,11 +249,11 @@ export default function AdminPayouts() {
             </TabsTrigger>
             <TabsTrigger value="pending" className="flex items-center gap-2">
               <Clock className="w-4 h-4" />
-              Commissions dues ({pending.length})
+              Commissions dues ({pendingCount})
             </TabsTrigger>
             <TabsTrigger value="paid" className="flex items-center gap-2">
               <CheckCircle className="w-4 h-4" />
-              Commissions payées ({paid.length})
+              Commissions payées ({paidCount})
             </TabsTrigger>
           </TabsList>
 
@@ -250,6 +282,9 @@ export default function AdminPayouts() {
                 <CommissionList
                   rows={pending}
                   empty="Aucune commission due : tout a été reversé."
+                  page={pendingPage}
+                  total={pendingData?.total ?? 0}
+                  onPageChange={setPendingPage}
                 />
               </CardContent>
             </Card>
@@ -262,7 +297,13 @@ export default function AdminPayouts() {
                 <CardDescription>Historique des commissions déjà reversées.</CardDescription>
               </CardHeader>
               <CardContent>
-                <CommissionList rows={paid} empty="Aucune commission reversée pour le moment." />
+                <CommissionList
+                  rows={paid}
+                  empty="Aucune commission reversée pour le moment."
+                  page={paidPage}
+                  total={paidData?.total ?? 0}
+                  onPageChange={setPaidPage}
+                />
               </CardContent>
             </Card>
           </TabsContent>

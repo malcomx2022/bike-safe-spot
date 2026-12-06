@@ -76,7 +76,7 @@ export default function OperatorHome() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="owner" />
-      <main className="container mx-auto px-4 py-8 space-y-6">
+      <main id="contenu" className="container mx-auto px-4 py-8 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold">Console opérateur</h1>

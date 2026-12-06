@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { CommissionDTO } from '@/lib/apiTypes';
 import { ApiError } from '@/lib/api';
+import { adminCommissionsPage } from '@/test/adminCommissionsPage';
 import AdminPayouts from './AdminPayouts';
 
-const listCommissions = vi.fn();
+const adminCommissions = vi.fn();
 const listPayouts = vi.fn();
 
 vi.mock('@/hooks/useAuth', () => ({
@@ -24,7 +25,7 @@ vi.mock('@/lib/api', async () => {
   return {
     ...actual,
     api: {
-      listCommissions: (...a: unknown[]) => listCommissions(...a),
+      adminCommissions: (...a: unknown[]) => adminCommissions(...a),
       listPayouts: (...a: unknown[]) => listPayouts(...a),
       listPenalties: (...a: unknown[]) => listPenalties(...a),
     },
@@ -50,6 +51,12 @@ const commission = (over: Partial<CommissionDTO> = {}): CommissionDTO =>
     ...over,
   }) as CommissionDTO;
 
+/** Sert une liste en mémoire comme le ferait le serveur paginé (lot C). */
+const serve = (rows: CommissionDTO[]) =>
+  adminCommissions.mockImplementation(async (params: { status?: string; limit?: number; offset?: number } = {}) =>
+    adminCommissionsPage(rows, params),
+  );
+
 const renderPage = () =>
   render(
     <MemoryRouter>
@@ -64,11 +71,11 @@ const openTab = async (name: RegExp) =>
 
 describe('AdminPayouts', () => {
   beforeEach(() => {
-    listPayouts.mockResolvedValue([]);
+    listPayouts.mockResolvedValue({ payouts: [], total: 0, limit: 20, offset: 0, due_total: 0, due_count: 0 });
   });
 
   it('ne propose aucun bouton de paiement hors des lots', async () => {
-    listCommissions.mockResolvedValue([commission()]);
+    serve([commission()]);
     renderPage();
 
     await openTab(/Commissions dues/);
@@ -82,7 +89,7 @@ describe('AdminPayouts', () => {
   });
 
   it('exclut les commissions remboursées des revenus plateforme', async () => {
-    listCommissions.mockResolvedValue([
+    serve([
       commission({ id: 'c1', platform_amount: 2 }),
       commission({ id: 'c2', platform_amount: 5, status: 'refunded' }),
     ]);
@@ -94,7 +101,7 @@ describe('AdminPayouts', () => {
   });
 
   it('dit combien de commissions remboursées sont exclues du total', async () => {
-    listCommissions.mockResolvedValue([
+    serve([
       commission({ id: 'c1' }),
       commission({ id: 'c2', status: 'refunded' }),
     ]);
@@ -106,7 +113,7 @@ describe('AdminPayouts', () => {
   });
 
   it('signale qu’une commission est déjà regroupée dans un lot', async () => {
-    listCommissions.mockResolvedValue([commission({ payout_reference: 'PO-ABCD1234' })]);
+    serve([commission({ payout_reference: 'PO-ABCD1234' })]);
     renderPage();
 
     await openTab(/Commissions dues/);
@@ -114,10 +121,30 @@ describe('AdminPayouts', () => {
   });
 
   it('distingue un échec de chargement d’un solde nul', async () => {
-    listCommissions.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    adminCommissions.mockRejectedValue(new ApiError(503, 'Service indisponible'));
     renderPage();
 
     expect(await screen.findByText(/Service indisponible/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Réessayer/i }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('AdminPayouts — pagination (lot C)', () => {
+  beforeEach(() => {
+    listPayouts.mockResolvedValue({ payouts: [], total: 0, limit: 20, offset: 0, due_total: 0, due_count: 0 });
+    adminCommissions.mockReset();
+  });
+
+  it('compte toutes les commissions dues et pagine l’onglet', async () => {
+    serve(Array.from({ length: 25 }, (_, i) => commission({ id: `c${i}`, owner_payout_amount: 2 })));
+    renderPage();
+    // 25 dues (pas seulement les 20 de la page), 50 € à reverser.
+    expect(await screen.findByRole('tab', { name: /Commissions dues \(25\)/ })).toBeInTheDocument();
+    const due = (await screen.findByText('À reverser')).closest('.rounded-lg') as HTMLElement;
+    expect(within(due).getByText('50,00 €')).toBeInTheDocument();
+    await openTab(/Commissions dues/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Page suivante' }));
+    await screen.findByText('Page 2 sur 2');
+    expect(adminCommissions).toHaveBeenCalledWith({ status: 'pending', limit: 20, offset: 20 });
   });
 });

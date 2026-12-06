@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import Navigation from "@/components/Navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -118,6 +118,13 @@ export default function OwnerAgenda() {
   const [contactFor, setContactFor] = useState<AgendaItem | null>(null);
   const [contactBusy, setContactBusy] = useState(false);
 
+  // Lot C — course réseau : seule la dernière demande de chargement a le droit d'écrire.
+  // Sans ce numéro, passer vite du site A au site B laissait la réponse de A (arrivée après
+  // celle de B) afficher le planning et le lien iCal privé de A sous le nom de B.
+  const loadSeq = useRef(0);
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+
   const selected = concierges.find((c) => c.id === selectedId) ?? null;
   const pool = selected?.available_capacity ?? 0;
   const monthKey = `${month.getFullYear()}-${month.getMonth()}`;
@@ -151,6 +158,8 @@ export default function OwnerAgenda() {
 
   const load = useCallback(
     async (conciergeId: string, windowMonth: Date) => {
+      const seq = ++loadSeq.current;
+      const stale = () => seq !== loadSeq.current;
       setLoading(true);
       setLoadError(null);
       // La fenêtre déborde d'un mois de chaque côté : les jours des mois voisins
@@ -169,6 +178,7 @@ export default function OwnerAgenda() {
           api.listBlocks(conciergeId),
           api.conciergeCalendarUrl(conciergeId),
         ]);
+        if (stale()) return;
         const bookings: AgendaItem[] = (reservations as ReservationDTO[])
           .filter((r) => r.status !== "cancelled")
           .map((r) => ({
@@ -202,13 +212,14 @@ export default function OwnerAgenda() {
         // Le `catch` se contentait d'un toast sans rien réinitialiser : après une
         // bascule ratée, la page montrait le planning de la conciergerie
         // précédente sous le nom de la nouvelle — et son lien d'abonnement privé.
+        if (stale()) return;
         setItems([]);
         setIcalUrl("");
         setLoadError(
           error instanceof ApiError ? error.message : "Impossible de charger l'agenda.",
         );
       } finally {
-        setLoading(false);
+        if (!stale()) setLoading(false);
       }
     },
     [],
@@ -419,10 +430,12 @@ export default function OwnerAgenda() {
 
   const regenerateIcalUrl = async () => {
     if (!selectedId) return;
+    const siteId = selectedId;
     setRegenerating(true);
     try {
-      const { url } = await api.regenerateConciergeCalendarUrl(selectedId);
-      setIcalUrl(url);
+      const { url } = await api.regenerateConciergeCalendarUrl(siteId);
+      // Site changé entre-temps : ne pas afficher ce lien sous le nom d'un autre site.
+      if (selectedIdRef.current === siteId) setIcalUrl(url);
       toast({
         title: "Lien régénéré",
         description: "L'ancien lien ne fonctionne plus. Réabonnez vos agendas au nouveau.",

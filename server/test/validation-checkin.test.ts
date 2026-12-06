@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { prisma } from '../src/prisma.js';
 
 /** Crée une réservation et renvoie son code de validation (QR + PIN). */
 async function bookAndGetCode(dayOffset: number) {
@@ -65,6 +66,26 @@ describe('check-in', () => {
       .set(auth(owner.token))
       .send({ pin_code: code.pin_code });
 
+    expect(res.status).toBe(409);
+  });
+
+  // Lot C — un remboursement partiel (geste commercial, litige) laisse la réservation due :
+  // le code de dépôt restait affiché côté front, mais le check-in répondait « pas payée ».
+  it('accepte le dépôt d’une réservation partiellement remboursée', async () => {
+    const { reservationId, code, owner, cyclist } = await bookAndGetCode(24);
+    await api().post(`/api/payments/${reservationId}/confirm`).set(auth(cyclist.token));
+    await prisma.reservation.update({ where: { id: reservationId }, data: { paymentStatus: 'partially_refunded' } });
+
+    const res = await api().post('/api/validation/check-in/pin').set(auth(owner.token)).send({ pin_code: code.pin_code });
+    expect(res.status).toBe(200);
+  });
+
+  it('refuse toujours le dépôt d’une réservation intégralement remboursée (409)', async () => {
+    const { reservationId, code, owner, cyclist } = await bookAndGetCode(25);
+    await api().post(`/api/payments/${reservationId}/confirm`).set(auth(cyclist.token));
+    await prisma.reservation.update({ where: { id: reservationId }, data: { paymentStatus: 'refunded' } });
+
+    const res = await api().post('/api/validation/check-in/pin').set(auth(owner.token)).send({ pin_code: code.pin_code });
     expect(res.status).toBe(409);
   });
 });

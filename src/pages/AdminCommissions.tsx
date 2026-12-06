@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useCommissions } from '@/hooks/useCommissions';
 import { Navigate, useNavigate } from 'react-router-dom';
@@ -23,13 +23,20 @@ import { Loader2, DollarSign, TrendingUp, Clock, AlertTriangle } from 'lucide-re
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { formatMoney } from '@/lib/money';
-import { commissionStatus, countsAsRevenue, sumBy } from '@/lib/commissionStatus';
+import { commissionStatus } from '@/lib/commissionStatus';
+import ListPager from '@/components/ListPager';
 import type { CommissionDTO } from '@/lib/apiTypes';
 
 export default function AdminCommissions() {
   const { user, userRole, loading: authLoading } = useAuth();
   const {
     commissions,
+    totals,
+    counts,
+    total,
+    page,
+    setPage,
+    pageSize,
     settings,
     settingsError,
     history,
@@ -56,16 +63,12 @@ export default function AdminCommissions() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, userRole]);
 
-  const { totalPlatform, refundedCount, paidCount, pendingCount } = useMemo(
-    () => ({
-      // Même définition que /admin/stats, /admin/reports et /admin/payouts.
-      totalPlatform: sumBy(commissions.filter(countsAsRevenue), (c) => c.platform_amount),
-      refundedCount: commissions.filter((c) => !countsAsRevenue(c)).length,
-      paidCount: commissions.filter((c) => c.status === 'paid').length,
-      pendingCount: commissions.filter((c) => c.status === 'pending').length,
-    }),
-    [commissions],
-  );
+  // Lot C : calculés en base sur toutes les commissions, pas sur la page affichée.
+  // Même définition que /admin/stats, /admin/reports et /admin/payouts.
+  const totalPlatform = totals?.platform_revenue ?? 0;
+  const refundedCount = counts?.refunded ?? 0;
+  const paidCount = counts?.paid ?? 0;
+  const pendingCount = counts?.pending ?? 0;
 
   if (authLoading || loading) {
     return (
@@ -282,7 +285,7 @@ export default function AdminCommissions() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Commissions ({commissions.length})</CardTitle>
+            <CardTitle>Commissions ({total})</CardTitle>
             <CardDescription>Historique de toutes les commissions générées.</CardDescription>
           </CardHeader>
           <CardContent>
@@ -380,6 +383,7 @@ export default function AdminCommissions() {
                     </div>
                   );
                 })}
+                <ListPager page={page} pageSize={pageSize} total={total} onPageChange={setPage} />
               </div>
             )}
           </CardContent>
