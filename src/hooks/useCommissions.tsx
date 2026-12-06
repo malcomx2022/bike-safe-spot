@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
-import type { CommissionDTO } from '@/lib/apiTypes';
+import type { CommissionDTO, OwnerCommissionsDTO } from '@/lib/apiTypes';
 
 /**
  * Le hook redéclarait sa propre forme de commission, plus étroite que le
@@ -19,8 +19,17 @@ export interface CommissionSettings {
   created_at?: string;
 }
 
+/** Commissions par page (lot C : liste paginée et totalisée côté serveur). */
+export const COMMISSIONS_PAGE_SIZE = 20;
+
+type CommissionsPage = OwnerCommissionsDTO & {
+  totals: OwnerCommissionsDTO['totals'] & { platform_revenue?: number };
+};
+
 export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
-  const [commissions, setCommissions] = useState<CommissionDTO[]>([]);
+  const [data, setData] = useState<CommissionsPage | null>(null);
+  const [page, setPage] = useState(0);
+  const loadSeq = useRef(0);
   const [settings, setSettings] = useState<CommissionSettings | null>(null);
   const [history, setHistory] = useState<CommissionSettings[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,20 +41,29 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   const { toast } = useToast();
 
   useEffect(() => {
-    fetchCommissions();
     fetchSettings();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
 
+  useEffect(() => {
+    fetchCommissions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, page]);
+
   const fetchCommissions = async () => {
+    // Une page demandée plus tôt ne doit pas écraser celle qu'on affiche.
+    const seq = ++loadSeq.current;
     setError(null);
     try {
-      setCommissions(await api.listCommissions(scope));
+      const params = { limit: COMMISSIONS_PAGE_SIZE, offset: page * COMMISSIONS_PAGE_SIZE };
+      const next = scope === 'admin' ? await api.adminCommissions(params) : await api.myCommissions(params);
+      if (seq !== loadSeq.current) return;
+      setData(next);
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       // Un toast seul laissait la liste vide, indiscernable d'« aucune commission ».
       setError(err instanceof ApiError ? err.message : 'Impossible de charger les commissions.');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
 
@@ -107,7 +125,14 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   };
 
   return {
-    commissions,
+    commissions: data?.commissions ?? ([] as CommissionDTO[]),
+    /** Totaux et effectifs par statut, calculés en base sur toutes les commissions. */
+    totals: data?.totals ?? null,
+    counts: data?.counts ?? null,
+    total: data?.total ?? 0,
+    page,
+    setPage,
+    pageSize: COMMISSIONS_PAGE_SIZE,
     settings,
     history,
     loading,

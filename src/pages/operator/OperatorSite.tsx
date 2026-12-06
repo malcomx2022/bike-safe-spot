@@ -44,7 +44,7 @@ export default function OperatorSite() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="owner" />
-      <main className="container mx-auto px-4 py-8 space-y-6">
+      <main id="contenu" className="container mx-auto px-4 py-8 space-y-6">
         <Link to="/operator" className="text-sm underline">
           ← Console opérateur
         </Link>

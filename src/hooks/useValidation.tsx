@@ -1,3 +1,4 @@
+import { formatMoney } from '@/lib/money';
 import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { z } from 'zod';
@@ -71,7 +72,7 @@ export function useValidation() {
         title: 'Check-out réussi',
         description:
           result.surcharge > 0
-            ? `Dépassement de ${result.surcharge.toFixed(2)} € : le cycliste est invité à le régler en ligne. Le vélo est rendu.`
+            ? `Dépassement de ${formatMoney(result.surcharge)} : le cycliste est invité à le régler en ligne. Le vélo est rendu.`
             : 'La réservation est maintenant terminée',
       });
       return result;

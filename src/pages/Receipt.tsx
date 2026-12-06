@@ -85,7 +85,7 @@ export default function Receipt() {
       <div className="print:hidden">
         <Navigation userType={userRole || "user"} />
       </div>
-      <main className="max-w-3xl mx-auto p-6">{children}</main>
+      <main id="contenu" className="max-w-3xl mx-auto p-6">{children}</main>
     </div>
   );
 

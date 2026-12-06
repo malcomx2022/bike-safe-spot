@@ -127,7 +127,7 @@ export default function PassAccess() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="user" />
-      <main className="container mx-auto px-4 py-8 max-w-md space-y-6">
+      <main id="contenu" className="container mx-auto px-4 py-8 max-w-md space-y-6">
         <div>
           <h1 className="text-2xl font-bold">Mon accès</h1>
           <p className="text-sm text-muted-foreground">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -43,7 +43,8 @@ export default function AdminSettings() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoadError(null);
     api.getConfig().then(
       (config) => {
         setSaved(config);
@@ -53,6 +54,10 @@ export default function AdminSettings() {
         setLoadError(error instanceof ApiError ? error.message : 'Impossible de charger les réglages.'),
     );
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   if (authLoading) {
     return (
@@ -93,14 +98,20 @@ export default function AdminSettings() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="admin" />
-      <main className="container mx-auto px-4 py-8 max-w-2xl space-y-6">
+      <main id="contenu" className="container mx-auto px-4 py-8 max-w-2xl space-y-6">
         <h1 className="text-2xl font-bold">Réglages de la plateforme</h1>
 
         {loadError ? (
-          <p role="alert" className="text-destructive">
-            {loadError}
-          </p>
-        ) : !form ? (
+          // Lot C : l'erreur s'affichait sans moyen de relancer le chargement.
+          <div className="space-y-3">
+            <p role="alert" className="text-destructive">
+              {loadError}
+            </p>
+            <Button variant="outline" onClick={load}>
+              Réessayer
+            </Button>
+          </div>
+        ) :  !form ? (
           <Loader2 className="w-6 h-6 animate-spin" aria-label="Chargement des réglages" />
         ) : (
           <>

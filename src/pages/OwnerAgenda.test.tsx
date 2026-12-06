@@ -238,6 +238,35 @@ describe('OwnerAgenda', () => {
     expect(screen.getByRole('button', { name: /Réessayer/ })).toBeInTheDocument();
   });
 
+  it('ignore la réponse d’un site quitté arrivée après celle du nouveau site (lot C)', async () => {
+    const user = userEvent.setup();
+    // Le chargement initial du site A reste en suspens jusqu'à ce que B ait répondu.
+    let releaseA: (v: ReservationDTO[]) => void = () => {};
+    listMyConcierges.mockResolvedValue([concierge(), concierge({ id: 'cs2', name: 'Conciergerie B' })]);
+    listReservations.mockImplementation(({ conciergeId }: { conciergeId: string }) =>
+      conciergeId === 'cs1' ? new Promise<ReservationDTO[]>((r) => (releaseA = r)) : Promise.resolve([]),
+    );
+    listBlocks.mockResolvedValue([]);
+    conciergeCalendarUrl.mockImplementation((id: string) =>
+      Promise.resolve({ url: `https://api.test/calendar.ics?token=${id === 'cs1' ? 'site-a' : 'site-b'}` }),
+    );
+    render(
+      <MemoryRouter>
+        <OwnerAgenda />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('combobox', { name: 'Conciergerie' }));
+    await user.click(await screen.findByRole('option', { name: /Conciergerie B/ }));
+    expect(await screen.findByDisplayValue(/token=site-b/)).toBeInTheDocument();
+
+    // La réponse de A arrive enfin : elle ne doit rien écrire.
+    releaseA([reservation()]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('Jean Cycliste')).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/token=site-a/)).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue(/token=site-b/)).toBeInTheDocument();
+  });
+
   it('réessaie le chargement sur demande', async () => {
     const user = userEvent.setup();
     listMyConcierges.mockResolvedValue([concierge()]);

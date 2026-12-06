@@ -335,7 +335,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                   <Clock className="h-4 w-4 text-bike-blue" />
                   <span className="text-sm font-medium">Tarif horaire</span>
                 </div>
-                <p className="text-2xl font-bold text-bike-blue">{concierge.hourly_rate}€/h</p>
+                <p className="text-2xl font-bold text-bike-blue">{formatMoney(concierge.hourly_rate)}/h</p>
               </div>
             )}
             <div className="p-4 rounded-lg bg-secondary/50">
@@ -343,7 +343,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                 <CalendarIcon className="h-4 w-4 text-bike-green" />
                 <span className="text-sm font-medium">Tarif journalier</span>
               </div>
-              <p className="text-2xl font-bold text-bike-green">{concierge.daily_rate}€/jour</p>
+              <p className="text-2xl font-bold text-bike-green">{formatMoney(concierge.daily_rate)}/jour</p>
             </div>
             {concierge.weekly_rate ? (
               <div className="p-4 rounded-lg bg-secondary/50">
@@ -351,7 +351,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                   <CalendarIcon className="h-4 w-4 text-bike-blue" />
                   <span className="text-sm font-medium">Tarif hebdomadaire</span>
                 </div>
-                <p className="text-2xl font-bold text-bike-blue">{concierge.weekly_rate}€/sem.</p>
+                <p className="text-2xl font-bold text-bike-blue">{formatMoney(concierge.weekly_rate)}/sem.</p>
               </div>
             ) : null}
             {concierge.monthly_rate ? (
@@ -360,7 +360,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                   <CalendarIcon className="h-4 w-4 text-bike-green" />
                   <span className="text-sm font-medium">Tarif mensuel</span>
                 </div>
-                <p className="text-2xl font-bold text-bike-green">{concierge.monthly_rate}€/mois</p>
+                <p className="text-2xl font-bold text-bike-green">{formatMoney(concierge.monthly_rate)}/mois</p>
               </div>
             ) : null}
           </div>

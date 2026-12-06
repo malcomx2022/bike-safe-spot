@@ -27,6 +27,7 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import QRCode from 'qrcode';
 import type { ReservationDTO, ValidationCodeDTO } from '@/lib/apiTypes';
+import { allowsDeposit } from '@/lib/reservationStatus';
 
 const formatDateTime = (iso: string) => format(new Date(iso), "d MMMM yyyy 'à' HH:mm", { locale: fr });
 
@@ -43,9 +44,9 @@ type CodeState = 'available' | 'unpaid' | 'cancelled' | 'finished';
 function codeState(reservation: ReservationDTO): CodeState {
   if (reservation.status === 'cancelled') return 'cancelled';
   if (reservation.status === 'completed') return 'finished';
-  // Le serveur refuse le check-in d'une réservation dont le paiement n'est pas
-  // exactement `paid` (cf. server/src/routes/validation.ts).
-  return reservation.payment_status === 'paid' ? 'available' : 'unpaid';
+  // Un remboursement partiel ne retire pas le droit de déposer son vélo : le code
+  // disparaissait pourtant (lot C). Même règle que le check-in serveur.
+  return allowsDeposit(reservation.payment_status) ? 'available' : 'unpaid';
 }
 
 export default function ReservationQRCode() {

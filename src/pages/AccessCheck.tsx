@@ -45,8 +45,14 @@ const linkedToken = (hash: string) => {
   if (!new URLSearchParams(hash.slice(1)).has('qr')) return '';
   return parseQrInput(`/controle${hash}`);
 };
-const withTimeout = <T,>(p: Promise<T>) =>
-  Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ONLINE_TIMEOUT_MS))]);
+/** Lot C : le minuteur est annulé dès que la réponse arrive (il restait armé 6 s à chaque contrôle). */
+const withTimeout = <T,>(p: Promise<T>) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timeout')), ONLINE_TIMEOUT_MS);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+};
 
 /** Sites que ce compte peut contrôler : les siens (hôte) et ceux de ses organisations opérateur. */
 async function loadSites(role: string | null): Promise<Site[]> {
@@ -282,7 +288,7 @@ export default function AccessCheck() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType={navType} />
-      <main className="container mx-auto px-4 py-8 max-w-2xl space-y-6">
+      <main id="contenu" className="container mx-auto px-4 py-8 max-w-2xl space-y-6">
         <div>
           <h1 className="text-2xl font-bold">Contrôle des pass</h1>
           <p className="text-sm text-muted-foreground">

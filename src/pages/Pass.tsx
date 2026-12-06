@@ -85,7 +85,7 @@ export default function Pass() {
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <Navigation userType="user" />
-      <main className="flex-1 container mx-auto px-4 py-10 space-y-12">
+      <main id="contenu" className="flex-1 container mx-auto px-4 py-10 space-y-12">
         <section className="max-w-2xl mx-auto text-center space-y-4">
           <h1 className="text-3xl md:text-4xl font-bold">Prenez un pass vélo</h1>
           <p className="text-muted-foreground">

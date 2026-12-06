@@ -27,10 +27,13 @@ import {
   X,
 } from 'lucide-react';
 import HostPenaltiesCard from '@/components/HostPenaltiesCard';
+import ListPager from '@/components/ListPager';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
 const PAGE_SIZE = 20;
+/** Lots de reversement par page (lot C : paginés côté serveur). */
+const PAYOUTS_PAGE_SIZE = 10;
 
 const PAYOUT_STATUS: Record<string, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
   pending: { label: 'En préparation', variant: 'outline' },
@@ -45,6 +48,9 @@ export default function OwnerCommissions() {
   const { toast } = useToast();
   const [data, setData] = useState<OwnerCommissionsDTO | null>(null);
   const [payouts, setPayouts] = useState<PayoutDTO[]>([]);
+  const [payoutTotal, setPayoutTotal] = useState(0);
+  const [payoutPage, setPayoutPage] = useState(0);
+  const [payoutError, setPayoutError] = useState<string | null>(null);
   // Le classement par conciergerie de l'écran Statistiques renvoie ici avec
   // `?concierge=` : le filtre est repris tel quel, et retirable.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -72,12 +78,7 @@ export default function OwnerCommissions() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [commissions, batches] = await Promise.all([
-        api.myCommissions({ ...params, limit: PAGE_SIZE, offset }),
-        api.listPayouts('owner'),
-      ]);
-      setData(commissions);
-      setPayouts(batches);
+      setData(await api.myCommissions({ ...params, limit: PAGE_SIZE, offset }));
     } catch (error) {
       // Le hook exposait déjà cette erreur, la page ne la lisait pas : un échec
       // de chargement s'affichait « Aucun paiement enregistré », totaux à zéro.
@@ -89,7 +90,26 @@ export default function OwnerCommissions() {
     }
   }, []);
 
+  // Les lots ont leur propre pagination : changer de page ici ne recharge pas les commissions.
+  const loadPayouts = useCallback(async (offset: number) => {
+    setPayoutError(null);
+    try {
+      const batches = await api.listPayouts('owner', { limit: PAYOUTS_PAGE_SIZE, offset });
+      setPayouts(batches.payouts);
+      setPayoutTotal(batches.total);
+    } catch (error) {
+      setPayoutError(
+        error instanceof ApiError ? error.message : 'Impossible de charger vos reversements.',
+      );
+    }
+  }, []);
+
   const userId = user?.id;
+  useEffect(() => {
+    if (!userId || userRole !== 'owner') return;
+    void loadPayouts(payoutPage * PAYOUTS_PAGE_SIZE);
+  }, [userId, userRole, payoutPage, loadPayouts]);
+
   useEffect(() => {
     if (!userId || userRole !== 'owner') return;
     load(
@@ -317,7 +337,7 @@ export default function OwnerCommissions() {
 
         <HostPenaltiesCard scope="owner" />
 
-        {payouts.length > 0 && (
+        {(payouts.length > 0 || payoutError) && (
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>Mes reversements</CardTitle>
@@ -326,6 +346,18 @@ export default function OwnerCommissions() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
+              {payoutError && (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p role="alert" className="text-sm text-destructive">{payoutError}</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void loadPayouts(payoutPage * PAYOUTS_PAGE_SIZE)}
+                  >
+                    Réessayer
+                  </Button>
+                </div>
+              )}
               {payouts.map((payout) => {
                 const meta = PAYOUT_STATUS[payout.status] ?? {
                   label: payout.status,
@@ -380,6 +412,12 @@ export default function OwnerCommissions() {
                   </div>
                 );
               })}
+              <ListPager
+                page={payoutPage}
+                pageSize={PAYOUTS_PAGE_SIZE}
+                total={payoutTotal}
+                onPageChange={setPayoutPage}
+              />
             </CardContent>
           </Card>
         )}

@@ -190,7 +190,7 @@ const Auth = () => {
   };
 
   return (
-    <main className="min-h-screen bg-background flex items-center justify-center p-4">
+    <main id="contenu" className="min-h-screen bg-background flex items-center justify-center p-4">
       <Card className="w-full max-w-md shadow-elevated">
         <CardHeader className="space-y-1">
           <div className="flex items-center justify-center mb-4">

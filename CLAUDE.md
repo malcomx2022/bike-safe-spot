@@ -87,7 +87,12 @@ typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwrig
   ou un « Chargement… » infini (ex. `Payments.tsx`, préférences de `Profile.tsx`).
 - **Listes** : toute liste qui grandit sans fin est paginée côté serveur (`limit`/`offset`,
   plafonné ; réponse `{ <items>, total, limit, offset }`), comme commissions, conciergeries
-  admin et litiges (`GET /disputes`, + `counts` par onglet). Pagination front :
+  admin et litiges (`GET /disputes`, + `counts` par onglet). Lot C : commissions admin
+  (`GET /commissions/admin`, totaux + `counts` calculés en base), comptes (`GET /admin/users`,
+  `q` + `role` côté serveur, `active` = comptes non effacés de la plateforme) et lots de
+  reversement (`GET /payouts`, + `due_total`/`due_count`) ; un total affiché n'est **jamais**
+  sommé sur la page reçue. Une liste paginée ignore la réponse d'une page déjà quittée
+  (compteur de requête, cf. `OwnerAgenda.tsx`). Pagination front :
   `components/ListPager.tsx`. Les pages `/owner/*` sont réservées à l'hôte.
 - **Accessibilité** : chaque page rend son contenu dans `<main id="contenu">` (lien
   d'évitement « Aller au contenu » dans `Navigation.tsx`, qui porte

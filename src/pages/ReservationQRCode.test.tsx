@@ -79,6 +79,13 @@ describe('ReservationQRCode', () => {
     getValidationByReservation.mockResolvedValue(code);
   });
 
+  it('montre encore le code après un remboursement partiel (lot C)', async () => {
+    getReservation.mockResolvedValue(reservation({ payment_status: 'partially_refunded' }));
+    renderPage();
+    expect(await screen.findByText('4821')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Payer/ })).toBeNull();
+  });
+
   it('ne charge que la réservation concernée', async () => {
     renderPage();
     await screen.findByText('4821');

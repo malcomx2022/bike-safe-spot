@@ -4,10 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { CommissionDTO } from '@/lib/apiTypes';
 import { ApiError } from '@/lib/api';
+import { adminCommissionsPage } from '@/test/adminCommissionsPage';
 import { Toaster } from '@/components/ui/toaster';
 import AdminCommissions from './AdminCommissions';
 
-const listCommissions = vi.fn();
+const adminCommissions = vi.fn();
 const getCommissionSettings = vi.fn();
 const commissionSettingsHistory = vi.fn();
 const createCommissionSettings = vi.fn();
@@ -26,7 +27,7 @@ vi.mock('@/lib/api', async () => {
   return {
     ...actual,
     api: {
-      listCommissions: (...a: unknown[]) => listCommissions(...a),
+      adminCommissions: (...a: unknown[]) => adminCommissions(...a),
       getCommissionSettings: (...a: unknown[]) => getCommissionSettings(...a),
       commissionSettingsHistory: (...a: unknown[]) => commissionSettingsHistory(...a),
       createCommissionSettings: (...a: unknown[]) => createCommissionSettings(...a),
@@ -57,6 +58,12 @@ const commission = (over: Partial<CommissionDTO> = {}): CommissionDTO =>
 
 // `App.tsx` monte le Toaster : sans lui, les messages de validation ne sont
 // rendus nulle part et ne peuvent pas être vérifiés.
+/** Sert une liste en mémoire comme le ferait le serveur paginé (lot C). */
+const serve = (rows: CommissionDTO[]) =>
+  adminCommissions.mockImplementation(async (params: { status?: string; limit?: number; offset?: number } = {}) =>
+    adminCommissionsPage(rows, params),
+  );
+
 const renderPage = () =>
   render(
     <MemoryRouter>
@@ -71,7 +78,7 @@ describe('AdminCommissions', () => {
     refundReservation.mockReset();
     createCommissionSettings.mockResolvedValue({});
     refundReservation.mockResolvedValue({});
-    listCommissions.mockResolvedValue([commission()]);
+    serve([commission()]);
     getCommissionSettings.mockResolvedValue({
       id: 's1',
       commission_rate: 0.15,
@@ -143,7 +150,7 @@ describe('AdminCommissions', () => {
   });
 
   it('ne propose plus de marquer une commission payée hors des lots', async () => {
-    listCommissions.mockResolvedValue([commission({ payout_reference: 'PO-ABCD1234' })]);
+    serve([commission({ payout_reference: 'PO-ABCD1234' })]);
     renderPage();
     await screen.findByText('Alice Propriétaire');
 
@@ -152,7 +159,7 @@ describe('AdminCommissions', () => {
   });
 
   it('exclut les commissions remboursées de la recette plateforme', async () => {
-    listCommissions.mockResolvedValue([
+    serve([
       commission({ id: 'c1', platform_amount: 2 }),
       commission({ id: 'c2', platform_amount: 5, status: 'refunded' }),
     ]);
@@ -164,7 +171,7 @@ describe('AdminCommissions', () => {
   });
 
   it('distingue un échec de chargement d’une liste vide', async () => {
-    listCommissions.mockRejectedValue(new ApiError(503, 'Service indisponible'));
+    adminCommissions.mockRejectedValue(new ApiError(503, 'Service indisponible'));
     renderPage();
 
     expect(await screen.findByText('Service indisponible')).toBeInTheDocument();

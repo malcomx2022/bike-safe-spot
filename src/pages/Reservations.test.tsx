@@ -156,6 +156,14 @@ describe('Reservations', () => {
     expect(screen.queryByRole('button', { name: 'Payer' })).not.toBeInTheDocument();
   });
 
+  it('garde le code de dépôt et le reçu après un remboursement partiel (lot C)', () => {
+    reservationsState.reservations = [reservation({ status: 'confirmed', payment_status: 'partially_refunded' })];
+    renderPage();
+
+    expect(screen.getByRole('button', { name: /QR Code/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reçu' })).toBeInTheDocument();
+  });
+
   it('translates in_progress instead of leaking the technical status', () => {
     reservationsState.reservations = [reservation({ status: 'in_progress', payment_status: 'paid' })];
     renderPage();

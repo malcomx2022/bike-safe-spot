@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/money";
 import { useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { MapPin, Building2, Euro } from "lucide-react";
@@ -36,7 +37,7 @@ export default function NetworkSection() {
         ? [
             {
               icon: Euro,
-              value: `${minRate}€/h`,
+              value: `${formatMoney(minRate)}/h`,
               label: "À partir de",
               color: "text-bike-green",
             },

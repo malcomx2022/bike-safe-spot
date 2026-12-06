@@ -36,7 +36,7 @@ export default function VerifyEmail() {
   }, [token]);
 
   return (
-    <main className="min-h-screen bg-background flex items-center justify-center p-4">
+    <main id="contenu" className="min-h-screen bg-background flex items-center justify-center p-4">
       <Card className="w-full max-w-md shadow-elevated">
         <CardHeader className="space-y-1">
           <CardTitle as="h1" className="text-2xl text-center">Vérification de l'email</CardTitle>

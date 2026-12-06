@@ -7,6 +7,8 @@ import type {
   ConciergeDTO,
   AdminConciergesDTO,
   OwnerCommissionsDTO,
+  AdminCommissionsDTO,
+  PayoutsPageDTO,
   ReservationDTO,
   OverstayListStatus,
   CommissionDTO,
@@ -40,6 +42,7 @@ import type {
   ReviewDTO,
   ValidationCodeDTO,
   AdminUserDTO,
+  AdminUsersPageDTO,
   AdminReportDTO,
   LedgerDTO,
   StripeReconciliationDTO,
@@ -689,9 +692,6 @@ export const api = {
   },
 
   // ---- Commissions & payouts ----
-  listCommissions(scope: 'owner' | 'admin' = 'owner') {
-    return request<CommissionDTO[]>(`/commissions?scope=${scope}`);
-  },
   /** Commissions du propriétaire connecté : filtres, période, pagination, totaux. */
   myCommissions(
     params: {
@@ -712,11 +712,30 @@ export const api = {
     if (params.offset !== undefined) q.set('offset', String(params.offset));
     return request<OwnerCommissionsDTO>(`/commissions/mine?${q.toString()}`);
   },
+  /** Lot C — commissions de toute la plateforme (admin) : mêmes filtres que `myCommissions`. */
+  adminCommissions(
+    params: { status?: string; concierge_id?: string; from?: string; to?: string; limit?: number; offset?: number } = {},
+  ) {
+    const q = new URLSearchParams();
+    if (params.status) q.set('status', params.status);
+    if (params.concierge_id) q.set('concierge_id', params.concierge_id);
+    if (params.from) q.set('from', params.from);
+    if (params.to) q.set('to', params.to);
+    if (params.limit !== undefined) q.set('limit', String(params.limit));
+    if (params.offset !== undefined) q.set('offset', String(params.offset));
+    return request<AdminCommissionsDTO>(`/commissions/admin?${q.toString()}`);
+  },
   // ---- Payouts (batch reversements) ----
-  listPayouts(scope: 'owner' | 'admin' = 'owner', status?: string) {
+  /** Lots de reversement, paginés (lot C). */
+  listPayouts(
+    scope: 'owner' | 'admin' = 'owner',
+    params: { status?: string; limit?: number; offset?: number } = {},
+  ) {
     const q = new URLSearchParams({ scope });
-    if (status) q.set('status', status);
-    return request<PayoutDTO[]>(`/payouts?${q.toString()}`);
+    if (params.status) q.set('status', params.status);
+    if (params.limit !== undefined) q.set('limit', String(params.limit));
+    if (params.offset !== undefined) q.set('offset', String(params.offset));
+    return request<PayoutsPageDTO>(`/payouts?${q.toString()}`);
   },
   getPayout(id: string) {
     return request<PayoutDTO>(`/payouts/${id}`);
@@ -953,8 +972,14 @@ export const api = {
       pending_payouts: number;
     }>('/admin/stats');
   },
-  adminUsers() {
-    return request<AdminUserDTO[]>('/admin/users');
+  /** Comptes, paginés ; `q` cherche dans l'email et le nom, `role` filtre (lot C). */
+  adminUsers(params: { q?: string; role?: string; limit?: number; offset?: number } = {}) {
+    const q = new URLSearchParams();
+    if (params.q) q.set('q', params.q);
+    if (params.role) q.set('role', params.role);
+    if (params.limit !== undefined) q.set('limit', String(params.limit));
+    if (params.offset !== undefined) q.set('offset', String(params.offset));
+    return request<AdminUsersPageDTO>(`/admin/users?${q.toString()}`);
   },
   /** Time-series KPIs + breakdowns for the admin reporting dashboard. */
   adminReports(months = 6) {

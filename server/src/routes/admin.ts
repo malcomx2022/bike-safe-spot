@@ -1,7 +1,7 @@
 import { creditNoShowRelets } from '../noShow.js';
 import { Router } from 'express';
 import { z } from 'zod';
-import type { Role } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
@@ -377,16 +377,47 @@ router.get(
   }),
 );
 
-// GET /api/admin/users — list users with role
+// GET /api/admin/users?q=&role=&limit=&offset= — lot C : liste paginée (`limit` ≤ 100), la
+// recherche (email, nom) et le filtre de rôle sont appliqués en base, pas sur une page.
+// `active` compte les comptes non effacés du périmètre filtré.
 router.get(
   '/users',
-  asyncHandler(async (_req, res) => {
-    const users = await prisma.user.findMany({
-      include: { profile: true, roles: true },
-      orderBy: { createdAt: 'desc' },
-    });
-    res.json(
-      users.map((u) => ({
+  asyncHandler(async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const role = typeof req.query.role === 'string' && ['cyclist', 'owner', 'admin'].includes(req.query.role)
+      ? (req.query.role as Role)
+      : undefined;
+    const limit = Math.min(Math.max(Number(req.query.limit) || 25, 1), 100);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    const where: Prisma.UserWhereInput = {
+      ...(role ? { roles: { some: { role } } } : {}),
+      ...(q
+        ? {
+            OR: [
+              { email: { contains: q, mode: 'insensitive' } },
+              { profile: { fullName: { contains: q, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+    };
+    const [users, total, active] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        include: { profile: true, roles: true },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip: offset,
+      }),
+      prisma.user.count({ where }),
+      // Comptes non effacés de toute la plateforme : le compteur du titre ne suit pas le filtre.
+      prisma.user.count({ where: { deletedAt: null } }),
+    ]);
+    res.json({
+      total,
+      limit,
+      offset,
+      active,
+      users: users.map((u) => ({
         ...serializeProfile(u.profile),
         id: u.id,
         email: u.email,
@@ -400,7 +431,7 @@ router.get(
         mfa_enabled: u.totpEnabled,
         created_at: u.createdAt.toISOString(),
       })),
-    );
+    });
   }),
 );
 

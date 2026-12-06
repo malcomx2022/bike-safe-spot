@@ -397,9 +397,10 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 ### Commissions & reversements
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| GET | `/commissions?scope=owner\|admin` | owner/admin | Liste |
+| GET | `/commissions?scope=owner\|admin` | owner/admin | Liste complète (héritée ; le front utilise `/commissions/mine` et `/commissions/admin`) |
+| GET | `/commissions/admin?status=&concierge_id=&from=&to=&limit=&offset=` | admin | Lot C — toutes les commissions, paginées (100 max) : `{ commissions, total, limit, offset, totals: { earned, pending, paid, refunded, platform_revenue }, counts }`, totaux calculés en base |
 | GET | `/commissions/export.csv?scope=&status=` | owner/admin | Export CSV du grand-livre des commissions |
-| GET | `/payouts?scope=owner\|admin&status=` | owner/admin | Liste des lots de reversement |
+| GET | `/payouts?scope=owner\|admin&status=&limit=&offset=` | owner/admin | Lots de reversement paginés (100 max) : `{ payouts, total, limit, offset, due_total, due_count }` (`due_*` : lots en attente ou en échec du périmètre) |
 | GET | `/payouts/export.csv?scope=&status=&from=&to=` | owner/admin | Export CSV des lots de reversement |
 | GET | `/payouts/:id/bordereau` | owner(own)/admin | Bordereau de reversement (PDF) |
 | GET | `/payouts/connect/status` | owner/admin | État du compte de versement Stripe Connect |
@@ -552,7 +553,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/admin/ledger?type=&account=&from=&to=&limit=&offset=` | admin | Journal du grand-livre + soldes par compte + réconciliation |
 | GET | `/admin/ledger/export.csv` | admin | Export CSV du grand-livre |
 | GET | `/admin/reconciliation/stripe?from=&to=` | admin | Rapprochement lecture seule avec Stripe (encaissements, remboursements, transferts) ; 30 derniers jours par défaut |
-| GET | `/admin/users` | admin | Utilisateurs + rôle |
+| GET | `/admin/users?q=&role=&limit=&offset=` | admin | Utilisateurs + rôle, paginés (100 max) ; `q` cherche dans l'email et le nom, `role` filtre : `{ users, total, limit, offset, active }` (`active` : comptes non effacés de la plateforme) |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
 | POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, access_entries_deleted, audit_logs_cleared, legal_archive_kyc_cleared, legal_archive_deleted, policy }` |

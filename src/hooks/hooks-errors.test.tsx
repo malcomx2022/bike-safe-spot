@@ -17,7 +17,7 @@ const getAvailability = vi.fn();
 const getAvailabilities = vi.fn();
 const availabilityStreamAllUrl = vi.fn(() => 'http://api.test/stream');
 const getCommissionSettings = vi.fn();
-const listCommissions = vi.fn();
+const adminCommissions = vi.fn();
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
@@ -31,7 +31,7 @@ vi.mock('@/lib/api', async () => {
       getAvailabilities: (...a: unknown[]) => getAvailabilities(...a),
       availabilityStreamAllUrl: () => availabilityStreamAllUrl(),
       getCommissionSettings: (...a: unknown[]) => getCommissionSettings(...a),
-      listCommissions: (...a: unknown[]) => listCommissions(...a),
+      adminCommissions: (...a: unknown[]) => adminCommissions(...a),
       commissionSettingsHistory: vi.fn().mockResolvedValue([]),
     },
   };
@@ -56,10 +56,10 @@ const wrapper = ({ children }: { children: ReactNode }) => {
 };
 
 beforeEach(() => {
-  for (const fn of [listConcierges, listReviews, reviewStats, getAvailability, getAvailabilities, getCommissionSettings, listCommissions]) {
+  for (const fn of [listConcierges, listReviews, reviewStats, getAvailability, getAvailabilities, getCommissionSettings, adminCommissions]) {
     fn.mockReset();
   }
-  listCommissions.mockResolvedValue([]);
+  adminCommissions.mockResolvedValue({ commissions: [], total: 0, limit: 20, offset: 0, totals: { earned: 0, pending: 0, paid: 0, refunded: 0, platform_revenue: 0 }, counts: { all: 0, pending: 0, paid: 0, refunded: 0 } });
   vi.stubGlobal('EventSource', FakeEventSource);
 });
 afterEach(() => {

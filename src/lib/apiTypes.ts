@@ -166,6 +166,14 @@ export interface OwnerCommissionsDTO {
   counts: { all: number; pending: number; paid: number; refunded: number };
 }
 
+/** Lot C — commissions de toute la plateforme (admin), paginées et totalisées en base. */
+export interface AdminCommissionsDTO extends OwnerCommissionsDTO {
+  totals: OwnerCommissionsDTO['totals'] & {
+    /** Recette plateforme, commissions remboursées exclues (même règle que /admin/stats). */
+    platform_revenue: number;
+  };
+}
+
 export interface PayoutDTO {
   id: string;
   reference: string;
@@ -493,6 +501,26 @@ export interface AdminUserDTO extends ProfileDTO {
   deleted_at: string | null;
   email_verified: boolean;
   mfa_enabled: boolean;
+}
+
+/** Lot C — comptes de la console admin, paginés, recherche et filtre de rôle côté serveur. */
+export interface AdminUsersPageDTO {
+  users: AdminUserDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Comptes non effacés de toute la plateforme (indépendant du filtre). */
+  active: number;
+}
+
+/** Lot C — lots de reversement paginés ; `due_*` : lots en attente ou en échec, tout le périmètre. */
+export interface PayoutsPageDTO {
+  payouts: PayoutDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  due_total: number;
+  due_count: number;
 }
 
 export interface AdminStatsDTO {

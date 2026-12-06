@@ -76,8 +76,8 @@ describe('admin users console', () => {
       .send({ password: TEST_PASSWORD });
     expect(erase.status).toBe(204);
 
-    const list = await api().get('/api/admin/users').set(auth(admin.token));
-    const row = list.body.find((u: { id: string }) => u.id === victim.userId);
+    const list = await api().get('/api/admin/users').query({ q: victim.userId }).set(auth(admin.token));
+    const row = list.body.users.find((u: { id: string }) => u.id === victim.userId);
     expect(row.deleted_at).toBeTruthy();
 
     // Réactiver reviendrait à défaire la neutralisation posée par l'effacement.

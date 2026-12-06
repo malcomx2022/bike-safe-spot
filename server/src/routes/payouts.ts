@@ -22,26 +22,47 @@ const payoutInclude = {
   commissions: { include: saleInclude },
 } as const;
 
-// GET /api/payouts?scope=owner|admin&status= — list payout batches
+// GET /api/payouts?scope=owner|admin&status=&limit=&offset= — lots de reversement, paginés
+// (lot C : `limit` ≤ 100). `due_total` / `due_count` : lots encore à verser (en attente ou en
+// échec) de tout le périmètre, calculés en base — pas sur la seule page affichée.
 router.get(
   '/',
   authenticate,
   asyncHandler(async (req, res) => {
     const scope = typeof req.query.scope === 'string' ? req.query.scope : 'owner';
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-    let where: Record<string, unknown> = {};
+    const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+    const offset = Math.max(Number(req.query.offset) || 0, 0);
+    let base: { ownerId?: string } = {};
     if (scope === 'admin') {
       if (req.user!.role !== 'admin') throw new ApiError(403, 'Accès refusé');
-      if (status) where.status = status;
     } else {
-      where = { ownerId: req.user!.id, ...(status ? { status } : {}) };
+      base = { ownerId: req.user!.id };
     }
-    const payouts = await prisma.payout.findMany({
-      where,
-      include: { owner: { include: { profile: true } } },
-      orderBy: { createdAt: 'desc' },
+    const where = { ...base, ...(status ? { status } : {}) };
+    const [payouts, total, due] = await Promise.all([
+      prisma.payout.findMany({
+        where,
+        include: { owner: { include: { profile: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip: offset,
+      }),
+      prisma.payout.count({ where }),
+      prisma.payout.aggregate({
+        where: { ...base, status: { in: ['pending', 'failed'] } },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+    ]);
+    res.json({
+      payouts: payouts.map(serializePayout),
+      total,
+      limit,
+      offset,
+      due_total: Math.round(Number(due._sum.amount ?? 0) * 100) / 100,
+      due_count: due._count._all,
     });
-    res.json(payouts.map(serializePayout));
   }),
 );
 

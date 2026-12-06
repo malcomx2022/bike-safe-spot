@@ -18,6 +18,13 @@ export const PAYMENT_STATUS_LABELS: Record<string, string> = labelsOf('payment')
 export const isSettledPayment = (status: string) =>
   status === 'paid' || status === 'refunded' || status === 'partially_refunded';
 
+/**
+ * Lot C — paiement qui ouvre le dépôt : encaissé, même s'il a ensuite été partiellement
+ * remboursé (geste commercial, litige) — la réservation reste due. Même règle que le
+ * check-in serveur (`DEPOSIT_PAYMENT_STATUSES`, `server/src/routes/validation.ts`).
+ */
+export const allowsDeposit = (status: string) => status === 'paid' || status === 'partially_refunded';
+
 export const reservationStatusLabel = (status: string) => statusLabel('reservation', status);
 
 export const paymentStatusLabel = (status: string) => statusLabel('payment', status);

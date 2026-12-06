@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Navigation from '@/components/Navigation';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +24,7 @@ import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { roleLabel } from '@/lib/roles';
 import type { AdminUserDTO } from '@/lib/apiTypes';
+import ListPager from '@/components/ListPager';
 
 type RoleValue = 'cyclist' | 'owner' | 'admin';
 
@@ -33,6 +34,11 @@ const ROLE_OPTIONS: { value: RoleValue; label: string }[] = [
   { value: 'admin', label: 'Administrateur' },
 ];
 
+/** Comptes par page (lot C : recherche, filtre et pagination côté serveur). */
+export const USERS_PAGE_SIZE = 25;
+/** Délai avant d'envoyer la recherche saisie : une requête par pause, pas par touche. */
+export const SEARCH_DEBOUNCE_MS = 300;
+
 /** Un compte effacé (RGPD) est conservé pour les lignes comptables : il ne se pilote plus. */
 const isErased = (u: AdminUserDTO) => u.deleted_at != null;
 
@@ -40,7 +46,12 @@ export default function AdminUsers() {
   const { toast } = useToast();
   const { user, userRole, loading: authLoading } = useAuth();
   const [users, setUsers] = useState<AdminUserDTO[]>([]);
+  const [total, setTotal] = useState(0);
+  const [activeCount, setActiveCount] = useState(0);
+  const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const loadSeq = useRef(0);
   const [roleFilter, setRoleFilter] = useState<'all' | RoleValue>('all');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -49,20 +60,41 @@ export default function AdminUsers() {
   const [suspendReason, setSuspendReason] = useState('');
   const [roleChange, setRoleChange] = useState<{ target: AdminUserDTO; role: RoleValue } | null>(null);
 
+  // La recherche part après une pause de frappe ; le minuteur est annulé à chaque touche et au démontage.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQuery(search.trim());
+      setPage(0);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const load = useCallback(async () => {
+    // Une réponse plus ancienne (recherche ou page précédente) n'écrase jamais la plus récente.
+    const seq = ++loadSeq.current;
     setLoadError(null);
     try {
-      setUsers(await api.adminUsers());
+      const data = await api.adminUsers({
+        q: query || undefined,
+        role: roleFilter === 'all' ? undefined : roleFilter,
+        limit: USERS_PAGE_SIZE,
+        offset: page * USERS_PAGE_SIZE,
+      });
+      if (seq !== loadSeq.current) return;
+      setUsers(data.users);
+      setTotal(data.total);
+      setActiveCount(data.active);
     } catch (error) {
+      if (seq !== loadSeq.current) return;
       // Sans ce `catch`, `setLoading(false)` n'était jamais atteint : la page
       // restait bloquée sur « Chargement… » et le rejet partait non géré.
       setLoadError(
         error instanceof ApiError ? error.message : 'Impossible de charger les utilisateurs.',
       );
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, []);
+  }, [query, roleFilter, page]);
 
   // Dépendre de l'identifiant, pas de l'objet `user`.
   const userId = user?.id;
@@ -131,21 +163,10 @@ export default function AdminUsers() {
     }
   };
 
-  const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return users.filter((u) => {
-      if (roleFilter !== 'all' && u.role !== roleFilter) return false;
-      if (!needle) return true;
-      return (
-        (u.email || '').toLowerCase().includes(needle) ||
-        (u.full_name || '').toLowerCase().includes(needle)
-      );
-    });
-  }, [users, search, roleFilter]);
-
   // Les comptes effacés restent listés (une ligne comptable peut y renvoyer)
-  // mais ne sont pas des utilisateurs de la plateforme : hors du compteur.
-  const activeCount = users.filter((u) => !isErased(u)).length;
+  // mais ne sont pas des utilisateurs de la plateforme : hors du compteur
+  // (`active`, compté par le serveur sur toute la plateforme).
+  const filtered = users;
 
   if (authLoading) {
     return (
@@ -176,7 +197,10 @@ export default function AdminUsers() {
               className="pl-10"
             />
           </div>
-          <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v as 'all' | RoleValue)}>
+          <Select value={roleFilter} onValueChange={(v) => {
+              setRoleFilter(v as 'all' | RoleValue);
+              setPage(0);
+            }}>
             <SelectTrigger className="w-52" aria-label="Filtrer par rôle">
               <SelectValue />
             </SelectTrigger>
@@ -275,6 +299,7 @@ export default function AdminUsers() {
                 </Card>
               );
             })}
+            <ListPager page={page} pageSize={USERS_PAGE_SIZE} total={total} onPageChange={setPage} />
           </div>
         )}
       </main>

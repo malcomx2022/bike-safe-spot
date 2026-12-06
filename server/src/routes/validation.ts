@@ -11,6 +11,13 @@ import { overstayCharge, notifyOverstay } from '../overstay.js';
 
 const router = Router();
 
+/**
+ * Lot C — paiements qui ouvrent le dépôt : un remboursement partiel (geste, litige) laisse
+ * la réservation due, le vélo doit pouvoir être déposé. Même règle côté front
+ * (`allowsDeposit`, `src/lib/reservationStatus.ts`).
+ */
+const DEPOSIT_PAYMENT_STATUSES: string[] = ['paid', 'partially_refunded'];
+
 // GET /api/validation/reservation/:reservationId — cyclist(owner of reservation)/owner/admin
 router.get(
   '/reservation/:reservationId',
@@ -60,7 +67,7 @@ async function validateAndConsume(field: 'pinCode' | 'qrCode', value: string, us
   }
   // Le code de validation est créé dès la réservation, donc avant le paiement :
   // sans ce contrôle, un dépôt pourrait être validé sur une réservation impayée.
-  if (code.reservation.paymentStatus !== 'paid') {
+  if (!DEPOSIT_PAYMENT_STATUSES.includes(code.reservation.paymentStatus)) {
     throw new ApiError(409, "Cette réservation n'est pas payée");
   }
   const updated = await prisma.$transaction(async (tx) => {

@@ -145,18 +145,18 @@ describe('owner commissions — totals, filters and payout reference', () => {
 
     const batches = await api().get('/api/payouts').query({ scope: 'owner' }).set(auth(owner.token));
     expect(batches.status).toBe(200);
-    expect(batches.body.length).toBeGreaterThan(0);
+    expect(batches.body.payouts.length).toBeGreaterThan(0);
 
     // Route ouverte au propriétaire depuis toujours, offerte par aucun écran.
     const pdf = await api()
-      .get(`/api/payouts/${batches.body[0].id}/bordereau`)
+      .get(`/api/payouts/${batches.body.payouts[0].id}/bordereau`)
       .set(auth(owner.token));
     expect(pdf.status).toBe(200);
     expect(pdf.headers['content-type']).toContain('pdf');
 
     const stranger = await signup('owner');
     const denied = await api()
-      .get(`/api/payouts/${batches.body[0].id}/bordereau`)
+      .get(`/api/payouts/${batches.body.payouts[0].id}/bordereau`)
       .set(auth(stranger.token));
     expect(denied.status).toBe(403);
   });

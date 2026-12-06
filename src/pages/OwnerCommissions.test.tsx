@@ -124,6 +124,16 @@ const payout = (over: Partial<PayoutDTO> = {}): PayoutDTO => ({
   ...over,
 });
 
+/** Forme paginée de `GET /payouts` (lot C). */
+const payoutsPage = (payouts: unknown[], total = payouts.length) => ({
+  payouts,
+  total,
+  limit: 10,
+  offset: 0,
+  due_total: 0,
+  due_count: 0,
+});
+
 const renderPage = () =>
   render(
     <MemoryRouter>
@@ -139,7 +149,7 @@ describe('OwnerCommissions', () => {
     downloadPayoutBordereau.mockReset();
     saveBlob.mockReset();
     myCommissions.mockResolvedValue(payload());
-    listPayouts.mockResolvedValue([payout()]);
+    listPayouts.mockResolvedValue(payoutsPage([payout()]));
     exportCommissionsCsv.mockResolvedValue(new Blob(['csv']));
     downloadPayoutBordereau.mockResolvedValue(new Blob(['pdf']));
   });
@@ -216,9 +226,9 @@ describe('OwnerCommissions', () => {
   });
 
   it('affiche le motif d’un virement en échec', async () => {
-    listPayouts.mockResolvedValue([
-      payout({ status: 'failed', failure_reason: 'Compte bancaire non vérifié', processed_at: null }),
-    ]);
+    listPayouts.mockResolvedValue(
+      payoutsPage([payout({ status: 'failed', failure_reason: 'Compte bancaire non vérifié', processed_at: null })]),
+    );
     renderPage();
     // Un virement en échec n'était visible nulle part côté propriétaire.
     expect(await screen.findByText('Compte bancaire non vérifié')).toBeInTheDocument();
@@ -282,5 +292,27 @@ describe('OwnerCommissions', () => {
     renderPage();
     // `toFixed(2)` rendait « 1234.50 € », sans séparateur de milliers.
     expect((await screen.findAllByText(/^1\s?234,50\s?€$/)).length).toBeGreaterThan(0);
+  });
+
+  it('pagine ses reversements sans recharger les commissions (lot C)', async () => {
+    listPayouts.mockResolvedValue(payoutsPage([payout()], 25));
+    renderPage();
+    expect(await screen.findByText('PO-EAC864D7')).toBeInTheDocument();
+    expect(listPayouts).toHaveBeenCalledWith('owner', { limit: 10, offset: 0 });
+    const commissionCalls = myCommissions.mock.calls.length;
+    const pager = screen.getByText('Page 1 sur 3');
+    await userEvent.click(within(pager.parentElement as HTMLElement).getByRole('button', { name: 'Page suivante' }));
+    await waitFor(() => expect(listPayouts).toHaveBeenCalledWith('owner', { limit: 10, offset: 10 }));
+    expect(myCommissions.mock.calls.length).toBe(commissionCalls);
+  });
+
+  it('signale un échec de chargement des reversements et propose de réessayer (lot C)', async () => {
+    listPayouts
+      .mockRejectedValueOnce(new ApiError(503, 'Reversements indisponibles'))
+      .mockResolvedValueOnce(payoutsPage([payout()]));
+    renderPage();
+    expect(await screen.findByText('Reversements indisponibles')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('PO-EAC864D7')).toBeInTheDocument();
   });
 });

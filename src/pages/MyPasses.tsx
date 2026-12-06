@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -80,6 +80,10 @@ export default function MyPasses() {
   }, []);
 
   /** Relit la liste sans repasser par l'état de chargement (la page reste en place). */
+  // Lot C : relectures planifiées après un paiement, annulées si la page est quittée.
+  const refreshTimers = useRef<number[]>([]);
+  useEffect(() => () => refreshTimers.current.forEach((t) => window.clearTimeout(t)), []);
+
   const refresh = useCallback(async () => {
     try {
       setPasses(await api.listMyPasses());
@@ -116,7 +120,8 @@ export default function MyPasses() {
   const onPaid = () => {
     setPayment(null);
     toast({ title: 'Paiement reçu', description: 'Votre pass s’active dans un instant.' });
-    for (const delay of REFRESH_DELAYS_MS) window.setTimeout(refresh, delay);
+    refreshTimers.current.forEach((t) => window.clearTimeout(t));
+    refreshTimers.current = REFRESH_DELAYS_MS.map((delay) => window.setTimeout(refresh, delay));
   };
 
   const cancel = async (p: PassDTO) => {
@@ -151,7 +156,7 @@ export default function MyPasses() {
   return (
     <div className="min-h-screen bg-background">
       <Navigation userType="cyclist" />
-      <main className="container mx-auto px-4 py-8 space-y-6">
+      <main id="contenu" className="container mx-auto px-4 py-8 space-y-6">
         <div>
           <h1 className="text-2xl font-bold">Mes pass</h1>
           <p className="text-sm text-muted-foreground">
