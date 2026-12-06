@@ -224,6 +224,15 @@ export interface PlatformSettingsDTO {
   host_cancel_penalty_max: number;
 }
 
+/** `GET /penalties` (Lot H) : une page, et le reste dû de tout le périmètre. */
+export interface HostPenaltiesPageDTO {
+  penalties: HostPenaltyDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  due_total: number;
+}
+
 /** Pénalité d'un hôte qui a annulé une réservation payée, compensée sur un versement. */
 export interface HostPenaltyDTO {
   id: string;
@@ -679,4 +688,12 @@ export interface ContactAttemptDTO {
   channel: ContactChannel;
   note: string | null;
   created_at: string;
+}
+
+/** `GET /reservations/counts` (Lot H) : totaux en base, mêmes filtres que la liste plafonnée. */
+export interface ReservationCountsDTO {
+  total: number;
+  by_status: Partial<Record<string, number>>;
+  /** Plafond de `GET /reservations` : au-delà, la liste est tronquée. */
+  limit: number;
 }

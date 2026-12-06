@@ -40,6 +40,16 @@ const penalty = (over: Partial<HostPenaltyDTO> = {}): HostPenaltyDTO => ({
   ...over,
 });
 
+/** Réponse paginée (Lot H) : le reste dû est celui que le serveur calcule sur tout le périmètre. */
+const pageOf = (penalties: HostPenaltyDTO[], due?: number) => ({
+  penalties,
+  total: penalties.length,
+  limit: 20,
+  offset: 0,
+  due_total:
+    due ?? penalties.reduce((sum, p) => sum + (p.status === 'pending' ? (p.remaining_amount ?? p.amount) : 0), 0),
+});
+
 const setup = (scope: 'owner' | 'admin') =>
   render(
     <>
@@ -55,19 +65,19 @@ describe('HostPenaltiesCard', () => {
   });
 
   it("reste absente pour un hôte sans pénalité", async () => {
-    listPenalties.mockResolvedValue([]);
+    listPenalties.mockResolvedValue(pageOf([]));
     const { container } = setup('owner');
-    await waitFor(() => expect(listPenalties).toHaveBeenCalledWith('owner'));
+    await waitFor(() => expect(listPenalties).toHaveBeenCalledWith('owner', { limit: 20, offset: 0 }));
     expect(container.querySelector('h3')).toBeNull();
     expect(screen.queryByText("Pénalités d'annulation")).not.toBeInTheDocument();
   });
 
   it("montre à l'hôte ce qu'il doit et où en est chaque pénalité, sans bouton de remise", async () => {
-    listPenalties.mockResolvedValue([
+    listPenalties.mockResolvedValue(pageOf([
       penalty(),
       penalty({ id: 'p2', amount: 15, status: 'settled', payout_reference: 'PO-ABC', settled_at: '2030-07-01T10:00:00.000Z' }),
       penalty({ id: 'p3', status: 'waived', waive_reason: 'Inondation', waived_at: '2030-07-02T10:00:00.000Z' }),
-    ]);
+    ]));
     setup('owner');
 
     expect(await screen.findByText(/Reste dû : 10,00\s€/)).toBeInTheDocument();
@@ -78,7 +88,7 @@ describe('HostPenaltiesCard', () => {
   });
 
   it('montre une pénalité recouvrée en partie : déjà déduit, reste, part du prochain lot', async () => {
-    listPenalties.mockResolvedValue([
+    listPenalties.mockResolvedValue(pageOf([
       penalty({
         amount: 50,
         recovered_amount: 20,
@@ -99,7 +109,7 @@ describe('HostPenaltiesCard', () => {
           { amount: 15, payout_reference: 'PO-3', created_at: '2030-07-15T10:00:00.000Z' },
         ],
       }),
-    ]);
+    ]));
     setup('owner');
 
     // Le reste dû compte ce qui reste à recouvrer, pas le montant initial.
@@ -109,7 +119,7 @@ describe('HostPenaltiesCard', () => {
   });
 
   it("laisse l'admin remettre une pénalité due, avec un motif", async () => {
-    listPenalties.mockResolvedValue([penalty()]);
+    listPenalties.mockResolvedValue(pageOf([penalty()]));
     waivePenalty.mockResolvedValue(penalty({ status: 'waived' }));
     const user = userEvent.setup();
     setup('admin');
@@ -127,7 +137,7 @@ describe('HostPenaltiesCard', () => {
   });
 
   it("affiche le refus du serveur et garde le formulaire", async () => {
-    listPenalties.mockResolvedValue([penalty()]);
+    listPenalties.mockResolvedValue(pageOf([penalty()]));
     waivePenalty.mockRejectedValue(new ApiError(409, 'Le versement qui compense cette pénalité est en cours'));
     const user = userEvent.setup();
     setup('admin');
@@ -148,9 +158,9 @@ describe('HostPenaltiesCard', () => {
   });
 
   it('facturée puis mise en demeure : le dit à l’hôte, qui règle en ligne', async () => {
-    listPenalties.mockResolvedValue([
+    listPenalties.mockResolvedValue(pageOf([
       penalty({ invoiced_at: '2030-08-14T10:00:00.000Z', due_at: '2030-09-13T10:00:00.000Z', formal_notice_at: '2030-09-13T10:00:00.000Z' }),
-    ]);
+    ]));
     createPenaltyIntent.mockResolvedValue({ mock: true, amount: 10 });
     confirmPenaltyPayment.mockResolvedValue(penalty({ status: 'settled', paid_at: '2030-09-20T10:00:00.000Z', paid_amount: 10 }));
     setup('owner');
@@ -161,9 +171,30 @@ describe('HostPenaltiesCard', () => {
   });
 
   it("signale à l'admin une injonction de payer possible", async () => {
-    listPenalties.mockResolvedValue([penalty({ amount: 200, injunction_eligible: true, formal_notice_at: '2030-09-13T10:00:00.000Z' })]);
+    listPenalties.mockResolvedValue(pageOf([penalty({ amount: 200, injunction_eligible: true, formal_notice_at: '2030-09-13T10:00:00.000Z' })]));
     setup('admin');
     expect(await screen.findByText('Injonction possible')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Régler en ligne' })).not.toBeInTheDocument();
+  });
+
+  it('affiche le reste dû du serveur (toutes pages) et pagine la liste', async () => {
+    const first = Array.from({ length: 20 }, (_, n) => penalty({ id: `p${n}`, concierge_name: `Site ${n}` }));
+    listPenalties.mockImplementation((_scope: string, { offset }: { offset: number }) =>
+      Promise.resolve({
+        ...pageOf(offset === 0 ? first : [penalty({ id: 'p20', concierge_name: 'Site 20' })]),
+        total: 21,
+        // 21 pénalités de 10 € : le total n'est pas la somme de la page affichée (200 €).
+        due_total: 210,
+      }),
+    );
+    const user = userEvent.setup();
+    setup('admin');
+
+    expect(await screen.findByText(/Reste dû : 210,00\s€/)).toBeInTheDocument();
+    expect(screen.getByText('Page 1 sur 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Page suivante' }));
+    expect(await screen.findByText(/Site 20/)).toBeInTheDocument();
+    expect(listPenalties).toHaveBeenLastCalledWith('admin', { limit: 20, offset: 20 });
+    expect(screen.getByText(/Reste dû : 210,00\s€/)).toBeInTheDocument();
   });
 });

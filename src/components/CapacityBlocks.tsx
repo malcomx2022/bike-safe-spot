@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { CalendarOff, Trash2, Plus } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { ErrorState } from '@/components/shared/States';
 
 interface Block {
   id: string;
@@ -26,6 +27,8 @@ interface Props {
 export default function CapacityBlocks({ conciergeId, capacity }: Props) {
   const { toast } = useToast();
   const [blocks, setBlocks] = useState<Block[]>([]);
+  // Lot H : un échec n'affiche pas « Aucun blocage » — l'hôte redéclarerait les mêmes.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [spots, setSpots] = useState(1);
@@ -33,10 +36,11 @@ export default function CapacityBlocks({ conciergeId, capacity }: Props) {
   const [submitting, setSubmitting] = useState(false);
 
   const load = async () => {
+    setLoadError(null);
     try {
       setBlocks((await api.listBlocks(conciergeId)) as Block[]);
-    } catch {
-      /* keep current */
+    } catch (err) {
+      setLoadError(err instanceof ApiError ? err.message : 'Impossible de charger les blocages.');
     }
   };
 
@@ -91,7 +95,9 @@ export default function CapacityBlocks({ conciergeId, capacity }: Props) {
         <CardDescription>Rendez des places indisponibles (maintenance, fermeture).</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {blocks.length === 0 ? (
+        {loadError ? (
+          <ErrorState className="py-6" message={loadError} onRetry={load} />
+        ) : blocks.length === 0 ? (
           <p className="text-sm text-muted-foreground">Aucun blocage.</p>
         ) : (
           <ul className="space-y-2">

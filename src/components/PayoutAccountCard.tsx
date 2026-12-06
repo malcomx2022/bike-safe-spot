@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Loader2, Banknote, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
+import { ErrorState } from '@/components/shared/States';
 
 /** Owner card: Stripe Connect payout account status + onboarding action. */
 export default function PayoutAccountCard() {
@@ -12,12 +13,16 @@ export default function PayoutAccountCard() {
   const [status, setStatus] = useState<{ mock: boolean; configured: boolean; payouts_enabled: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  // Lot H : sans réponse, on ne propose pas de « configurer » un compte peut-être déjà prêt.
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
       setStatus(await api.payoutConnectStatus());
-    } catch {
-      /* leave null — the card simply won't show a state */
+    } catch (error) {
+      setLoadError(error instanceof ApiError ? error.message : "Impossible de vérifier votre compte de versement.");
     } finally {
       setLoading(false);
     }
@@ -66,6 +71,10 @@ export default function PayoutAccountCard() {
         )}
       </CardHeader>
       <CardContent>
+        {loadError ? (
+          <ErrorState className="py-4" message={loadError} onRetry={load} />
+        ) : (
+        <>
         <CardDescription className="mb-3">
           {loading
             ? 'Vérification…'
@@ -80,6 +89,8 @@ export default function PayoutAccountCard() {
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Banknote className="h-4 w-4" />}
             {status?.configured ? 'Terminer la configuration' : 'Configurer les versements'}
           </Button>
+        )}
+        </>
         )}
       </CardContent>
     </Card>

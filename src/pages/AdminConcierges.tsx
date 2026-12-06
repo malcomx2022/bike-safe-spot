@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 
 const PAGE_SIZE = 20;
 /** Aligné sur la contrainte du serveur : un motif trop court n'aide personne. */
@@ -83,30 +84,33 @@ export default function AdminConcierges() {
   const [rejecting, setRejecting] = useState<AdminConciergeDTO | null>(null);
   const [reason, setReason] = useState('');
 
+  const beginLoad = useStaleGuard();
   const load = useCallback(
     async (params: { status: string; q: string; offset: number }) => {
+      const stale = beginLoad();
       setLoading(true);
       setLoadError(null);
       try {
-        setData(
-          await api.listConciergesAdmin({
-            status: params.status === 'all' ? undefined : params.status,
-            q: params.q || undefined,
-            limit: PAGE_SIZE,
-            offset: params.offset,
-          }),
-        );
+        const res = await api.listConciergesAdmin({
+          status: params.status === 'all' ? undefined : params.status,
+          q: params.q || undefined,
+          limit: PAGE_SIZE,
+          offset: params.offset,
+        });
+        if (stale()) return;
+        setData(res);
       } catch (error) {
+        if (stale()) return;
         // L'échec se lisait « Aucune conciergerie » : une file de validation en
         // panne était indiscernable d'une file vide.
         setLoadError(
           error instanceof ApiError ? error.message : 'Impossible de charger les conciergeries.',
         );
       } finally {
-        setLoading(false);
+        if (!stale()) setLoading(false);
       }
     },
-    [],
+    [beginLoad],
   );
 
   // La recherche part quand la frappe s'arrête : un appel par caractère saturerait

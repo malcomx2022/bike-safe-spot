@@ -90,6 +90,9 @@ const conciergeStatusNote = (c: ConciergeDTO) => {
   return null;
 };
 
+
+/** Statuts affichés dans l'agenda (les annulées n'occupent rien). */
+const AGENDA_STATUSES = "pending,confirmed,in_progress,completed";
 export default function OwnerAgenda() {
   const { user, userRole, loading: authLoading } = useAuth();
   const { toast } = useToast();
@@ -103,6 +106,8 @@ export default function OwnerAgenda() {
   const [month, setMonth] = useState<Date>(startOfMonth(new Date()));
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Lot H : la liste du serveur est plafonnée ; on dit quand l'agenda n'a pas tout reçu.
+  const [truncated, setTruncated] = useState<{ shown: number; total: number } | null>(null);
   const [conciergesError, setConciergesError] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
 
@@ -168,17 +173,25 @@ export default function OwnerAgenda() {
       const from = addMonths(windowMonth, -1);
       const to = addMonths(windowMonth, 2);
       try {
-        const [reservations, blocks, calendar] = await Promise.all([
-          api.listReservations({
-            scope: "owner",
-            conciergeId,
-            from: from.toISOString(),
-            to: to.toISOString(),
-          }),
+        // Les annulées ne figurent pas dans l'agenda : inutile de les charger (et de
+        // les compter contre le plafond de la liste).
+        const filters = {
+          scope: "owner" as const,
+          conciergeId,
+          status: AGENDA_STATUSES,
+          from: from.toISOString(),
+          to: to.toISOString(),
+        };
+        const [reservations, counts, blocks, calendar] = await Promise.all([
+          api.listReservations(filters),
+          api.reservationCounts(filters),
           api.listBlocks(conciergeId),
           api.conciergeCalendarUrl(conciergeId),
         ]);
         if (stale()) return;
+        setTruncated(
+          counts.total > reservations.length ? { shown: reservations.length, total: counts.total } : null,
+        );
         const bookings: AgendaItem[] = (reservations as ReservationDTO[])
           .filter((r) => r.status !== "cancelled")
           .map((r) => ({
@@ -215,6 +228,7 @@ export default function OwnerAgenda() {
         if (stale()) return;
         setItems([]);
         setIcalUrl("");
+        setTruncated(null);
         setLoadError(
           error instanceof ApiError ? error.message : "Impossible de charger l'agenda.",
         );
@@ -231,6 +245,7 @@ export default function OwnerAgenda() {
     // à l'écran pendant que la nouvelle charge.
     setItems([]);
     setIcalUrl("");
+    setTruncated(null);
     load(selectedId, month);
     // `month` est reconstruit à chaque rendu : c'est sa valeur qui compte.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -518,6 +533,16 @@ export default function OwnerAgenda() {
               </div>
             ) : (
               <>
+                {truncated && (
+                  <p
+                    role="note"
+                    className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                  >
+                    Agenda incomplet : {truncated.shown} réservations affichées sur {truncated.total} pour
+                    ces trois mois. L'occupation affichée peut être sous-estimée ; le serveur, lui, compte
+                    toutes les réservations.
+                  </p>
+                )}
                 <div className="grid gap-6 md:grid-cols-2">
                   <Card>
                     <CardHeader>

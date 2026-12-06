@@ -30,6 +30,7 @@ import {
 import { Loader2, ScrollText, Download, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 
 const PAGE_SIZE = 100;
 
@@ -55,21 +56,26 @@ export default function AdminAudit() {
     to: to ? `${to}T23:59:59.999Z` : undefined,
   };
 
+  const beginLoad = useStaleGuard();
   const load = useCallback(async (params: typeof filters, offset: number) => {
+    const stale = beginLoad();
     setLoading(true);
     setLoadError(null);
     try {
-      setData(await api.adminAuditLogs({ ...params, limit: PAGE_SIZE, offset }));
+      const res = await api.adminAuditLogs({ ...params, limit: PAGE_SIZE, offset });
+      if (stale()) return;
+      setData(res);
     } catch (error) {
+      if (stale()) return;
       // Un toast fugace laissait un tableau vide indiscernable d'un journal
       // vide — sur un journal d'audit, la nuance n'est pas cosmétique.
       setLoadError(
         error instanceof ApiError ? error.message : "Impossible de charger le journal d'audit.",
       );
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, []);
+  }, [beginLoad]);
 
   const userId = user?.id;
   useEffect(() => {

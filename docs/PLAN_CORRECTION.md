@@ -139,6 +139,22 @@ Restent hors lot : `glob`/`minimatch` (outillage de build seulement, correctif n
 
 Non retenu ici : avis d'un site fermé encore servis (choix de la Décision 1, testé dans `host-erasure`) ; clé PIN de site remise au personnel (`site_pin_key`, décision produit à prendre) ; pénalité d'annulation hôte calculée sur `total_amount` après un remboursement partiel (argent, à traiter avec le lot suivant si validé).
 
+## Lot H — Front robuste, revue du 2026-12-06
+
+| # | Défaut | État |
+|---|---|---|
+| H-1 | Formulaire de fiche en modification : un échec de chargement affichait un formulaire **vide** ; l'enregistrer effaçait photos, description, équipements et tarifs | ✅ `OwnerConciergeForm` : erreur + « Réessayer », formulaire non rendu tant que la fiche n'est pas relue |
+| H-2 | Échec de chargement lu comme une liste vide : sanctions (« Aucun site à suivre »), blocages (« Aucun blocage », l'hôte redéclarait), compte de versement (« Configurez… » sur un compte prêt) | ✅ `AdminSanctionsCard`, `CapacityBlocks`, `PayoutAccountCard` : `ErrorState` + « Réessayer » |
+| H-3 | Listes filtrées/paginées sans garde de réponse périmée : un onglet, une page ou une organisation quittés écrasaient la vue affichée | ✅ `useStaleGuard` (`hooks/useStaleGuard.ts`) dans OperatorHome (vide aussi les chiffres au changement d'organisation), AdminConcierges, AdminDisputes, AdminLedger, AdminAudit, AdminReports, AdminLeads, AdminOrganizations, Disputes, HostPenaltiesCard |
+| H-4 | « Reste dû » des pénalités sommé sur une liste plafonnée à 200 (admin : toutes les pénalités) | ✅ `GET /penalties` paginé `{ penalties, total, limit, offset, due_total }` (50 par défaut, 200 au plus) ; `due_total` calculé en base (montants `pending` − parts compensées), indépendant de la page et du filtre ; carte paginée (`ListPager`) |
+| H-5 | `GET /reservations` plafonné à 500 sans signal : « Total réservations » de la fiche hôte bloqué à 500, onglets tronqués, agenda sous-estimé sur un site chargé | ✅ `GET /reservations/counts` (mêmes filtres que la liste, `{ total, by_status, limit }` en base) ; fiche hôte : réservations actives chargées à part, totaux et onglets lus sur les comptes, « les N plus récentes sur M » ; agenda : annulées non chargées, « Agenda incomplet » quand la liste est tronquée |
+| H-6 | Montants hors `formatMoney` (« 12.5 € », « 12.50 € », « 2€/h ») | ✅ Fiche (prix estimé, pass journée), arbitrage d'un litige, bulle de la carte |
+| H-7 | Échap fermait toute la fiche pendant le paiement (et démontait l'étape de paiement) | ✅ Écoute d'Échap retirée tant qu'un paiement est ouvert |
+| H-8 | Accessibilité : pas de `h1` sur le code de validation ni sur la fiche hôte ; bouton « Supprimer la photo » invisible au clavier et au toucher | ✅ `CardTitle as="h1"` ; bouton visible sans survol possible, au focus et au toucher |
+| H-9 | Disponibilités : les places du créneau précédent restaient affichées (carte, filtre « disponibles ») jusqu'à la réponse du nouveau | ✅ `useAvailabilities` efface les décomptes quand le créneau change (pas quand seuls des sites s'ajoutent) |
+
+Non retenu ici : listes cyclistes (`Reservations`, `Payments`, `Disputes`) au-delà de 500 réservations — un compte cycliste n'y arrive pas en pratique ; `GET /reservations/counts` permettra de le signaler si besoin.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -183,3 +199,5 @@ Non retenu ici : avis d'un site fermé encore servis (choix de la Décision 1, t
 40. **Le serveur n'appelle que des adresses qu'il a choisies** : une URL fournie par un utilisateur (push) est vérifiée contre une liste d'hôtes, à l'inscription et à l'envoi.
 41. **Une réponse publique ne porte aucun identifiant interne** (hôte, admin) ni motif de modération.
 42. **Aucune liste publique ni export sans plafond** ; un export trop gros est refusé, jamais tronqué ; un export de données personnelles est tracé.
+43. **Un échec de chargement n'est jamais un état vide** ni un formulaire vierge qu'on pourrait enregistrer : erreur et « Réessayer ».
+44. **Une liste plafonnée ne fournit jamais un total** : les comptes viennent d'une route de comptage aux mêmes filtres (`/reservations/counts`, `due_total`), et l'écran dit quand il n'affiche pas tout.

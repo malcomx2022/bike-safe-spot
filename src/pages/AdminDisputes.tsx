@@ -26,6 +26,7 @@ import { formatMoney } from '@/lib/money';
 import type { DisputeDTO } from '@/lib/apiTypes';
 import ListPager from '@/components/ListPager';
 import NoShowPhotoButton from '@/components/NoShowPhotoButton';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 
 const PAGE_SIZE = 20;
 type Tab = 'open' | 'closed';
@@ -73,10 +74,14 @@ export default function AdminDisputes() {
   const [rejecting, setRejecting] = useState<DisputeDTO | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  const beginLoad = useStaleGuard();
   const load = useCallback(async () => {
+    const stale = beginLoad();
     setLoadError(null);
     try {
       const res = await api.listDisputes('admin', { status: tab, limit: PAGE_SIZE, offset: page * PAGE_SIZE });
+      // L'onglet ou la page quittés ne remplacent pas la liste affichée.
+      if (stale()) return;
       // Page vidée (dernier litige de la page tranché) : revenir à la précédente.
       if (res.disputes.length === 0 && page > 0 && res.total > 0) {
         setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
@@ -86,14 +91,15 @@ export default function AdminDisputes() {
       setTotal(res.total);
       setCounts(res.counts);
     } catch (error) {
+      if (stale()) return;
       // Sans cette distinction, un échec s'affichait comme « Aucun litige ».
       setLoadError(
         error instanceof ApiError ? error.message : 'Impossible de charger les litiges.',
       );
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, [tab, page]);
+  }, [tab, page, beginLoad]);
 
   // Dépendre de l'identifiant, pas de l'objet `user`.
   const userId = user?.id;
@@ -381,7 +387,7 @@ export default function AdminDisputes() {
             <DialogTitle>Rembourser le litige</DialogTitle>
             <DialogDescription>
               Réservation #{active?.reservation_id.slice(0, 8)} — montant payé{' '}
-              {active?.reservations?.total_amount != null ? `${Number(active.reservations.total_amount).toFixed(2)} €` : '—'}.
+              {active?.reservations?.total_amount != null ? formatMoney(active.reservations.total_amount) : '—'}.
               Le remboursement est prélevé d'abord sur la part du propriétaire.
             </DialogDescription>
             <p className="text-sm text-destructive">

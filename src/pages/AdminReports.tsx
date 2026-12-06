@@ -31,6 +31,7 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 
 const DISPUTE_STATUS_LABELS: Record<string, string> = {
   open: 'Ouvert',
@@ -62,21 +63,26 @@ export default function AdminReports() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
+  const beginLoad = useStaleGuard();
   const load = useCallback(async (m: number) => {
+    const stale = beginLoad();
     setLoading(true);
     setLoadError(null);
     try {
-      setReport(await api.adminReports(m));
+      const res = await api.adminReports(m);
+      if (stale()) return;
+      setReport(res);
     } catch (error) {
+      if (stale()) return;
       // `if (!report) return null` rendait une page entièrement blanche : le
       // toast disparaissait et il ne restait rien sous la navigation.
       setLoadError(
         error instanceof ApiError ? error.message : 'Impossible de charger le reporting.',
       );
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, []);
+  }, [beginLoad]);
 
   const userId = user?.id;
   useEffect(() => {

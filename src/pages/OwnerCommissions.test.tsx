@@ -22,7 +22,7 @@ vi.mock('@/hooks/useAuth', () => ({
 }));
 vi.mock('@/components/PayoutAccountCard', () => ({ default: () => <div /> }));
 // Aucune pénalité par défaut : la carte hôte reste alors absente.
-const listPenalties = vi.fn().mockResolvedValue([]);
+const listPenalties = vi.fn().mockResolvedValue({ penalties: [], total: 0, limit: 20, offset: 0, due_total: 0 });
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {

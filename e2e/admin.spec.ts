@@ -55,7 +55,10 @@ test("admin : approbation, procédure pour annulations répétées, remise d'une
   await penalty.getByLabel('Motif de la remise').fill('Force majeure : dégât des eaux');
   await penalty.getByRole('button', { name: 'Confirmer la remise' }).click();
   await expect(page.getByText('Pénalité remise', { exact: true })).toBeVisible();
-  const penalties = (await apiCall('/penalties?scope=admin', admin.token)) as Array<{ concierge_name: string; status: string }>;
+  // Lot H : réponse paginée ; le site de ce test a 3 pénalités, dans la première page.
+  const { penalties } = (await apiCall('/penalties?scope=admin&limit=200', admin.token)) as {
+    penalties: Array<{ concierge_name: string; status: string }>;
+  };
   const mine = penalties.filter((p) => p.concierge_name === name);
   expect(mine.map((p) => p.status).sort()).toEqual(['pending', 'pending', 'waived']);
 });

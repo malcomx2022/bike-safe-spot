@@ -119,7 +119,7 @@ export default function ReservationQRCode() {
 
         <Card>
           <CardHeader className="text-center">
-            <CardTitle className="text-2xl">Votre code de validation</CardTitle>
+            <CardTitle as="h1" className="text-2xl">Votre code de validation</CardTitle>
             <CardDescription>
               {state === 'available'
                 ? 'Présentez ce QR code ou communiquez le code PIN au propriétaire'

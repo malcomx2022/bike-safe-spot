@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SanctionSiteDTO } from '@/lib/apiTypes';
+import { ApiError } from '@/lib/api';
 import AdminSanctionsCard from './AdminSanctionsCard';
 import { availableActions } from '@/lib/sanctions';
 
@@ -66,5 +67,15 @@ describe('AdminSanctionsCard', () => {
     await userEvent.type(screen.getByRole('textbox'), 'Trois annulations en 90 jours');
     await userEvent.click(confirm);
     await waitFor(() => expect(openSanctionNotice).toHaveBeenCalledWith('s1', 'Trois annulations en 90 jours'));
+  });
+
+  it('ne confond pas un échec de chargement avec « aucun site à suivre » (Lot H)', async () => {
+    listSanctions.mockReset().mockRejectedValueOnce(new ApiError(503, 'Service indisponible'));
+    listSanctions.mockResolvedValue({ window_days: 90, sites: [site()] });
+    render(<AdminSanctionsCard />);
+    expect(await screen.findByText('Service indisponible')).toBeInTheDocument();
+    expect(screen.queryByText('Aucun site à suivre.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Réessayer/ }));
+    expect(await screen.findByText('Abri du Marché')).toBeInTheDocument();
   });
 });

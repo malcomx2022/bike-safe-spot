@@ -22,6 +22,7 @@ import { fr } from 'date-fns/locale';
 import { formatMoney } from '@/lib/money';
 import type { DisputeDTO, ReservationDTO } from '@/lib/apiTypes';
 import ListPager from '@/components/ListPager';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 
 const PAGE_SIZE = 20;
 
@@ -69,13 +70,16 @@ export default function Disputes() {
   const isOwnerView = userRole === 'owner';
   const isAdmin = userRole === 'admin';
 
+  const beginLoad = useStaleGuard();
   const load = useCallback(async () => {
+    const stale = beginLoad();
     setLoadError(null);
     try {
       const data = await api.listDisputes(isOwnerView ? 'owner' : 'mine', {
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
       });
+      if (stale()) return;
       setDisputes(data.disputes);
       setTotal(data.total);
       // Le propriétaire ne déclare pas de litige : inutile de charger ses
@@ -85,18 +89,20 @@ export default function Disputes() {
           api.listDisputes('mine', { status: 'open', limit: 100 }),
           api.listReservations({ scope: 'mine' }),
         ]);
+        if (stale()) return;
         setOpenDisputes(open.disputes);
         setReservations(reservations);
       }
     } catch (error) {
+      if (stale()) return;
       // Sans cette distinction, un échec s'affichait comme « Aucun litige ».
       setLoadError(
         error instanceof ApiError ? error.message : 'Impossible de charger les litiges.',
       );
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, [isOwnerView, page]);
+  }, [isOwnerView, page, beginLoad]);
 
   // Dépendre de l'identifiant, pas de l'objet `user`.
   const userId = user?.id;

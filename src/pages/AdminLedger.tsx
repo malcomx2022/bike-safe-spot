@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 
 const ACCOUNTS = [
   'gmv',
@@ -85,20 +86,25 @@ export default function AdminLedger() {
     to: to ? `${to}T23:59:59.999Z` : undefined,
   };
 
+  const beginLoad = useStaleGuard();
   const load = useCallback(async (params: typeof filters, offset: number) => {
+    const stale = beginLoad();
     setLoading(true);
     setLoadError(null);
     try {
-      setLedger(await api.adminLedger({ ...params, limit: PAGE_SIZE, offset }));
+      const res = await api.adminLedger({ ...params, limit: PAGE_SIZE, offset });
+      if (stale()) return;
+      setLedger(res);
     } catch (error) {
+      if (stale()) return;
       // `if (!ledger) return null` rendait une page entièrement blanche.
       setLoadError(
         error instanceof ApiError ? error.message : 'Impossible de charger le grand-livre.',
       );
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, []);
+  }, [beginLoad]);
 
   const userId = user?.id;
   useEffect(() => {

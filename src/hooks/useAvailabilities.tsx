@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, AVAILABILITY_BATCH_MAX } from '@/lib/api';
 
 export interface AvailabilityWindow {
@@ -33,12 +33,22 @@ export function useAvailabilities(ids: string[], window: AvailabilityWindow | nu
   const [loading, setLoading] = useState(false);
   // Stable key so an identical id set doesn't reopen the stream on every render.
   const idsKey = [...ids].sort().join(',');
+  // Lot H : créneau des décomptes affichés. Un nouveau créneau efface les anciens chiffres
+  // (sinon la carte et le filtre « disponibles » montrent les places du créneau précédent
+  // jusqu'à la réponse) ; un simple ajout de sites les garde.
+  const windowKey = window ? `${window.start}|${window.end}` : '';
+  const shownWindow = useRef(windowKey);
 
   useEffect(() => {
     if (!window || ids.length === 0) {
       setCounts(null);
       setLoading(false);
       return;
+    }
+
+    if (shownWindow.current !== windowKey) {
+      shownWindow.current = windowKey;
+      setCounts(null);
     }
 
     let cancelled = false;
