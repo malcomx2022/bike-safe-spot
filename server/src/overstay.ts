@@ -179,7 +179,21 @@ export async function sendOverstayReminders(now: Date = new Date()): Promise<num
       },
     });
     if (claim.count === 0) continue;
-    await notifyOverstay(r, 'reminder', { final, formalNotice });
+    const delivered = await notifyOverstay(r, 'reminder', { final, formalNotice });
+    if (formalNotice && !delivered) {
+      // Lot E : une mise en demeure qui n'est pas partie n'en est pas une — elle ouvrirait la
+      // restriction du compte 8 jours plus tard. On rend la relance, le passage suivant la refera.
+      await prisma.reservation.updateMany({
+        where: { id: r.id, overstayReminders: r.overstayReminders + 1, overstayFormalNoticeAt: now },
+        data: {
+          overstayReminders: r.overstayReminders,
+          overstayRemindedAt: r.overstayRemindedAt,
+          overstayFormalNoticeAt: null,
+        },
+      });
+      logger.warn('overstay.formal_notice_not_sent', { reservation_id: r.id });
+      continue;
+    }
     sent += 1;
   }
   return sent;
@@ -323,12 +337,16 @@ export async function settleOverstay(reservationId: string) {
 
 type OverstayNotice = 'due' | 'paid' | 'waived' | 'reminder' | 'refunded';
 
-/** Prévient le cycliste (email + push), best-effort : n'empêche jamais le check-out ni le règlement. */
+/**
+ * Prévient le cycliste (email + push), best-effort : n'empêche jamais le check-out ni le règlement.
+ * Renvoie vrai si l'email est parti (lot E : condition d'une mise en demeure).
+ */
 export async function notifyOverstay(
   reservation: Parameters<typeof overstayReceiptData>[0] & { cyclistId: string },
   kind: OverstayNotice,
   opts: { amount?: number; final?: boolean; formalNotice?: boolean } = {},
-) {
+): Promise<boolean> {
+  let delivered = false;
   try {
     const data = overstayReceiptData(reservation);
     const amount = fmtMoney(opts.amount ?? data.total);
@@ -343,7 +361,7 @@ export async function notifyOverstay(
           : `Rappel — dépassement à régler (${site})`,
         refunded: `Dépassement remboursé — ${site}`,
       };
-      await sendEmail({
+      delivered = await sendEmail({
         to: data.customerEmail,
         subject: subject[kind],
         html: overstayEmailHtml({
@@ -376,4 +394,5 @@ export async function notifyOverstay(
       error: err instanceof Error ? err.message : String(err),
     });
   }
+  return delivered;
 }

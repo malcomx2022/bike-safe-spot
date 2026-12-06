@@ -20,6 +20,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Lot E : aucune faille haute ou critique dans ce qui part en production.
+      - name: Audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
       - name: Lint
         run: npm run lint
       - name: Typecheck
@@ -63,6 +66,8 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
+      - name: Audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
       - name: Generate Prisma client
         run: npx prisma generate
       - name: Apply migrations

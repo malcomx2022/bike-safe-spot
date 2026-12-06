@@ -30,7 +30,7 @@ export function useValidation() {
       return code;
     } catch (error) {
       if (error instanceof z.ZodError) {
-        toast({ variant: 'destructive', title: 'Code invalide', description: error.errors[0].message });
+        toast({ variant: 'destructive', title: 'Code invalide', description: error.issues[0].message });
       } else {
         toast({
           variant: 'destructive',

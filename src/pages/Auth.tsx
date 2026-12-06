@@ -25,10 +25,10 @@ const signupSchema = z.object({
   password: passwordSchema,
   confirmPassword: z.string(),
   role: z.enum(['cyclist', 'owner'], {
-    required_error: 'Veuillez sélectionner un type de compte',
+    error: 'Veuillez sélectionner un type de compte',
   }),
   acceptTerms: z.literal(true, {
-    errorMap: () => ({ message: 'Vous devez accepter les CGU et la politique de confidentialité' }),
+    error: 'Vous devez accepter les CGU et la politique de confidentialité',
   }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Les mots de passe ne correspondent pas",
@@ -102,7 +102,7 @@ const Auth = () => {
   const zodFieldErrors = (error: unknown) => {
     if (!(error instanceof z.ZodError)) return null;
     const fieldErrors: Record<string, string> = {};
-    error.errors.forEach((err) => {
+    error.issues.forEach((err) => {
       if (err.path[0]) fieldErrors[err.path[0].toString()] = err.message;
     });
     return fieldErrors;

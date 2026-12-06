@@ -128,8 +128,9 @@ npm run dev                 # API sur http://localhost:4000
 
 Vérifier : ouvrir `http://localhost:4000/api/health` → `{ "status": "ok", ... }`.
 
-> Compte admin par défaut du seed : `admin@bikeconciergerie.com` / `ChangeMe123!`
-> (personnalisable via `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` avant `npm run seed`).
+> Compte admin par défaut du seed, **hors production seulement** : `admin@bikeconciergerie.com` /
+> `ChangeMe123!` (personnalisable via `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`). En production,
+> aucun défaut : voir § 2.5.
 
 ### 1.5 Configurer et lancer le frontend
 
@@ -267,6 +268,8 @@ cp .env.example .env
 
 ```ini
 DATABASE_URL="postgresql://bikeapp:un-mot-de-passe-fort@localhost:5432/bikeconciergerie?schema=public"
+# OBLIGATOIRE (lot E) : le serveur compilé refuse de démarrer sans NODE_ENV. Absent, tous les
+# garde-fous de production (secrets, paiement, emails, URLs, inscription admin) seraient coupés.
 NODE_ENV="production"
 
 # Secrets forts et DISTINCTS — en production l'app REFUSE de démarrer si un secret fait
@@ -275,8 +278,19 @@ JWT_ACCESS_SECRET="<openssl rand -hex 32>"
 JWT_REFRESH_SECRET="<openssl rand -hex 32 — différent>"
 
 PORT=4000
+# OBLIGATOIRES en https public (lot E) : liens des emails, retours Stripe, CORS.
 CORS_ORIGIN="https://exemple.com"
 APP_URL="https://exemple.com"
+
+# Emails OBLIGATOIRES en production (lot E) : réinitialisation de mot de passe, invitations,
+# mises en demeure. EMAIL_FROM sur un domaine vérifié chez Resend (pas onboarding@resend.dev).
+# ALLOW_MOCK_EMAILS=true (emails seulement journalisés) : démo assumée uniquement.
+RESEND_API_KEY="re_..."
+EMAIL_FROM="BikeConciergerie <noreply@exemple.com>"
+
+# Tâches périodiques (lot E) : rappels, relances de dépassement, facturation et mise en demeure
+# des pénalités, prescription — 1 h par défaut. Ne pas mettre 0 sans cron externe équivalent.
+REMINDER_INTERVAL_MS=3600000
 
 # Cookie de refresh : 'lax' si front et API sont sur le MÊME site (cas Nginx ci-dessous).
 # 'none' seulement si le front est servi depuis un autre domaine (le cookie devient Secure).
@@ -319,9 +333,9 @@ PENDING_RESERVATION_TTL_MINUTES=30
 # Générer une clé une fois : `openssl rand -hex 32`
 ```
 
-Renseigner ensuite selon les intégrations réelles (paiement Stripe **obligatoire** en
-production ; les autres sont optionnelles — vides = mode mock) :
-emails Resend (`RESEND_API_KEY`, `EMAIL_FROM`), Web Push (`VAPID_*` via `npx web-push generate-vapid-keys`),
+Renseigner ensuite selon les intégrations réelles (paiement Stripe et emails Resend
+**obligatoires** en production ; les autres sont optionnelles — vides = désactivées) :
+Web Push (`VAPID_*` via `npx web-push generate-vapid-keys`),
 et, pour du **multi-instances**, `REDIS_URL="redis://127.0.0.1:6379"` (fan-out SSE + rate-limit
 distribué + tickets SSE partagés).
 
@@ -330,17 +344,24 @@ Construire, migrer, semer, démarrer :
 ```bash
 npx prisma generate
 npx prisma migrate deploy        # applique les migrations (JAMAIS migrate dev en prod)
+# Premier déploiement seulement : identifiants du premier admin (lot E — en production, le
+# seed n'a AUCUN mot de passe par défaut et échoue s'il n'existe encore aucun admin).
+export SEED_ADMIN_EMAIL="admin@exemple.com"
+export SEED_ADMIN_PASSWORD="<12 caractères au moins, minuscule, majuscule, chiffre>"
 npm run seed                     # compte admin, taux de commission, formules de pass (rejouable)
-npm run build                    # compile TypeScript → dist/
+unset SEED_ADMIN_PASSWORD
+npm run build                    # compile TypeScript → dist/ (point d'entrée : dist/src/index.js)
 
-# Lancer sous PM2
-pm2 start dist/index.js --name bikeconciergerie-api
+# Lancer sous PM2 (NODE_ENV=production est lu dans .env)
+pm2 start dist/src/index.js --name bikeconciergerie-api
 pm2 save
 pm2 startup                      # suivre l'instruction affichée pour le démarrage au boot
 ```
 
-> Personnaliser le compte admin de prod : exporter `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`
-> **avant** `npm run seed`, puis changer le mot de passe à la première connexion.
+> Compte admin de prod : `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` **avant** le premier
+> `npm run seed` (mot de passe de 12 caractères au moins, jamais celui de démo). Aux
+> déploiements suivants, sans ces variables, le seed garde l'admin existant. Sans `tsx`
+> (dépendances de dev omises), `npm run seed:prod` exécute le seed compilé après `npm run build`.
 
 Vérifier : `curl http://127.0.0.1:4000/api/health` et `curl http://127.0.0.1:4000/api/ready`
 (ce dernier teste la connexion à la base).
@@ -493,10 +514,14 @@ After=network.target postgresql.service
 Type=simple
 User=deploy
 WorkingDirectory=/opt/bikeconciergerie/server
+Environment=NODE_ENV=production
 EnvironmentFile=/opt/bikeconciergerie/server/.env
-ExecStart=/usr/bin/node dist/index.js
+ExecStart=/usr/bin/node dist/src/index.js
 Restart=on-failure
 RestartSec=5
+# Arrêt propre (lot E) : flux SSE fermés, requêtes et tâches en cours terminées (10 s au plus).
+KillSignal=SIGTERM
+TimeoutStopSec=15
 
 [Install]
 WantedBy=multi-user.target
@@ -553,8 +578,14 @@ Tâches planifiées intégrées au processus de l'API :
 | Variable | Défaut | Effet |
 |---|---|---|
 | `PENDING_EXPIRY_INTERVAL_MS` | `60000` (actif) | Annule les réservations jamais payées (30 min) et clôt les demandes de pass jamais payées (23 h) ; sans danger sur plusieurs instances |
-| `REMINDER_INTERVAL_MS` | `0` (coupé) | Rappels avant une réservation |
+| `REMINDER_INTERVAL_MS` | `3600000` (actif, 1 h) | Rappels avant une réservation, relances et mises en demeure des dépassements, facturation et mise en demeure des pénalités, prescription, places relouées ; sans danger sur plusieurs instances (prises atomiques) |
+| `RETENTION_INTERVAL_MS` | `86400000` (actif, 1 j) | Purges RGPD (jetons, preuves, archives légales, durées D5) ; idempotent |
 | `PAYOUT_INTERVAL_MS` | `0` (coupé) | Lots de reversement ; **une seule instance** doit l'activer, ou passer par un cron externe |
+
+Chaque tâche active passe une première fois 5 à 60 s après le démarrage (sauf les versements, qui
+attendent leur intervalle) : un redéploiement quotidien ne repousse plus une tâche quotidienne. À
+l'arrêt (`SIGTERM`), le serveur ferme les flux SSE, laisse finir les requêtes et la tâche en cours,
+puis s'arrête (10 s au plus).
 
 ### 2.11 Sauvegardes & supervision
 
@@ -562,7 +593,11 @@ Tâches planifiées intégrées au processus de l'API :
   ```bash
   pg_dump -U bikeapp -h 127.0.0.1 bikeconciergerie | gzip > /var/backups/bike-$(date +\%F).sql.gz
   ```
+- **Copie hors du serveur** : envoyer chaque sauvegarde vers un autre hébergement (stockage
+  objet chiffré) et **tester une restauration** régulièrement sur une base vide.
 - **Photos** (driver local) : sauvegarder `server/uploads/` (ou utiliser S3 versionné).
+- **Preuves privées** (`EVIDENCE_DIR`, photos des constats) : à sauvegarder **à part**, avec la
+  même durée que la purge (30 jours) — une sauvegarde plus longue garderait ce que l'application efface.
 - **Logs** : `pm2 logs bikeconciergerie-api` (ou `journalctl -u bikeconciergerie -f`).
 - **Santé** : `GET /api/health` (liveness) et `GET /api/ready` (teste la base) — à brancher sur
   un moniteur externe.
@@ -578,18 +613,23 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
 
 - [ ] `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` forts (≥ 32 car.) et **distincts** — l'app
       refuse de démarrer sinon.
-- [ ] `NODE_ENV=production`.
-- [ ] `ADMIN_SIGNUP_ENABLED` **non activé** (admins provisionnés via le seed) ; mot de passe
-      admin par défaut **changé**.
+- [ ] `NODE_ENV=production` (le serveur compilé refuse de démarrer sans).
+- [ ] `ADMIN_SIGNUP_ENABLED` **non activé** (admins provisionnés via le seed, avec
+      `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` — aucun mot de passe par défaut en production).
+- [ ] `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié) — l'app refuse de démarrer sinon.
+- [ ] `REMINDER_INTERVAL_MS` > 0 (relances, mises en demeure, prescription) ; un avertissement
+      `reminders.scheduler_disabled` est journalisé au démarrage s'il vaut 0.
 - [ ] `TRUST_PROXY=1` (un seul reverse proxy) — pour un rate-limit par IP fiable.
 - [ ] Stripe : clés `sk_live_` / `pk_live_`, `STRIPE_WEBHOOK_SECRET` renseigné, endpoint de
       webhook créé avec les **huit événements** du § 2.5.1, événement de test reçu sans erreur.
 - [ ] `ACCESS_SECRET` défini avant de distribuer des QR d'accès (le changer ensuite les invalide).
-- [ ] HTTPS actif (Certbot) ; `CORS_ORIGIN`, `APP_URL`, `VITE_API_URL` en `https://`.
+- [ ] HTTPS actif (Certbot) ; `CORS_ORIGIN`, `APP_URL`, `VITE_API_URL` en `https://` (les deux
+      premiers sont vérifiés au démarrage).
 - [ ] `REFRESH_COOKIE_SAMESITE` cohérent (`lax` même site / `none` cross-site).
 - [ ] PostgreSQL et Redis en écoute **locale uniquement**, hors pare-feu.
 - [ ] Fichier `.env` **non committé** (déjà dans `.gitignore`) et lisible par le seul user `deploy`.
-- [ ] Sauvegardes base + uploads planifiées et testées.
+- [ ] Sauvegardes base + uploads planifiées, **copiées hors du serveur**, restauration testée ;
+      `EVIDENCE_DIR` sauvegardé à part (30 jours au plus).
 - [ ] `METRICS_TOKEN` défini (sans lui, `/metrics` répond 404 en production).
 - [ ] Pour du **multi-instances** : `REDIS_URL` configuré (SSE + rate-limit + tickets partagés)
       et `STORAGE_DRIVER=s3` (photos partagées entre répliques).
@@ -607,7 +647,7 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
 | Seed | — | `npm run seed` |
 | Dev | `npm run dev` (8080) | `npm run dev` (4000) |
 | Build prod | `npm run build` → `dist/` | `npm run build` → `dist/` |
-| Start prod | servi par Nginx | `pm2 start dist/index.js` / systemd |
+| Start prod | servi par Nginx | `npm start` (`dist/src/index.js`, `NODE_ENV=production`) / PM2 / systemd |
 
 Voir aussi `CLAUDE.md`, `docs/DOCUMENTATION_TECHNIQUE.md` (architecture, référence API) et
 `docs/THREAT_MODEL.md` (sécurité).

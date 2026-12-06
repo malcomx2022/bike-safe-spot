@@ -23,7 +23,7 @@ export default function ResetPassword() {
     setError(null);
     const parsed = passwordSchema.safeParse(password);
     if (!parsed.success) {
-      setError(parsed.error.errors[0].message);
+      setError(parsed.error.issues[0].message);
       return;
     }
     if (password !== confirm) {

@@ -81,9 +81,7 @@ const signupSchema = z.object({
   // GDPR: consent must be an explicit opt-in. The server records *its own* version
   // and timestamp — the client never supplies them.
   acceptTerms: z.literal(true, {
-    errorMap: () => ({
-      message: 'Vous devez accepter les CGU et la politique de confidentialité',
-    }),
+    error: () => 'Vous devez accepter les CGU et la politique de confidentialité',
   }),
 });
 

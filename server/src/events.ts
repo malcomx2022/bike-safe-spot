@@ -11,6 +11,35 @@ import { logger } from './logger.js';
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
 
+/**
+ * Lot E — flux SSE ouverts sur cette instance. Un flux ne se termine jamais de lui-même :
+ * sans les fermer, `server.close` attendait 10 s puis l'arrêt était forcé (`exit(1)`) à chaque
+ * redéploiement. `closeStreams` les termine ; le client se reconnecte (sur une autre instance).
+ */
+const openStreams = new Set<{ end: () => void }>();
+
+/** Enregistre un flux SSE ouvert ; renvoie la fonction qui le retire (à appeler à sa fermeture). */
+export function trackStream(stream: { end: () => void }): () => void {
+  openStreams.add(stream);
+  return () => {
+    openStreams.delete(stream);
+  };
+}
+
+/** Termine tous les flux SSE ouverts (arrêt du serveur). Renvoie leur nombre. */
+export function closeStreams(): number {
+  const count = openStreams.size;
+  for (const stream of [...openStreams]) {
+    try {
+      stream.end();
+    } catch {
+      // flux déjà fermé
+    }
+  }
+  openStreams.clear();
+  return count;
+}
+
 const availChannel = (conciergeId: string) => `availability:${conciergeId}`;
 const AVAIL_GLOBAL = 'availability:*';
 const APPROVAL = 'approval:*';

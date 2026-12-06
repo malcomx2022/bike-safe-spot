@@ -32,10 +32,11 @@ const fmtDay = (d: Date) => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long'
 const ownerInclude = { owner: { include: { profile: true } }, offsets: { select: { amount: true } } } as const;
 type PenaltyWithOwner = Prisma.HostPenaltyGetPayload<{ include: typeof ownerInclude }>;
 
-async function notifyPenalty(p: PenaltyWithOwner, kind: 'invoice' | 'formal_notice') {
+/** Renvoie vrai si l'email est parti (lot E : condition d'une mise en demeure). */
+async function notifyPenalty(p: PenaltyWithOwner, kind: 'invoice' | 'formal_notice'): Promise<boolean> {
   try {
     const to = p.owner.profile?.email ?? p.owner.email;
-    await sendEmail({
+    return await sendEmail({
       to,
       subject: kind === 'invoice' ? 'Pénalité d’annulation à régler' : 'Mise en demeure — pénalité d’annulation',
       html: penaltyEmailHtml({
@@ -49,6 +50,7 @@ async function notifyPenalty(p: PenaltyWithOwner, kind: 'invoice' | 'formal_noti
     });
   } catch (err) {
     logger.warn('penalty.notify_failed', { penalty_id: p.id, error: String(err) });
+    return false;
   }
 }
 
@@ -104,6 +106,13 @@ export async function runPenaltyRecovery(now: Date = new Date()): Promise<{ invo
     });
     if (claim.count === 0) continue;
     const p = await prisma.hostPenalty.findUniqueOrThrow({ where: { id }, include: ownerInclude });
+    // Lot E : la mise en demeure n'existe que si l'email est parti — sinon elle bloquerait
+    // les nouveaux sites de l'hôte sans qu'il en ait été averti. Le passage suivant la refait.
+    if (!(await notifyPenalty(p, 'formal_notice'))) {
+      await prisma.hostPenalty.updateMany({ where: { id, formalNoticeAt: now }, data: { formalNoticeAt: null } });
+      logger.warn('penalty.formal_notice_not_sent', { penalty_id: id });
+      continue;
+    }
     const remaining = Number(penaltyRemaining(p));
     await recordAudit({
       action: 'penalty.formal_notice',
@@ -116,7 +125,6 @@ export async function runPenaltyRecovery(now: Date = new Date()): Promise<{ invo
         injunction_eligible: remaining >= PENALTY_INJUNCTION_AMOUNT,
       },
     });
-    await notifyPenalty(p, 'formal_notice');
     noticed += 1;
   }
   return { invoiced, noticed };
