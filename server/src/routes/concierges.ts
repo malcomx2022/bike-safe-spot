@@ -30,6 +30,7 @@ import {
   onAnyAvailabilityChanged,
   emitApprovalChanged,
   onApprovalChanged,
+  trackStream,
 } from '../events.js';
 import { recordAudit } from '../audit.js';
 import { closeSite } from '../gdpr.js';
@@ -329,8 +330,10 @@ router.get(
       res.write(`event: changed\ndata: ${JSON.stringify({ concierge_id: conciergeId })}\n\n`);
     const unsubscribe = onAnyAvailabilityChanged(send);
     const heartbeat = setInterval(() => res.write(': ping\n\n'), 25000);
+    const untrack = trackStream(res);
     res.req.on('close', () => {
       clearInterval(heartbeat);
+      untrack();
       unsubscribe();
       releaseSseSlot(slotKey);
       res.end();
@@ -380,8 +383,10 @@ router.get(
     };
     const unsubscribe = onApprovalChanged(send);
     const heartbeat = setInterval(() => res.write(': ping\n\n'), 25000);
+    const untrack = trackStream(res);
     res.req.on('close', () => {
       clearInterval(heartbeat);
+      untrack();
       unsubscribe();
       releaseSseSlot(slotKey);
       res.end();
@@ -451,8 +456,10 @@ router.get(
     const send = () => res.write('event: changed\ndata: {}\n\n');
     const unsubscribe = onAvailabilityChanged(req.params.id, send);
     const heartbeat = setInterval(() => res.write(': ping\n\n'), 25000);
+    const untrack = trackStream(res);
     req.on('close', () => {
       clearInterval(heartbeat);
+      untrack();
       unsubscribe();
       releaseSseSlot(slotKey);
       res.end();

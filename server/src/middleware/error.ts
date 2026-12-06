@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
-import { ZodError } from 'zod';
+import { ZodError, z } from 'zod';
 import { ApiError } from '../http.js';
 import { logger } from '../logger.js';
 
@@ -12,8 +12,8 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
 
   if (err instanceof ZodError) {
     return res.status(400).json({
-      error: err.errors[0]?.message ?? 'Données invalides',
-      details: err.flatten(),
+      error: err.issues[0]?.message ?? 'Données invalides',
+      details: z.flattenError(err),
     });
   }
 

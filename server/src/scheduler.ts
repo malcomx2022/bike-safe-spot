@@ -10,6 +10,67 @@ import { expirePendingPasses } from './passes.js';
 import { applyRetention, purgeExpiredTokens } from './retention.js';
 
 /**
+ * Lot E — socle commun des tâches périodiques.
+ * - `runAtStart` : une première exécution peu après le démarrage (délai aléatoire, pour ne pas
+ *   charger le démarrage ni lancer toutes les instances ensemble). Un simple `setInterval`
+ *   repartait de zéro à chaque redémarrage : avec un déploiement par jour, une tâche
+ *   quotidienne (purges RGPD) ne tournait jamais.
+ * - Jamais deux passages d'une même tâche en même temps sur une instance (un passage lent est
+ *   sauté, pas empilé).
+ * - `stopSchedulers` coupe les minuteries et attend les passages en cours (arrêt propre).
+ */
+const timers = new Set<NodeJS.Timeout>();
+const running = new Set<Promise<void>>();
+let stopped = false;
+
+export const STARTUP_DELAY_MIN_MS = 5_000;
+export const STARTUP_DELAY_MAX_MS = 60_000;
+
+export function startupDelayMs(random: () => number = Math.random): number {
+  return Math.round(STARTUP_DELAY_MIN_MS + random() * (STARTUP_DELAY_MAX_MS - STARTUP_DELAY_MIN_MS));
+}
+
+export function scheduleJob(
+  name: string,
+  intervalMs: number,
+  tick: () => Promise<void>,
+  opts: { runAtStart: boolean; startDelayMs?: number },
+): void {
+  stopped = false;
+  let busy = false;
+  const run = () => {
+    if (busy || stopped) return;
+    busy = true;
+    const job = tick()
+      .catch((err) => logger.error(`${name}.run_failed`, { error: String(err) }))
+      .finally(() => {
+        busy = false;
+        running.delete(job);
+      });
+    running.add(job);
+  };
+  const interval = setInterval(run, intervalMs);
+  interval.unref();
+  timers.add(interval);
+  if (opts.runAtStart) {
+    const first = setTimeout(() => {
+      timers.delete(first);
+      run();
+    }, opts.startDelayMs ?? startupDelayMs());
+    first.unref();
+    timers.add(first);
+  }
+}
+
+/** Arrêt propre : plus aucun passage ne démarre, ceux en cours se terminent. */
+export async function stopSchedulers(): Promise<void> {
+  stopped = true;
+  for (const t of timers) clearTimeout(t);
+  timers.clear();
+  await Promise.allSettled([...running]);
+}
+
+/**
  * Optional in-process scheduler for periodic automatic payout runs. Enabled only
  * when PAYOUT_INTERVAL_MS > 0. Single-instance: for a multi-instance deployment,
  * drive `POST /api/payouts/run` from an external cron with a distributed lock
@@ -32,7 +93,8 @@ export function startPayoutScheduler(): void {
     }
   };
 
-  setInterval(tick, env.payoutIntervalMs).unref();
+  // Pas de passage au démarrage : un lot de versement par redéploiement multiplierait les virements.
+  scheduleJob('payouts.scheduler', env.payoutIntervalMs, tick, { runAtStart: false });
   logger.info('payouts.scheduler_enabled', { interval_ms: env.payoutIntervalMs });
 }
 
@@ -42,7 +104,15 @@ export function startPayoutScheduler(): void {
  * deployment, drive `POST /api/admin/reminders/run` from an external cron instead.
  */
 export function startReminderScheduler(): void {
-  if (env.reminderIntervalMs <= 0) return;
+  if (env.reminderIntervalMs <= 0) {
+    // Lot E : coupé, ce passage emporte aussi relances, mises en demeure et prescription.
+    if (env.nodeEnv === 'production') {
+      logger.warn('reminders.scheduler_disabled', {
+        detail: 'REMINDER_INTERVAL_MS=0 : relances de dépassement, recouvrement des pénalités et prescription ne tournent que par POST /api/admin/reminders/run',
+      });
+    }
+    return;
+  }
 
   const tick = async () => {
     try {
@@ -80,7 +150,7 @@ export function startReminderScheduler(): void {
     }
   };
 
-  setInterval(tick, env.reminderIntervalMs).unref();
+  scheduleJob('reminders.scheduler', env.reminderIntervalMs, tick, { runAtStart: true });
   logger.info('reminders.scheduler_enabled', { interval_ms: env.reminderIntervalMs });
 }
 
@@ -105,7 +175,7 @@ export function startPendingExpiryScheduler(): void {
     }
   };
 
-  setInterval(tick, env.pendingExpiryIntervalMs).unref();
+  scheduleJob('reservations.expiry_scheduler', env.pendingExpiryIntervalMs, tick, { runAtStart: true });
   logger.info('reservations.expiry_scheduler_enabled', {
     interval_ms: env.pendingExpiryIntervalMs,
     ttl_minutes: env.pendingReservationTtlMinutes,
@@ -141,6 +211,6 @@ export function startRetentionScheduler(): void {
     }
   };
 
-  setInterval(tick, env.retentionIntervalMs).unref();
+  scheduleJob('retention.scheduler', env.retentionIntervalMs, tick, { runAtStart: true });
   logger.info('retention.scheduler_enabled', { interval_ms: env.retentionIntervalMs });
 }

@@ -89,7 +89,7 @@ export function useReviews(conciergeId?: string) {
       await fetchRatingStats();
     } catch (error) {
       if (error instanceof z.ZodError) {
-        toast({ variant: 'destructive', title: 'Données invalides', description: error.errors[0].message });
+        toast({ variant: 'destructive', title: 'Données invalides', description: error.issues[0].message });
       } else {
         toast({
           variant: 'destructive',
@@ -110,7 +110,7 @@ export function useReviews(conciergeId?: string) {
       await fetchRatingStats();
     } catch (error) {
       if (error instanceof z.ZodError) {
-        toast({ variant: 'destructive', title: 'Données invalides', description: error.errors[0].message });
+        toast({ variant: 'destructive', title: 'Données invalides', description: error.issues[0].message });
       } else {
         toast({ variant: 'destructive', title: 'Erreur', description: "Impossible de mettre à jour l'avis" });
       }

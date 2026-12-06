@@ -97,6 +97,10 @@ describe('adminSignupEnabled parsing', () => {
     vi.stubEnv('JWT_REFRESH_SECRET', strongB);
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_dummy');
     vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_dummy');
+    vi.stubEnv('RESEND_API_KEY', 're_dummy');
+    vi.stubEnv('EMAIL_FROM', 'BikeConciergerie <noreply@example.org>');
+    vi.stubEnv('CORS_ORIGIN', 'https://app.example.org');
+    vi.stubEnv('APP_URL', 'https://app.example.org');
     vi.resetModules();
     return (await import('../src/env.js')).env.adminSignupEnabled;
   };

@@ -16,6 +16,12 @@ export interface SendEmailInput {
 export const sentEmails: SendEmailInput[] = [];
 
 /**
+ * Under NODE_ENV=test only: emails to these recipients fail (not captured, `false` returned),
+ * to exercise the "provider refused" path without a network.
+ */
+export const failingEmailRecipients = new Set<string>();
+
+/**
  * Escapes HTML metacharacters before interpolating user-controlled text (names, concierge
  * titles…) into email HTML — prevents HTML/link injection and phishing via those fields.
  */
@@ -32,17 +38,22 @@ export function escapeHtml(value: string): string {
  * Sends a transactional email via Resend when RESEND_API_KEY is configured;
  * otherwise logs the email (mock mode) so local dev works without a provider.
  * Best-effort: failures are logged, never thrown to the caller.
+ *
+ * Lot E : renvoie `true` seulement si l'email est parti (ou capturé en test, journalisé en
+ * mode simulé). Une écriture qui n'a de valeur que si l'email arrive — la date d'une mise
+ * en demeure — attend ce `true` avant d'être gardée.
  */
-export async function sendEmail(input: SendEmailInput): Promise<void> {
+export async function sendEmail(input: SendEmailInput): Promise<boolean> {
   if (env.nodeEnv === 'test') {
+    if (failingEmailRecipients.has(input.to)) return false;
     sentEmails.push(input);
-    return;
+    return true;
   }
   if (!emailEnabled()) {
     // eslint-disable-next-line no-console
     console.log(`[email:mock] to=${input.to} subject="${input.subject}"` +
       (input.attachments?.length ? ` attachments=${input.attachments.map((a) => a.filename).join(',')}` : ''));
-    return;
+    return true;
   }
 
   try {
@@ -67,10 +78,13 @@ export async function sendEmail(input: SendEmailInput): Promise<void> {
       const body = await res.text();
       // eslint-disable-next-line no-console
       console.error(`[email] Resend error ${res.status}: ${body}`);
+      return false;
     }
+    return true;
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error('[email] send failed', err);
+    return false;
   }
 }
 

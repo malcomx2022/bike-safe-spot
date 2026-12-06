@@ -55,7 +55,9 @@ docker compose up -d      # PostgreSQL local (port défini dans server/.env)
 npm run prisma:migrate    # applique les migrations versionnées (dev) — prisma migrate dev
 # (prod/CI : npm run prisma:deploy = prisma migrate deploy)
 npm run seed              # admin, taux de commission, formules de pass (+ organisation démo hors prod)
+                          # (prod : SEED_ADMIN_EMAIL/PASSWORD au 1er seed, aucun défaut — seedAdmin.ts)
 npm run dev               # http://localhost:4000
+npm run build && npm start # serveur compilé (dist/src/index.js) : NODE_ENV obligatoire
 npx tsc --noEmit          # typecheck backend
 npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)
 ```
@@ -298,7 +300,18 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   journal d'audit (`AUDIT_PERSONAL_DATA_RETENTION_DAYS`) purgés au-delà de la durée fixée — 0/vide
   par défaut, en attente de la décision D5. Une nouvelle donnée à durée limitée s'y ajoute.
 - **Emails** : toute donnée utilisateur interpolée dans le HTML d'un email doit passer par
-  `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing.
+  `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing. `sendEmail` renvoie `true`
+  seulement si l'email est parti (Lot E) : une écriture qui ne vaut que par l'email (date d'une
+  mise en demeure de dépassement ou de pénalité) attend ce `true`, sinon elle est rendue et
+  refaite au passage suivant. En production, `RESEND_API_KEY` et un `EMAIL_FROM` vérifié sont
+  exigés au démarrage (`assertProductionEmail` ; `ALLOW_MOCK_EMAILS=true` pour une démo).
+- **Démarrage en production (Lot E)** : le serveur compilé refuse de démarrer sans `NODE_ENV`
+  (`resolveNodeEnv`, `env.ts`) — absent, tous les garde-fous ci-dessous seraient coupés ;
+  `CORS_ORIGIN` et `APP_URL` en https public (`assertProductionUrls`). Les tâches périodiques
+  passent par `scheduleJob` (`scheduler.ts`) : premier passage peu après le démarrage (sauf les
+  versements), jamais deux passages simultanés, attendues à l'arrêt (`stopSchedulers`) ;
+  `REMINDER_INTERVAL_MS` vaut 1 h par défaut (relances, recouvrement, prescription). Tout flux
+  SSE s'enregistre par `trackStream` (`events.ts`) pour être fermé à l'arrêt.
 - **Paiement** : le mode mock (sans `STRIPE_SECRET_KEY`) n'est autorisé qu'en dev/test.
   En production, le serveur **refuse de démarrer** sans clé Stripe (`assertProductionPayments`,
   `server/src/env.ts`) ; `ALLOW_MOCK_PAYMENTS=true` est l'opt-in explicite pour une démo.
@@ -502,7 +515,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   sauf l'effacement RGPD (IP à NULL, clés de metadata retirées). Les statuts principaux ont une
   contrainte `CHECK` : **un nouveau statut ou compte du grand-livre exige une migration** qui
   élargit la contrainte (sinon l'écriture échoue en base). Test : `db-invariants.test.ts`.
-- Deux lockfiles existaient (`package-lock.json` + `bun.lockb`) : utiliser npm.
+- Utiliser npm uniquement (`bun.lock` supprimé au Lot E) ; Node 24 (`.nvmrc`, `engines`). La CI
+  refuse toute faille haute ou critique des dépendances de production (`npm audit --omit=dev`).
+- zod est en **v4** des deux côtés (Lot E) : `error.issues` (plus `.errors`), paramètre `error`
+  (plus `errorMap` / `required_error` / `invalid_type_error`).
 
 ## Docs
 

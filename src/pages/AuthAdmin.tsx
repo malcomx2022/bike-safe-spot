@@ -24,7 +24,7 @@ const adminSignupSchema = z.object({
   confirmPassword: z.string(),
   adminCode: z.string().min(8, 'Code admin requis'),
   acceptTerms: z.literal(true, {
-    errorMap: () => ({ message: 'Vous devez accepter les CGU et la politique de confidentialité' }),
+    error: 'Vous devez accepter les CGU et la politique de confidentialité',
   }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Les mots de passe ne correspondent pas",
@@ -100,7 +100,7 @@ const AuthAdmin = () => {
     } catch (error) {
       if (error instanceof z.ZodError) {
         const fieldErrors: Record<string, string> = {};
-        error.errors.forEach((err) => {
+        error.issues.forEach((err) => {
           if (err.path[0]) {
             fieldErrors[err.path[0].toString()] = err.message;
           }

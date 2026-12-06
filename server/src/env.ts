@@ -23,6 +23,36 @@ export function parseTrustProxy(raw: string | undefined): boolean | number | str
   return value;
 }
 
+const NODE_ENVS = ['development', 'test', 'production'] as const;
+type NodeEnv = (typeof NODE_ENVS)[number];
+
+/**
+ * Lot E : NODE_ENV décide de tous les garde-fous de production (secrets, paiement, emails,
+ * inscription admin, /metrics). Absent, l'ancien défaut `development` les coupait tous en
+ * silence. Le serveur compilé (`dist/`, `npm start`) refuse donc de démarrer sans NODE_ENV ;
+ * seul `tsx` (dev, seed, tests) garde le défaut `development`. Une valeur inconnue est refusée.
+ */
+export function resolveNodeEnv(raw: string | undefined, compiled: boolean): NodeEnv {
+  const value = (raw ?? '').trim();
+  if (!value) {
+    if (compiled) {
+      throw new Error(
+        'NODE_ENV is required to start the compiled server: set NODE_ENV=production ' +
+          '(or development/test explicitly). Without it every production safeguard would be off.',
+      );
+    }
+    return 'development';
+  }
+  if (!(NODE_ENVS as readonly string[]).includes(value)) {
+    throw new Error(`NODE_ENV="${value}" is not supported: use development, test or production.`);
+  }
+  return value as NodeEnv;
+}
+
+// Exécuté depuis dist/ (JavaScript compilé) ou depuis les sources TypeScript (tsx, vitest).
+const compiledBuild = import.meta.url.endsWith('.js');
+const nodeEnv = resolveNodeEnv(process.env.NODE_ENV, compiledBuild);
+
 export const env = {
   databaseUrl: required('DATABASE_URL'),
   jwtAccessSecret: required('JWT_ACCESS_SECRET'),
@@ -33,7 +63,7 @@ export const env = {
   jwtRefreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
   port: Number(process.env.PORT ?? 4000),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:8080',
-  nodeEnv: process.env.NODE_ENV ?? 'development',
+  nodeEnv,
   // Express `trust proxy` setting — how many reverse-proxy hops to trust for the client
   // IP (X-Forwarded-For). This drives per-IP rate limiting, so a wrong value lets an
   // attacker spoof their IP (D — DoS). Defaults to 1 hop (single proxy). Values:
@@ -74,8 +104,7 @@ export const env = {
   // `||` (not `??`) : ADMIN_SIGNUP_ENABLED="" (valeur livrée par .env.example) doit compter
   // comme non renseigné et retomber sur le défaut par environnement, pas désactiver le dev.
   adminSignupEnabled:
-    (process.env.ADMIN_SIGNUP_ENABLED ||
-      ((process.env.NODE_ENV ?? 'development') !== 'production' ? 'true' : 'false')) === 'true',
+    (process.env.ADMIN_SIGNUP_ENABLED || (nodeEnv !== 'production' ? 'true' : 'false')) === 'true',
   defaultCommissionRate: Number(process.env.DEFAULT_COMMISSION_RATE ?? 0.15),
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',
   stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? '',
@@ -88,6 +117,8 @@ export const env = {
   // Public app URL, used for Stripe Connect onboarding return/refresh links.
   appUrl: process.env.APP_URL ?? process.env.CORS_ORIGIN ?? 'http://localhost:8080',
   resendApiKey: process.env.RESEND_API_KEY ?? '',
+  // Lot E : opt-in explicite aux emails simulés (journalisés) en production (démo, préproduction).
+  allowMockEmails: (process.env.ALLOW_MOCK_EMAILS ?? '') === 'true',
   emailFrom: process.env.EMAIL_FROM ?? 'BikeConciergerie <onboarding@resend.dev>',
   // Boîte de l'équipe commerciale prévenue à chaque prospect employeur (vide = aucune alerte).
   leadsNotifyEmail: process.env.LEADS_NOTIFY_EMAIL ?? '',
@@ -119,9 +150,11 @@ export const env = {
   payoutIntervalMs: Number(process.env.PAYOUT_INTERVAL_MS ?? 0),
   // When the scheduler runs, also attempt disbursement of the created batches.
   payoutAutoProcess: (process.env.PAYOUT_AUTO_PROCESS ?? 'true') !== 'false',
-  // Periodic "upcoming reservation" reminder emails. 0/unset disables the in-process
-  // scheduler (run manually via POST /api/admin/reminders/run, or from an external cron).
-  reminderIntervalMs: Number(process.env.REMINDER_INTERVAL_MS ?? 0),
+  // Periodic "upcoming reservation" reminder emails. 0 disables the in-process scheduler
+  // (run manually via POST /api/admin/reminders/run, or from an external cron).
+  // Lot E : actif par défaut (1 h) — il porte aussi les relances de dépassement, la
+  // facturation et la mise en demeure des pénalités, la prescription et les places relouées.
+  reminderIntervalMs: Number(process.env.REMINDER_INTERVAL_MS ?? 3_600_000),
   // How many hours before start a reservation reminder is sent.
   reminderLeadHours: Number(process.env.REMINDER_LEAD_HOURS ?? 24),
   // Purge quotidienne (retention.ts) : jetons expirés, et durées de conservation ci-dessous.
@@ -228,6 +261,61 @@ export function assertProductionPayments(cfg: {
 }
 
 assertProductionPayments(env);
+
+/**
+ * Lot E : en production, les emails partent vraiment. Sans RESEND_API_KEY ils n'étaient que
+ * journalisés — réinitialisation de mot de passe, invitations, mises en demeure perdues sans
+ * bruit. L'expéditeur de test de Resend (`onboarding@resend.dev`) ne livre qu'au titulaire
+ * du compte : EMAIL_FROM doit nommer un domaine vérifié. ALLOW_MOCK_EMAILS=true : démo seulement.
+ */
+export function assertProductionEmail(cfg: {
+  nodeEnv: string;
+  resendApiKey: string;
+  emailFrom: string;
+  allowMockEmails: boolean;
+}): void {
+  if (cfg.nodeEnv !== 'production' || cfg.allowMockEmails) return;
+  if (!cfg.resendApiKey) {
+    throw new Error(
+      'RESEND_API_KEY is required in production: without it emails (password resets, ' +
+        'invitations, formal notices) are only logged. Set ALLOW_MOCK_EMAILS=true only for a demo.',
+    );
+  }
+  if (/@resend\.dev\b/i.test(cfg.emailFrom)) {
+    throw new Error('EMAIL_FROM must use a verified sending domain in production (not resend.dev).');
+  }
+}
+
+assertProductionEmail(env);
+
+/**
+ * Lot E : en production, CORS_ORIGIN et APP_URL sont obligatoires et en https. Leur défaut
+ * `http://localhost:8080` envoyait les liens des emails (vérification, mot de passe, paiement)
+ * et les retours Stripe Connect vers localhost, et fermait l'API au vrai front.
+ */
+export function assertProductionUrls(cfg: { nodeEnv: string; corsOrigin?: string; appUrl?: string }): void {
+  if (cfg.nodeEnv !== 'production') return;
+  for (const [name, value] of [
+    ['CORS_ORIGIN', cfg.corsOrigin],
+    ['APP_URL', cfg.appUrl],
+  ] as const) {
+    let url: URL | null = null;
+    try {
+      url = value ? new URL(value) : null;
+    } catch {
+      url = null;
+    }
+    if (!url || url.protocol !== 'https:' || /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(url.hostname)) {
+      throw new Error(`${name} must be set to the public https:// address of the frontend in production.`);
+    }
+  }
+}
+
+assertProductionUrls({
+  nodeEnv: env.nodeEnv,
+  corsOrigin: process.env.CORS_ORIGIN,
+  appUrl: process.env.APP_URL || process.env.CORS_ORIGIN,
+});
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
 export const stripeEnabled = () => Boolean(env.stripeSecretKey);

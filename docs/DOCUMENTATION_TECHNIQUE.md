@@ -893,9 +893,10 @@ regroupe périodiquement les commissions dues ; 0/absent = désactivé, généra
 via `/payouts/run` ou cron externe) et `PAYOUT_AUTO_PROCESS` (déf. `true` : verse aussi les
 lots créés par le scheduler).
 
-Rappels de réservation : `REMINDER_INTERVAL_MS` (> 0 active le scheduler in-process qui
-envoie les rappels dus ; 0/absent = désactivé, envoi manuel via `/admin/reminders/run` ou
-cron externe) et `REMINDER_LEAD_HOURS` (déf. 24 : délai avant le début où le rappel est
+Rappels de réservation : `REMINDER_INTERVAL_MS` (déf. 3600000 = 1 h depuis le lot E ; le même
+passage relance les dépassements, recouvre les pénalités, prescrit et crédite les places relouées ;
+0 = désactivé, envoi manuel via `/admin/reminders/run` ou cron externe ; premier passage peu
+après le démarrage, cf. `scheduleJob`) et `REMINDER_LEAD_HOURS` (déf. 24 : délai avant le début où le rappel est
 envoyé). Le rappel est envoyé une seule fois (`reservation.reminder_sent_at`).
 
 Réservations en attente (P1-11) : `PENDING_RESERVATION_TTL_MINUTES` (déf. 30 ; 0 = pas

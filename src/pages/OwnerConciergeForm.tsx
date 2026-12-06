@@ -44,11 +44,11 @@ const conciergeSchema = z
     // La position est indispensable : la découverte se fait par la carte et par
     // le tri sur la distance. Sans elle, la fiche est introuvable.
     latitude: z
-      .number({ invalid_type_error: 'Localisez votre adresse pour placer la conciergerie' })
+      .number({ error: 'Localisez votre adresse pour placer la conciergerie' })
       .min(-90)
       .max(90),
     longitude: z
-      .number({ invalid_type_error: 'Localisez votre adresse pour placer la conciergerie' })
+      .number({ error: 'Localisez votre adresse pour placer la conciergerie' })
       .min(-180)
       .max(180),
   })
@@ -275,9 +275,9 @@ export default function OwnerConciergeForm() {
     } catch (error) {
       if (error instanceof z.ZodError) {
         const newErrors: Record<string, string> = {};
-        error.errors.forEach((err) => {
-          if (err.path) {
-            newErrors[err.path[0]] = err.message;
+        error.issues.forEach((err) => {
+          if (err.path[0] !== undefined) {
+            newErrors[String(err.path[0])] = err.message;
           }
         });
         setErrors(newErrors);

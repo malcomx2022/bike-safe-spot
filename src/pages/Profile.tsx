@@ -300,7 +300,7 @@ export default function Profile() {
   const changePassword = async () => {
     const parsed = passwordSchema.safeParse(newPassword);
     if (!parsed.success) {
-      toast({ variant: "destructive", title: "Mot de passe trop faible", description: parsed.error.errors[0].message });
+      toast({ variant: "destructive", title: "Mot de passe trop faible", description: parsed.error.issues[0].message });
       return;
     }
     if (newPassword !== confirmPassword) {

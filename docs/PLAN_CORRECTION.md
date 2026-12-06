@@ -101,6 +101,23 @@ Tests : `server/test/lot-c-pagination.test.ts`, `server/test/validation-checkin.
 
 Serveur : aucune dépendance inutilisée (types et outils seulement). Aucune nouvelle dépendance.
 
+## Lot E — Prêt pour la production, revue du 2026-12-06
+
+| # | Défaut | État |
+|---|---|---|
+| E-1 | Sans `NODE_ENV`, le serveur tournait en `development` : secrets faibles, paiement simulé, inscription admin et `/metrics` ouverts en silence | ✅ Le serveur compilé refuse de démarrer sans `NODE_ENV` (`resolveNodeEnv`, `env.ts`) ; valeur inconnue refusée ; `NODE_ENV` dans `.env.example` et l'unité systemd |
+| E-2 | Seed : admin `admin@bikeconciergerie.com` / `ChangeMe123!` créé en production si `SEED_ADMIN_*` absents, seed rejoué à chaque déploiement | ✅ `seedAdmin.ts` : en production, identifiants fournis et mot de passe solide (≥ 12, politique, ≠ démo), sinon l'admin existant est gardé, échec s'il n'y en a aucun |
+| E-3 | Failles connues en production : `proxy-addr` (critique, IP usurpée ⇒ limitation par IP), `body-parser`, `sharp`, `zod`, `@grpc/grpc-js`, `instrumentation-http` ; front `react-router`, `vite`… | ✅ Mises à jour (zod 4 des deux côtés, OpenTelemetry 0.222) ; `npm audit --omit=dev --audit-level=high` en CI (0 faille) ; Dependabot hebdomadaire |
+| E-4 | Tâches en `setInterval` sans passage au démarrage : un déploiement par jour empêchait toute purge RGPD quotidienne | ✅ `scheduleJob` (`scheduler.ts`) : premier passage 5–60 s après le démarrage (pas pour les versements), jamais deux passages simultanés, `stopSchedulers` attend le passage en cours |
+| E-5 | Sans `RESEND_API_KEY`, emails seulement journalisés en production ; une mise en demeure était datée même si l'email échouait | ✅ `assertProductionEmail` (clé et expéditeur vérifié, `ALLOW_MOCK_EMAILS` pour une démo) ; `sendEmail` renvoie `true` seulement si l'email est parti ; mise en demeure (dépassement, pénalité) rendue et refaite au passage suivant sinon |
+| E-6 | `REMINDER_INTERVAL_MS=0` par défaut coupait relances de dépassement, recouvrement des pénalités, prescription | ✅ 1 h par défaut ; avertissement au démarrage en production s'il vaut 0 |
+| E-7 | Arrêt : les flux SSE empêchaient `server.close`, sortie forcée `exit(1)` à chaque redéploiement ; pas de gestion des erreurs non rattrapées | ✅ Flux suivis et fermés (`trackStream`/`closeStreams`, `events.ts`), tâches attendues, `unhandledRejection`/`uncaughtException` journalisées puis arrêt propre (code 1) |
+| E-8 | `CORS_ORIGIN` / `APP_URL` retombaient sur `http://localhost:8080` en production (liens des emails, retours Stripe) | ✅ `assertProductionUrls` : https public obligatoire |
+| E-9 | `npm start` lançait `dist/index.js`, absent (le build produit `dist/src/index.js`) ; Node non épinglé ; second lockfile `bun.lock` | ✅ `start` corrigé, `seed:prod` (seed compilé) ; `engines` + `.nvmrc` (Node 24) ; `bun.lock` supprimé |
+
+Restent hors lot : `glob`/`minimatch` (outillage de build seulement, correctif non rétrocompatible), `multer` 2.x
+(aucune faille signalée), Dockerfile. Aucune nouvelle dépendance.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -135,3 +152,6 @@ Serveur : aucune dépendance inutilisée (types et outils seulement). Aucune nou
 30. **Une réponse arrivée pour un écran déjà quitté (site, page, recherche) est ignorée.**
 31. **Un remboursement partiel ne retire pas le service restant** : dépôt, code et reçu restent disponibles (`paid` ou `partially_refunded`).
 32. **Pas de code généré sans usage** : un composant `components/ui` non importé fait échouer les tests ; une dépendance n'entre que pour un import réel.
+33. **Rien ne démarre en production sans sa configuration de production** : `NODE_ENV` explicite pour le serveur compilé ; secrets, Stripe, Resend et URLs https vérifiés au démarrage ; aucun mot de passe par défaut dans le seed.
+34. **Une écriture qui ne vaut que si un email arrive attend sa livraison** : une mise en demeure n'est datée que si `sendEmail` a renvoyé `true`.
+35. **Une tâche périodique survit aux redéploiements** : premier passage au démarrage (sauf les versements), un seul passage à la fois, attendu à l'arrêt.
