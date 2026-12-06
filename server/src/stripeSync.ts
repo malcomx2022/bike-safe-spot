@@ -376,3 +376,59 @@ export async function refundOrphanPayment(intent: { id: string; amount_received?
   ]);
   return true;
 }
+
+/**
+ * Lot F (F3) : une facture de pass payée alors que le pass est déjà résilié ou expiré (pour
+ * une période qui dépasse ce qu'il couvrait) ne donne aucun accès. Rien n'est écrit (ni
+ * réservation-période, ni vente) : le paiement est rendu en entier au cycliste, tracé et
+ * signalé aux admins. Rejouable : remboursement idempotent par facture, une seule trace.
+ * Retourne true si la facture a été traitée ici.
+ */
+export async function refundOrphanPassInvoice(
+  invoice: { id: string; amount_paid: number },
+  passId: string,
+): Promise<boolean> {
+  if (
+    await prisma.auditLog.findFirst({
+      where: {
+        action: 'pass.orphan_refund',
+        targetType: 'pass',
+        targetId: passId,
+        metadata: { path: ['invoice_id'], equals: invoice.id },
+      },
+      select: { id: true },
+    })
+  ) {
+    return true;
+  }
+  const amount = round2(invoice.amount_paid / 100);
+  const stripe = getStripe();
+  let paymentIntent: string | null = null;
+  if (stripe && invoice.amount_paid > 0) {
+    const list = await stripe.invoicePayments.list({ invoice: invoice.id, limit: 1 });
+    const pi = list.data[0]?.payment?.payment_intent;
+    paymentIntent = typeof pi === 'string' ? pi : (pi?.id ?? null);
+    if (!paymentIntent) {
+      // Erreur transitoire : le webhook répond 5xx et Stripe rejoue l'événement.
+      throw new Error(`pass_orphan_invoice_without_payment: ${invoice.id}`);
+    }
+    await stripe.refunds.create(
+      { payment_intent: paymentIntent, amount: invoice.amount_paid, metadata: APP_REFUND_METADATA },
+      { idempotencyKey: `pass_orphan_${invoice.id}` },
+    );
+  }
+  await recordAudit({
+    actorId: null,
+    action: 'pass.orphan_refund',
+    targetType: 'pass',
+    targetId: passId,
+    metadata: { invoice_id: invoice.id, payment_intent: paymentIntent, amount },
+  });
+  await alertAdmins('Facture de pass payée après résiliation : remboursée', [
+    `Une facture de ${amount} € a été payée pour le pass ${passId}, déjà résilié ou expiré.`,
+    paymentIntent
+      ? 'Elle a été remboursée en entier au cycliste ; aucune période ni écriture comptable n’a été créée.'
+      : 'Aucun paiement Stripe à rendre (mode simulé) ; aucune période ni écriture comptable n’a été créée.',
+  ]);
+  return true;
+}

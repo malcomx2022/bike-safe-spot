@@ -88,11 +88,11 @@ describe('Lot A — argent', () => {
     it('deux annulations simultanées ne remboursent qu’une fois', async () => {
       const b = await paidBooking(30);
       // Annulation tardive à 50 % de frais : deux remboursements de 50 % tiendraient dans le payé.
-      await prisma.conciergeService.update({
-        where: { id: b.concierge.id },
-        data: { cancellationCutoffHours: 48, cancellationFeeRate: 0.5 },
+      // Lot F : ce sont les conditions figées sur la réservation qui comptent, pas celles du site.
+      await prisma.reservation.update({
+        where: { id: b.id },
+        data: { paymentIntentId: `pi_race_${RUN}`, bookedCancellationCutoffHours: 48, bookedCancellationFeeRate: 0.5 },
       });
-      await prisma.reservation.update({ where: { id: b.id }, data: { paymentIntentId: `pi_race_${RUN}` } });
       stripeState.enabled = true;
 
       const [a, c] = await Promise.all([

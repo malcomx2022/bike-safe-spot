@@ -300,6 +300,13 @@ model Reservation {
   startDate       DateTime  @map("start_date")
   endDate         DateTime  @map("end_date")
   totalAmount     Decimal   @map("total_amount") @db.Decimal(10, 2)
+  /// Lot F — conditions figées à la réservation : l'hôte qui change ses tarifs ou sa politique
+  /// d'annulation ne touche jamais une réservation déjà prise. Annulation, non-présentation et
+  /// dépassement lisent ces colonnes, jamais la fiche (`bookingTerms.ts`).
+  bookedHourlyRate              Decimal @map("booked_hourly_rate") @db.Decimal(10, 2)
+  bookedDailyRate               Decimal @map("booked_daily_rate") @db.Decimal(10, 2)
+  bookedCancellationCutoffHours Int     @map("booked_cancellation_cutoff_hours")
+  bookedCancellationFeeRate     Decimal @map("booked_cancellation_fee_rate") @db.Decimal
   status          String    @default("pending")
   paymentStatus   String    @default("pending") @map("payment_status")
   paymentIntentId String?   @map("payment_intent_id")

@@ -75,6 +75,11 @@ export interface ReservationDTO {
   start_date: string;
   end_date: string;
   total_amount: number;
+  /** Lot F : conditions figées à la réservation (tarifs, politique d'annulation). */
+  booked_hourly_rate?: number;
+  booked_daily_rate?: number;
+  booked_cancellation_cutoff_hours?: number;
+  booked_cancellation_fee_rate?: number;
   status: string;
   payment_status: string;
   payment_intent_id: string | null;

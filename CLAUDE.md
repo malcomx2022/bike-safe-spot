@@ -168,6 +168,12 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `subscriptionPrice`). Le client n'envoie jamais le montant ; la fiche n'**affiche**
   qu'une estimation par `src/lib/pricing.ts`, copie du barème que `src/lib/pricing.test.ts`
   compare au serveur sur une grille de cas — modifier les deux, sinon le test échoue.
+- **Conditions figées (Lot F)** : à la création (et pour chaque période de pass), la réservation
+  copie les tarifs et la politique d'annulation du site (`booked_hourly_rate`, `booked_daily_rate`,
+  `booked_cancellation_cutoff_hours`, `booked_cancellation_fee_rate` ; `bookedTermsOf`,
+  `server/src/bookingTerms.ts`). Annulation (`cancellationFeeRateAt`), non-présentation et
+  dépassement (`bookedRates`) lisent **la réservation, jamais la fiche du jour** ; le front fait
+  de même (`src/lib/bookingTerms.ts`). Toute création directe de réservation doit les fournir.
 - **Disponibilité de plusieurs sites** : `GET /concierges/availability?ids=…&start=&end=`
   (`getAvailabilities`, nombre fixe de requêtes, au plus `AVAILABILITY_BATCH_MAX` = 100
   sites) ; `getAvailability` (un site) passe par la même fonction. `useAvailabilities` charge
@@ -189,6 +195,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `past_due` se règle par `POST /passes/:id/payment` (facture ouverte de l'abonnement ; c'est
   toujours `invoice.paid` qui active). Une demande jamais payée est close après 23 h
   (`expirePendingPasses`) ; ni cette clôture ni l'annulation ne touchent un abonnement payé.
+  **Facture orpheline (Lot F)** : un `invoice.paid` reçu pour un pass `cancelled`/`expired`, sur une
+  période au-delà de `ends_at`, n'écrit ni période ni vente : `refundOrphanPassInvoice`
+  (`stripeSync.ts`) rend le paiement (clé `pass_orphan_<facture>`), trace `pass.orphan_refund` une
+  fois et alerte les admins.
 - **Formules dans la fiche** (`ConciergeDetail.tsx`) : pass **mensuel** et **annuel** =
   abonnements (`api.subscribePass` ⇒ 1re facture réglée par `StripePaymentDialog`, ou
   active d'emblée en mock), proposés seulement si le site a un `monthly_rate` ; pass
@@ -284,7 +294,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   Toute nouvelle table contenant des données personnelles doit être ajoutée aux deux fonctions.
   L'effacement vide aussi les textes libres (demandes particulières, motif et décision des
   litiges) et retire IP et email des lignes d'audit de la personne — seule exception au
-  journal « ajout seul ». Il est refusé (409) sous réservation, pass ou litige en cours.
+  journal « ajout seul ». Il est refusé (409) sous réservation, pass ou litige en cours, et
+  (Lot F) tant que des revenus restent à verser à l'hôte (commission `pending`/`on_hold`, lot
+  `pending`/`processing`/`failed` : `stripe_account_id` serait vidé) ou qu'un dépassement est impayé.
   **Hôte effacé** : chaque fiche est fermée (`concierge_services.deleted_at`, nom « Site fermé »,
   adresse, coordonnées, description, équipements vidés) et ses photos supprimées du stockage
   (`deleteImage`, `storage.ts`) — sauf un site d'organisation repris par un autre membre `owner`
@@ -418,7 +430,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   besoin d'un créneau commencé le reculent en base (`startedAgo` côté serveur,
   `moveReservationStart` en e2e, via `psql`).
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
-  → (check-out) `completed` ; `cancelled` possible depuis `pending`. Annuler une réservation impayée
+  → (check-out) `completed` ; `cancelled` possible depuis `pending`. **Lot F** : check-in sous
+  `lockReservation` (même verrou que les remboursements), code pris par `updateMany`
+  (`is_validated = false`) et réservation `confirmed` + payée exigée, sinon 409 ; check-out
+  conditionnel (`in_progress`). Litiges : un seul ouvert par réservation (index unique partiel,
+  P2002 ⇒ 409), rejet conditionnel, arbitrage sous verrou de la ligne ; déjà tranché ⇒ 409. Annuler une réservation impayée
   annule d'abord son PaymentIntent ouvert (en cours ⇒ 409) ; le règlement ne passe `paid` que
   par un passage conditionnel (une annulation concurrente gagne). Un paiement abouti malgré
   tout sur une réservation annulée jamais réglée est rendu en entier par le webhook
