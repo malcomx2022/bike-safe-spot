@@ -58,7 +58,10 @@ La plateforme **reverse sa commission** et **reprend la part de l'hôte** :
 
 **Pénalité hôte** : l'hôte qui annule supporte une pénalité contractuelle (par exemple
 15 % du montant, minimum 10 €, plafonnée), **distincte** du remboursement du cycliste.
-Elle ne peut pas être déduite du remboursement du consommateur.
+Elle ne peut pas être déduite du remboursement du consommateur. **Base** (Lot I) : le
+montant **encore payé** au moment de l'annulation — après un remboursement partiel (geste,
+litige), le reste, jamais le montant initial : l'hôte n'est pas pénalisé sur une somme
+déjà rendue au cycliste.
 
 ### 1.4 Règles opérationnelles
 

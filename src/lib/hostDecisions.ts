@@ -65,16 +65,18 @@ export const canWaiveOverstay = (r: Pick<ReservationDTO, 'status' | 'overstay_st
   r.status === 'completed' && r.overstay_status === 'pending';
 
 /**
- * Pénalité que l'hôte devra s'il annule lui-même une réservation payée : un taux du
- * montant, avec un minimum et un plafond (même calcul que `server/src/penalties.ts`).
- * 0 pour une réservation impayée. `null` tant que les réglages ne sont pas chargés.
+ * Pénalité que l'hôte devra s'il annule lui-même une réservation payée : un taux de ce qui
+ * reste payé (Lot I : `acquired_amount`, après un geste ou un litige), avec un minimum et un
+ * plafond (même calcul que `server/src/penalties.ts`). 0 pour une réservation impayée.
+ * `null` tant que les réglages ne sont pas chargés.
  */
 export function hostPenaltyEstimate(
-  r: Pick<ReservationDTO, 'payment_status' | 'total_amount'>,
+  r: Pick<ReservationDTO, 'payment_status' | 'total_amount' | 'acquired_amount'>,
   config: PlatformSettingsDTO | undefined,
 ): number | null {
   if (r.payment_status !== 'paid' && r.payment_status !== 'partially_refunded') return 0;
   if (!config) return null;
-  const raw = Math.max(config.host_cancel_penalty_min, config.host_cancel_penalty_rate * r.total_amount);
+  const base = r.acquired_amount ?? r.total_amount;
+  const raw = Math.max(config.host_cancel_penalty_min, config.host_cancel_penalty_rate * base);
   return Math.round(Math.max(0, Math.min(config.host_cancel_penalty_max, raw)) * 100) / 100;
 }

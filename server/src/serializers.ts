@@ -138,6 +138,19 @@ export function serializeReservation(r: any): any {
           booked_cancellation_fee_rate: num(r.bookedCancellationFeeRate),
         }
       : {}),
+    // Lot I : ce qui reste payé après les remboursements (même calcul que `acquiredAmount`),
+    // servi quand la vente est jointe. Sans vente (impayée), c'est le montant de la réservation.
+    // Lot I : ce qui reste payé (base de la pénalité de l'hôte) — 0 tant que rien n'est réglé
+    // ou une fois tout remboursé (la commission remboursée garde ses montants, statut `refunded`).
+    ...(r.commission !== undefined
+      ? {
+          acquired_amount: !['paid', 'partially_refunded'].includes(r.paymentStatus)
+            ? 0
+            : r.commission && r.commission.status !== 'refunded'
+              ? Math.round((Number(r.commission.platformAmount) + Number(r.commission.ownerPayoutAmount)) * 100) / 100
+              : num(r.totalAmount),
+        }
+      : {}),
     status: r.status,
     payment_status: r.paymentStatus,
     payment_intent_id: r.paymentIntentId ?? null,

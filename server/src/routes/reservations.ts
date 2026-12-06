@@ -84,6 +84,9 @@ const createSchema = z.object({
 // Barème : `pricing.ts` (copié par le front, `src/lib/pricing.ts`).
 export { computeTotal } from '../pricing.js';
 
+/** Parts encore acquises d'une vente : leur somme est ce qui reste payé (`acquiredAmount`). */
+const ACQUIRED_SELECT = { platformAmount: true, ownerPayoutAmount: true, status: true } as const;
+
 const reservationInclude = {
   concierge: true,
   cyclist: { include: { profile: true } },
@@ -92,6 +95,8 @@ const reservationInclude = {
   review: { select: { id: true } },
   // P1-11 : l'hôte voit combien de tentatives de contact il a tracées avant le constat.
   _count: { select: { noShowContacts: true } },
+  // Lot I : ce qui reste payé (`acquired_amount`), base de la pénalité annoncée à l'hôte.
+  commission: { select: ACQUIRED_SELECT },
 } satisfies Prisma.ReservationInclude;
 
 /**
@@ -171,6 +176,7 @@ router.get(
             cyclist: { include: { profile: true } },
             review: { select: { id: true } },
             _count: { select: { noShowContacts: true } },
+            commission: { select: ACQUIRED_SELECT },
           }
         : reservationInclude,
       orderBy: { createdAt: 'desc' },
@@ -507,8 +513,11 @@ async function refundAndClose(
   refundOf: (r: HostReservation) => number,
   description: (refund: number) => string,
   decision: Prisma.ReservationUpdateInput,
-  /** Pénalité de l'hôte, écrite avec l'annulation : ni l'une sans l'autre. */
-  penalty = 0,
+  /**
+   * Pénalité de l'hôte, écrite avec l'annulation : ni l'une sans l'autre. Calculée sur la
+   * réservation relue sous verrou (Lot I : sur ce qui reste payé).
+   */
+  penaltyOf?: (r: HostReservation) => number,
 ) {
   return refundReservation({
     reservationId: reservation.id,
@@ -522,6 +531,8 @@ async function refundAndClose(
       return { refund: refundOf(r), rule: 'prorata' };
     },
     write: async (tx, r, refund, clawbackId) => {
+      // Lot I : pénalité calculée sur l'état relu sous verrou, avant l'écriture du remboursement.
+      const penalty = penaltyOf ? penaltyOf(r) : 0;
       const result = await recordRefund(tx, {
         reservation: r,
         refund,
@@ -540,7 +551,7 @@ async function refundAndClose(
         reservationId: r.id,
         amount: penalty,
       });
-      return { updated, refund, fee: result.cancellationFee };
+      return { updated, refund, fee: result.cancellationFee, penalty };
     },
   });
 }
@@ -651,16 +662,17 @@ router.post(
       // Pénalité contractuelle de l'hôte, due à la plateforme et jamais prise sur le
       // remboursement du cycliste. Un admin qui annule à la place de l'hôte (incident,
       // décision de la plateforme) n'en déclenche pas.
-      if (reservation.concierge.ownerId === req.user!.id) {
-        penalty = hostPenaltyAmount(Number(reservation.totalAmount), await getSettings());
-      }
+      // Lot I : la pénalité porte sur ce qui reste payé au moment de l'annulation (après un
+      // geste ou un litige, le reste), relu sous verrou avec le remboursement — jamais sur le
+      // montant initial.
+      const rule = reservation.concierge.ownerId === req.user!.id ? await getSettings() : null;
       // Tout ce qui reste acquis : après un remboursement partiel (litige), le reste.
-      ({ updated, refund } = await refundAndClose(
+      ({ updated, refund, penalty } = await refundAndClose(
         reservation,
         (r) => acquiredAmount(r),
         () => "Annulation par l'hôte — remboursement intégral",
         decision,
-        penalty,
+        rule ? (r) => hostPenaltyAmount(acquiredAmount(r), rule) : undefined,
       ));
     } else {
       // Pas encore payée : rien à rembourser, mais un paiement ouvert ne doit pas aboutir après coup.
