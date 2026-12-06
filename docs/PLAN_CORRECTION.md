@@ -137,7 +137,7 @@ Restent hors lot : `glob`/`minimatch` (outillage de build seulement, correctif n
 | G-3 | Fiche publique : `owner_id`, `approved_by` (id d'un admin) et `rejection_reason` exposés à tous, y compris dans les réservations | ✅ Réservés à `serializeConciergeForHost` (hôte, admin) ; réponses des routes hôte/admin passées au sérialiseur hôte |
 | G-5 | Listes publiques et exports sans borne ; export des prospects (données personnelles) non tracé | ✅ `GET /reviews` paginé (`limit` ≤ 100, 50 par défaut ; la fiche dit « les N plus récents sur M ») ; `GET /concierges` plafonné à 2 000 ; exports CSV commissions, versements et grand-livre refusés (413) au-delà de 20 000 lignes, jamais tronqués ; `lead.export` au journal |
 
-Non retenu ici : avis d'un site fermé encore servis (choix de la Décision 1, testé dans `host-erasure`) ; clé PIN de site remise au personnel (`site_pin_key`, décision produit à prendre) ; pénalité d'annulation hôte calculée sur `total_amount` après un remboursement partiel (argent, à traiter avec le lot suivant si validé).
+Non retenu ici : avis d'un site fermé encore servis (choix de la Décision 1, testé dans `host-erasure`) ; clé PIN de site remise au personnel (`site_pin_key`, traitée au Lot K) ; pénalité d'annulation hôte calculée sur `total_amount` après un remboursement partiel (argent, à traiter avec le lot suivant si validé).
 
 ## Lot H — Front robuste, revue du 2026-12-06
 
@@ -174,6 +174,16 @@ Règle retenue (la plus prudente pour l'hôte) : la pénalité porte sur ce qui 
 | J-4 | Pagination instable : deux réservations créées dans la même milliseconde pouvaient changer de page | ✅ Tri `created_at` puis `id` ; `offset` invalide ou volet inconnu ⇒ 400 |
 
 Tests : `server/test/lot-j-listes-cycliste.test.ts`, `useReservations.test.tsx`, `Reservations.test.tsx`, `Payments.test.tsx`, `Disputes.test.tsx`.
+
+## Lot K — Clé PIN d'un site renouvelée au départ du personnel (option A)
+
+| # | Défaut | État |
+|---|---|---|
+| K-1 | La clé PIN d'un site (`site_pin_key`, paquet hors ligne du personnel) ne changeait jamais : un membre retiré gardait de quoi recalculer le code de tout pass du site, sans limite de durée | ✅ Clé versionnée (`site_pin_key_rotations`, ajout seul, `CHECK` version > 0 et motif connu) : `rotateSitePinKeys` (`access.ts`, verrou de la ligne du site, tracé `access.pin_key_rotate`) à chaque départ — retrait ou départ volontaire d'un `owner`/`manager`/`staff`, rôle passé à `billing`, effacement du compte (sites de ses organisations et sites repris), site détaché de son organisation |
+| K-2 | Une rotation ne doit pas invalider les entrées acceptées hors ligne avant elle | ✅ `verifyAccess` vérifie avec la version en vigueur à l'heure du passage (`pinKeyVersionAt(site, occurred_at)`) ; la version 0 garde la dérivation d'origine (aucun pass existant n'est touché sans départ) |
+| K-3 | Le cycliste doit recevoir son nouveau secret | ✅ « Mon accès » recharge les identifiants à chaque ouverture en ligne ; hors ligne, la page invite à la rouvrir avec du réseau si le code est refusé. Le paquet hors ligne expose `pin_key_version` |
+
+Effet assumé (décision A) : après un départ, le QR et le PIN d'un cycliste resté hors ligne depuis sont refusés jusqu'à sa prochaine ouverture de « Mon accès » en ligne. Tests : `server/test/lot-k-cle-pin.test.ts`, `PassAccess.test.tsx`.
 
 ## Invariants issus de ce plan (à ne pas régresser)
 
@@ -223,3 +233,4 @@ Tests : `server/test/lot-j-listes-cycliste.test.ts`, `useReservations.test.tsx`,
 44. **Une liste plafonnée ne fournit jamais un total** : les comptes viennent d'une route de comptage aux mêmes filtres (`/reservations/counts`, `due_total`), et l'écran dit quand il n'affiche pas tout.
 45. **La pénalité de l'hôte porte sur ce qui reste payé** au moment de l'annulation (`acquiredAmount`, relu sous verrou), jamais sur le montant initial ; l'estimation affichée lit `acquired_amount`.
 46. **Une liste du cycliste ne cache rien** : ce qu'il doit payer se lit sur un filtre en base, jamais sur une page plafonnée ; une liste plus longue que sa page le dit et se charge à la demande, dans un ordre stable (`created_at`, `id`).
+47. **Un ancien membre du personnel ne garde aucune clé utile** : tout départ d'un détenteur de la clé PIN d'un site la renouvelle (`rotateSitePinKeys`) ; une entrée se vérifie avec la clé en vigueur à son heure, jamais avec une clé plus ancienne.

@@ -286,6 +286,7 @@ model ConciergeService {
   blocks       CapacityBlock[]
   org          Organization?      @relation(fields: [orgId], references: [id], onDelete: SetNull)
   passes       Pass[]
+  pinKeyRotations SitePinKeyRotation[]
   entries      AccessEntry[]
   contracts    Contract[]
 
@@ -905,4 +906,23 @@ model ErasedAccountArchive {
   @@index([kycRetainUntil])
   @@index([accountingRetainUntil])
   @@map("erased_account_archives")
+}
+
+/// Lot K — versions de la clé PIN d'un site. Aucune ligne : version 0 (clé d'origine). Une ligne
+/// s'ajoute à chaque départ du personnel (retrait, rôle sans accès, effacement, site détaché) ; la
+/// clé valable à un instant est celle de la plus haute version rotée avant cet instant, pour
+/// qu'une entrée acceptée hors ligne avant la rotation se revalide encore. Ajout seul, aucune
+/// donnée personnelle (le motif est un code).
+model SitePinKeyRotation {
+  id          String   @id @default(uuid()) @db.Uuid
+  conciergeId String   @map("concierge_id") @db.Uuid
+  version     Int
+  reason      String
+  rotatedAt   DateTime @default(now()) @map("rotated_at")
+
+  concierge ConciergeService @relation(fields: [conciergeId], references: [id], onDelete: Cascade)
+
+  @@unique([conciergeId, version])
+  @@index([conciergeId, rotatedAt])
+  @@map("site_pin_key_rotations")
 }

@@ -70,6 +70,7 @@ export type AuditAction =
   | 'access.revoke'
   | 'access.restore'
   | 'access.offline_rejected'
+  | 'access.pin_key_rotate'
   // Suivi commercial d'un prospect employeur (landing /employeurs).
   | 'lead.status_change'
   | 'lead.export'

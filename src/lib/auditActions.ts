@@ -106,6 +106,7 @@ export const AUDIT_ACTIONS: Record<
   'access.revoke': { label: 'Accès d’un pass coupé', variant: 'destructive', group: 'Conciergeries' },
   'access.restore': { label: 'Accès d’un pass rétabli', variant: 'secondary', group: 'Conciergeries' },
   'access.offline_rejected': { label: 'Entrée hors ligne refusée', variant: 'destructive', group: 'Conciergeries' },
+  'access.pin_key_rotate': { label: 'Codes PIN d’un site renouvelés (départ du personnel)', variant: 'secondary', group: 'Conciergeries' },
 
   // Sécurité du compte (tout utilisateur)
   'auth.signup': { label: 'Inscription', variant: 'secondary', group: 'Sécurité du compte' },

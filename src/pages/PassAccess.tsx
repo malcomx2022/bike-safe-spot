@@ -140,7 +140,8 @@ export default function PassAccess() {
           <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
             <WifiOff className="w-4 h-4" aria-hidden />
             Serveur injoignable : identifiants enregistrés le{' '}
-            {format(new Date(savedAt), "d MMMM 'à' HH:mm", { locale: fr })}.
+            {format(new Date(savedAt), "d MMMM 'à' HH:mm", { locale: fr })}. Si votre code est refusé
+            à l’entrée, rouvrez cette page avec du réseau : le site a pu renouveler ses codes.
           </p>
         )}
 

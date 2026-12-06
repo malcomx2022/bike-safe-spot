@@ -7,6 +7,7 @@ import { deleteEvidence } from './evidence.js';
 import { emitAvailabilityChanged } from './events.js';
 import { recordAudit } from './audit.js';
 import { logger } from './logger.js';
+import { orgSiteIds, PIN_KEY_HOLDER_ROLES, rotateSitePinKeys } from './access.js';
 
 /** Reservation statuses that must be settled before an account can be erased. */
 const OPEN_RESERVATION_STATUSES = ['pending', 'confirmed', 'in_progress'];
@@ -273,6 +274,14 @@ export async function anonymizeUser(userId: string): Promise<void> {
 
   const sitePlans = await planOwnedSites(userId);
   const closing = sitePlans.filter((p) => !p.successorId);
+  // Lot K : organisations où la personne détenait la clé PIN des sites (lue avant la suppression
+  // de ses appartenances) ; ces sites, et ceux repris par un autre owner, changent de clé.
+  const keyHolderOrgIds = (
+    await prisma.organizationMember.findMany({
+      where: { userId, role: { in: PIN_KEY_HOLDER_ROLES } },
+      select: { orgId: true },
+    })
+  ).map((m) => m.orgId);
   // Fermer un site couperait l'accès des cyclistes qui y ont un pass payé.
   if (closing.length > 0) {
     const sitePasses = await prisma.pass.count({
@@ -462,6 +471,9 @@ export async function anonymizeUser(userId: string): Promise<void> {
   ]);
 
   await revokeAllForUser(userId);
+
+  const rotated = [...(await orgSiteIds(keyHolderOrgIds)), ...sitePlans.filter((p) => p.successorId).map((p) => p.id)];
+  if (rotated.length > 0) await rotateSitePinKeys(rotated, 'account_erased', userId);
 
   for (const p of sitePlans) {
     emitAvailabilityChanged(p.id);
