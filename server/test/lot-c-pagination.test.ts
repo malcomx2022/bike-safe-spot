@@ -127,3 +127,22 @@ describe('lot C — listes admin paginées côté serveur', () => {
     expect((await api().get('/api/payouts').query({ scope: 'admin' }).set(auth(owner.token))).status).toBe(403);
   });
 });
+
+describe('lot D — route de commissions non bornée retirée', () => {
+  it('GET /commissions n’existe plus : /commissions/mine et /commissions/admin la remplacent', async () => {
+    const admin = await signup('admin', { adminCode: ADMIN_CODE });
+    expect((await api().get('/api/commissions').query({ scope: 'admin' }).set(auth(admin.token))).status).toBe(404);
+  });
+
+  it('GET /commissions/admin filtre les ventes d’une réservation', async () => {
+    const { concierge, admin } = await createApprovedConcierge(5);
+    const cyclist = await signup('cyclist');
+    const target = await bookAndPay(concierge.id, cyclist.token, window(420));
+    await bookAndPay(concierge.id, cyclist.token, window(421));
+
+    const res = await api().get('/api/commissions/admin').query({ reservation_id: target }).set(auth(admin.token));
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(1);
+    expect(res.body.commissions[0].reservation_id).toBe(target);
+  });
+});

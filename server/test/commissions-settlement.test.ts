@@ -11,8 +11,11 @@ async function paidReservation(conciergeId: string, cyclistToken: string, dayOff
 }
 
 const commissionOf = async (adminToken: string, reservationId: string) => {
-  const res = await api().get('/api/commissions?scope=admin').set(auth(adminToken));
-  return res.body.find((c: { reservation_id: string }) => c.reservation_id === reservationId);
+  const res = await api()
+    .get('/api/commissions/admin')
+    .query({ reservation_id: reservationId })
+    .set(auth(adminToken));
+  return res.body.commissions.find((c: { reservation_id: string }) => c.reservation_id === reservationId);
 };
 
 describe('commission settlement only through payout batches (P1-13)', () => {
@@ -74,8 +77,8 @@ describe('commission settlement only through payout batches (P1-13)', () => {
     const cyclist = await signup('cyclist');
     await paidReservation(concierge.id, cyclist.token, 914);
 
-    const res = await api().get('/api/commissions?scope=owner').set(auth(owner.token));
+    const res = await api().get('/api/commissions/mine').set(auth(owner.token));
     expect(res.status).toBe(200);
-    expect(res.body[0].owner_profile).toBeUndefined();
+    expect(res.body.commissions[0].owner_profile).toBeUndefined();
   });
 });

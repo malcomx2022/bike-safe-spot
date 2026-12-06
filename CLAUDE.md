@@ -116,7 +116,8 @@ src/
   hooks/                # useAuth, useReservations, useReviews, useConcierges,
                         # useCommissions, useValidation
   pages/                # une page par route (voir src/App.tsx)
-  components/           # composants (ui/ = shadcn générés)
+  components/           # composants (ui/ = shadcn générés ; uniquement ceux importés — garde
+                        # `ui/unusedUi.test.ts` : un composant ajouté sans usage fait échouer les tests)
 server/
   prisma/schema.prisma  # SOURCE DE VÉRITÉ du schéma de données
   prisma/seed.ts
