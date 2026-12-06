@@ -31,7 +31,7 @@ import { acceptedSanctions } from '../terms.js';
 import { runPenaltyRecovery } from '../penaltyRecovery.js';
 import { expirePendingReservations } from '../reservationExpiry.js';
 import { expirePendingPasses } from '../passes.js';
-import { toCsv } from '../csv.js';
+import { exportTooLarge, toCsv } from '../csv.js';
 import { applyRetention, purgeExpiredTokens } from '../retention.js';
 import { reconcileWithStripe } from '../stripeReconciliation.js';
 
@@ -360,6 +360,8 @@ router.get(
   '/ledger/export.csv',
   asyncHandler(async (req, res) => {
     const { where } = ledgerWhere(req);
+    const tooLarge = exportTooLarge(await prisma.ledgerEntry.count({ where }));
+    if (tooLarge) throw new ApiError(413, tooLarge);
     const entries = await prisma.ledgerEntry.findMany({ where, orderBy: { occurredAt: 'desc' } });
     const csv = toCsv(entries, [
       { key: 'occurred_at', header: 'Date', value: (e) => e.occurredAt.toISOString() },

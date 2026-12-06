@@ -23,3 +23,15 @@ export function toCsv<T>(rows: T[], columns: CsvColumn<T>[]): string {
   const body = rows.map((row) => columns.map((c) => escape(c.value(row))).join(',')).join('\r\n');
   return `﻿${header}\r\n${body}`;
 }
+
+/**
+ * Lot G (G5) : plafond d'un export CSV chargé en mémoire. Au-delà, l'export est refusé (413)
+ * avec un message qui demande de réduire la période — jamais un fichier tronqué en silence.
+ */
+export const CSV_EXPORT_MAX_ROWS = 20_000;
+
+export function exportTooLarge(count: number): string | null {
+  return count > CSV_EXPORT_MAX_ROWS
+    ? `Export trop volumineux (${count} lignes, ${CSV_EXPORT_MAX_ROWS} au plus) : réduisez la période ou ajoutez un filtre`
+    : null;
+}

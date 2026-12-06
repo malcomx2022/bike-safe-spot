@@ -7,7 +7,7 @@ import { sentEmails } from '../src/email.js';
 import { sendDueReminders } from '../src/reminders.js';
 
 const SUB = {
-  endpoint: 'https://push.example.com/sub/abc',
+  endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
   keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
 };
 
@@ -31,7 +31,7 @@ describe('web push subscriptions', () => {
 
   it('stores, upserts and removes a subscription for the user', async () => {
     const cyclist = await signup('cyclist');
-    const endpoint = `https://push.example.com/sub/${cyclist.userId}`;
+    const endpoint = `https://fcm.googleapis.com/fcm/send/${cyclist.userId}`;
     const sub = { endpoint, keys: { p256dh: 'k1', auth: 'a1' } };
 
     const created = await api().post('/api/push/subscribe').set(auth(cyclist.token)).send(sub);
@@ -82,7 +82,7 @@ describe('payment confirmation pushes the cyclist', () => {
     await api()
       .post('/api/push/subscribe')
       .set(auth(cyclist.token))
-      .send({ endpoint: `https://push.example.com/sub/pay-${cyclist.userId}`, keys: { p256dh: 'k', auth: 'a' } });
+      .send({ endpoint: `https://fcm.googleapis.com/fcm/send/pay-${cyclist.userId}`, keys: { p256dh: 'k', auth: 'a' } });
 
     const before = sentPush.filter((p) => p.userId === cyclist.userId).length;
     await bookAndPay(concierge.id, cyclist.token);
@@ -98,7 +98,7 @@ describe('payment confirmation pushes the cyclist', () => {
     await api()
       .post('/api/push/subscribe')
       .set(auth(cyclist.token))
-      .send({ endpoint: `https://push.example.com/sub/pay-optout-${cyclist.userId}`, keys: { p256dh: 'k', auth: 'a' } });
+      .send({ endpoint: `https://fcm.googleapis.com/fcm/send/pay-optout-${cyclist.userId}`, keys: { p256dh: 'k', auth: 'a' } });
     await api()
       .patch('/api/profiles/me/push-notifications')
       .set(auth(cyclist.token))
@@ -113,7 +113,7 @@ describe('payment confirmation pushes the cyclist', () => {
 describe('owner alert also pushes on new reservation', () => {
   it('pushes the concierge owner when a reservation is created', async () => {
     const { concierge, owner } = await createApprovedConcierge(3);
-    const endpoint = `https://push.example.com/sub/owner-${owner.userId}`;
+    const endpoint = `https://fcm.googleapis.com/fcm/send/owner-${owner.userId}`;
     await api()
       .post('/api/push/subscribe')
       .set(auth(owner.token))
@@ -137,7 +137,7 @@ describe('owner alert also pushes on new reservation', () => {
 
   it('does not push the owner when they opted out of new_reservation', async () => {
     const { concierge, owner } = await createApprovedConcierge(3);
-    const endpoint = `https://push.example.com/sub/owner-optout-${owner.userId}`;
+    const endpoint = `https://fcm.googleapis.com/fcm/send/owner-optout-${owner.userId}`;
     await api()
       .post('/api/push/subscribe')
       .set(auth(owner.token))
@@ -164,7 +164,7 @@ describe('reservation reminder also pushes', () => {
   it('sends a push to the cyclist for a due reservation', async () => {
     const { concierge } = await createApprovedConcierge(3);
     const cyclist = await signup('cyclist');
-    const endpoint = `https://push.example.com/sub/reminder-${cyclist.userId}`;
+    const endpoint = `https://fcm.googleapis.com/fcm/send/reminder-${cyclist.userId}`;
     await api()
       .post('/api/push/subscribe')
       .set(auth(cyclist.token))
@@ -187,7 +187,7 @@ describe('reservation reminder also pushes', () => {
   it('does not push when the cyclist opted out of push reminders', async () => {
     const { concierge } = await createApprovedConcierge(3);
     const cyclist = await signup('cyclist');
-    const endpoint = `https://push.example.com/sub/optout-${cyclist.userId}`;
+    const endpoint = `https://fcm.googleapis.com/fcm/send/optout-${cyclist.userId}`;
     await api()
       .post('/api/push/subscribe')
       .set(auth(cyclist.token))
@@ -236,7 +236,7 @@ describe('email and push preferences are independent channels', () => {
   it('a push reminder still fires when the email channel is off (and vice-versa)', async () => {
     const { concierge } = await createApprovedConcierge(3);
     const cyclist = await signup('cyclist');
-    const endpoint = `https://push.example.com/sub/split-${cyclist.userId}`;
+    const endpoint = `https://fcm.googleapis.com/fcm/send/split-${cyclist.userId}`;
     await api()
       .post('/api/push/subscribe')
       .set(auth(cyclist.token))

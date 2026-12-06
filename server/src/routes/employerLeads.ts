@@ -126,7 +126,17 @@ router.get(
   requireRole('admin'),
   asyncHandler(async (req, res) => {
     await purgeStaleLeads();
-    const csv = toCsv(await findLeads(req.query.status), [
+    const leads = await findLeads(req.query.status);
+    // Lot G (G5) : données personnelles de prospection sorties de la plateforme — tracé.
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'lead.export',
+      targetType: 'employer_lead',
+      targetId: null,
+      metadata: { count: leads.length, status: typeof req.query.status === 'string' ? req.query.status : null },
+      ip: req.ip,
+    });
+    const csv = toCsv(leads, [
       { key: 'created_at', header: 'Reçu le', value: (l) => l.createdAt.toISOString() },
       { key: 'company', header: 'Entreprise', value: (l) => l.company },
       { key: 'siret', header: 'SIRET', value: (l) => l.siret },

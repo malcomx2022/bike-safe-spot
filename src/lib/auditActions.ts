@@ -75,6 +75,7 @@ export const AUDIT_ACTIONS: Record<
   'retention.run': { label: 'Purge de conservation lancée', variant: 'outline', group: 'Modération' },
   'legal_archive.read': { label: 'Identité légale consultée', variant: 'outline', group: 'Modération' },
   'lead.status_change': { label: 'Prospect employeur suivi', variant: 'outline', group: 'Modération' },
+  'lead.export': { label: 'Prospects employeurs exportés', variant: 'outline', group: 'Modération' },
   'organization.create': { label: 'Organisation créée', variant: 'outline', group: 'Modération' },
   'organization.status_change': { label: 'Organisation validée ou suspendue', variant: 'secondary', group: 'Modération' },
   'organization.member_add': { label: 'Membre d’organisation ajouté', variant: 'outline', group: 'Modération' },

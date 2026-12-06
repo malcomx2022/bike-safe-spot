@@ -14,7 +14,8 @@ export interface ProfileDTO {
 
 export interface ConciergeDTO {
   id: string;
-  owner_id: string;
+  /** Hôte et admin seulement (lot G) : absent de la fiche publique. */
+  owner_id?: string;
   name: string;
   description: string | null;
   address: string;
@@ -35,8 +36,9 @@ export interface ConciergeDTO {
   is_active: boolean;
   approval_status: string;
   approved_at: string | null;
-  approved_by: string | null;
-  rejection_reason: string | null;
+  /** Hôte et admin seulement (lot G). */
+  approved_by?: string | null;
+  rejection_reason?: string | null;
   /** Suspension des nouvelles réservations (annulations répétées, § 7.3). */
   suspended_until?: string | null;
   /** Hôte et admin seulement : procédure ouverte, motifs. */

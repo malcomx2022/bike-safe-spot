@@ -151,7 +151,7 @@ server/
     reservationExpiry.ts # annulation des réservations `pending` impayées après le délai (P1-11)
     reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run ; email + push)
     notifications.ts    # préférences de notification (opt-out par user/type, respectées à l'envoi)
-    push.ts             # Web Push (VAPID, web-push) : sendPushToUser (opt-in VAPID_*), routes/push (subscribe/unsubscribe)
+    push.ts             # Web Push (VAPID, web-push) : sendPushToUser (opt-in VAPID_*), routes/push (subscribe/unsubscribe) ; Lot G : endpoint https d'un service de notification connu seulement (isAllowedPushEndpoint, anti-SSRF), 10 appareils/compte
     metrics.ts          # métriques Prometheus (/metrics) + middleware de timing
     logger.ts           # logs structurés JSON (corrélés aux traces trace_id/span_id ; LOG_LEVEL/LOG_FORMAT)
     tracing.ts          # traçage distribué OpenTelemetry (opt-in OTEL_EXPORTER_OTLP_ENDPOINT ; HTTP+Express)
@@ -293,7 +293,7 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   au lieu de supprimer : les lignes comptables référencent l'utilisateur et doivent survivre.
   Toute nouvelle table contenant des données personnelles doit être ajoutée aux deux fonctions.
   L'effacement vide aussi les textes libres (demandes particulières, motif et décision des
-  litiges) et retire IP et email des lignes d'audit de la personne — seule exception au
+  litiges, motif des remboursements admin au journal — Lot G) et retire IP et email des lignes d'audit de la personne — seule exception au
   journal « ajout seul ». Il est refusé (409) sous réservation, pass ou litige en cours, et
   (Lot F) tant que des revenus restent à verser à l'hôte (commission `pending`/`on_hold`, lot
   `pending`/`processing`/`failed` : `stripe_account_id` serait vidé) ou qu'un dépassement est impayé.
@@ -338,7 +338,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   ces deux fonctions. Une commission ne passe `paid` **que** par `processPayout` : pas de route
   de marquage manuel (retirée, P1-13).
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
-  personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis.
+  personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis. Paginé (Lot G :
+  `limit` ≤ 100, 50 par défaut, plus récents d'abord ; total par `/reviews/stats`).
+- **Fiche publique (Lot G)** : `serializeConcierge` n'expose ni `owner_id`, ni `approved_by`, ni
+  `rejection_reason` — réservés à `serializeConciergeForHost` (routes de l'hôte et de l'admin).
+  `GET /concierges` est plafonné (`PUBLIC_SITES_MAX`). Exports CSV : `exportTooLarge` (`csv.ts`)
+  refuse (413) au-delà de 20 000 lignes, jamais de fichier tronqué ; l'export des prospects est
+  tracé (`lead.export`).
 - **Décisions de l'hôte** (`routes/reservations.ts`, `docs/business/DECISIONS_JURIDIQUES.md`) :
   `POST /reservations/:id/owner-cancel` (hôte du site ou admin, motif) rembourse **tout** ce
   qui reste acquis, commission comprise — jamais de frais retenus sur un service non rendu.

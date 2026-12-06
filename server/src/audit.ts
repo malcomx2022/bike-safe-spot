@@ -72,6 +72,7 @@ export type AuditAction =
   | 'access.offline_rejected'
   // Suivi commercial d'un prospect employeur (landing /employeurs).
   | 'lead.status_change'
+  | 'lead.export'
   // Owner (or admin acting on a concierge) actions:
   | 'concierge.create'
   | 'concierge.update'
