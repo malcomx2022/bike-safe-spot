@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import OwnerConciergeForm from './OwnerConciergeForm';
+import { ApiError } from '@/lib/api';
 
 const createConcierge = vi.fn();
 const getConcierge = vi.fn();
@@ -191,5 +192,20 @@ describe('OwnerConciergeForm', () => {
     renderEdit();
     expect(await screen.findByDisplayValue('Abri des Halles')).toBeInTheDocument();
     expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('ne présente pas un formulaire vide quand la fiche ne se charge pas (Lot H)', async () => {
+    // Enregistrer ce formulaire vide aurait effacé photos, description, équipements et tarifs.
+    getConcierge.mockReset().mockRejectedValueOnce(new ApiError(503, 'Service indisponible'));
+    updateConcierge.mockClear();
+    renderEdit();
+    expect(await screen.findByText('Service indisponible')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Nom de la conciergerie/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mettre à jour/ })).not.toBeInTheDocument();
+
+    getConcierge.mockResolvedValue(existing);
+    await userEvent.setup().click(screen.getByRole('button', { name: /Réessayer/ }));
+    expect(await screen.findByDisplayValue('Abri des Halles')).toBeInTheDocument();
+    expect(updateConcierge).not.toHaveBeenCalled();
   });
 });

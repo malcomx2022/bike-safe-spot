@@ -93,7 +93,7 @@ describe('ConciergeDetail', () => {
     expect(screen.getByRole('radio', { name: /Pass mensuel/ })).toBeChecked();
     // L'abonnement démarre au paiement : aucune date à choisir.
     expect(document.getElementById('start-date')).toBeNull();
-    expect(await screen.findByText('25 €')).toBeInTheDocument();
+    expect(await screen.findByText(/^25,00\s€$/)).toBeInTheDocument();
 
     const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
     await vi.waitFor(() => expect(submit).toBeEnabled());
@@ -108,7 +108,7 @@ describe('ConciergeDetail', () => {
     const user = userEvent.setup();
     renderDetail();
     await user.click(screen.getByRole('radio', { name: /Pass annuel/ }));
-    expect(await screen.findByText('250 €')).toBeInTheDocument();
+    expect(await screen.findByText(/^250,00\s€$/)).toBeInTheDocument();
 
     const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
     await vi.waitFor(() => expect(submit).toBeEnabled());
@@ -132,7 +132,7 @@ describe('ConciergeDetail', () => {
     renderDetail();
     await user.click(screen.getByRole('radio', { name: /Pass journée/ }));
     setDate('start-date', '2031-02-01T09:00');
-    expect(await screen.findByText('8 €')).toBeInTheDocument();
+    expect(await screen.findByText(/^8,00\s€$/)).toBeInTheDocument();
 
     const submit = screen.getByRole('button', { name: 'Prendre ce pass' });
     await vi.waitFor(() => expect(submit).toBeEnabled());
@@ -190,6 +190,20 @@ describe('ConciergeDetail', () => {
     renderDetail();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('ne se ferme pas avec Échap pendant le paiement (Lot H)', async () => {
+    // Échap visait la fenêtre de paiement : fermer la fiche démontait l'étape de paiement.
+    subscribePass.mockResolvedValueOnce({ pass: { id: 'p1' }, client_secret: 'cs_x', publishable_key: 'pk_x', amount: 25 });
+    const user = userEvent.setup();
+    renderDetail();
+    const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
+    await vi.waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    expect(await screen.findByText(/^Paiement Stripe 25,00\s€$/)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(/Paiement Stripe/)).toBeInTheDocument();
   });
 
   it('prend le focus à l’ouverture, le garde dans le modal, puis le rend à son déclencheur', async () => {

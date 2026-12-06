@@ -21,7 +21,10 @@ import {
   conciergeStateClass,
   conciergeStateLabel,
 } from '@/lib/conciergeStatus';
-import type { ConciergeDTO, ReservationDTO } from '@/lib/apiTypes';
+import type { ConciergeDTO, ReservationCountsDTO, ReservationDTO } from '@/lib/apiTypes';
+
+const ACTIVE_STATUSES = ['pending', 'confirmed', 'in_progress'] as const;
+const PAST_STATUSES = ['completed', 'cancelled'] as const;
 
 /** Occupation à l'instant présent, telle que la calcule le serveur. */
 interface Occupancy {
@@ -37,7 +40,11 @@ export default function OwnerConciergeDetail() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [concierge, setConcierge] = useState<ConciergeDTO | null>(null);
-  const [reservations, setReservations] = useState<ReservationDTO[]>([]);
+  // Lot H : la liste du serveur est plafonnée ; les totaux viennent de `/reservations/counts`,
+  // et les réservations actives sont chargées à part pour ne jamais être évincées par l'historique.
+  const [activeReservations, setActiveReservations] = useState<ReservationDTO[]>([]);
+  const [pastList, setPastList] = useState<ReservationDTO[]>([]);
+  const [counts, setCounts] = useState<ReservationCountsDTO | null>(null);
   const [occupancy, setOccupancy] = useState<Occupancy | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,12 +65,16 @@ export default function OwnerConciergeDetail() {
     try {
       // Le filtre par conciergerie est appliqué par le serveur : la page n'a pas
       // à charger toutes les réservations du propriétaire pour en garder une part.
-      const [conciergeData, reservationsData] = await Promise.all([
+      const [conciergeData, active, past, countsData] = await Promise.all([
         api.getConcierge(id!),
-        api.listReservations({ scope: 'owner', conciergeId: id! }),
+        api.listReservations({ scope: 'owner', conciergeId: id!, status: ACTIVE_STATUSES.join(',') }),
+        api.listReservations({ scope: 'owner', conciergeId: id!, status: PAST_STATUSES.join(',') }),
+        api.reservationCounts({ scope: 'owner', conciergeId: id! }),
       ]);
       setConcierge(conciergeData);
-      setReservations(reservationsData ?? []);
+      setActiveReservations(active ?? []);
+      setPastList(past ?? []);
+      setCounts(countsData);
       // Occupation réelle, calculée serveur sur l'instant présent.
       try {
         const now = new Date();
@@ -146,13 +157,17 @@ export default function OwnerConciergeDetail() {
 
   // `in_progress` — un vélo effectivement déposé — n'apparaissait dans aucun
   // onglet : ni « actives » (confirmed/pending), ni « historique ».
-  const upcomingReservations = reservations.filter(
+  const upcomingReservations = activeReservations.filter(
     (r) => r.status === 'confirmed' || r.status === 'pending',
   );
-  const ongoingReservations = reservations.filter((r) => r.status === 'in_progress');
-  const pastReservations = reservations.filter(
-    (r) => r.status === 'completed' || r.status === 'cancelled',
-  );
+  const ongoingReservations = activeReservations.filter((r) => r.status === 'in_progress');
+  const pastReservations = pastList;
+  const countOf = (statuses: readonly string[], fallback: number) =>
+    counts ? statuses.reduce((sum, st) => sum + (counts.by_status[st] ?? 0), 0) : fallback;
+  const upcomingCount = countOf(['pending', 'confirmed'], upcomingReservations.length);
+  const ongoingCount = countOf(['in_progress'], ongoingReservations.length);
+  const pastCount = countOf(PAST_STATUSES, pastReservations.length);
+  const totalCount = counts?.total ?? activeReservations.length + pastReservations.length;
 
   const getStatusBadge = (status: string) => (
     <Badge variant="outline" className={reservationStatusClass(status)}>
@@ -211,7 +226,7 @@ export default function OwnerConciergeDetail() {
               <CardHeader>
                 <div className="flex justify-between items-start">
                   <div>
-                    <CardTitle className="text-3xl mb-2">{concierge.name}</CardTitle>
+                    <CardTitle as="h1" className="text-3xl mb-2">{concierge.name}</CardTitle>
                     <CardDescription className="flex items-center gap-1">
                       <MapPin className="w-4 h-4" />
                       {concierge.address}, {concierge.postal_code} {concierge.city}
@@ -298,15 +313,15 @@ export default function OwnerConciergeDetail() {
                   <TabsList className="grid w-full grid-cols-3">
                     <TabsTrigger value="upcoming" className="flex items-center gap-2">
                       <Clock className="w-4 h-4" />
-                      À venir ({upcomingReservations.length})
+                      À venir ({upcomingCount})
                     </TabsTrigger>
                     <TabsTrigger value="ongoing" className="flex items-center gap-2">
                       <LogIn className="w-4 h-4" />
-                      En cours ({ongoingReservations.length})
+                      En cours ({ongoingCount})
                     </TabsTrigger>
                     <TabsTrigger value="past" className="flex items-center gap-2">
                       <CheckCircle className="w-4 h-4" />
-                      Historique ({pastReservations.length})
+                      Historique ({pastCount})
                     </TabsTrigger>
                   </TabsList>
 
@@ -340,9 +355,16 @@ export default function OwnerConciergeDetail() {
                         Aucun historique
                       </p>
                     ) : (
-                      pastReservations.map((reservation) => (
-                        <ReservationCard key={reservation.id} reservation={reservation} />
-                      ))
+                      <>
+                        {pastCount > pastReservations.length && (
+                          <p className="text-sm text-muted-foreground" role="note">
+                            Les {pastReservations.length} réservations les plus récentes sur {pastCount}.
+                          </p>
+                        )}
+                        {pastReservations.map((reservation) => (
+                          <ReservationCard key={reservation.id} reservation={reservation} />
+                        ))}
+                      </>
                     )}
                   </TabsContent>
                 </Tabs>
@@ -370,11 +392,11 @@ export default function OwnerConciergeDetail() {
               <CardContent className="space-y-4">
                 <div>
                   <p className="text-sm text-muted-foreground">Total réservations</p>
-                  <p className="text-3xl font-bold">{reservations.length}</p>
+                  <p className="text-3xl font-bold">{totalCount}</p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Réservations à venir</p>
-                  <p className="text-3xl font-bold">{upcomingReservations.length}</p>
+                  <p className="text-3xl font-bold">{upcomingCount}</p>
                 </div>
                 <div>
                   {/* Occupation à l'instant présent, calculée par le serveur. Le

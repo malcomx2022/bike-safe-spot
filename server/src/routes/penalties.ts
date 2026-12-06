@@ -21,8 +21,20 @@ const penaltyInclude = {
   owner: { include: { profile: true } },
 } as const;
 
-// GET /api/penalties?scope=owner|admin&status= — pénalités d'annulation : les siennes
-// pour un hôte, toutes pour un admin.
+export const PENALTIES_PAGE_DEFAULT = 50;
+export const PENALTIES_PAGE_MAX = 200;
+
+const intParam = (v: unknown, fallback: number, max: number) => {
+  const n = typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : fallback;
+  return Math.min(n, max);
+};
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// GET /api/penalties?scope=owner|admin&status=&limit=&offset= — pénalités d'annulation : les
+// siennes pour un hôte, toutes pour un admin. Lot H : paginée, `{ penalties, total, limit,
+// offset, due_total }` ; `due_total` (reste à recouvrer de toutes les pénalités `pending` du
+// périmètre, filtre de statut ignoré) est calculé en base, jamais sommé sur la page reçue.
 router.get(
   '/',
   authenticate,
@@ -36,14 +48,32 @@ router.get(
     } else {
       where.ownerId = req.user!.id;
     }
+    const scopeWhere = { ...where };
     if (status) where.status = status;
-    const penalties = await prisma.hostPenalty.findMany({
-      where,
-      include: penaltyInclude,
-      orderBy: { createdAt: 'desc' },
-      take: 200,
+    const limit = Math.max(1, intParam(req.query.limit, PENALTIES_PAGE_DEFAULT, PENALTIES_PAGE_MAX));
+    const offset = intParam(req.query.offset, 0, Number.MAX_SAFE_INTEGER);
+    const pendingWhere = { ...scopeWhere, status: 'pending' };
+    const [penalties, total, pendingSum, recoveredSum] = await Promise.all([
+      prisma.hostPenalty.findMany({
+        where,
+        include: penaltyInclude,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        take: limit,
+        skip: offset,
+      }),
+      prisma.hostPenalty.count({ where }),
+      prisma.hostPenalty.aggregate({ where: pendingWhere, _sum: { amount: true } }),
+      // Parts déjà compensées des pénalités encore dues : le reste dû est montant − parts.
+      prisma.hostPenaltyOffset.aggregate({ where: { penalty: pendingWhere }, _sum: { amount: true } }),
+    ]);
+    const dueTotal = Number(pendingSum._sum.amount ?? 0) - Number(recoveredSum._sum.amount ?? 0);
+    res.json({
+      penalties: penalties.map(serializeHostPenalty),
+      total,
+      limit,
+      offset,
+      due_total: round2(Math.max(0, dueTotal)),
     });
-    res.json(penalties.map(serializeHostPenalty));
   }),
 );
 

@@ -9,6 +9,7 @@ import OwnerAgenda from './OwnerAgenda';
 
 const listMyConcierges = vi.fn();
 const listReservations = vi.fn();
+const reservationCounts = vi.fn();
 const listBlocks = vi.fn();
 const conciergeCalendarUrl = vi.fn();
 const regenerateConciergeCalendarUrl = vi.fn();
@@ -38,6 +39,7 @@ vi.mock('@/lib/api', async () => {
     api: {
       listMyConcierges: (...a: unknown[]) => listMyConcierges(...a),
       listReservations: (...a: unknown[]) => listReservations(...a),
+      reservationCounts: (...a: unknown[]) => reservationCounts(...a),
       listBlocks: (...a: unknown[]) => listBlocks(...a),
       conciergeCalendarUrl: (...a: unknown[]) => conciergeCalendarUrl(...a),
       regenerateConciergeCalendarUrl: (...a: unknown[]) => regenerateConciergeCalendarUrl(...a),
@@ -116,6 +118,8 @@ const setup = (
 ) => {
   listMyConcierges.mockResolvedValue(opts.concierges ?? [concierge()]);
   listReservations.mockResolvedValue(reservations);
+  // Par défaut, la liste n'est pas tronquée : le serveur compte autant qu'il renvoie.
+  reservationCounts.mockResolvedValue({ total: reservations.length, by_status: {}, limit: 500 });
   listBlocks.mockResolvedValue(opts.blocks ?? []);
   conciergeCalendarUrl.mockResolvedValue({ url: 'https://api.test/calendar.ics?token=old' });
   return render(
@@ -145,9 +149,10 @@ describe('OwnerAgenda', () => {
     // Only Date is faked: timers stay real so `findBy*` and userEvent behave normally.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
-    for (const fn of [listMyConcierges, listReservations, listBlocks, conciergeCalendarUrl, regenerateConciergeCalendarUrl, createBlock, deleteBlock, ownerCancelReservation, markNoShow, waiveOverstay, traceContactAttempt]) {
+    for (const fn of [listMyConcierges, listReservations, reservationCounts, listBlocks, conciergeCalendarUrl, regenerateConciergeCalendarUrl, createBlock, deleteBlock, ownerCancelReservation, markNoShow, waiveOverstay, traceContactAttempt]) {
       fn.mockReset();
     }
+    reservationCounts.mockResolvedValue({ total: 0, by_status: {}, limit: 500 });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -159,9 +164,18 @@ describe('OwnerAgenda', () => {
     // La route n'acceptait ni période ni limite : la page téléchargeait tout
     // l'historique du compte à chaque bascule de conciergerie.
     const call = listReservations.mock.calls.at(-1)![0];
-    expect(call).toMatchObject({ scope: 'owner', conciergeId: 'cs1' });
+    expect(call).toMatchObject({ scope: 'owner', conciergeId: 'cs1', status: 'pending,confirmed,in_progress,completed' });
+    // Le compte porte sur la même fenêtre que la liste.
+    expect(reservationCounts.mock.calls.at(-1)![0]).toEqual(call);
+    expect(screen.queryByText(/Agenda incomplet/)).not.toBeInTheDocument();
     expect(new Date(call.from)).toEqual(new Date(2030, 4, 1));
     expect(new Date(call.to)).toEqual(new Date(2030, 7, 1));
+  });
+
+  it('signale un agenda incomplet quand la liste du serveur est tronquée (Lot H)', async () => {
+    reservationCounts.mockResolvedValueOnce({ total: 734, by_status: {}, limit: 500 });
+    setup([reservation()]);
+    expect(await screen.findByText(/Agenda incomplet : 1 réservations affichées sur 734/)).toBeInTheDocument();
   });
 
   it('recharge la fenêtre en changeant de mois', async () => {

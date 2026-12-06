@@ -8,6 +8,7 @@ import { api, ApiError } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import type { SanctionSiteDTO } from '@/lib/apiTypes';
 import { availableActions, type SanctionAction as Action } from '@/lib/sanctions';
+import { ErrorState } from '@/components/shared/States';
 
 const ACTION_LABEL: Record<Action, string> = {
   notice: 'Ouvrir la procédure',
@@ -28,10 +29,17 @@ export default function AdminSanctionsCard() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(
-    () => api.listSanctions().then((r) => setSites(r.sites), () => setSites([])),
-    [],
-  );
+  // Lot H : un échec n'est pas une liste vide — l'admin manquerait des hôtes à sanctionner.
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try {
+      setSites((await api.listSanctions()).sites);
+    } catch (e) {
+      setLoadError(e instanceof ApiError ? e.message : 'Impossible de charger le suivi des annulations.');
+    }
+  }, []);
 
   useEffect(() => {
     load();
@@ -67,7 +75,7 @@ export default function AdminSanctionsCard() {
     }
   };
 
-  if (sites === null) return null;
+  if (sites === null && !loadError) return null;
 
   return (
     <Card className="mb-6">
@@ -79,7 +87,9 @@ export default function AdminSanctionsCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {sites.length === 0 ? (
+        {loadError || sites === null ? (
+          <ErrorState className="py-6" message={loadError ?? ''} onRetry={load} />
+        ) : sites.length === 0 ? (
           <p className="text-sm text-muted-foreground">Aucun site à suivre.</p>
         ) : (
           sites.map((site) => (

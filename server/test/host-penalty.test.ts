@@ -145,7 +145,7 @@ describe('compensation sur les versements', () => {
     expect(Number(penalty.offsetAmount)).toBe(0);
 
     const listed = await api().get('/api/penalties').set(auth(site.owner.token));
-    const row = listed.body.find((p: { id: string }) => p.id === penalty.id);
+    const row = listed.body.penalties.find((p: { id: string }) => p.id === penalty.id);
     expect(row.recovered_amount).toBeCloseTo(part, 2);
     expect(row.remaining_amount).toBeCloseTo(10 - part, 2);
     expect(row.offsets).toEqual([expect.objectContaining({ payout_reference: first.payout.reference })]);
@@ -282,14 +282,16 @@ describe('remise et consultation', () => {
     await ownerCancel(b.owner.token, rb.id);
 
     const mine = await api().get('/api/penalties').set(auth(a.owner.token));
-    expect(mine.body.map((p: { reservation_id: string }) => p.reservation_id)).toEqual([ra.id]);
-    expect(mine.body[0]).toMatchObject({ amount: 10, status: 'pending', concierge_name: a.concierge.name });
+    expect(mine.body.penalties.map((p: { reservation_id: string }) => p.reservation_id)).toEqual([ra.id]);
+    expect(mine.body.due_total).toBe(10);
+    expect(mine.body.total).toBe(1);
+    expect(mine.body.penalties[0]).toMatchObject({ amount: 10, status: 'pending', concierge_name: a.concierge.name });
 
     const forged = await api().get('/api/penalties').query({ scope: 'admin' }).set(auth(a.owner.token));
     expect(forged.status).toBe(403);
 
     const all = await api().get('/api/penalties').query({ scope: 'admin', status: 'pending' }).set(auth(a.admin.token));
-    const ids = all.body.map((p: { reservation_id: string }) => p.reservation_id);
+    const ids = all.body.penalties.map((p: { reservation_id: string }) => p.reservation_id);
     expect(ids).toEqual(expect.arrayContaining([ra.id, rb.id]));
 
     const cyclist = await signup('cyclist');

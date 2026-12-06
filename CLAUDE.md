@@ -86,16 +86,22 @@ typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwrig
 - **Erreurs API** : le back renvoie `{ error: string }` avec un statut HTTP ; le
   client lève `ApiError` (dans `src/lib/api.ts`). Utilise `err.message` pour l'UI.
   Un chargement qui échoue affiche une erreur et « Réessayer », jamais un état vide
-  ou un « Chargement… » infini (ex. `Payments.tsx`, préférences de `Profile.tsx`).
+  ou un « Chargement… » infini (ex. `Payments.tsx`, préférences de `Profile.tsx`) — composant
+  `ErrorState` (`components/shared/States.tsx`). Un formulaire de modification dont la donnée n'a
+  pas pu être relue n'est pas rendu (Lot H, `OwnerConciergeForm`) : l'enregistrer viderait la fiche.
+  Montants affichés : toujours `formatMoney` (`lib/money.ts`).
 - **Listes** : toute liste qui grandit sans fin est paginée côté serveur (`limit`/`offset`,
   plafonné ; réponse `{ <items>, total, limit, offset }`), comme commissions, conciergeries
   admin et litiges (`GET /disputes`, + `counts` par onglet). Lot C : commissions admin
   (`GET /commissions/admin`, totaux + `counts` calculés en base), comptes (`GET /admin/users`,
   `q` + `role` côté serveur, `active` = comptes non effacés de la plateforme) et lots de
   reversement (`GET /payouts`, + `due_total`/`due_count`) ; un total affiché n'est **jamais**
-  sommé sur la page reçue. Une liste paginée ignore la réponse d'une page déjà quittée
-  (compteur de requête, cf. `OwnerAgenda.tsx`). Pagination front :
-  `components/ListPager.tsx`. Les pages `/owner/*` sont réservées à l'hôte.
+  sommé sur la page reçue. Lot H : pénalités (`GET /penalties`, + `due_total` calculé en base) ;
+  `GET /reservations` reste plafonnée (500) — un total ou des onglets se lisent sur
+  `GET /reservations/counts` (mêmes filtres, `{ total, by_status, limit }`), et l'écran dit quand la
+  liste est tronquée (fiche hôte, agenda). Une liste filtrée ou paginée ignore la réponse d'une vue
+  déjà quittée : `useStaleGuard` (`hooks/useStaleGuard.ts`, cf. aussi `OwnerAgenda.tsx`). Pagination
+  front : `components/ListPager.tsx`. Les pages `/owner/*` sont réservées à l'hôte.
 - **Accessibilité** : chaque page rend son contenu dans `<main id="contenu">` (lien
   d'évitement « Aller au contenu » dans `Navigation.tsx`, qui porte
   `aria-label="Navigation principale"`). `CardTitle` est un `h2` par défaut ; le titre
@@ -177,7 +183,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Disponibilité de plusieurs sites** : `GET /concierges/availability?ids=…&start=&end=`
   (`getAvailabilities`, nombre fixe de requêtes, au plus `AVAILABILITY_BATCH_MAX` = 100
   sites) ; `getAvailability` (un site) passe par la même fonction. `useAvailabilities` charge
-  en un appel, relit le seul site signalé par le SSE et recharge tout à la reconnexion.
+  en un appel, relit le seul site signalé par le SSE et recharge tout à la reconnexion ; un
+  changement de créneau efface d'abord les décomptes du précédent (Lot H).
 - **Réglages plateforme** (`server/src/platformSettings.ts`, table `platform_settings`) :
   flags (`passes_enabled`, `hourly_enabled`) et tarifs proposés, lus par `getSettings()`
   (clé absente = défaut). Publics via `GET /api/config` — **n'y mettre aucun secret** ;

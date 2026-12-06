@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import type { MyOrganizationDTO, OperatorOverviewDTO, OperatorSitesPageDTO } from '@/lib/apiTypes';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 
 const PAGE = 20;
 // ponytail: l'occupation est rafraîchie par interrogation toutes les 30 s ; brancher le flux
@@ -37,20 +38,25 @@ export default function OperatorHome() {
     }
   }, []);
 
+  const beginLoad = useStaleGuard();
   const loadConsole = useCallback(async () => {
     if (!orgId) return;
+    const stale = beginLoad();
     try {
       const [o, p] = await Promise.all([
         api.getOperatorOverview(orgId),
         api.listOperatorSites(orgId, { limit: PAGE, offset }),
       ]);
+      // Une réponse de l'organisation quittée n'affiche pas ses chiffres sous le nom de la nouvelle.
+      if (stale()) return;
       setOverview(o);
       setPage(p);
       setError(null);
     } catch (e) {
+      if (stale()) return;
       setError(e instanceof ApiError ? e.message : 'Impossible de charger la console.');
     }
-  }, [orgId, offset]);
+  }, [orgId, offset, beginLoad]);
 
   useEffect(() => {
     if (userId) loadOrgs();
@@ -86,6 +92,9 @@ export default function OperatorHome() {
             <Select
               value={orgId}
               onValueChange={(v) => {
+                // Les chiffres de l'organisation quittée ne restent pas affichés sous le nom de la nouvelle.
+                setOverview(null);
+                setPage(null);
                 setOrgId(v);
                 setOffset(0);
               }}

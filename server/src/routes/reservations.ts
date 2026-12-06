@@ -1,4 +1,4 @@
-import { Router, type RequestHandler } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import { bookedRates, bookedTermsOf, cancellationFeeRateAt } from '../bookingTerms.js';
 import multer from 'multer';
 import { z } from 'zod';
@@ -110,44 +110,55 @@ function parseBound(value: unknown, field: string): Date | undefined {
   return date;
 }
 
+/**
+ * Filtre de `GET /reservations` et de `GET /reservations/counts` (Lot H) : le même
+ * périmètre (scope, statut, conciergerie, fenêtre), pour qu'un compte dise toujours combien
+ * de lignes la liste aurait sans son plafond.
+ */
+function reservationListWhere(req: Request): { where: Prisma.ReservationWhereInput; conciergeId?: string } {
+  const scope = typeof req.query.scope === 'string' ? req.query.scope : 'mine';
+  const status = typeof req.query.status === 'string' ? req.query.status.split(',') : undefined;
+  const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
+  const from = parseBound(req.query.from, 'from');
+  const to = parseBound(req.query.to, 'to');
+
+  let where: Prisma.ReservationWhereInput;
+  if (scope === 'admin') {
+    if (req.user!.role !== 'admin') throw new ApiError(403, 'Accès refusé');
+    where = {};
+  } else if (scope === 'owner') {
+    if (req.user!.role !== 'owner' && req.user!.role !== 'admin') {
+      throw new ApiError(403, 'Accès refusé');
+    }
+    where = { concierge: { ownerId: req.user!.id } };
+  } else {
+    where = { cyclistId: req.user!.id };
+  }
+  if (status) where = { ...where, status: { in: status } };
+  // Filtre optionnel par conciergerie. Il s'ajoute au scope, qui reste seul
+  // garant des droits : un cycliste ne voit toujours que ses réservations, un
+  // propriétaire que celles de ses conciergeries.
+  if (conciergeId) where = { ...where, conciergeId };
+  // Fenêtre de temps : on veut les réservations qui *chevauchent* [from, to),
+  // pas seulement celles qui y commencent — un séjour à cheval sur deux mois
+  // doit rester visible dans les deux.
+  if (to) where = { ...where, startDate: { lt: to } };
+  if (from) where = { ...where, endDate: { gt: from } };
+
+  return { where, conciergeId };
+}
+
 // GET /api/reservations?scope=mine|owner|admin&status=&concierge_id=&from=&to=&limit=
 router.get(
   '/',
   authenticate,
   asyncHandler(async (req, res) => {
-    const scope = typeof req.query.scope === 'string' ? req.query.scope : 'mine';
-    const status = typeof req.query.status === 'string' ? req.query.status.split(',') : undefined;
-    const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
-    const from = parseBound(req.query.from, 'from');
-    const to = parseBound(req.query.to, 'to');
+    const { where, conciergeId } = reservationListWhere(req);
     const askedLimit = Number(req.query.limit);
     const limit =
       Number.isFinite(askedLimit) && askedLimit > 0
         ? Math.min(Math.floor(askedLimit), RESERVATIONS_LIMIT)
         : RESERVATIONS_LIMIT;
-
-    let where: Prisma.ReservationWhereInput;
-    if (scope === 'admin') {
-      if (req.user!.role !== 'admin') throw new ApiError(403, 'Accès refusé');
-      where = {};
-    } else if (scope === 'owner') {
-      if (req.user!.role !== 'owner' && req.user!.role !== 'admin') {
-        throw new ApiError(403, 'Accès refusé');
-      }
-      where = { concierge: { ownerId: req.user!.id } };
-    } else {
-      where = { cyclistId: req.user!.id };
-    }
-    if (status) where = { ...where, status: { in: status } };
-    // Filtre optionnel par conciergerie. Il s'ajoute au scope, qui reste seul
-    // garant des droits : un cycliste ne voit toujours que ses réservations, un
-    // propriétaire que celles de ses conciergeries.
-    if (conciergeId) where = { ...where, conciergeId };
-    // Fenêtre de temps : on veut les réservations qui *chevauchent* [from, to),
-    // pas seulement celles qui y commencent — un séjour à cheval sur deux mois
-    // doit rester visible dans les deux.
-    if (to) where = { ...where, startDate: { lt: to } };
-    if (from) where = { ...where, endDate: { gt: from } };
 
     const reservations = await prisma.reservation.findMany({
       where,
@@ -166,6 +177,25 @@ router.get(
       take: limit,
     });
     res.json(reservations.map(serializeReservation));
+  }),
+);
+
+// GET /api/reservations/counts — mêmes filtres que la liste (Lot H) : `{ total, by_status }`
+// calculés en base. La liste est plafonnée (RESERVATIONS_LIMIT) : un écran qui affiche un
+// total ou des onglets le lit ici, jamais sur la longueur de la liste reçue.
+router.get(
+  '/counts',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const { where } = reservationListWhere(req);
+    const groups = await prisma.reservation.groupBy({ by: ['status'], where, _count: { _all: true } });
+    const byStatus: Record<string, number> = {};
+    let total = 0;
+    for (const g of groups) {
+      byStatus[g.status] = g._count._all;
+      total += g._count._all;
+    }
+    res.json({ total, by_status: byStatus, limit: RESERVATIONS_LIMIT });
   }),
 );
 

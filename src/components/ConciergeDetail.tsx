@@ -95,12 +95,18 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const startPast =
     !isSubscription && startMs !== undefined && startMs < Date.now() - RESERVATION_START_TOLERANCE_MINUTES * 60_000;
 
-  // Échap ferme le modal, comme le bouton « Fermer ».
+  // Échap ferme le modal, comme le bouton « Fermer ». Lot H : pas pendant le paiement — la
+  // fenêtre de paiement (Radix) gère son propre Échap ; fermer le modal démonterait l'étape
+  // de paiement en cours.
+  const paying = payment !== null;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    if (paying) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, paying]);
 
   // Le focus entre dans le modal à l'ouverture et revient à son déclencheur à la fermeture.
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -238,7 +244,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
       label: 'Pass annuel',
       detail: `${formatMoney(monthlyRate * 10)}/an · 2 mois offerts`,
     },
-    { value: 'day' as const, label: 'Pass journée', detail: `${concierge.daily_rate} € · 24 h` },
+    { value: 'day' as const, label: 'Pass journée', detail: `${formatMoney(concierge.daily_rate)} · 24 h` },
     {
       value: 'custom' as const,
       label: 'Sur mesure',
@@ -503,7 +509,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                     {isSubscription ? (formula === 'yearly' ? 'Par an' : 'Par mois') : 'Total estimé'}
                   </span>
                 </div>
-                <span className="text-xl font-bold text-bike-blue">{totalPrice} €</span>
+                <span className="text-xl font-bold text-bike-blue">{formatMoney(totalPrice)}</span>
               </div>
             )}
 

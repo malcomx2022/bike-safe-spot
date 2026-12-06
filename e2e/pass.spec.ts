@@ -32,7 +32,7 @@ test('pass-first : du CTA de l’accueil à un pass mensuel payé', async ({ pag
 
   // Abonnement (lot B3) : pas de date à choisir, il démarre au paiement.
   await expect(page.locator('#start-date')).toHaveCount(0);
-  await expect(page.locator('form')).toContainText('25 €');
+  await expect(page.locator('form')).toContainText(/Par mois\s*25,00\s€/);
   await page.getByRole('button', { name: 'Souscrire ce pass' }).click();
 
   // Stripe mocké en e2e : la 1re période est payée à la souscription, le pass est actif.

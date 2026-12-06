@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api, ApiError } from '@/lib/api';
 import type { AdminOrganizationDTO, OrganizationStatus, OrganizationType } from '@/lib/apiTypes';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 
 const STATUS_LABELS: Record<OrganizationStatus, string> = {
   pending: 'En attente',
@@ -31,17 +32,22 @@ export default function AdminOrganizations() {
   const isAdmin = !!user && userRole === 'admin';
   const status = filter === 'all' ? undefined : filter;
 
+  const beginLoad = useStaleGuard();
   const load = useCallback(async () => {
+    const stale = beginLoad();
     setLoading(true);
     setLoadError(null);
     try {
-      setOrgs(await api.listOrganizations(status));
+      const res = await api.listOrganizations(status);
+      if (stale()) return;
+      setOrgs(res);
     } catch (error) {
+      if (stale()) return;
       setLoadError(error instanceof ApiError ? error.message : 'Impossible de charger les organisations.');
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, [status]);
+  }, [status, beginLoad]);
 
   useEffect(() => {
     if (isAdmin) load();

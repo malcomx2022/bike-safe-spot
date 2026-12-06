@@ -1,3 +1,4 @@
+import { formatMoney } from '@/lib/money';
 /** Données d'une conciergerie affichées dans la bulle d'un marqueur de la carte. */
 export interface MapPopupData {
   name: string;
@@ -25,7 +26,7 @@ export function buildMapPopup(c: MapPopupData): HTMLElement {
   };
   line('h3', c.name, { fontWeight: 'bold', marginBottom: '4px' });
   line('p', c.address, { fontSize: '14px', color: '#666', marginBottom: '4px' });
-  line('p', `${c.price}€/h`, { fontWeight: 'bold', color: 'hsl(142, 71%, 45%)' });
+  line('p', `${formatMoney(c.price)}/h`, { fontWeight: 'bold', color: 'hsl(142, 71%, 45%)' });
   line(
     'p',
     c.available == null

@@ -14,6 +14,8 @@ import type {
   CommissionDTO,
   PayoutDTO,
   HostPenaltyDTO,
+  HostPenaltiesPageDTO,
+  ReservationCountsDTO,
   SanctionSiteDTO,
   ContactAttemptDTO,
   ContactChannel,
@@ -534,6 +536,26 @@ export const api = {
     const qs = q.toString();
     return request<ReservationDTO[]>(`/reservations${qs ? `?${qs}` : ''}`);
   },
+  /**
+   * Lot H : combien de réservations la liste aurait sans son plafond (mêmes filtres),
+   * calculé en base. Un total ou un onglet affiché se lit ici, pas sur la liste reçue.
+   */
+  reservationCounts(params?: {
+    scope?: 'mine' | 'owner' | 'admin';
+    status?: string;
+    conciergeId?: string;
+    from?: string;
+    to?: string;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.scope) q.set('scope', params.scope);
+    if (params?.status) q.set('status', params.status);
+    if (params?.conciergeId) q.set('concierge_id', params.conciergeId);
+    if (params?.from) q.set('from', params.from);
+    if (params?.to) q.set('to', params.to);
+    const qs = q.toString();
+    return request<ReservationCountsDTO>(`/reservations/counts${qs ? `?${qs}` : ''}`);
+  },
   getReservation(id: string) {
     return request<ReservationDTO>(`/reservations/${id}`);
   },
@@ -779,10 +801,16 @@ export const api = {
   },
 
   // ---- Pénalités d'annulation des hôtes ----
-  listPenalties(scope: 'owner' | 'admin' = 'owner', status?: string) {
+  /** Paginée (Lot H) : `due_total` est le reste dû de tout le périmètre, calculé par le serveur. */
+  listPenalties(
+    scope: 'owner' | 'admin' = 'owner',
+    params: { status?: string; limit?: number; offset?: number } = {},
+  ) {
     const q = new URLSearchParams({ scope });
-    if (status) q.set('status', status);
-    return request<HostPenaltyDTO[]>(`/penalties?${q.toString()}`);
+    if (params.status) q.set('status', params.status);
+    if (params.limit != null) q.set('limit', String(params.limit));
+    if (params.offset != null) q.set('offset', String(params.offset));
+    return request<HostPenaltiesPageDTO>(`/penalties?${q.toString()}`);
   },
   /** Admin : remise d'une pénalité encore due (force majeure, erreur). */
   waivePenalty(id: string, reason: string) {

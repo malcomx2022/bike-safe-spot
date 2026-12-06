@@ -92,4 +92,21 @@ describe('useAvailabilities', () => {
     await waitFor(() => expect(result.current.counts).toEqual({ a: 0, b: 0 }));
     expect(getAvailabilities).toHaveBeenCalledTimes(2);
   });
+
+  it('efface les décomptes du créneau précédent dès qu’on en change (Lot H)', async () => {
+    getAvailabilities.mockResolvedValueOnce({ a: { available: 3 } });
+    const { result, rerender } = renderHook(({ w }) => useAvailabilities(['a'], w), { initialProps: { w: win } });
+    await waitFor(() => expect(result.current.counts).toEqual({ a: 3 }));
+
+    // Réponse du nouveau créneau en attente : rien du créneau précédent ne reste affiché.
+    let release: (v: Record<string, { available: number }>) => void = () => {};
+    getAvailabilities.mockReturnValueOnce(new Promise((r) => (release = r)));
+    const next = { start: '2030-09-02T08:00:00.000Z', end: '2030-09-02T18:00:00.000Z' };
+    rerender({ w: next });
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.counts).toBeNull();
+
+    act(() => release({ a: { available: 0 } }));
+    await waitFor(() => expect(result.current.counts).toEqual({ a: 0 }));
+  });
 });

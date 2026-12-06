@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { z } from 'zod';
+import { ErrorState } from '@/components/shared/States';
 
 const conciergeSchema = z
   .object({
@@ -121,6 +122,9 @@ export default function OwnerConciergeForm() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [loadingData, setLoadingData] = useState(!!id);
+  // Lot H : une fiche qu'on n'a pas pu relire ne s'affiche pas en formulaire vide —
+  // l'enregistrer effacerait photos, description, équipements et tarifs.
+  const [loadError, setLoadError] = useState<string | null>(null);
   
   const [formData, setFormData] = useState(INITIAL_FORM);
   
@@ -183,6 +187,8 @@ export default function OwnerConciergeForm() {
   };
 
   const fetchConcierge = async () => {
+    setLoadingData(true);
+    setLoadError(null);
     try {
       const data = await api.getConcierge(id!);
 
@@ -210,13 +216,9 @@ export default function OwnerConciergeForm() {
         setWasApproved(data.approval_status === 'approved');
       }
     } catch (error) {
-      // Une coupure passagère ne doit pas éjecter le propriétaire de la page.
-      toast({
-        variant: "destructive",
-        title: "Erreur",
-        description:
-          error instanceof ApiError ? error.message : "Impossible de charger la conciergerie",
-      });
+      // Une coupure passagère ne doit pas éjecter le propriétaire de la page, mais
+      // le formulaire reste masqué tant que la fiche n'est pas relue.
+      setLoadError(error instanceof ApiError ? error.message : "Impossible de charger la conciergerie.");
     } finally {
       setLoadingData(false);
     }
@@ -344,6 +346,27 @@ export default function OwnerConciergeForm() {
 
   if (!user || userRole !== 'owner') {
     return <Navigate to="/" replace />;
+  }
+
+  if (id && loadError) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navigation userType="owner" />
+        <main id="contenu" className="container mx-auto px-4 py-8 max-w-3xl">
+          <h1 className="text-4xl font-bold mb-2">Modifier la conciergerie</h1>
+          <ErrorState
+            title="Fiche indisponible"
+            message={loadError}
+            onRetry={fetchConcierge}
+          />
+          <div className="text-center">
+            <Button variant="ghost" onClick={() => navigate('/owner/concierges')}>
+              ← Retour à mes conciergeries
+            </Button>
+          </div>
+        </main>
+      </div>
+    );
   }
 
   return (
@@ -704,7 +727,7 @@ export default function OwnerConciergeForm() {
                         type="button"
                         variant="destructive"
                         size="icon"
-                        className="absolute top-1 right-1 h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="absolute top-1 right-1 h-7 w-7 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 transition-opacity"
                         onClick={() => removeImage(url)}
                         aria-label="Supprimer la photo"
                       >

@@ -9,6 +9,10 @@ import { useToast } from '@/hooks/use-toast';
 import { formatMoney } from '@/lib/money';
 import type { HostPenaltyDTO } from '@/lib/apiTypes';
 import { StripePaymentDialog } from '@/components/StripePaymentDialog';
+import ListPager from '@/components/ListPager';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
+
+export const PENALTIES_PAGE_SIZE = 20;
 
 const STATUS: Record<HostPenaltyDTO['status'], { label: string; variant: 'destructive' | 'secondary' | 'outline' }> = {
   pending: { label: 'Due', variant: 'destructive' },
@@ -59,6 +63,11 @@ function stateLine(p: HostPenaltyDTO) {
 export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' }) {
   const { toast } = useToast();
   const [penalties, setPenalties] = useState<HostPenaltyDTO[] | null>(null);
+  // Lot H : liste paginée ; le reste dû vient du serveur, jamais sommé sur la page reçue.
+  const [total, setTotal] = useState(0);
+  const [dueTotal, setDueTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const beginLoad = useStaleGuard();
   const [error, setError] = useState<string | null>(null);
   const [waiving, setWaiving] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -71,13 +80,21 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
     amount: number;
   } | null>(null);
 
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
+    const stale = beginLoad();
     setError(null);
-    return api.listPenalties(scope).then(setPenalties, (e) => {
+    try {
+      const res = await api.listPenalties(scope, { limit: PENALTIES_PAGE_SIZE, offset: page * PENALTIES_PAGE_SIZE });
+      if (stale()) return;
+      setPenalties(res.penalties);
+      setTotal(res.total);
+      setDueTotal(res.due_total);
+    } catch (e) {
+      if (stale()) return;
       setPenalties([]);
       setError(e instanceof ApiError ? e.message : 'Impossible de charger les pénalités.');
-    });
-  }, [scope]);
+    }
+  }, [scope, page, beginLoad]);
 
   useEffect(() => {
     load();
@@ -146,9 +163,9 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
   };
 
   if (penalties === null) return null;
-  if (scope === 'owner' && penalties.length === 0 && !error) return null;
+  if (scope === 'owner' && total === 0 && !error) return null;
 
-  const due = penalties.reduce((sum, p) => sum + remaining(p), 0);
+  const due = dueTotal;
 
   return (
     <Card className="mb-6">
@@ -243,6 +260,9 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
               )}
             </div>
           ))
+        )}
+        {!error && (
+          <ListPager page={page} pageSize={PENALTIES_PAGE_SIZE} total={total} onPageChange={setPage} />
         )}
       </CardContent>
       {stripeSession && (

@@ -183,4 +183,39 @@ describe('AdminDisputes', () => {
     expect(listDisputes).toHaveBeenLastCalledWith('admin', { status: 'closed', limit: 20, offset: 0 });
     expect(screen.queryByRole('button', { name: 'Page suivante' })).not.toBeInTheDocument();
   });
+
+  it('ignore la réponse de l’onglet quitté arrivée après celle du nouvel onglet (Lot H)', async () => {
+    let releaseOpen: (v: unknown) => void = () => {};
+    const page = (status: string, reason: string) => ({
+      disputes: [dispute({ id: status, status: status === 'open' ? 'open' : 'rejected', reason })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+      counts: { open: 1, closed: 1 },
+    });
+    listDisputes.mockReset();
+    // Premier chargement de « Ouverts » : rapide ; le rechargement qui suit reste en suspens.
+    listDisputes
+      .mockResolvedValueOnce(page('open', 'Premier ouvert'))
+      .mockImplementation((_scope: string, params: { status: string }) =>
+        params.status === 'open'
+          ? new Promise((r) => (releaseOpen = r))
+          : Promise.resolve(page('closed', 'Litige traité')),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText('Premier ouvert')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Traités/ }));
+    expect(await screen.findByText('Litige traité')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Ouverts/ }));
+    await user.click(screen.getByRole('tab', { name: /Traités/ }));
+    expect(await screen.findByText('Litige traité')).toBeInTheDocument();
+
+    // La réponse de « Ouverts », partie avant, arrive enfin : elle n'écrit rien.
+    releaseOpen(page('open', 'Réponse périmée'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('Réponse périmée')).not.toBeInTheDocument();
+    expect(screen.getByText('Litige traité')).toBeInTheDocument();
+  });
 });

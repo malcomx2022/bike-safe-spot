@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api, ApiError, saveBlob } from '@/lib/api';
 import type { EmployerLeadDTO, EmployerLeadStatus } from '@/lib/apiTypes';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 
 const STATUS_LABELS: Record<EmployerLeadStatus, string> = {
   new: 'Nouveau',
@@ -30,17 +31,22 @@ export default function AdminLeads() {
   const isAdmin = !!user && userRole === 'admin';
   const status = filter === 'all' ? undefined : filter;
 
+  const beginLoad = useStaleGuard();
   const load = useCallback(async () => {
+    const stale = beginLoad();
     setLoading(true);
     setLoadError(null);
     try {
-      setLeads(await api.listEmployerLeads(status));
+      const res = await api.listEmployerLeads(status);
+      if (stale()) return;
+      setLeads(res);
     } catch (error) {
+      if (stale()) return;
       setLoadError(error instanceof ApiError ? error.message : 'Impossible de charger les prospects.');
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, [status]);
+  }, [status, beginLoad]);
 
   useEffect(() => {
     if (isAdmin) load();

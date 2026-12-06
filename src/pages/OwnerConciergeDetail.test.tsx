@@ -9,6 +9,7 @@ import OwnerConciergeDetail from './OwnerConciergeDetail';
 const getConcierge = vi.fn();
 const listReservations = vi.fn();
 const getAvailability = vi.fn();
+const reservationCounts = vi.fn();
 const resubmitConcierge = vi.fn();
 
 vi.mock('@/hooks/useAuth', () => ({
@@ -29,6 +30,7 @@ vi.mock('@/lib/api', async () => {
       getConcierge: (...a: unknown[]) => getConcierge(...a),
       listReservations: (...a: unknown[]) => listReservations(...a),
       getAvailability: (...a: unknown[]) => getAvailability(...a),
+      reservationCounts: (...a: unknown[]) => reservationCounts(...a),
       resubmitConcierge: (...a: unknown[]) => resubmitConcierge(...a),
     },
   };
@@ -75,7 +77,13 @@ const setup = (
   availability: Record<string, number> | null = { capacity: 2, booked: 1, blocked: 0, available: 1 },
 ) => {
   getConcierge.mockResolvedValue(c);
-  listReservations.mockResolvedValue(reservations);
+  // Le serveur filtre par statut ; les totaux viennent de `/reservations/counts`.
+  listReservations.mockImplementation((p: { status?: string }) =>
+    Promise.resolve(p.status ? reservations.filter((r) => p.status!.split(',').includes(r.status)) : reservations),
+  );
+  const byStatus: Record<string, number> = {};
+  for (const r of reservations) byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
+  reservationCounts.mockResolvedValue({ total: reservations.length, by_status: byStatus, limit: 500 });
   getAvailability.mockResolvedValue(availability);
   return render(
     <MemoryRouter initialEntries={['/owner/concierge/cs1']}>
@@ -90,7 +98,9 @@ describe('OwnerConciergeDetail', () => {
   it('asks the server for this concierge only', async () => {
     setup([reservation()]);
     await screen.findByText('Conciergerie A');
-    expect(listReservations).toHaveBeenCalledWith({ scope: 'owner', conciergeId: 'cs1' });
+    expect(listReservations).toHaveBeenCalledWith({ scope: 'owner', conciergeId: 'cs1', status: 'pending,confirmed,in_progress' });
+    expect(listReservations).toHaveBeenCalledWith({ scope: 'owner', conciergeId: 'cs1', status: 'completed,cancelled' });
+    expect(reservationCounts).toHaveBeenCalledWith({ scope: 'owner', conciergeId: 'cs1' });
   });
 
   it('reports the occupancy the server computes, never above 100%', async () => {
@@ -141,5 +151,16 @@ describe('OwnerConciergeDetail', () => {
 
     expect(await screen.findByText('Serveur indisponible')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Réessayer' })).toBeInTheDocument();
+  });
+
+  it('lit les totaux sur le serveur, pas sur la liste plafonnée (Lot H)', async () => {
+    const user = userEvent.setup();
+    // Au-delà du plafond de la liste : 1 200 réservations terminées, dont une seule reçue.
+    reservationCounts.mockResolvedValueOnce({ total: 1201, by_status: { confirmed: 1, completed: 1200 }, limit: 500 });
+    setup([reservation(), reservation({ id: 'r9', status: 'completed' })]);
+
+    expect(await screen.findByText('1201')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Historique \(1200\)/ }));
+    expect(await screen.findByText('Les 1 réservations les plus récentes sur 1200.')).toBeInTheDocument();
   });
 });
