@@ -107,6 +107,23 @@ const reservationInclude = {
  */
 const RESERVATIONS_LIMIT = 500;
 
+/**
+ * Lot J — volets de paiement de la liste (`?payment=`), mêmes règles que l'écran Paiements :
+ * - `due` : à régler (réservation impayée non annulée, ou dépassement en attente) ;
+ * - `history` : encaissé, même remboursé ensuite (réservation ou dépassement) ;
+ * - `disputable` : contestable (payée, remboursement partiel inclus).
+ */
+const PAYMENT_FILTERS = {
+  due: { OR: [{ paymentStatus: 'pending', status: { not: 'cancelled' } }, { overstayStatus: 'pending' }] },
+  history: {
+    OR: [
+      { paymentStatus: { in: ['paid', 'partially_refunded', 'refunded'] } },
+      { overstayStatus: { in: ['paid', 'partially_refunded', 'refunded'] } },
+    ],
+  },
+  disputable: { paymentStatus: { in: ['paid', 'partially_refunded'] } },
+} satisfies Record<string, Prisma.ReservationWhereInput>;
+
 /** Borne ISO optionnelle ; une valeur illisible est refusée plutôt qu'ignorée. */
 function parseBound(value: unknown, field: string): Date | undefined {
   if (typeof value !== 'string' || value === '') return undefined;
@@ -149,11 +166,20 @@ function reservationListWhere(req: Request): { where: Prisma.ReservationWhereInp
   // doit rester visible dans les deux.
   if (to) where = { ...where, startDate: { lt: to } };
   if (from) where = { ...where, endDate: { gt: from } };
+  // Lot J : volet de paiement, calculé en base pour que « À payer » soit toujours complet et
+  // que l'historique se pagine sans trier côté client une liste plafonnée.
+  const payment = req.query.payment;
+  if (payment !== undefined) {
+    if (typeof payment !== 'string' || !Object.hasOwn(PAYMENT_FILTERS, payment)) {
+      throw new ApiError(400, 'Filtre de paiement inconnu');
+    }
+    where = { AND: [where, PAYMENT_FILTERS[payment as keyof typeof PAYMENT_FILTERS]] };
+  }
 
   return { where, conciergeId };
 }
 
-// GET /api/reservations?scope=mine|owner|admin&status=&concierge_id=&from=&to=&limit=
+// GET /api/reservations?scope=mine|owner|admin&status=&concierge_id=&from=&to=&payment=due|history|disputable&limit=&offset=
 router.get(
   '/',
   authenticate,
@@ -164,6 +190,9 @@ router.get(
       Number.isFinite(askedLimit) && askedLimit > 0
         ? Math.min(Math.floor(askedLimit), RESERVATIONS_LIMIT)
         : RESERVATIONS_LIMIT;
+    // Lot J : page suivante d'une liste plus longue que le plafond (« Afficher plus »).
+    const askedOffset = Number(req.query.offset ?? 0);
+    if (!Number.isInteger(askedOffset) || askedOffset < 0) throw new ApiError(400, 'offset invalide');
 
     const reservations = await prisma.reservation.findMany({
       where,
@@ -179,8 +208,11 @@ router.get(
             commission: { select: ACQUIRED_SELECT },
           }
         : reservationInclude,
-      orderBy: { createdAt: 'desc' },
+      // `id` départage deux créations simultanées : sans lui, une ligne pourrait passer
+      // d'une page à l'autre et apparaître deux fois (ou jamais).
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit,
+      skip: askedOffset,
     });
     res.json(reservations.map(serializeReservation));
   }),

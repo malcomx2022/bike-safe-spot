@@ -14,6 +14,10 @@ import { StripePaymentDialog } from "@/components/StripePaymentDialog";
 import { formatMoney } from "@/lib/money";
 import { isSettledPayment, paymentStatusLabel } from "@/lib/reservationStatus";
 import type { ReservationDTO } from '@/lib/apiTypes';
+import { useStaleGuard } from "@/hooks/useStaleGuard";
+
+/** Lot J : taille d'une page de l'historique des paiements. */
+const HISTORY_PAGE_SIZE = 50;
 
 interface StripeSession {
   /** Ce que règle la session : la réservation, ou son dépassement (paiement séparé). */
@@ -28,7 +32,13 @@ export default function Payments() {
   const { user, userRole, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
-  const [items, setItems] = useState<ReservationDTO[]>([]);
+  // Lot J : « À payer » et l'historique sont deux volets calculés en base. Le premier est
+  // toujours complet ; le second se charge par pages, avec son total serveur.
+  const [due, setDue] = useState<ReservationDTO[]>([]);
+  const [history, setHistory] = useState<ReservationDTO[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const beginLoad = useStaleGuard();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
@@ -36,19 +46,58 @@ export default function Payments() {
 
   const load = async () => {
     if (!user) return;
+    const stale = beginLoad();
     setLoading(true);
+    setLoadingMore(false);
     setLoadError(null);
     try {
-      const data = await api.listReservations({ scope: "mine" });
-      setItems(data || []);
+      const [dueRows, historyRows, historyCounts] = await Promise.all([
+        api.listReservations({ scope: "mine", payment: "due" }),
+        api.listReservations({ scope: "mine", payment: "history", limit: HISTORY_PAGE_SIZE }),
+        api.reservationCounts({ scope: "mine", payment: "history" }),
+      ]);
+      if (stale()) return;
+      setDue(dueRows || []);
+      setHistory(historyRows || []);
+      setHistoryTotal(historyCounts.total);
     } catch (error) {
+      if (stale()) return;
       // Une panne s'affichait « Aucun paiement en attente » : rien à payer et un
       // chargement raté se ressemblaient trait pour trait.
-      setItems([]);
+      setDue([]);
+      setHistory([]);
+      setHistoryTotal(0);
       setLoadError(error instanceof ApiError ? error.message : "Impossible de charger vos paiements.");
     }
-    setLoading(false);
+    if (!stale()) setLoading(false);
   };
+
+  /** Lot J : paiements plus anciens, ajoutés à l'historique sans doublon. */
+  const loadMoreHistory = async () => {
+    if (loadingMore) return;
+    const stale = beginLoad();
+    setLoadingMore(true);
+    try {
+      const next = await api.listReservations({
+        scope: "mine",
+        payment: "history",
+        limit: HISTORY_PAGE_SIZE,
+        offset: history.length,
+      });
+      if (stale()) return;
+      setHistory((current) => {
+        const seen = new Set(current.map((r) => r.id));
+        return [...current, ...next.filter((r) => !seen.has(r.id))];
+      });
+    } catch (error) {
+      if (stale()) return;
+      const message = error instanceof ApiError ? error.message : "Impossible de charger les paiements suivants.";
+      toast({ variant: "destructive", title: "Chargement impossible", description: message });
+    } finally {
+      if (!stale()) setLoadingMore(false);
+    }
+  };
+  const historyHasMore = history.length < historyTotal;
 
   useEffect(() => {
     load();
@@ -136,14 +185,14 @@ export default function Payments() {
     }
   };
 
-  const pending = items.filter((r) => r.payment_status === "pending" && r.status !== "cancelled");
+  const pending = due.filter((r) => r.payment_status === "pending" && r.status !== "cancelled");
   // Dépassements : sommes à part, dues après le check-out, avec leur propre reçu.
-  const overstayDue = items.filter((r) => r.overstay_status === "pending");
+  const overstayDue = due.filter((r) => r.overstay_status === "pending");
   // Encaissés, y compris remboursés ensuite : l'historique garde la trace du paiement.
-  const overstayPaid = items.filter(
+  const overstayPaid = history.filter(
     (r) => r.overstay_status === "paid" || r.overstay_status === "partially_refunded" || r.overstay_status === "refunded",
   );
-  const settled = items.filter((r) => isSettledPayment(r.payment_status));
+  const settled = history.filter((r) => isSettledPayment(r.payment_status));
 
   return (
     <div className="min-h-screen bg-background">
@@ -237,7 +286,9 @@ export default function Payments() {
 
         <section>
           <h2 className="text-xl font-semibold mb-3 flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-bike-green" /> Historique ({settled.length + overstayPaid.length})
+            <CheckCircle2 className="w-5 h-5 text-bike-green" /> Historique
+            {/* Tronqué, le nombre de cartes chargées n'est pas le total : il n'est pas affiché. */}
+            {!historyHasMore && ` (${settled.length + overstayPaid.length})`}
           </h2>
           {loading ? (
             <p className="text-muted-foreground">Chargement…</p>
@@ -315,6 +366,16 @@ export default function Payments() {
                   </Card>
                 );
               })}
+            </div>
+          )}
+          {!loading && historyHasMore && (
+            <div className="mt-6 flex flex-col items-center gap-3">
+              <p className="text-sm text-muted-foreground" aria-live="polite">
+                {history.length} réservations réglées affichées sur {historyTotal}, les plus récentes d'abord.
+              </p>
+              <Button variant="outline" onClick={() => loadMoreHistory()} disabled={loadingMore}>
+                {loadingMore ? "Chargement…" : "Afficher les paiements plus anciens"}
+              </Button>
             </div>
           )}
         </section>

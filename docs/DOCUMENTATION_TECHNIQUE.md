@@ -342,7 +342,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 ### Réservations
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| GET | `/reservations?scope=mine\|owner\|admin` | token | Liste selon le rôle |
+| GET | `/reservations?scope=mine\|owner\|admin` | token | Liste selon le rôle (500 au plus ; `offset` pour la suite ; `payment=due\|history\|disputable`, Lot J) |
 | GET | `/reservations/:id` | cycliste/owner/admin | Détail (imbrique concierge + profil) |
 | POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) ; refusée (400) si le début est passé de plus de `RESERVATION_START_TOLERANCE_MINUTES` (15 min) |
 | POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`) |

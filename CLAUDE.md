@@ -99,7 +99,9 @@ typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwrig
   sommé sur la page reçue. Lot H : pénalités (`GET /penalties`, + `due_total` calculé en base) ;
   `GET /reservations` reste plafonnée (500) — un total ou des onglets se lisent sur
   `GET /reservations/counts` (mêmes filtres, `{ total, by_status, limit }`), et l'écran dit quand la
-  liste est tronquée (fiche hôte, agenda). Une liste filtrée ou paginée ignore la réponse d'une vue
+  liste est tronquée (fiche hôte, agenda). Lot J : `offset` (tri `created_at` puis `id`) et volets
+  `payment=due|history|disputable` en base ; les écrans du cycliste (réservations, paiements,
+  litiges) les lisent et chargent la suite à la demande — « À payer » ne dépend jamais d'une page. Une liste filtrée ou paginée ignore la réponse d'une vue
   déjà quittée : `useStaleGuard` (`hooks/useStaleGuard.ts`, cf. aussi `OwnerAgenda.tsx`). Pagination
   front : `components/ListPager.tsx`. Les pages `/owner/*` sont réservées à l'hôte.
 - **Accessibilité** : chaque page rend son contenu dans `<main id="contenu">` (lien

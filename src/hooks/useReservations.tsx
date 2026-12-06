@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { formatMoney } from '@/lib/money';
 import { api, ApiError } from '@/lib/api';
-import type { ReservationDTO } from '@/lib/apiTypes';
+import type { ReservationCountsDTO, ReservationDTO } from '@/lib/apiTypes';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 
@@ -10,14 +11,21 @@ import { useToast } from '@/hooks/use-toast';
 // type local redéclaré ici masquerait aux consommateurs.
 export type Reservation = ReservationDTO;
 
+/** Lot J : taille d'une page de « Mes réservations » ; la suite se charge à la demande. */
+export const RESERVATIONS_PAGE_SIZE = 100;
+
 export function useReservations() {
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  // Lot J : comptes calculés en base (onglets, « N sur M ») — jamais la longueur de la page.
+  const [counts, setCounts] = useState<ReservationCountsDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   // Le hook ne remontait que le toast : un échec de chargement s'affichait donc
   // comme « vous n'avez pas encore de réservation », un compte vide.
   const [error, setError] = useState<string | null>(null);
   const { user } = useAuth();
   const { toast } = useToast();
+  const beginLoad = useStaleGuard();
 
   useEffect(() => {
     if (user) {
@@ -28,18 +36,59 @@ export function useReservations() {
 
   const fetchReservations = async () => {
     if (!user) return;
+    const stale = beginLoad();
     setLoading(true);
+    // Une page suivante en cours devient périmée : son indicateur ne doit pas rester allumé.
+    setLoadingMore(false);
     setError(null);
     try {
-      const data = await api.listReservations({ scope: 'mine' });
+      const [data, totals] = await Promise.all([
+        api.listReservations({ scope: 'mine', limit: RESERVATIONS_PAGE_SIZE }),
+        api.reservationCounts({ scope: 'mine' }),
+      ]);
+      if (stale()) return;
       setReservations(data);
+      setCounts(totals);
     } catch (err) {
+      if (stale()) return;
       setReservations([]);
+      setCounts(null);
       setError(err instanceof ApiError ? err.message : 'Impossible de charger vos réservations');
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
   };
+
+  /** Lot J : page suivante, ajoutée à la liste (une ligne déjà affichée n'est pas répétée). */
+  const loadMore = async () => {
+    if (!user || loadingMore) return;
+    const stale = beginLoad();
+    setLoadingMore(true);
+    try {
+      const next = await api.listReservations({
+        scope: 'mine',
+        limit: RESERVATIONS_PAGE_SIZE,
+        offset: reservations.length,
+      });
+      if (stale()) return;
+      setReservations((current) => {
+        const seen = new Set(current.map((r) => r.id));
+        return [...current, ...next.filter((r) => !seen.has(r.id))];
+      });
+    } catch (err) {
+      if (stale()) return;
+      toast({
+        variant: 'destructive',
+        title: 'Chargement impossible',
+        description: err instanceof ApiError ? err.message : 'Impossible de charger les réservations suivantes',
+      });
+    } finally {
+      if (!stale()) setLoadingMore(false);
+    }
+  };
+
+  const total = counts?.total ?? reservations.length;
+  const hasMore = reservations.length < total;
 
   const createReservation = async (data: {
     concierge_id: string;
@@ -106,7 +155,12 @@ export function useReservations() {
 
   return {
     reservations,
+    counts,
+    total,
+    hasMore,
     loading,
+    loadingMore,
+    loadMore,
     error,
     createReservation,
     cancelReservation,

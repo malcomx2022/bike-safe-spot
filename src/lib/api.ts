@@ -58,6 +58,9 @@ const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://
 // relative `/uploads/...` paths returned by the image upload endpoint.
 const API_ORIGIN = API_URL.replace(/\/api\/?$/, '');
 
+/** Lot J — volets de paiement de `GET /reservations` (`?payment=`). */
+export type ReservationPaymentFilter = 'due' | 'history' | 'disputable';
+
 /** Resolve a stored asset path (e.g. `/uploads/x.jpg`) to a loadable URL. */
 export function assetUrl(pathOrUrl: string): string {
   if (!pathOrUrl) return pathOrUrl;
@@ -524,7 +527,11 @@ export const api = {
     /** Bornes ISO : ne renvoie que les séjours qui chevauchent [from, to). */
     from?: string;
     to?: string;
+    /** Lot J : volet de paiement calculé en base (à régler, historique, contestable). */
+    payment?: ReservationPaymentFilter;
     limit?: number;
+    /** Lot J : page suivante (« Afficher plus »). */
+    offset?: number;
   }) {
     const q = new URLSearchParams();
     if (params?.scope) q.set('scope', params.scope);
@@ -532,7 +539,9 @@ export const api = {
     if (params?.conciergeId) q.set('concierge_id', params.conciergeId);
     if (params?.from) q.set('from', params.from);
     if (params?.to) q.set('to', params.to);
+    if (params?.payment) q.set('payment', params.payment);
     if (params?.limit) q.set('limit', String(params.limit));
+    if (params?.offset) q.set('offset', String(params.offset));
     const qs = q.toString();
     return request<ReservationDTO[]>(`/reservations${qs ? `?${qs}` : ''}`);
   },
@@ -546,6 +555,7 @@ export const api = {
     conciergeId?: string;
     from?: string;
     to?: string;
+    payment?: ReservationPaymentFilter;
   }) {
     const q = new URLSearchParams();
     if (params?.scope) q.set('scope', params.scope);
@@ -553,6 +563,7 @@ export const api = {
     if (params?.conciergeId) q.set('concierge_id', params.conciergeId);
     if (params?.from) q.set('from', params.from);
     if (params?.to) q.set('to', params.to);
+    if (params?.payment) q.set('payment', params.payment);
     const qs = q.toString();
     return request<ReservationCountsDTO>(`/reservations/counts${qs ? `?${qs}` : ''}`);
   },
