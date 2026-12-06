@@ -67,6 +67,7 @@ export const AUDIT_ACTIONS: Record<
   'penalty.pay': { label: "Pénalité réglée par l'hôte", variant: 'default', group: 'Argent' },
   'overstay.refund': { label: 'Dépassement remboursé', variant: 'destructive', group: 'Argent' },
   'payment.external_refund': { label: 'Remboursement fait dans Stripe', variant: 'destructive', group: 'Argent' },
+  'payment.orphan_refund': { label: 'Paiement remboursé (réservation annulée)', variant: 'destructive', group: 'Argent' },
   'payment.chargeback_opened': { label: 'Contestation bancaire ouverte', variant: 'destructive', group: 'Argent' },
   'payment.chargeback_closed': { label: 'Contestation bancaire close', variant: 'secondary', group: 'Argent' },
   'settings.update': { label: 'Réglages plateforme modifiés', variant: 'secondary', group: 'Modération' },

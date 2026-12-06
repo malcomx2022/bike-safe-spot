@@ -6,6 +6,7 @@ import {
   acquiredAmount,
   clawbackOwnerShare,
   detachFromUnpaidPayout,
+  lockReservation,
   recordRefund,
   saleRefundWhere,
   OVERSTAY_REF,
@@ -40,10 +41,6 @@ const withSales = {
 } as const;
 type LedgerDb = Pick<Prisma.TransactionClient, 'ledgerEntry'>;
 
-/** Sérialise les synchronisations d'une même réservation (livraisons concurrentes). */
-async function lockReservation(tx: Prisma.TransactionClient, reservationId: string) {
-  await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${reservationId}))`;
-}
 
 async function refundedInLedger(db: LedgerDb, reservationId: string, sale: SaleKind, reference?: string) {
   const agg = await db.ledgerEntry.aggregate({
@@ -106,8 +103,31 @@ async function findSale(paymentIntentId: string): Promise<Sale | null> {
   const reservation = await loadReservation({
     OR: [{ paymentIntentId }, { overstayPaymentIntentId: paymentIntentId }],
   });
-  if (!reservation) return null;
-  return saleOf(reservation, reservation.paymentIntentId === paymentIntentId ? 'booking' : 'overstay');
+  if (reservation) return saleOf(reservation, reservation.paymentIntentId === paymentIntentId ? 'booking' : 'overstay');
+  // Lot A : une période de pass est payée par la facture de l'abonnement ; son PaymentIntent
+  // n'est connu que de Stripe, qui donne la facture, et la facture donne la période.
+  const invoiceId = await invoiceOfPayment(paymentIntentId);
+  const period = invoiceId ? await loadReservation({ stripeInvoiceId: invoiceId }) : null;
+  return period ? saleOf(period, 'booking') : null;
+}
+
+/** Facture réglée par ce PaymentIntent (abonnement d'un pass), ou null. */
+async function invoiceOfPayment(paymentIntentId: string): Promise<string | null> {
+  const list = await getStripe()?.invoicePayments?.list({
+    payment: { type: 'payment_intent', payment_intent: paymentIntentId },
+    limit: 1,
+  });
+  const invoice = list?.data[0]?.invoice;
+  return typeof invoice === 'string' ? invoice : (invoice?.id ?? null);
+}
+
+/**
+ * Lot A : une commission dont le lot est en cours de virement ne change pas de montant ni de
+ * statut — le virement verserait l'ancien montant. Erreur transitoire : le webhook répond 5xx
+ * et Stripe rejoue l'événement une fois le virement terminé.
+ */
+function assertPayoutSettled(c: { payout?: { status: string } | null } | null) {
+  if (c?.payout?.status === 'processing') throw new Error('payout_processing: événement Stripe à rejouer après le versement');
 }
 
 /** Relit la vente sous verrou, dans la transaction. */
@@ -167,6 +187,7 @@ export async function syncExternalRefunds(paymentIntentId: string): Promise<numb
     const fresh = await freshSale(tx, sale);
     const amount = await missing(tx, fresh);
     if (amount <= 0) return 0;
+    assertPayoutSettled(fresh.input.commission);
     await recordRefund(tx, {
       reservation: fresh.input,
       refund: amount,
@@ -223,8 +244,12 @@ export async function holdForChargeback(dispute: ChargebackLike): Promise<void> 
   const held = c?.status === 'pending';
   if (c && held) {
     await prisma.$transaction(async (tx) => {
-      await detachFromUnpaidPayout(tx, c);
-      await tx.commission.update({ where: { id: c.id }, data: { status: 'on_hold' } });
+      await lockReservation(tx, reservation.id);
+      const fc = (await freshSale(tx, sale)).input.commission;
+      if (!fc || fc.status !== 'pending') return;
+      assertPayoutSettled(fc);
+      await detachFromUnpaidPayout(tx, fc);
+      await tx.commission.update({ where: { id: fc.id }, data: { status: 'on_hold' } });
     });
   }
   const amount = round2(dispute.amount / 100);
@@ -284,6 +309,7 @@ export async function closeChargeback(dispute: ChargebackLike): Promise<void> {
     if ((await refundedInLedger(tx, reservation.id, sale.kind, reference)) > 0) return 0; // déjà écrite
     const fresh = await freshSale(tx, sale);
     const fc = fresh.input.commission;
+    assertPayoutSettled(fc);
     if (fc?.status === 'on_hold') {
       await tx.commission.update({ where: { id: fc.id }, data: { status: 'pending' } });
       fc.status = 'pending';
@@ -318,4 +344,35 @@ export async function closeChargeback(dispute: ChargebackLike): Promise<void> {
       ? "La part de l'hôte avait déjà été versée et Stripe a refusé de la reprendre : à traiter manuellement."
       : "La part de l'hôte a été retirée de ce qui lui reste dû (ou reprise sur son virement).",
   ]);
+}
+
+/**
+ * Lot A : un paiement abouti sur une réservation annulée avant d'avoir été réglée (paiement
+ * asynchrone, autre onglet) n'a plus de service en face. Aucune vente n'ayant été écrite, il
+ * est rendu en entier, sans écriture au grand-livre, et les admins sont prévenus. Une
+ * réservation déjà réglée une fois (commission présente) n'est jamais remboursée ici.
+ * Retourne true si un remboursement a été émis.
+ */
+export async function refundOrphanPayment(intent: { id: string; amount_received?: number | null }, reservationId: string) {
+  const stripe = getStripe();
+  if (!stripe || !intent.amount_received) return false;
+  const reservation = await prisma.reservation.findUnique({ where: { id: reservationId }, include: { commission: true } });
+  if (!reservation || reservation.status !== 'cancelled' || reservation.commission || reservation.passId) return false;
+  await stripe.refunds.create(
+    { payment_intent: intent.id, amount: intent.amount_received, metadata: APP_REFUND_METADATA },
+    { idempotencyKey: `orphan_${intent.id}` },
+  );
+  const amount = round2(intent.amount_received / 100);
+  await recordAudit({
+    actorId: null,
+    action: 'payment.orphan_refund',
+    targetType: 'reservation',
+    targetId: reservation.id,
+    metadata: { payment_intent: intent.id, amount },
+  });
+  await alertAdmins('Paiement reçu sur une réservation annulée : remboursé', [
+    `Un paiement de ${amount} € a abouti sur la réservation ${reservation.id}, annulée avant son règlement.`,
+    'Il a été remboursé en entier au cycliste ; aucune écriture comptable n’était à faire.',
+  ]);
+  return true;
 }

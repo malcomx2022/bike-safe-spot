@@ -35,6 +35,7 @@ describe('hostDecisions', () => {
     expect(canOwnerCancel(r())).toBe(true);
     expect(canOwnerCancel(r({ status: 'in_progress' }))).toBe(false);
     expect(canOwnerCancel(r({ status: 'completed' }))).toBe(false);
+    expect(canOwnerCancel(r({ pass_id: 'p1' }))).toBe(false); // période de pass : jamais
     expect(canOwnerCancel(r({ payment_status: 'refunded' }))).toBe(false);
   });
 

@@ -1,10 +1,12 @@
 import type { Prisma } from '@prisma/client';
+import { prisma } from './prisma.js';
 import { recordLedger, ownerReversalAccount } from './ledger.js';
 import { ApiError } from './http.js';
 import { getStripe } from './stripe.js';
 import { recomputePayout } from './penalties.js';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const cents = (n: number) => Math.round(n * 100);
 
 /**
  * Posé sur chaque remboursement Stripe émis par l'application. La synchronisation des
@@ -109,7 +111,6 @@ export async function clawbackOwnerShare(
       "La part de l'hôte a été versée sans transfert Stripe identifiable : remboursement à traiter manuellement",
     );
   }
-  const cents = (n: number) => Math.round(n * 100);
   try {
     const reversal = await stripe.transfers.createReversal(
       transferId,
@@ -248,4 +249,86 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
   );
 
   return { left, platformCut, ownerCut, cancellationFee: cancellation ? left : 0 };
+}
+
+/** Réservation remboursable par l'application : ce que `refundReservation` relit sous verrou. */
+export type RefundableReservation = RefundInput['reservation'] & {
+  status: string;
+  paymentStatus: string;
+  paymentIntentId: string | null;
+  passId: string | null;
+};
+
+/**
+ * Une période de pass est payée par la facture de l'abonnement, pas par un PaymentIntent de
+ * la réservation : l'application n'a rien à rembourser sur elle (le pass se résilie). Un
+ * remboursement fait dans Stripe sur la facture est écrit par la synchronisation (`stripeSync.ts`).
+ */
+export function assertNotPassPeriod(r: { passId: string | null }) {
+  if (r.passId) {
+    throw new ApiError(
+      409,
+      "Une période de pass ne se rembourse pas ici : elle est réglée par la facture de l'abonnement (résiliez le pass, ou remboursez la facture dans Stripe)",
+    );
+  }
+}
+
+/** Verrou d'une réservation pour la durée de la transaction (mêmes clés que `stripeSync.ts`). */
+export async function lockReservation(tx: Prisma.TransactionClient, reservationId: string) {
+  await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${reservationId}))`;
+}
+
+/**
+ * Seul chemin d'un remboursement de réservation émis par l'application (annulation, décision
+ * de l'hôte, remboursement admin, litige, place relouée). Tout se fait sous le verrou de la
+ * réservation, dans une seule transaction :
+ *
+ * 1. relecture (`load`) puis calcul du montant sur l'état frais (`plan`, qui refuse par
+ *    `ApiError` ce qui n'est plus possible) — deux demandes simultanées sont donc servies
+ *    l'une après l'autre, et la seconde voit la première ;
+ * 2. garde du lot en cours de virement, refus d'une période de pass ;
+ * 3. reprise de la part hôte déjà versée (P1-14), puis remboursement Stripe dont la clé
+ *    d'idempotence dérive de l'état (reste acquis, montant) : si l'écriture échoue après
+ *    Stripe, un nouvel essai retombe sur le même remboursement au lieu d'en émettre un second ;
+ * 4. écriture (`write`, qui appelle `recordRefund`) dans la même transaction.
+ *
+ * Avec Stripe, une réservation payée sans PaymentIntent n'est jamais « remboursée » au seul
+ * grand-livre : 409, traitement manuel.
+ */
+export async function refundReservation<R extends RefundableReservation, T>(opts: {
+  reservationId: string;
+  load: (tx: Prisma.TransactionClient) => Promise<R | null>;
+  plan: (r: R, tx: Prisma.TransactionClient) => Promise<{ refund: number; rule: RefundRule }> | { refund: number; rule: RefundRule };
+  write: (tx: Prisma.TransactionClient, r: R, refund: number, clawbackId: string | null) => Promise<T>;
+  /** Préfixe de la clé d'idempotence Stripe (défaut `refund`), pour séparer deux usages. */
+  key?: string;
+}): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      await lockReservation(tx, opts.reservationId);
+      const r = await opts.load(tx);
+      if (!r) throw new ApiError(404, 'Réservation introuvable');
+      assertNotPassPeriod(r);
+      const { refund, rule } = await opts.plan(r, tx);
+      assertRefundable(r);
+      const clawbackId = await clawbackOwnerShare(r, refund, rule);
+      const stripe = getStripe();
+      if (stripe && refund > 0) {
+        if (!r.paymentIntentId) {
+          throw new ApiError(409, 'Aucun paiement Stripe connu pour cette réservation : remboursement à traiter manuellement');
+        }
+        try {
+          await stripe.refunds.create(
+            { payment_intent: r.paymentIntentId, amount: cents(refund), metadata: APP_REFUND_METADATA },
+            { idempotencyKey: `${opts.key ?? 'refund'}_${r.id}_${cents(acquiredAmount(r))}_${cents(refund)}` },
+          );
+        } catch {
+          throw new ApiError(502, 'Le remboursement Stripe a échoué');
+        }
+      }
+      return opts.write(tx, r, refund, clawbackId);
+    },
+    // L'appel Stripe se fait sous le verrou : laisser le temps au réseau.
+    { maxWait: 10_000, timeout: 60_000 },
+  );
 }

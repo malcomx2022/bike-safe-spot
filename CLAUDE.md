@@ -235,6 +235,20 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   cette marque, le webhook `charge.refunded` le prendrait pour un remboursement externe.
   Une commission remboursée sort de son lot non versé (lot recalculé) : un lot ne verse
   jamais un montant figé avant le remboursement.
+  **Lot A** : tout remboursement de réservation émis par l'application passe par
+  `refundReservation` (`refunds.ts`) — verrou de la réservation (`lockReservation`, mêmes clés
+  que `stripeSync.ts`), relecture et calcul sur l'état frais, reprise, `stripe.refunds.create`
+  avec une clé d'idempotence dérivée de l'état (`refund_<id>_<acquis>_<montant>`), puis
+  `recordRefund`, dans une seule transaction : deux clics ⇒ un seul remboursement (le second
+  reçoit 409), et un nouvel essai après une écriture échouée retombe sur le même remboursement.
+  Ne jamais rappeler `stripe.refunds.create` hors de ce chemin (seul `refundOverstay` a le sien).
+  Avec Stripe, une réservation payée sans PaymentIntent n'est jamais remboursée au seul
+  grand-livre (409). **Période de pass** (`pass_id`) : ni annulation, ni annulation par l'hôte,
+  ni remboursement admin, ni litige avec remboursement (409, `assertNotPassPeriod`) — le pass se
+  résilie ; un remboursement fait dans Stripe sur sa facture est écrit par `stripeSync.ts`, qui
+  retrouve la période par `invoicePayments` → `stripe_invoice_id`. Une écriture venue de Stripe
+  (remboursement, contestation) sur une commission dont le lot est `processing` lève une erreur
+  transitoire : le webhook répond 5xx et Stripe rejoue après le versement.
 - **Rôle admin** : jamais auto-attribué depuis le client. `admin` exige
   `ADMIN_SIGNUP_CODE` (variable serveur) **et** est **désactivé en production** par défaut
   (`ADMIN_SIGNUP_ENABLED`, opt-in). Provisionner les admins hors-bande (seed).
@@ -376,7 +390,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   besoin d'un créneau commencé le reculent en base (`startedAgo` côté serveur,
   `moveReservationStart` en e2e, via `psql`).
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`
-  → (check-out) `completed` ; `cancelled` possible depuis `pending`. Une réservation `pending`
+  → (check-out) `completed` ; `cancelled` possible depuis `pending`. Annuler une réservation impayée
+  annule d'abord son PaymentIntent ouvert (en cours ⇒ 409) ; le règlement ne passe `paid` que
+  par un passage conditionnel (une annulation concurrente gagne). Un paiement abouti malgré
+  tout sur une réservation annulée jamais réglée est rendu en entier par le webhook
+  (`refundOrphanPayment`, sans écriture, admins alertés, audit `payment.orphan_refund`). Une réservation `pending`
   jamais payée est annulée après `PENDING_RESERVATION_TTL_MINUTES` (30 min ;
   `reservationExpiry.ts`, échéance déduite de `created_at`, exposée en `expires_at`). Le
   paiement Stripe ouvert est annulé **avant** la réservation ; un paiement abouti ou en cours
@@ -424,6 +442,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `recordAudit` (`server/src/audit.ts`) — table append-only `audit_logs`, best-effort (ne
   casse jamais l'action). Actions owner déjà tracées : create/update/delete conciergerie,
   changement de capacité, create/delete blocage.
+- **Suppression d'une fiche** (Lot A) : `DELETE /concierges/:id` refuse (409) sous réservation
+  à venir ou en cours, pass en cours ou litige ouvert ; avec un historique, la fiche est
+  **fermée** (`closeSite`, `gdpr.ts` : même anonymisation qu'à l'effacement d'un hôte, 410
+  ensuite), jamais supprimée — réservations, commissions, pénalités et avis y renvoient. La base
+  l'impose : `reservations.concierge_id` est en `ON DELETE RESTRICT`.
 - **Modération des fiches** : une fiche approuvée dont l'hôte change le contenu validé
   (`REVALIDATED_FIELDS` dans `routes/concierges.ts` : nom, description, adresse, coordonnées,
   photos, tarifs) repasse `pending`, hors ligne jusqu'à réapprobation. Tout nouveau champ

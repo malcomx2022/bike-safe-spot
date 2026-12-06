@@ -43,6 +43,7 @@ export type AuditAction =
   // Synchronisation Stripe (P1-7b) : remboursement fait hors application, contestation
   // bancaire ouverte (commission gelée) puis close (gagnée : dégelée ; perdue : remboursée).
   | 'payment.external_refund'
+  | 'payment.orphan_refund'
   | 'payment.chargeback_opened'
   | 'payment.chargeback_closed'
   // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.

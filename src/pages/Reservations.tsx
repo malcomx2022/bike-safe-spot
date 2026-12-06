@@ -125,7 +125,10 @@ export default function Reservations() {
   const renderCard = (reservation: Reservation) => {
     const concierge = reservation.concierge_services;
     const isPaid = reservation.payment_status === 'paid';
-    const canCancel = reservation.status === 'pending' || reservation.status === 'confirmed';
+    // Une période de pass est réglée par l'abonnement : elle ne s'annule pas, le pass se
+    // résilie depuis « Mes pass » (le serveur refuse d'ailleurs l'annulation, 409).
+    const isPassPeriod = Boolean(reservation.pass_id);
+    const canCancel = !isPassPeriod && (reservation.status === 'pending' || reservation.status === 'confirmed');
     // Le code de dépôt n'a de sens qu'une fois la réservation payée : le serveur
     // refuse d'ailleurs le check-in d'une réservation impayée.
     const canShowCode = isPaid && (reservation.status === 'confirmed' || reservation.status === 'in_progress');
@@ -263,6 +266,12 @@ export default function Reservations() {
               >
                 <Star className="w-4 h-4" />
                 Laisser un avis
+              </Button>
+            )}
+
+            {isPassPeriod && ['pending', 'confirmed'].includes(reservation.status) && (
+              <Button variant="outline" onClick={() => navigate('/passes')}>
+                Gérer mon pass
               </Button>
             )}
 

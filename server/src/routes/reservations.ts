@@ -11,13 +11,7 @@ import { serializeReservation } from '../serializers.js';
 import { computeOccupancy } from '../availability.js';
 import { emitAvailabilityChanged } from '../events.js';
 import { getStripe } from '../stripe.js';
-import {
-  APP_REFUND_METADATA,
-  acquiredAmount,
-  assertRefundable,
-  clawbackOwnerShare,
-  recordRefund,
-} from '../refunds.js';
+import { acquiredAmount, assertNotPassPeriod, recordRefund, refundReservation } from '../refunds.js';
 import { sendEmail, newReservationOwnerEmailHtml, hostDecisionEmailHtml, noShowContactEmailHtml } from '../email.js';
 import {
   CONTACT_CHANNELS,
@@ -346,55 +340,67 @@ router.post(
       throw new ApiError(400, 'Cette réservation ne peut plus être annulée');
     }
 
+    // Une période de pass est réglée par la facture de l'abonnement : elle ne s'annule pas,
+    // le pass se résilie (« Mes pass »).
+    assertNotPassPeriod(reservation);
+
     // Unpaid (pending) reservations cancel for free — no payment involved. Une réservation
     // déjà remboursée en partie (litige) reste payée pour le reste : la politique s'y applique.
     if (!['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
-      const updated = await prisma.reservation.update({
-        where: { id: reservation.id },
+      // Le paiement ouvert est annulé **avant** la réservation (même ordre que l'expiration et
+      // l'annulation par l'hôte) : sinon il pourrait aboutir après coup, sans réservation.
+      const stripe = getStripe();
+      if (stripe && reservation.paymentIntentId) {
+        const intent = await stripe.paymentIntents.retrieve(reservation.paymentIntentId);
+        if (['succeeded', 'processing'].includes(intent.status)) {
+          throw new ApiError(409, 'Un paiement est en cours sur cette réservation : réessayez dans un instant');
+        }
+        if (intent.status !== 'canceled') await stripe.paymentIntents.cancel(intent.id);
+      }
+      const claimed = await prisma.reservation.updateMany({
+        where: { id: reservation.id, status: { in: ['pending', 'confirmed'] }, paymentStatus: reservation.paymentStatus },
         data: { status: 'cancelled' },
-        include: reservationInclude,
       });
+      if (claimed.count === 0) throw new ApiError(409, 'Cette réservation vient de changer : rechargez-la');
+      const updated = await prisma.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: reservationInclude });
       emitAvailabilityChanged(updated.conciergeId);
       return res.json({ ...serializeReservation(updated), refund_amount: 0, cancellation_fee: 0 });
     }
 
     // Paid reservation: apply the policy to what is still acquired. Free (full refund)
     // before the cutoff, otherwise the owner's cancellation fee rate is retained.
-    const hoursUntilStart = (reservation.startDate.getTime() - Date.now()) / 3_600_000;
-    const cutoff = reservation.concierge.cancellationCutoffHours;
-    const feeRate = hoursUntilStart >= cutoff ? 0 : Math.min(1, Number(reservation.concierge.cancellationFeeRate));
-    const refundAmount = Math.round(acquiredAmount(reservation) * (1 - feeRate) * 100) / 100;
-
-    assertRefundable(reservation);
-    // P1-14 : part hôte déjà versée ⇒ reprise sur son transfert avant de rembourser.
-    const clawbackId = await clawbackOwnerShare(reservation, refundAmount, 'prorata');
-    const stripe = getStripe();
-    if (stripe && reservation.paymentIntentId && refundAmount > 0) {
-      try {
-        await stripe.refunds.create({
-          payment_intent: reservation.paymentIntentId,
-          amount: Math.round(refundAmount * 100),
-          metadata: APP_REFUND_METADATA,
-        });
-      } catch {
-        throw new ApiError(502, 'Le remboursement Stripe a échoué');
-      }
-    }
-
     // P1-9/P1-10 : une seule règle de 0 à 100 % de frais. Les frais retenus se partagent
     // au prorata (l'hôte garde sa part nette), la part plateforme est écrite en
     // `cancellation_fee`, et un remboursement partiel laisse `partially_refunded`.
-    const { updated, cancellationFee } = await prisma.$transaction(async (tx) => {
-      const result = await recordRefund(tx, {
-        reservation,
-        refund: refundAmount,
-        rule: 'prorata',
-        cancellation: true,
-        clawbackId,
-        description: refundAmount > 0 ? 'Annulation avec remboursement' : 'Annulation sans remboursement (frais 100 %)',
-      });
-      const r = await tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: reservationInclude });
-      return { updated: r, cancellationFee: result.cancellationFee };
+    // Lot A : calcul, Stripe et écriture sous le verrou de la réservation (double clic sûr).
+    const { updated, refundAmount, cancellationFee } = await refundReservation({
+      reservationId: reservation.id,
+      load: (tx) =>
+        tx.reservation.findUnique({
+          where: { id: reservation.id },
+          include: { concierge: true, commission: { include: { payout: true } } },
+        }),
+      plan: (r) => {
+        if (['in_progress', 'completed', 'cancelled'].includes(r.status) || !['paid', 'partially_refunded'].includes(r.paymentStatus)) {
+          throw new ApiError(409, 'Cette réservation vient de changer : rechargez-la');
+        }
+        const hoursUntilStart = (r.startDate.getTime() - Date.now()) / 3_600_000;
+        const feeRate =
+          hoursUntilStart >= r.concierge.cancellationCutoffHours ? 0 : Math.min(1, Number(r.concierge.cancellationFeeRate));
+        return { refund: Math.round(acquiredAmount(r) * (1 - feeRate) * 100) / 100, rule: 'prorata' };
+      },
+      write: async (tx, r, refund, clawbackId) => {
+        const result = await recordRefund(tx, {
+          reservation: r,
+          refund,
+          rule: 'prorata',
+          cancellation: true,
+          clawbackId,
+          description: refund > 0 ? 'Annulation avec remboursement' : 'Annulation sans remboursement (frais 100 %)',
+        });
+        const fresh = await tx.reservation.findUniqueOrThrow({ where: { id: r.id }, include: reservationInclude });
+        return { updated: fresh, refundAmount: refund, cancellationFee: result.cancellationFee };
+      },
     });
     emitAvailabilityChanged(updated.conciergeId);
     res.json({
@@ -466,46 +472,45 @@ type HostReservation = Awaited<ReturnType<typeof loadForHost>>;
  */
 async function refundAndClose(
   reservation: HostReservation,
-  refund: number,
-  description: string,
+  /** Montant rendu, calculé sur la réservation relue sous verrou (Lot A). */
+  refundOf: (r: HostReservation) => number,
+  description: (refund: number) => string,
   decision: Prisma.ReservationUpdateInput,
   /** Pénalité de l'hôte, écrite avec l'annulation : ni l'une sans l'autre. */
   penalty = 0,
 ) {
-  assertRefundable(reservation);
-  const clawbackId = await clawbackOwnerShare(reservation, refund, 'prorata');
-  const stripe = getStripe();
-  if (stripe && reservation.paymentIntentId && refund > 0) {
-    try {
-      await stripe.refunds.create({
-        payment_intent: reservation.paymentIntentId,
-        amount: Math.round(refund * 100),
-        metadata: APP_REFUND_METADATA,
+  return refundReservation({
+    reservationId: reservation.id,
+    load: (tx) => tx.reservation.findUnique({ where: { id: reservation.id }, include: hostDecisionInclude }),
+    plan: (r) => {
+      // Une décision prise sur un état périmé (double clic, annulation du cycliste entre-temps)
+      // n'est pas rejouée sur le nouvel état.
+      if (!['pending', 'confirmed'].includes(r.status) || !['paid', 'partially_refunded'].includes(r.paymentStatus)) {
+        throw new ApiError(409, 'Cette réservation vient de changer : rechargez-la');
+      }
+      return { refund: refundOf(r), rule: 'prorata' };
+    },
+    write: async (tx, r, refund, clawbackId) => {
+      const result = await recordRefund(tx, {
+        reservation: r,
+        refund,
+        rule: 'prorata',
+        cancellation: true,
+        clawbackId,
+        description: description(refund),
       });
-    } catch {
-      throw new ApiError(502, 'Le remboursement Stripe a échoué');
-    }
-  }
-  return prisma.$transaction(async (tx) => {
-    const result = await recordRefund(tx, {
-      reservation,
-      refund,
-      rule: 'prorata',
-      cancellation: true,
-      clawbackId,
-      description,
-    });
-    const updated = await tx.reservation.update({
-      where: { id: reservation.id },
-      data: decision,
-      include: reservationInclude,
-    });
-    await recordHostPenalty(tx, {
-      ownerId: reservation.concierge.ownerId,
-      reservationId: reservation.id,
-      amount: penalty,
-    });
-    return { updated, fee: result.cancellationFee };
+      const updated = await tx.reservation.update({
+        where: { id: r.id },
+        data: decision,
+        include: reservationInclude,
+      });
+      await recordHostPenalty(tx, {
+        ownerId: r.concierge.ownerId,
+        reservationId: r.id,
+        amount: penalty,
+      });
+      return { updated, refund, fee: result.cancellationFee };
+    },
   });
 }
 
@@ -612,18 +617,17 @@ router.post(
     let refund = 0;
     let penalty = 0;
     if (['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
-      // Tout ce qui reste acquis : après un remboursement partiel (litige), le reste.
-      refund = acquiredAmount(reservation);
       // Pénalité contractuelle de l'hôte, due à la plateforme et jamais prise sur le
       // remboursement du cycliste. Un admin qui annule à la place de l'hôte (incident,
       // décision de la plateforme) n'en déclenche pas.
       if (reservation.concierge.ownerId === req.user!.id) {
         penalty = hostPenaltyAmount(Number(reservation.totalAmount), await getSettings());
       }
-      ({ updated } = await refundAndClose(
+      // Tout ce qui reste acquis : après un remboursement partiel (litige), le reste.
+      ({ updated, refund } = await refundAndClose(
         reservation,
-        refund,
-        "Annulation par l'hôte — remboursement intégral",
+        (r) => acquiredAmount(r),
+        () => "Annulation par l'hôte — remboursement intégral",
         decision,
         penalty,
       ));
@@ -825,23 +829,25 @@ router.post(
       ? await reencodeEvidence(file.buffer).then((clean) => putEvidence(clean.buffer, clean.mimetype))
       : null;
 
-    const acquired = acquiredAmount(reservation);
-    const fee = Math.min(
-      acquired,
-      noShowFee(
-        reservation,
-        Number(reservation.totalAmount),
-        { hourly: Number(reservation.concierge.hourlyRate), daily: Number(reservation.concierge.dailyRate) },
-        { photo: photoKey !== null },
-      ),
-    );
-    const refund = round2(acquired - fee);
+    // Frais et solde calculés sur la réservation relue sous verrou.
+    const feeOf = (r: HostReservation) =>
+      Math.min(
+        acquiredAmount(r),
+        noShowFee(
+          r,
+          Number(r.totalAmount),
+          { hourly: Number(r.concierge.hourlyRate), daily: Number(r.concierge.dailyRate) },
+          { photo: photoKey !== null },
+        ),
+      );
     let updated;
+    let refund: number;
+    let fee: number;
     try {
-      ({ updated } = await refundAndClose(
+      ({ updated, refund, fee } = await refundAndClose(
         reservation,
-        refund,
-        refund > 0 ? 'Non-présentation — frais retenus, solde remboursé' : 'Non-présentation — frais retenus',
+        (r) => round2(acquiredAmount(r) - feeOf(r)),
+        (amount) => (amount > 0 ? 'Non-présentation — frais retenus, solde remboursé' : 'Non-présentation — frais retenus'),
         {
           cancelledBy: 'owner',
           cancellationReason: 'no_show',

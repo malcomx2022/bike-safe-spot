@@ -32,6 +32,7 @@ import {
   onApprovalChanged,
 } from '../events.js';
 import { recordAudit } from '../audit.js';
+import { closeSite } from '../gdpr.js';
 import { buildCalendar, calendarToken, verifyCalendarToken } from '../ical.js';
 import { sendEmail, conciergeDecisionEmailHtml } from '../email.js';
 import { isNotificationEnabled } from '../notifications.js';
@@ -735,13 +736,37 @@ router.delete(
   authenticate,
   asyncHandler(async (req, res) => {
     const existing = await loadOwnedOrAdmin(req.params.id, req.user!.id, req.user!.role);
-    await prisma.conciergeService.delete({ where: { id: req.params.id } });
+    const id = existing.id;
+    // Lot A : une fiche ne disparaît jamais avec ce qui y est rattaché (réservations payées,
+    // commissions, pénalités de l'hôte, litiges, avis). Ce qui est en cours se règle d'abord.
+    const [activeBookings, openPasses, openDisputes] = await Promise.all([
+      prisma.reservation.count({
+        where: { conciergeId: id, passId: null, status: { in: ['pending', 'confirmed', 'in_progress'] } },
+      }),
+      prisma.pass.count({ where: { conciergeId: id, status: { in: ['pending', 'active', 'past_due'] } } }),
+      prisma.dispute.count({ where: { status: 'open', reservation: { conciergeId: id } } }),
+    ]);
+    if (activeBookings > 0) {
+      throw new ApiError(409, `Ce site a ${activeBookings} réservation(s) à venir ou en cours : annulez-les ou attendez leur fin avant de le supprimer`);
+    }
+    if (openPasses > 0) throw new ApiError(409, `Ce site a ${openPasses} pass en cours : il ne peut pas être supprimé avant leur fin`);
+    if (openDisputes > 0) throw new ApiError(409, 'Un litige est ouvert sur ce site : il doit être tranché avant la suppression');
+
+    // Avec un historique, la fiche est fermée (anonymisée, 410) ; sans, elle est supprimée.
+    const [bookings, passes, contracts] = await Promise.all([
+      prisma.reservation.count({ where: { conciergeId: id } }),
+      prisma.pass.count({ where: { conciergeId: id } }),
+      prisma.contract.count({ where: { conciergeId: id } }),
+    ]);
+    const closed = bookings + passes + contracts > 0;
+    if (closed) await closeSite(id);
+    else await prisma.conciergeService.delete({ where: { id } });
     await recordAudit({
       actorId: req.user!.id,
       action: 'concierge.delete',
       targetType: 'concierge',
-      targetId: req.params.id,
-      metadata: { name: existing.name },
+      targetId: id,
+      metadata: { name: existing.name, closed },
       ip: req.ip,
     });
     res.status(204).end();

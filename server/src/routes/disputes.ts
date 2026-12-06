@@ -8,16 +8,9 @@ import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeDispute } from '../serializers.js';
 import { emitAvailabilityChanged } from '../events.js';
-import { getStripe } from '../stripe.js';
 import { env } from '../env.js';
 import { sendEmail } from '../email.js';
-import {
-  APP_REFUND_METADATA,
-  acquiredAmount,
-  assertRefundable,
-  clawbackOwnerShare,
-  recordRefund,
-} from '../refunds.js';
+import { acquiredAmount, recordRefund, refundReservation } from '../refunds.js';
 import { recordAudit } from '../audit.js';
 
 const router = Router();
@@ -175,60 +168,54 @@ router.post(
     if (dispute.status !== 'open') throw new ApiError(400, 'Ce litige est déjà tranché');
 
     const reservation = dispute.reservation;
-    // P1-10 : un litige peut viser une réservation déjà remboursée en partie ; il se tranche
-    // alors sur ce qui reste payé (avant, `resolve` exigeait `paid` : impasse).
-    if (!['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
-      throw new ApiError(400, 'La réservation n’est pas dans un état remboursable');
-    }
-    const remaining = acquiredAmount(reservation);
     const refund = round2(req.body.refund_amount);
-    if (refund > remaining) {
-      throw new ApiError(400, `Le remboursement ne peut pas dépasser le montant restant payé (${remaining} €)`);
-    }
-    const isFull = refund >= remaining;
-
-    assertRefundable(reservation);
-    // P1-14 : une commission déjà versée ne bloque plus l'arbitrage — la part hôte est
-    // reprise sur son transfert Stripe avant de rembourser (refus Stripe ⇒ 409, rien émis).
-    const clawbackId = await clawbackOwnerShare(reservation, refund, 'owner_first');
-
-    // Issue the Stripe refund first; only mutate state if it succeeds.
-    const stripe = getStripe();
-    if (stripe && reservation.paymentIntentId) {
-      try {
-        await stripe.refunds.create({
-          payment_intent: reservation.paymentIntentId,
-          amount: Math.round(refund * 100),
-          metadata: APP_REFUND_METADATA,
+    // Lot A : montant contrôlé, Stripe et écriture sous le verrou de la réservation (un double
+    // clic ne rembourse qu'une fois ; période de pass ⇒ 409, à rembourser sur sa facture).
+    const { updated, isFull } = await refundReservation({
+      reservationId: reservation.id,
+      load: (tx) =>
+        tx.reservation.findUnique({ where: { id: reservation.id }, include: { commission: { include: { payout: true } } } }),
+      plan: async (r, tx) => {
+        const fresh = await tx.dispute.findUniqueOrThrow({ where: { id: dispute.id } });
+        if (fresh.status !== 'open') throw new ApiError(409, 'Ce litige vient d’être tranché');
+        // P1-10 : un litige peut viser une réservation déjà remboursée en partie ; il se tranche
+        // alors sur ce qui reste payé (avant, `resolve` exigeait `paid` : impasse).
+        if (!['paid', 'partially_refunded'].includes(r.paymentStatus)) {
+          throw new ApiError(400, 'La réservation n’est pas dans un état remboursable');
+        }
+        const remaining = acquiredAmount(r);
+        if (refund > remaining) {
+          throw new ApiError(400, `Le remboursement ne peut pas dépasser le montant restant payé (${remaining} €)`);
+        }
+        // P1-14 : une commission déjà versée ne bloque plus l'arbitrage — la part hôte est
+        // reprise sur son transfert Stripe avant de rembourser (refus Stripe ⇒ 409, rien émis).
+        return { refund, rule: 'owner_first' };
+      },
+      write: async (tx, r, amount, clawbackId) => {
+        const full = amount >= acquiredAmount(r);
+        // L'hôte rend d'abord sa part, la plateforme ensuite ; un remboursement du reste
+        // annule la réservation et libère le créneau.
+        await recordRefund(tx, {
+          reservation: r,
+          refund: amount,
+          rule: 'owner_first',
+          cancellation: false,
+          clawbackId,
+          description: full ? 'Remboursement de litige (total)' : 'Remboursement de litige (partiel)',
         });
-      } catch {
-        throw new ApiError(502, 'Le remboursement Stripe a échoué');
-      }
-    }
-
-    const updated = await prisma.$transaction(async (tx) => {
-      // L'hôte rend d'abord sa part, la plateforme ensuite ; un remboursement du reste
-      // annule la réservation et libère le créneau.
-      await recordRefund(tx, {
-        reservation,
-        refund,
-        rule: 'owner_first',
-        cancellation: false,
-        clawbackId,
-        description: isFull ? 'Remboursement de litige (total)' : 'Remboursement de litige (partiel)',
-      });
-
-      return tx.dispute.update({
-        where: { id: dispute.id },
-        data: {
-          status: 'resolved',
-          refundAmount: refund,
-          resolution: req.body.resolution ?? null,
-          resolvedById: req.user!.id,
-          resolvedAt: new Date(),
-        },
-        include: disputeInclude,
-      });
+        const d = await tx.dispute.update({
+          where: { id: dispute.id },
+          data: {
+            status: 'resolved',
+            refundAmount: amount,
+            resolution: req.body.resolution ?? null,
+            resolvedById: req.user!.id,
+            resolvedAt: new Date(),
+          },
+          include: disputeInclude,
+        });
+        return { updated: d, isFull: full };
+      },
     });
 
     if (isFull) emitAvailabilityChanged(reservation.conciergeId);

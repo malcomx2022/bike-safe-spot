@@ -11,9 +11,10 @@ const DAY_HOURS = 24;
 
 type Decidable = Pick<ReservationDTO, 'status' | 'payment_status' | 'start_date' | 'end_date' | 'pass_id'>;
 
-/** L'hôte peut annuler tant que le vélo n'a pas été déposé. */
+/** L'hôte peut annuler tant que le vélo n'a pas été déposé — jamais une période de pass
+ *  (réglée par l'abonnement : le serveur répond 409, Lot A). */
 export const canOwnerCancel = (r: Decidable) =>
-  (r.status === 'pending' || r.status === 'confirmed') && r.payment_status !== 'refunded';
+  !r.pass_id && (r.status === 'pending' || r.status === 'confirmed') && r.payment_status !== 'refunded';
 
 /** Fin du délai de grâce : 2 h après le début, 24 h pour une réservation de plus d'une journée. */
 export function noShowAvailableAt(r: Pick<ReservationDTO, 'start_date' | 'end_date'>): Date {

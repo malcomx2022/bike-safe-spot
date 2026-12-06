@@ -12,15 +12,8 @@ import { serializeReservation } from '../serializers.js';
 import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
 import { commissionTerms, recordSale } from '../settlement.js';
 import { onInvoicePaid, onInvoicePaymentFailed, onSubscriptionDeleted } from '../passes.js';
-import {
-  APP_REFUND_METADATA,
-  acquiredAmount,
-  assertRefundable,
-  clawbackOwnerShare,
-  recordRefund,
-  saleRefundWhere,
-} from '../refunds.js';
-import { syncExternalRefunds, holdForChargeback, closeChargeback, type ChargebackLike } from '../stripeSync.js';
+import { acquiredAmount, recordRefund, refundReservation, saleRefundWhere } from '../refunds.js';
+import { syncExternalRefunds, holdForChargeback, closeChargeback, refundOrphanPayment, type ChargebackLike } from '../stripeSync.js';
 import { syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
 import {
@@ -109,6 +102,9 @@ async function sendReceiptPush(reservation: any) {
   });
 }
 
+/** Un règlement concurrent est passé entre la lecture et le passage conditionnel. */
+class SettledMeanwhile extends Error {}
+
 async function settleReservation(reservationId: string) {
   const reservation = await prisma.reservation.findUnique({
     where: { id: reservationId },
@@ -135,13 +131,24 @@ async function settleReservation(reservationId: string) {
 
   let lostRace = false;
   const result = await prisma.$transaction(async (tx) => {
-    const r = alreadyPaid
-      ? await tx.reservation.findUnique({ where: { id: reservationId }, include: reservationInclude })
-      : await tx.reservation.update({
-          where: { id: reservationId },
-          data: { paymentStatus: 'paid', status: 'confirmed' },
-          include: reservationInclude,
-        });
+    if (!alreadyPaid) {
+      // Passage conditionnel : une annulation tombée entre la lecture et ici ne doit pas être
+      // effacée par le règlement (Lot A) — le statut est revérifié par la base elle-même.
+      const claimed = await tx.reservation.updateMany({
+        where: {
+          id: reservationId,
+          status: { in: ['pending', 'confirmed'] },
+          paymentStatus: { notIn: ['paid', 'refunded', 'partially_refunded'] },
+        },
+        data: { paymentStatus: 'paid', status: 'confirmed' },
+      });
+      if (claimed.count === 0) {
+        const now = await tx.reservation.findUnique({ where: { id: reservationId } });
+        if (now?.paymentStatus === 'paid') throw new SettledMeanwhile();
+        throw new ApiError(409, 'Cette réservation est annulée ou remboursée : elle ne peut plus être payée');
+      }
+    }
+    const r = await tx.reservation.findUnique({ where: { id: reservationId }, include: reservationInclude });
     if (!reservation.commission) {
       // Commission + grand-livre : même écriture que les périodes de pass (settlement.ts).
       await recordSale(tx, {
@@ -157,7 +164,7 @@ async function settleReservation(reservationId: string) {
     // /confirm et le webhook Stripe (ou deux /confirm) arrivent parfois ensemble : la
     // commission est unique par réservation, le perdant annule donc toute sa transaction.
     // La vente est écrite une seule fois — il rend la réservation réglée, sans rien renvoyer.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+    if ((err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') || err instanceof SettledMeanwhile) {
       const settled = await prisma.reservation.findUnique({
         where: { id: reservationId },
         include: reservationInclude,
@@ -445,35 +452,30 @@ router.post(
     if (!['paid', 'partially_refunded'].includes(reservation.paymentStatus)) {
       throw new ApiError(400, 'Seules les réservations payées peuvent être remboursées');
     }
-    const refundAmount = acquiredAmount(reservation);
-    assertRefundable(reservation);
-    // P1-14 : part hôte déjà versée ⇒ reprise sur son transfert avant de rembourser.
-    const clawbackId = await clawbackOwnerShare(reservation, refundAmount, 'prorata');
-
-    // Issue the Stripe refund first (if configured); only mutate our state if it succeeds.
-    const stripe = getStripe();
-    if (stripe && reservation.paymentIntentId) {
-      try {
-        await stripe.refunds.create({
-          payment_intent: reservation.paymentIntentId,
-          amount: Math.round(refundAmount * 100),
-          metadata: APP_REFUND_METADATA,
+    // Lot A : tout ce qui reste acquis, calculé, remboursé et écrit sous le verrou de la
+    // réservation (deux clics ⇒ un seul remboursement ; période de pass ⇒ 409).
+    const { updated, refundAmount } = await refundReservation({
+      reservationId: reservation.id,
+      load: (tx) =>
+        tx.reservation.findUnique({ where: { id: reservation.id }, include: { commission: { include: { payout: true } } } }),
+      plan: (r) => {
+        if (!['paid', 'partially_refunded'].includes(r.paymentStatus)) {
+          throw new ApiError(409, 'Cette réservation vient d’être remboursée : rechargez-la');
+        }
+        return { refund: acquiredAmount(r), rule: 'prorata' };
+      },
+      write: async (tx, r, refund, clawbackId) => {
+        await recordRefund(tx, {
+          reservation: r,
+          refund,
+          rule: 'prorata',
+          cancellation: false,
+          description: 'Remboursement total (admin)',
+          clawbackId,
         });
-      } catch {
-        throw new ApiError(502, 'Le remboursement Stripe a échoué');
-      }
-    }
-
-    const updated = await prisma.$transaction(async (tx) => {
-      await recordRefund(tx, {
-        reservation,
-        refund: refundAmount,
-        rule: 'prorata',
-        cancellation: false,
-        description: 'Remboursement total (admin)',
-        clawbackId,
-      });
-      return tx.reservation.findUniqueOrThrow({ where: { id: reservation.id }, include: reservationInclude });
+        const fresh = await tx.reservation.findUniqueOrThrow({ where: { id: r.id }, include: reservationInclude });
+        return { updated: fresh, refundAmount: refund };
+      },
     });
 
     emitAvailabilityChanged(reservation.conciergeId);
@@ -566,7 +568,11 @@ export const stripeWebhookHandler = [
     }
 
     if (event.type === 'payment_intent.succeeded') {
-      const intent = event.data.object as { metadata?: { reservationId?: string; penaltyId?: string; kind?: string } };
+      const intent = event.data.object as {
+        id: string;
+        amount_received?: number | null;
+        metadata?: { reservationId?: string; penaltyId?: string; kind?: string };
+      };
       const reservationId = intent.metadata?.reservationId;
       // Paiement direct d'une pénalité d'hôte (DECISIONS_JURIDIQUES § 7.2).
       if (intent.metadata?.kind === 'penalty' && intent.metadata.penaltyId) {
@@ -594,6 +600,15 @@ export const stripeWebhookHandler = [
           // make Stripe retry forever; it needs a manual refund. Any other failure
           // is transient: answer 5xx so Stripe retries instead of losing the payment.
           if (err instanceof ApiError && err.status < 500) {
+            // Lot A : réservation annulée avant d'être réglée ⇒ le paiement est rendu en entier.
+            if (intent.metadata?.kind !== 'overstay') {
+              try {
+                await refundOrphanPayment(intent, reservationId);
+              } catch (refundErr) {
+                logger.error('stripe.orphan_refund_failed', { reservation_id: reservationId, error: String(refundErr) });
+                return res.status(500).json({ error: 'Refund failed' });
+              }
+            }
             return res.json({ received: true, skipped: true });
           }
           return res.status(500).json({ error: 'Settlement failed' });
