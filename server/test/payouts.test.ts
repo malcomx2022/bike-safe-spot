@@ -9,8 +9,8 @@ async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_
 }
 
 async function ownerPendingCommissions(ownerToken: string) {
-  const res = await api().get('/api/commissions').query({ scope: 'owner' }).set(auth(ownerToken));
-  return res.body.filter((c: any) => c.status === 'pending');
+  const res = await api().get('/api/commissions/mine').query({ limit: 100 }).set(auth(ownerToken));
+  return res.body.commissions.filter((c: any) => c.status === 'pending');
 }
 
 describe('automatic payouts (batch reversements)', () => {

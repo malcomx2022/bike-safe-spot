@@ -23,7 +23,7 @@ stationnement sécurisé de vélos. Elle a été migrée d'une architecture Supa
 
 | Couche | Technologies |
 |--------|--------------|
-| Frontend | React 18, Vite 7, TypeScript 5, React Router 7, @tanstack/react-query, shadcn/ui (Radix), Tailwind CSS, react-hook-form, zod, Mapbox GL, PWA (vite-plugin-pwa / Workbox) |
+| Frontend | React 18, Vite 7, TypeScript 5, React Router 7, @tanstack/react-query, shadcn/ui (Radix), Tailwind CSS, zod, Mapbox GL, PWA (vite-plugin-pwa / Workbox) |
 | Backend | Node.js, Express 4, Prisma 5, zod |
 | Auth | JWT (jsonwebtoken), bcryptjs |
 | Base de données | PostgreSQL 16 |
@@ -36,7 +36,7 @@ stationnement sécurisé de vélos. Elle a été migrée d'une architecture Supa
   src/lib/api.ts        Client API typé (unique passerelle réseau)
   src/hooks/            useAuth + hooks de données
   src/pages/            Pages (routes dans src/App.tsx)
-  src/components/        Composants (ui/ = shadcn)
+  src/components/        Composants (ui/ = shadcn, seulement ceux importés — garde `unusedUi.test.ts`)
 server/                 Backend
   prisma/schema.prisma  Source de vérité du schéma
   prisma/seed.ts        Données initiales (admin, commission, formules de pass ; organisation démo hors prod)
@@ -397,8 +397,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 ### Commissions & reversements
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| GET | `/commissions?scope=owner\|admin` | owner/admin | Liste complète (héritée ; le front utilise `/commissions/mine` et `/commissions/admin`) |
-| GET | `/commissions/admin?status=&concierge_id=&from=&to=&limit=&offset=` | admin | Lot C — toutes les commissions, paginées (100 max) : `{ commissions, total, limit, offset, totals: { earned, pending, paid, refunded, platform_revenue }, counts }`, totaux calculés en base |
+| GET | `/commissions/admin?status=&concierge_id=&reservation_id=&from=&to=&limit=&offset=` | admin | Lot C — toutes les commissions, paginées (100 max) : `{ commissions, total, limit, offset, totals: { earned, pending, paid, refunded, platform_revenue }, counts }`, totaux calculés en base |
 | GET | `/commissions/export.csv?scope=&status=` | owner/admin | Export CSV du grand-livre des commissions |
 | GET | `/payouts?scope=owner\|admin&status=&limit=&offset=` | owner/admin | Lots de reversement paginés (100 max) : `{ payouts, total, limit, offset, due_total, due_count }` (`due_*` : lots en attente ou en échec du périmètre) |
 | GET | `/payouts/export.csv?scope=&status=&from=&to=` | owner/admin | Export CSV des lots de reversement |

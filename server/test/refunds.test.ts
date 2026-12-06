@@ -33,8 +33,8 @@ describe('commission versioning & fixed fee', () => {
 
     const cyclist = await signup('cyclist');
     const reservationId = await bookAndPay(concierge.id, cyclist.token, window(10)); // total 4€
-    const commissions = await api().get('/api/commissions').query({ scope: 'owner' }).set(auth(owner.token));
-    const c = commissions.body.find((x: any) => x.reservation_id === reservationId);
+    const commissions = await api().get('/api/commissions/mine').query({ limit: 100 }).set(auth(owner.token));
+    const c = commissions.body.commissions.find((x: any) => x.reservation_id === reservationId);
     expect(c.commission_amount).toBeCloseTo(1.8, 5); // 4 * 0.2 + 1
     expect(c.owner_payout_amount).toBeCloseTo(2.2, 5);
     expect(c.fixed_fee).toBe(1);
@@ -56,8 +56,8 @@ describe('refunds', () => {
     expect(refund.body.payment_status).toBe('refunded');
     expect(refund.body.status).toBe('cancelled');
 
-    const commissions = await api().get('/api/commissions').query({ scope: 'owner' }).set(auth(owner.token));
-    const c = commissions.body.find((x: any) => x.reservation_id === reservationId);
+    const commissions = await api().get('/api/commissions/mine').query({ limit: 100 }).set(auth(owner.token));
+    const c = commissions.body.commissions.find((x: any) => x.reservation_id === reservationId);
     expect(c.status).toBe('refunded');
 
     // slot is freed again

@@ -89,7 +89,17 @@ Tests : `server/test/lot-b-security.test.ts`, `src/components/OrganizationInvita
 
 Tests : `server/test/lot-c-pagination.test.ts`, `server/test/validation-checkin.test.ts`, `src/pages/OwnerAgenda.test.tsx`, `src/pages/mainLandmark.test.ts`, `src/components/PayoutBatches.test.tsx`, `src/hooks/useReservations.test.tsx`, `src/components/shared/CodeBlock.test.tsx` et les tests des pages admin.
 
-Reste hors lot : `GET /commissions?scope=admin` (non paginé) n'est plus appelé par le front mais reste servi (tests existants) ; à retirer avec la dette (lot D).
+`GET /commissions?scope=admin` (non paginé), resté servi après ce lot, est retiré au lot D.
+
+## Lot D — Dette, revue du 2026-12-06
+
+| # | Défaut | État |
+|---|---|---|
+| D-1 | 28 composants shadcn générés jamais importés (sidebar, carousel, chart, command, drawer, form, menubar…) | ✅ Supprimés ; garde `src/components/ui/unusedUi.test.ts` |
+| D-2 | 24 dépendances npm front sans usage (14 `@radix-ui/*`, `react-hook-form`, `@hookform/resolvers`, `cmdk`, `embla-carousel-react`, `input-otp`, `next-themes`, `react-resizable-panels`, `sonner`, `vaul`, `@tailwindcss/typography` hors config) | ✅ Désinstallées (30 paquets en moins dans le lockfile) ; second `Toaster` (sonner) jamais appelé, retiré d'`App.tsx` |
+| D-3 | `GET /commissions?scope=owner\|admin` : liste non bornée, plus appelée par le front | ✅ Retirée ; `/commissions/mine` et `/commissions/admin` (filtre `reservation_id` ajouté) la remplacent, tests migrés |
+
+Serveur : aucune dépendance inutilisée (types et outils seulement). Aucune nouvelle dépendance.
 
 ## Invariants issus de ce plan (à ne pas régresser)
 
@@ -124,3 +134,4 @@ Reste hors lot : `GET /commissions?scope=admin` (non paginé) n'est plus appelé
 29. **Un total affiché ne se calcule jamais sur la page reçue** : il vient du serveur, calculé en base sur tout le périmètre filtré.
 30. **Une réponse arrivée pour un écran déjà quitté (site, page, recherche) est ignorée.**
 31. **Un remboursement partiel ne retire pas le service restant** : dépôt, code et reçu restent disponibles (`paid` ou `partially_refunded`).
+32. **Pas de code généré sans usage** : un composant `components/ui` non importé fait échouer les tests ; une dépendance n'entre que pour un import réel.

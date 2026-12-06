@@ -9,32 +9,6 @@ import { toCsv } from '../csv.js';
 
 const router = Router();
 
-// GET /api/commissions?scope=owner|admin
-router.get(
-  '/',
-  authenticate,
-  asyncHandler(async (req, res) => {
-    const scope = typeof req.query.scope === 'string' ? req.query.scope : 'owner';
-    let where = {};
-    if (scope === 'admin') {
-      if (req.user!.role !== 'admin') throw new ApiError(403, 'Accès refusé');
-    } else {
-      where = { ownerId: req.user!.id };
-    }
-    const commissions = await prisma.commission.findMany({
-      where,
-      include: {
-        ...saleInclude,
-        // La console admin identifie chaque ligne par son propriétaire ; sans cette
-        // jointure elle faisait un `GET /profiles/:id` par commission.
-        ...(scope === 'admin' ? { owner: { include: { profile: true } }, payout: true } : {}),
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-    res.json(commissions.map(serializeCommission));
-  }),
-);
-
 /**
  * GET /api/commissions/mine — les commissions du compte appelant, bornées et
  * totalisées en base.
@@ -56,6 +30,8 @@ router.get(
 async function commissionsPage(req: Request, ownerId: string | null) {
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
   const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
+  // Lot D : les ventes d'une réservation (la réservation et son éventuel dépassement).
+  const reservationId = typeof req.query.reservation_id === 'string' ? req.query.reservation_id : undefined;
   const from = typeof req.query.from === 'string' ? new Date(req.query.from) : undefined;
   const to = typeof req.query.to === 'string' ? new Date(req.query.to) : undefined;
   const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
@@ -68,7 +44,8 @@ async function commissionsPage(req: Request, ownerId: string | null) {
   // Le classement par conciergerie de l'écran Statistiques renvoie ici : sans
   // ce filtre, le clic n'avait nulle part où mener.
   const scope = conciergeId ? salesOfSites(conciergeId) : {};
-  const base = { ...(ownerId ? { ownerId } : {}), ...period, ...scope };
+  const sale = reservationId ? { OR: [{ reservationId }, { overstayReservationId: reservationId }] } : {};
+  const base = { ...(ownerId ? { ownerId } : {}), ...period, ...scope, ...sale };
   const where = { ...base, ...(status ? { status } : {}) };
 
   const [total, commissions, grouped] = await Promise.all([

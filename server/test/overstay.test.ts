@@ -221,8 +221,8 @@ describe('paiement du dépassement', () => {
     const b = await due();
     await confirm(b.cyclist.token, b.id);
 
-    const list = await api().get('/api/commissions').set(auth(b.owner.token));
-    const rows = list.body.filter((c: { reservation_id: string }) => c.reservation_id === b.id);
+    const list = await api().get('/api/commissions/mine').query({ limit: 100 }).set(auth(b.owner.token));
+    const rows = list.body.commissions.filter((c: { reservation_id: string }) => c.reservation_id === b.id);
     expect(rows.map((c: { kind: string }) => c.kind).sort()).toEqual(['booking', 'overstay']);
     const bySite = await api().get('/api/commissions/mine').query({ concierge_id: b.conciergeId }).set(auth(b.owner.token));
     expect(bySite.body.total).toBe(2);

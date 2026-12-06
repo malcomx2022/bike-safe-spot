@@ -28,8 +28,8 @@ describe('payments & authorization', () => {
     // confirming again must not create a second commission
     await api().post(`/api/payments/${reservationId}/confirm`).set(auth(cyclist.token));
 
-    const commissions = await api().get('/api/commissions').query({ scope: 'owner' }).set(auth(owner.token));
-    const mine = commissions.body.filter((c: any) => c.reservation_id === reservationId);
+    const commissions = await api().get('/api/commissions/mine').query({ limit: 100 }).set(auth(owner.token));
+    const mine = commissions.body.commissions.filter((c: any) => c.reservation_id === reservationId);
     expect(mine).toHaveLength(1);
     // 15% of 4€
     expect(mine[0].commission_amount).toBeCloseTo(0.6, 5);

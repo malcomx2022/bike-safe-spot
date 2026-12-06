@@ -8,8 +8,8 @@ async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_
 }
 
 async function ownerCommission(ownerToken: string, reservationId: string) {
-  const res = await api().get('/api/commissions').query({ scope: 'owner' }).set(auth(ownerToken));
-  return res.body.find((c: any) => c.reservation_id === reservationId);
+  const res = await api().get('/api/commissions/mine').query({ limit: 100 }).set(auth(ownerToken));
+  return res.body.commissions.find((c: any) => c.reservation_id === reservationId);
 }
 
 describe('disputes (litiges)', () => {

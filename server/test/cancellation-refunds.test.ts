@@ -42,8 +42,11 @@ async function ledgerOf(adminToken: string, reservationId: string) {
 }
 
 async function commissionOf(adminToken: string, reservationId: string) {
-  const res = await api().get('/api/commissions?scope=admin').set(auth(adminToken));
-  return res.body.find((c: { reservation_id: string }) => c.reservation_id === reservationId);
+  const res = await api()
+    .get('/api/commissions/admin')
+    .query({ reservation_id: reservationId })
+    .set(auth(adminToken));
+  return res.body.commissions.find((c: { reservation_id: string }) => c.reservation_id === reservationId);
 }
 
 describe('splitRefund', () => {
