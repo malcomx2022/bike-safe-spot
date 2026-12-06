@@ -82,7 +82,8 @@ function cancellationNotice(reservation: Reservation): string {
 
 export default function Reservations() {
   const { user, loading: authLoading, userRole } = useAuth();
-  const { reservations, loading, error, refetch, cancelReservation } = useReservations();
+  const { reservations, counts, total, hasMore, loadingMore, loadMore, loading, error, refetch, cancelReservation } =
+    useReservations();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -112,6 +113,13 @@ export default function Reservations() {
     cancelled: [],
   };
   for (const reservation of reservations) grouped[reservationGroup(reservation.status)].push(reservation);
+  // Lot J : les onglets comptent toutes les réservations (calcul serveur), pas la page chargée.
+  const groupTotals: Record<ReservationGroup, number> = { upcoming: 0, past: 0, cancelled: 0 };
+  if (counts) {
+    for (const [status, n] of Object.entries(counts.by_status)) groupTotals[reservationGroup(status)] += n ?? 0;
+  } else {
+    for (const group of Object.keys(grouped) as ReservationGroup[]) groupTotals[group] = grouped[group].length;
+  }
 
   const emptyState = (message: string) => (
     <Card>
@@ -372,7 +380,7 @@ export default function Reservations() {
             <TabsList className="mb-6">
               {TABS.map((tab) => (
                 <TabsTrigger key={tab.value} value={tab.value}>
-                  {tab.label} ({grouped[tab.value].length})
+                  {tab.label} ({groupTotals[tab.value]})
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -380,13 +388,29 @@ export default function Reservations() {
             {TABS.map((tab) => (
               <TabsContent key={tab.value} value={tab.value}>
                 {grouped[tab.value].length === 0 ? (
-                  emptyState(`Aucune réservation dans « ${tab.label} ».`)
+                  groupTotals[tab.value] > 0 ? (
+                    <p className="text-muted-foreground">
+                      Les réservations de cet onglet sont plus anciennes : affichez la suite ci-dessous.
+                    </p>
+                  ) : (
+                    emptyState(`Aucune réservation dans « ${tab.label} ».`)
+                  )
                 ) : (
                   <div className="grid gap-6">{grouped[tab.value].map(renderCard)}</div>
                 )}
               </TabsContent>
             ))}
           </Tabs>
+          {hasMore && (
+            <div className="mt-8 flex flex-col items-center gap-3">
+              <p className="text-sm text-muted-foreground" aria-live="polite">
+                {reservations.length} réservations affichées sur {total}, les plus récentes d'abord.
+              </p>
+              <Button variant="outline" onClick={() => loadMore()} disabled={loadingMore}>
+                {loadingMore ? 'Chargement…' : 'Afficher les réservations plus anciennes'}
+              </Button>
+            </div>
+          )}
           </>
         )}
       </main>

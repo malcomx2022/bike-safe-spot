@@ -13,6 +13,11 @@ const reservationsState: {
   error: string | null;
   refetch: ReturnType<typeof vi.fn>;
   cancelReservation: ReturnType<typeof vi.fn>;
+  counts?: { total: number; by_status: Record<string, number>; limit: number } | null;
+  total?: number;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  loadMore?: ReturnType<typeof vi.fn>;
 } = {
   reservations: [],
   loading: false,
@@ -63,6 +68,11 @@ describe('Reservations', () => {
   beforeEach(() => {
     reservationsState.reservations = [];
     reservationsState.error = null;
+    reservationsState.counts = null;
+    reservationsState.total = 0;
+    reservationsState.hasMore = false;
+    reservationsState.loadingMore = false;
+    reservationsState.loadMore = vi.fn();
     refetch.mockReset();
   });
 
@@ -200,5 +210,25 @@ describe('Reservations', () => {
     renderPage();
     expect(screen.getByRole('button', { name: 'Annuler la réservation' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Gérer mon pass' })).not.toBeInTheDocument();
+  });
+
+  it('compte les onglets sur le total serveur et charge les réservations plus anciennes (lot J)', async () => {
+    reservationsState.reservations = [reservation({ id: 'r1', status: 'confirmed', payment_status: 'paid' })];
+    reservationsState.counts = { total: 640, by_status: { confirmed: 1, completed: 600, cancelled: 39 }, limit: 500 };
+    reservationsState.total = 640;
+    reservationsState.hasMore = true;
+    renderPage();
+
+    expect(screen.getByRole('tab', { name: /Terminées \(600\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Annulées \(39\)/ })).toBeInTheDocument();
+    expect(screen.getByText(/1 réservations affichées sur 640/)).toBeInTheDocument();
+
+    // Un onglet dont les réservations ne sont pas encore chargées ne se dit pas vide.
+    await userEvent.click(screen.getByRole('tab', { name: /Terminées/ }));
+    expect(await screen.findByText(/plus anciennes : affichez la suite/)).toBeInTheDocument();
+    expect(screen.queryByText(/Aucune réservation dans/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Afficher les réservations plus anciennes' }));
+    expect(reservationsState.loadMore).toHaveBeenCalled();
   });
 });

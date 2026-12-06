@@ -153,7 +153,7 @@ Non retenu ici : avis d'un site fermé encore servis (choix de la Décision 1, t
 | H-8 | Accessibilité : pas de `h1` sur le code de validation ni sur la fiche hôte ; bouton « Supprimer la photo » invisible au clavier et au toucher | ✅ `CardTitle as="h1"` ; bouton visible sans survol possible, au focus et au toucher |
 | H-9 | Disponibilités : les places du créneau précédent restaient affichées (carte, filtre « disponibles ») jusqu'à la réponse du nouveau | ✅ `useAvailabilities` efface les décomptes quand le créneau change (pas quand seuls des sites s'ajoutent) |
 
-Non retenu ici : listes cyclistes (`Reservations`, `Payments`, `Disputes`) au-delà de 500 réservations — un compte cycliste n'y arrive pas en pratique ; `GET /reservations/counts` permettra de le signaler si besoin.
+Listes cyclistes (`Reservations`, `Payments`, `Disputes`) au-delà de 500 réservations : traitées au Lot J.
 
 ## Lot I — Base de la pénalité de l'hôte après un remboursement partiel
 
@@ -163,6 +163,17 @@ Non retenu ici : listes cyclistes (`Reservations`, `Payments`, `Disputes`) au-de
 | I-2 | L'agenda de l'hôte estimait la pénalité sur `total_amount` | ✅ Réservation sérialisée avec `acquired_amount` (ce qui reste payé ; 0 si impayée ou remboursée) ; `hostPenaltyEstimate` lit `acquired_amount ?? total_amount` |
 
 Règle retenue (la plus prudente pour l'hôte) : la pénalité porte sur ce qui reste payé au moment de l'annulation. Les CGU (« calculée sur le montant de la réservation ») ne sont pas modifiées : la nouvelle base n'est jamais plus défavorable à l'hôte, aucune nouvelle acceptation n'est demandée. Tests : `server/test/lot-i-penalite-base.test.ts`, `src/lib/hostDecisions.test.ts`.
+
+## Lot J — Listes du cycliste au-delà du plafond
+
+| # | Défaut | État |
+|---|---|---|
+| J-1 | « Mes réservations » chargeait les 500 dernières réservations et comptait ses onglets sur cette page : au-delà, des réservations disparaissaient sans signal | ✅ `useReservations` : pages de 100 (`offset`), onglets comptés sur `GET /reservations/counts`, « N réservations affichées sur M » et « Afficher les réservations plus anciennes » ; un onglet dont les lignes ne sont pas encore chargées ne se dit pas vide |
+| J-2 | Paiements : « À payer » et l'historique triés côté client dans la même liste plafonnée — une somme due ancienne pouvait ne pas apparaître | ✅ `GET /reservations?payment=due\|history` (filtre en base, partagé avec `/counts`) : « À payer » toujours complet, historique par pages de 50 avec son total serveur ; le titre ne porte un nombre que si tout est chargé |
+| J-3 | Litiges : les réservations contestables étaient cherchées parmi les 500 dernières de toutes sortes | ✅ `payment=disputable` (payées, remboursement partiel inclus) |
+| J-4 | Pagination instable : deux réservations créées dans la même milliseconde pouvaient changer de page | ✅ Tri `created_at` puis `id` ; `offset` invalide ou volet inconnu ⇒ 400 |
+
+Tests : `server/test/lot-j-listes-cycliste.test.ts`, `useReservations.test.tsx`, `Reservations.test.tsx`, `Payments.test.tsx`, `Disputes.test.tsx`.
 
 ## Invariants issus de ce plan (à ne pas régresser)
 
@@ -211,3 +222,4 @@ Règle retenue (la plus prudente pour l'hôte) : la pénalité porte sur ce qui 
 43. **Un échec de chargement n'est jamais un état vide** ni un formulaire vierge qu'on pourrait enregistrer : erreur et « Réessayer ».
 44. **Une liste plafonnée ne fournit jamais un total** : les comptes viennent d'une route de comptage aux mêmes filtres (`/reservations/counts`, `due_total`), et l'écran dit quand il n'affiche pas tout.
 45. **La pénalité de l'hôte porte sur ce qui reste payé** au moment de l'annulation (`acquiredAmount`, relu sous verrou), jamais sur le montant initial ; l'estimation affichée lit `acquired_amount`.
+46. **Une liste du cycliste ne cache rien** : ce qu'il doit payer se lit sur un filtre en base, jamais sur une page plafonnée ; une liste plus longue que sa page le dit et se charge à la demande, dans un ordre stable (`created_at`, `id`).

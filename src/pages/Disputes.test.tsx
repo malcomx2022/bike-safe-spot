@@ -94,6 +94,8 @@ describe('Disputes', () => {
     expect(screen.queryByPlaceholderText(/1c1726cf/)).not.toBeInTheDocument();
     expect(screen.getByText('Choisir une réservation')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Envoyer/ })).toBeEnabled();
+    // Lot J : filtrées en base, pas parmi les N dernières réservations de toutes sortes.
+    expect(listReservations).toHaveBeenCalledWith({ scope: 'mine', payment: 'disputable' });
   });
 
   it('excludes reservations that are unpaid or already disputed', async () => {

@@ -87,7 +87,9 @@ export default function Disputes() {
       if (!isOwnerView) {
         const [open, reservations] = await Promise.all([
           api.listDisputes('mine', { status: 'open', limit: 100 }),
-          api.listReservations({ scope: 'mine' }),
+          // Lot J : seules les réservations contestables, filtrées en base — une réservation
+          // payée ne sort plus du formulaire parce que d'autres, plus récentes, remplissent la page.
+          api.listReservations({ scope: 'mine', payment: 'disputable' }),
         ]);
         if (stale()) return;
         setOpenDisputes(open.disputes);
