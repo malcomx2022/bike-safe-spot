@@ -14,6 +14,7 @@ recommandations produit, pas des obligations légales chiffrées.
 | **Dépassement impayé** (décidé le 4/12/2026) | Mise en demeure à J+10 ; 8 jours après, **blocage des nouvelles réservations** jusqu'au paiement ; abandon à la prescription (2 ans) | Refus de vente fondé sur un motif légitime (C. conso. L121-11), proportionné, levé au paiement ; frais de recouvrement non refacturables (CPCE L111-8) |
 | **Pénalité non couverte** (décidé le 4/12/2026) | Facture du reste dû après 60 jours sans compensation, payable sous 30 jours ; puis mise en demeure et **blocage des nouveaux sites** ; injonction de payer au-delà de 150 € | Compensation (C. civ. 1347) puis recouvrement de droit commun ; clause pénale modérée (C. civ. 1231-5) |
 | **Annulations répétées** (décidé le 4/12/2026) | Barème gradué sur 90 jours : avertissement à 2, **suspension motivée de 30 jours** à 3 après 7 jours d'observations, résiliation avec préavis de 30 jours en cas de récidive | Règlement P2B (UE) 2019/1150 art. 3-4 ; pas de décision entièrement automatisée (RGPD art. 22) |
+| **Connexion par SMS** (décidé le 5/12/2026) | **Différée.** Le SMS ne servira qu'à vérifier un numéro ou à notifier, **jamais comme facteur unique** ; email + TOTP restent la référence | Un SMS se détourne (portabilité frauduleuse de la ligne, interception) : il ne peut pas, seul, prouver l'identité ; la 2FA TOTP existe déjà |
 | **Pass employeur** | **La plateforme est le vendeur** (contrat B2B + facture à l'employeur) ; le salarié est bénéficiaire ; FMD via un émetteur de **titres-mobilité agréé** | Une seule facture valide, un seul responsable ; l'exonération FMD passe par les titres-mobilité, pas par une facture directe |
 
 ---
@@ -468,3 +469,31 @@ dette reste due et se recouvre par les voies ordinaires.
   5. l'effacement est refusé tant qu'un cycliste a un **pass en cours** sur une fiche à fermer.
 - **Code** : `server/src/gdpr.ts` (`anonymizeUser`), `storage.ts` (`deleteImage`),
   `erased_account_archives`, `retention.ts` ; `server/test/host-erasure.test.ts`.
+
+---
+
+## 9. Connexion par SMS (décidé le 5 décembre 2026)
+
+> **Login SMS différé ; le SMS ne servira qu'à la vérification du numéro ou aux notifications, jamais comme facteur unique ; email + TOTP restent la référence.**
+
+- **Contexte** : la connexion repose sur l'email et le mot de passe, avec une double
+  authentification **TOTP** facultative (application d'authentification, codes de secours). Un
+  code par SMS était inscrit au planning (R5, « inscription et connexion par SMS »).
+- **Pourquoi différer** : un SMS peut être détourné (portabilité ou duplication frauduleuse de la
+  ligne, interception) ; en faire le seul moyen de se connecter ou de récupérer un compte
+  affaiblirait la sécurité au lieu de la renforcer. Il ajoute aussi un coût par message, un
+  fournisseur à choisir et un numéro de téléphone à conserver et à protéger (RGPD art. 5.1.c,
+  minimisation) pour un bénéfice qui n'est pas démontré.
+- **Décision** :
+  1. **aucun** code, dépendance, route ni champ de base pour un login SMS dans l'état actuel ;
+  2. s'il est réintroduit, le SMS ne servira qu'à **vérifier un numéro** ou à **notifier**,
+     jamais comme **facteur unique** de connexion ni de récupération de compte ;
+  3. **email + TOTP** restent la référence (connexion, réinitialisation du mot de passe, 2FA) ;
+  4. aucun parcours ne promet un code par SMS ; le canal « SMS » du constat de non-présentation
+     reste une **déclaration de l'hôte** (il a écrit au cycliste par ses propres moyens), jamais
+     un envoi de la plateforme.
+- **Avant toute reprise** : pays cibles, valeur métier, coût par SMS, fournisseur, anti-fraude
+  (limites d'envoi, numéros surtaxés), durée de conservation du numéro, mise à jour des CGU et
+  de la politique de confidentialité (`TERMS_VERSION`).
+- **Code** : rien à ajouter. Garde-fou : `src/lib/noSmsLogin.test.ts` (aucun texte de
+  l'application ne promet un code par SMS).

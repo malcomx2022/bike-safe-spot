@@ -18,13 +18,16 @@ async function enableMfa(email: string) {
   expect(setup.status).toBe(200);
   const secret = setup.body.secret as string;
 
+  // Instant du code d'activation, gardé pour retrouver ce pas même si une frontière de 30 s
+  // tombe pendant le test (recalculer « le code du moment » donnerait alors le pas suivant).
+  const at = Date.now();
   const enable = await api()
     .post('/api/auth/mfa/enable')
     .set(auth(token))
-    .send({ code: generateTotp(secret), password: TEST_PASSWORD });
+    .send({ code: generateTotp(secret, at), password: TEST_PASSWORD });
   expect(enable.status).toBe(200);
   expect(enable.body.enabled).toBe(true);
-  return { token, secret, recoveryCodes: enable.body.recovery_codes as string[] };
+  return { token, secret, at, recoveryCodes: enable.body.recovery_codes as string[] };
 }
 
 describe('MFA (TOTP)', () => {
@@ -101,16 +104,16 @@ describe('MFA (TOTP)', () => {
 
   it('refuses a TOTP code that was already used, and any older one', async () => {
     const email = uniqueEmail('mfa');
-    const { secret } = await enableMfa(email);
+    const { secret, at } = await enableMfa(email);
     const login = (code: string) => api().post('/api/auth/login').send({ email, password: TEST_PASSWORD, code });
 
     // Le code qui a servi à l'activation ne rouvre pas une session.
-    expect((await login(generateTotp(secret))).status).toBe(401);
-    const code = nextCode(secret);
+    expect((await login(generateTotp(secret, at))).status).toBe(401);
+    const code = generateTotp(secret, at + 30_000);
     expect((await login(code)).status).toBe(200);
     // Rejeu du même code, puis d'un code plus ancien encore dans la fenêtre de tolérance.
     expect((await login(code)).status).toBe(401);
-    expect((await login(generateTotp(secret))).status).toBe(401);
+    expect((await login(generateTotp(secret, at))).status).toBe(401);
   });
 
   it('lets only one of two simultaneous logins through with the same code', async () => {

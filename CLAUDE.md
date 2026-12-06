@@ -407,6 +407,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   Durcie (P1-16) : un code faux compte dans le verrouillage ; un pas TOTP ne sert qu'une
   fois (`users.last_totp_step`, toujours passer par `consumeTotp` / `verifyMfaCode`) ;
   activer ou désactiver exige le mot de passe et déconnecte les autres appareils.
+- **SMS** (Décision 4) : login SMS différé ; le SMS ne servira qu'à la vérification du numéro ou
+  aux notifications, **jamais comme facteur unique** ; email + TOTP restent la référence. Aucun
+  code, dépendance, route ni champ SMS ; aucun texte ne promet un code par SMS
+  (`src/lib/noSmsLogin.test.ts`). Le canal `sms` du constat de non-présentation n'est qu'une
+  déclaration de l'hôte. Voir `docs/business/DECISIONS_JURIDIQUES.md` §9.
 - JWT courts + refresh. Aucun secret committé (`.env` ignoré, `.env.example` fourni).
 - **Refresh token = cookie `httpOnly`** (`bsc_refresh`, `Path=/api/auth`), **jamais dans le
   corps JSON** (ni `localStorage`/JS) — anti-vol de session par XSS. Les réponses

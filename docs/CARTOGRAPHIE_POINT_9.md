@@ -182,9 +182,10 @@ et preuve de rotation des secrets critiques.
 
 ### B9.1 — Téléphone/SMS
 
-Avant tout code : pays cibles, valeur métier, récupération de compte, coût par SMS,
-anti-fraude, conservation du numéro et fournisseur. Ne pas confondre OTP SMS et 2FA
-TOTP, déjà disponible.
+**Décidé le 2026-12-05** : login SMS différé ; le SMS ne servira qu'à la vérification du
+numéro ou aux notifications, jamais comme facteur unique ; email + TOTP restent la
+référence (`docs/business/DECISIONS_JURIDIQUES.md` §9). Avant toute reprise : pays cibles,
+valeur métier, coût par SMS, anti-fraude, conservation du numéro et fournisseur.
 
 ### B9.2 — Mobile Money
 

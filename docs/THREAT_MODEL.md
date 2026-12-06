@@ -111,7 +111,7 @@ Toutes les recommandations issues de cette analyse sont **traitées et mergées*
 
 ## 6. Pistes futures (hors périmètre traité)
 
-- Authentification par OTP/SMS (différée — post-MVP).
+- Authentification par SMS : **différée** (décision du 2026-12-05). Le SMS ne servira qu'à la vérification du numéro ou aux notifications, jamais comme facteur unique (détournement de ligne, interception) ; email + TOTP restent la référence.
 - Revue de sécurité indépendante périodique (ex. `/security-review`).
 - Surveillance/alerting sur les pics d'`auth.login_failed` (détection de credential stuffing)
   à partir du journal d'audit.
