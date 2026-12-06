@@ -9,7 +9,7 @@ import { validateBody } from '../middleware/validate.js';
 import { serializePayout } from '../serializers.js';
 import { runPayouts, processPayout, cancelPayout } from '../payouts.js';
 import { recordAudit } from '../audit.js';
-import { toCsv } from '../csv.js';
+import { exportTooLarge, toCsv } from '../csv.js';
 import { generatePayoutBordereauPdf, type BordereauData } from '../pdf.js';
 import { env } from '../env.js';
 import { getStripe } from '../stripe.js';
@@ -145,6 +145,8 @@ router.get(
       where.createdAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
     }
 
+    const tooLarge = exportTooLarge(await prisma.payout.count({ where }));
+    if (tooLarge) throw new ApiError(413, tooLarge);
     const payouts = await prisma.payout.findMany({
       where,
       include: { owner: { include: { profile: true } } },

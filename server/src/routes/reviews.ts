@@ -13,7 +13,18 @@ const reviewSchema = z.object({
   comment: z.string().max(1000, 'Commentaire trop long (max 1000 caractères)').optional().nullable(),
 });
 
-// GET /api/reviews?concierge_id=... — public, enriched with cyclist name/email
+/**
+ * Lot G (G5) : liste publique bornée — les avis les plus récents d'abord, `limit` ≤ 100
+ * (50 par défaut), `offset` pour la suite. Le nombre total vient de `/reviews/stats`.
+ */
+export const REVIEWS_PAGE_DEFAULT = 50;
+export const REVIEWS_PAGE_MAX = 100;
+const intParam = (v: unknown, fallback: number, max: number) => {
+  const n = typeof v === 'string' ? Number.parseInt(v, 10) : NaN;
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : fallback;
+};
+
+// GET /api/reviews?concierge_id=...&limit=&offset= — public : nom affiché et avis, jamais l'email
 router.get(
   '/',
   asyncHandler(async (req, res) => {
@@ -23,6 +34,8 @@ router.get(
       where: { conciergeId },
       include: { cyclist: { include: { profile: true } } },
       orderBy: { createdAt: 'desc' },
+      take: Math.max(1, intParam(req.query.limit, REVIEWS_PAGE_DEFAULT, REVIEWS_PAGE_MAX)),
+      skip: intParam(req.query.offset, 0, Number.MAX_SAFE_INTEGER),
     });
     res.json(reviews.map(serializeReview));
   }),

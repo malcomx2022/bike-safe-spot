@@ -89,7 +89,6 @@ export function serializeConcierge(c: any): any {
   if (!c) return null;
   return {
     id: c.id,
-    owner_id: c.ownerId,
     name: c.name,
     description: c.description ?? null,
     address: c.address,
@@ -110,8 +109,6 @@ export function serializeConcierge(c: any): any {
     is_active: c.isActive,
     approval_status: c.approvalStatus,
     approved_at: iso(c.approvedAt),
-    approved_by: c.approvedById ?? null,
-    rejection_reason: c.rejectionReason ?? null,
     /** Suspension des nouvelles réservations (§ 7.3) : publique, sans son motif. */
     suspended_until: iso(c.suspendedUntil),
     created_at: iso(c.createdAt),
@@ -258,6 +255,10 @@ export function serializePayout(p: any): any {
 export function serializeConciergeForHost(c: any) {
   return {
     ...serializeConcierge(c),
+    // Lot G (G3) : identifiants internes et motif de refus réservés à l'hôte et aux admins.
+    owner_id: c.ownerId,
+    approved_by: c.approvedById ?? null,
+    rejection_reason: c.rejectionReason ?? null,
     sanction_notice_at: iso(c.sanctionNoticeAt),
     /** Fiche fermée par l'effacement du compte de son hôte (vue admin). */
     deleted_at: iso(c.deletedAt),

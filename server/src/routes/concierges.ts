@@ -176,6 +176,9 @@ async function loadOwnedOrAdmin(id: string, userId: string, role: string) {
   return concierge;
 }
 
+/** Plafond de la liste publique des sites (lot G) : au-delà, filtrer par ville. */
+export const PUBLIC_SITES_MAX = 2000;
+
 // GET /api/concierges — public: approved & active
 router.get(
   '/',
@@ -191,6 +194,8 @@ router.get(
         ...(city ? { city: { contains: city, mode: 'insensitive' } } : {}),
       },
       orderBy: { createdAt: 'desc' },
+      // Lot G (G5) : réponse publique bornée (la carte charge tout le réseau d'un coup).
+      take: PUBLIC_SITES_MAX,
     });
     // Note moyenne et nombre d'avis de chaque site, en une requête pour toute la liste
     // (pas de N+1). Seuls des agrégats sortent : aucune donnée du cycliste.
@@ -666,7 +671,7 @@ router.post(
       owner_id: concierge.ownerId,
       approval_status: 'pending',
     });
-    res.status(201).json(serializeConcierge(concierge));
+    res.status(201).json(serializeConciergeForHost(concierge));
   }),
 );
 
@@ -755,7 +760,7 @@ router.patch(
       metadata: { fields: Object.keys(data) },
       ip: req.ip,
     });
-    res.json(serializeConcierge(concierge));
+    res.json(serializeConciergeForHost(concierge));
   }),
 );
 
@@ -836,7 +841,7 @@ router.post(
       conciergeName: concierge.name,
       approved: true,
     });
-    res.json(serializeConcierge(concierge));
+    res.json(serializeConciergeForHost(concierge));
   }),
 );
 
@@ -874,7 +879,7 @@ router.post(
       owner_id: concierge.ownerId,
       approval_status: 'pending',
     });
-    res.json(serializeConcierge(concierge));
+    res.json(serializeConciergeForHost(concierge));
   }),
 );
 
@@ -916,7 +921,7 @@ router.post(
       approved: false,
       reason: concierge.rejectionReason,
     });
-    res.json(serializeConcierge(concierge));
+    res.json(serializeConciergeForHost(concierge));
   }),
 );
 
@@ -961,7 +966,7 @@ router.patch(
       });
     }
     emitAvailabilityChanged(existing.id);
-    res.json(serializeConcierge(concierge));
+    res.json(serializeConciergeForHost(concierge));
   }),
 );
 

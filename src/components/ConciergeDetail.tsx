@@ -547,7 +547,14 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               </Button>
             </div>
           ) : (
-            <ReviewsList reviews={reviews} />
+            <>
+              <ReviewsList reviews={reviews} />
+              {totalReviews > reviews.length && (
+                <p className="mt-3 text-center text-sm text-muted-foreground">
+                  Les {reviews.length} avis les plus récents sur {totalReviews}.
+                </p>
+              )}
+            </>
           )}
         </TabsContent>
       </Tabs>

@@ -128,6 +128,17 @@ Restent hors lot : `glob`/`minimatch` (outillage de build seulement, correctif n
 | F-4 | Check-in non conditionnel : une annulation ou un remboursement concurrent laissait un vélo « en cours » sur une réservation remboursée ; deux check-out écrivaient deux fois | ✅ Check-in sous le verrou de la réservation (`lockReservation`), code pris par passage conditionnel (`is_validated = false`), réservation `confirmed` et payée exigée, sinon 409 ; check-out conditionnel (`in_progress`) |
 | F-5 | Deux litiges ouverts possibles sur une réservation (envois simultanés) ; un rejet pouvait écraser un arbitrage concurrent | ✅ Index unique partiel `disputes(reservation_id) WHERE status = 'open'` (P2002 ⇒ 409) ; rejet par passage conditionnel, arbitrage sous verrou de la ligne du litige ; litige déjà tranché ⇒ 409 |
 
+## Lot G — Sécurité et RGPD, revue du 2026-12-06
+
+| # | Défaut | État |
+|---|---|---|
+| G-1 | Inscription push : toute URL acceptée (`http://`, IP internes, métadonnées du cloud), sans limite d'appareils — le serveur envoyait des requêtes signées où l'on voulait (SSRF, amplification) | ✅ `isAllowedPushEndpoint` (`push.ts`) : https, sans port ni identifiants, hôte d'un service de notification (FCM, Mozilla, Apple, Windows) ; vérifié à l'inscription (400) **et** à l'envoi ; 10 appareils au plus par compte (les plus anciens retirés) |
+| G-2 | Effacement : le motif libre d'un remboursement admin (`payment.refund`) restait au journal d'audit | ✅ Ajouté à la purge des motifs (`gdpr.ts`), la ligne reste |
+| G-3 | Fiche publique : `owner_id`, `approved_by` (id d'un admin) et `rejection_reason` exposés à tous, y compris dans les réservations | ✅ Réservés à `serializeConciergeForHost` (hôte, admin) ; réponses des routes hôte/admin passées au sérialiseur hôte |
+| G-5 | Listes publiques et exports sans borne ; export des prospects (données personnelles) non tracé | ✅ `GET /reviews` paginé (`limit` ≤ 100, 50 par défaut ; la fiche dit « les N plus récents sur M ») ; `GET /concierges` plafonné à 2 000 ; exports CSV commissions, versements et grand-livre refusés (413) au-delà de 20 000 lignes, jamais tronqués ; `lead.export` au journal |
+
+Non retenu ici : avis d'un site fermé encore servis (choix de la Décision 1, testé dans `host-erasure`) ; clé PIN de site remise au personnel (`site_pin_key`, décision produit à prendre) ; pénalité d'annulation hôte calculée sur `total_amount` après un remboursement partiel (argent, à traiter avec le lot suivant si validé).
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -169,3 +180,6 @@ Restent hors lot : `glob`/`minimatch` (outillage de build seulement, correctif n
 37. **On n'efface pas un compte à qui l'on doit, ou qui doit** : revenus à verser ou dépassement impayé ⇒ 409.
 38. **Un paiement sans service est rendu** : facture de pass payée après la fin du pass, paiement sur réservation annulée — remboursés, jamais écrits en vente.
 39. **Toute transition d'état disputée est un passage conditionnel** (`updateMany` sur l'état attendu, ou verrou) : le perdant reçoit 409 et n'écrit rien.
+40. **Le serveur n'appelle que des adresses qu'il a choisies** : une URL fournie par un utilisateur (push) est vérifiée contre une liste d'hôtes, à l'inscription et à l'envoi.
+41. **Une réponse publique ne porte aucun identifiant interne** (hôte, admin) ni motif de modération.
+42. **Aucune liste publique ni export sans plafond** ; un export trop gros est refusé, jamais tronqué ; un export de données personnelles est tracé.

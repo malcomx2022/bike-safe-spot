@@ -9,6 +9,35 @@ export interface PushPayload {
   url?: string;
 }
 
+/**
+ * Lot G (G1) : services de notification des navigateurs. Une inscription ne peut désigner
+ * qu'une adresse https de l'un d'eux — sinon le serveur enverrait des requêtes signées vers
+ * n'importe quelle adresse (réseau interne, métadonnées du cloud, cible d'amplification).
+ */
+export const PUSH_SERVICE_HOSTS = [
+  'fcm.googleapis.com', // Chrome, Edge (Android), Opera
+  'android.googleapis.com',
+  'updates.push.services.mozilla.com', // Firefox
+  'push.services.mozilla.com',
+  'push.apple.com', // Safari (web.push.apple.com)
+  'notify.windows.com', // Edge (Windows)
+] as const;
+
+/** Appareils inscrits au plus par compte : au-delà, les plus anciens sont retirés. */
+export const MAX_PUSH_SUBSCRIPTIONS_PER_USER = 10;
+
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.port !== '' || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  return PUSH_SERVICE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
 /** Under NODE_ENV=test, notifications are captured here (not sent) so tests can assert. */
 export const sentPush: Array<{ userId: string; payload: PushPayload }> = [];
 
@@ -38,7 +67,10 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
   }
   if (!pushEnabled()) return;
 
-  const subs = await prisma.pushSubscription.findMany({ where: { userId } });
+  // Une inscription antérieure au lot G vers une adresse non autorisée n'est jamais appelée.
+  const subs = (await prisma.pushSubscription.findMany({ where: { userId } })).filter((s) =>
+    isAllowedPushEndpoint(s.endpoint),
+  );
   if (subs.length === 0) return;
 
   const webpush = await getWebPush();

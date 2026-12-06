@@ -5,7 +5,7 @@ import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { serializeCommission } from '../serializers.js';
-import { toCsv } from '../csv.js';
+import { exportTooLarge, toCsv } from '../csv.js';
 
 const router = Router();
 
@@ -152,6 +152,8 @@ router.get(
       where.createdAt = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
     }
 
+    const tooLarge = exportTooLarge(await prisma.commission.count({ where }));
+    if (tooLarge) throw new ApiError(413, tooLarge);
     const commissions = await prisma.commission.findMany({
       where,
       include: { ...saleInclude, owner: { include: { profile: true } }, payout: true },
