@@ -77,6 +77,11 @@ export interface ReservationDTO {
   start_date: string;
   end_date: string;
   total_amount: number;
+  /**
+   * Lot I : ce qui reste payé après les remboursements (geste, litige) — base de la pénalité
+   * de l'hôte qui annule. Absent des réponses qui ne joignent pas la vente.
+   */
+  acquired_amount?: number | null;
   /** Lot F : conditions figées à la réservation (tarifs, politique d'annulation). */
   booked_hourly_rate?: number;
   booked_daily_rate?: number;

@@ -85,5 +85,9 @@ describe('hostDecisions', () => {
     expect(hostPenaltyEstimate({ payment_status: 'pending', total_amount: 100 }, config)).toBe(0);
     // Réglages pas encore chargés : on ne sait pas, on n'affiche pas un faux montant.
     expect(hostPenaltyEstimate(paid(100), undefined)).toBeNull();
+    // Lot I : après un remboursement partiel, la pénalité porte sur ce qui reste payé.
+    expect(
+      hostPenaltyEstimate({ payment_status: 'partially_refunded', total_amount: 300, acquired_amount: 100 }, config),
+    ).toBe(15);
   });
 });

@@ -388,7 +388,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   acceptera — toute règle modifiée côté serveur doit l'être aussi là.
 - **Pénalité de l'hôte** (`server/src/penalties.ts`, table `host_penalties`) : due quand l'hôte
   lui-même annule une réservation **payée** (pas un admin, pas une impayée) ; barème dans les
-  réglages plateforme (`host_cancel_penalty_rate/min/max`). **Jamais** prise sur le
+  réglages plateforme (`host_cancel_penalty_rate/min/max`). **Base (Lot I)** : ce qui reste
+  payé à l'annulation (`acquiredAmount`, relu sous verrou dans `refundAndClose`), jamais le
+  montant initial ; la réservation expose `acquired_amount`, lu par `hostPenaltyEstimate`
+  (`src/lib/hostDecisions.ts`). **Jamais** prise sur le
   remboursement du cycliste. Elle se compense sur les versements, **en plusieurs fois** si un
   lot ne suffit pas : `runPayouts` en rattache une part (`attachPenalties`,
   `host_penalties.offset_amount`, le lot garde toujours `MIN_NET_PAYOUT` = 1 €),

@@ -155,6 +155,15 @@ Non retenu ici : avis d'un site fermé encore servis (choix de la Décision 1, t
 
 Non retenu ici : listes cyclistes (`Reservations`, `Payments`, `Disputes`) au-delà de 500 réservations — un compte cycliste n'y arrive pas en pratique ; `GET /reservations/counts` permettra de le signaler si besoin.
 
+## Lot I — Base de la pénalité de l'hôte après un remboursement partiel
+
+| # | Défaut | État |
+|---|---|---|
+| I-1 | L'hôte qui annulait une réservation déjà remboursée en partie (geste, litige) payait une pénalité calculée sur le montant **initial**, alors que le cycliste n'était remboursé que du reste | ✅ `owner-cancel` : pénalité = `hostPenaltyAmount(acquiredAmount(r))`, calculée sur l'état relu **sous le verrou** du remboursement (`refundAndClose`, même transaction que `recordRefund` et `recordHostPenalty`) |
+| I-2 | L'agenda de l'hôte estimait la pénalité sur `total_amount` | ✅ Réservation sérialisée avec `acquired_amount` (ce qui reste payé ; 0 si impayée ou remboursée) ; `hostPenaltyEstimate` lit `acquired_amount ?? total_amount` |
+
+Règle retenue (la plus prudente pour l'hôte) : la pénalité porte sur ce qui reste payé au moment de l'annulation. Les CGU (« calculée sur le montant de la réservation ») ne sont pas modifiées : la nouvelle base n'est jamais plus défavorable à l'hôte, aucune nouvelle acceptation n'est demandée. Tests : `server/test/lot-i-penalite-base.test.ts`, `src/lib/hostDecisions.test.ts`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -201,3 +210,4 @@ Non retenu ici : listes cyclistes (`Reservations`, `Payments`, `Disputes`) au-de
 42. **Aucune liste publique ni export sans plafond** ; un export trop gros est refusé, jamais tronqué ; un export de données personnelles est tracé.
 43. **Un échec de chargement n'est jamais un état vide** ni un formulaire vierge qu'on pourrait enregistrer : erreur et « Réessayer ».
 44. **Une liste plafonnée ne fournit jamais un total** : les comptes viennent d'une route de comptage aux mêmes filtres (`/reservations/counts`, `due_total`), et l'écran dit quand il n'affiche pas tout.
+45. **La pénalité de l'hôte porte sur ce qui reste payé** au moment de l'annulation (`acquiredAmount`, relu sous verrou), jamais sur le montant initial ; l'estimation affichée lit `acquired_amount`.
