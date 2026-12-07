@@ -78,6 +78,26 @@ export function closedSiteData(now: Date) {
 }
 
 /**
+ * Lot S : textes d'une fiche fermée ou supprimée restés au journal d'audit — nom et ville
+ * (création, modification, approbation…) et motifs libres (rejet, capacité, sanctions). Les
+ * actions et leurs dates restent ; les codes (`owner_account_deleted`) aussi.
+ */
+export function eraseSiteAuditText(siteIds: string[]) {
+  return prisma.$executeRaw`
+    UPDATE audit_logs
+    SET metadata = CASE
+        WHEN action IN ('concierge.reject', 'concierge.capacity_change', 'concierge.sanction_notice',
+                        'concierge.suspend', 'concierge.unsuspend')
+          THEN metadata - 'name' - 'city' - 'reason'
+        ELSE metadata - 'name' - 'city'
+      END
+    WHERE target_type = 'concierge' AND action LIKE 'concierge.%'
+      AND target_id = ANY(${siteIds}::text[])
+      AND (metadata ? 'name' OR metadata ? 'city' OR metadata ? 'reason')
+      AND action NOT IN ('concierge.transfer', 'concierge.close')`;
+}
+
+/**
  * Lot A — fermeture d'une fiche par son hôte (`DELETE /concierges/:id`) quand elle a un
  * historique : la ligne reste (réservations, commissions, pénalités, avis, grand-livre y
  * renvoient), anonymisée comme à l'effacement d'un hôte ; ses photos quittent le stockage et
@@ -85,10 +105,13 @@ export function closedSiteData(now: Date) {
  */
 export async function closeSite(siteId: string): Promise<void> {
   const site = await prisma.conciergeService.findUniqueOrThrow({ where: { id: siteId }, select: { images: true } });
-  await prisma.conciergeService.update({
-    where: { id: siteId },
-    data: { ...closedSiteData(new Date()), calendarSecret: randomUUID() },
-  });
+  await prisma.$transaction([
+    prisma.conciergeService.update({
+      where: { id: siteId },
+      data: { ...closedSiteData(new Date()), calendarSecret: randomUUID() },
+    }),
+    eraseSiteAuditText([siteId]),
+  ]);
   emitAvailabilityChanged(siteId);
   await deleteClosedSitePhotos([siteId], site.images);
 }
@@ -173,9 +196,15 @@ export async function exportUserData(userId: string) {
         },
       }),
       prisma.pushSubscription.findMany({ where: { userId }, select: { createdAt: true } }),
+      // Lot S : coordonnées de facturation de l'organisation (souvent nominatives pour un
+      // indépendant) restituées à qui peut les voir — owner et billing.
       prisma.organizationMember.findMany({
         where: { userId },
-        select: { role: true, createdAt: true, org: { select: { name: true, type: true } } },
+        select: {
+          role: true,
+          createdAt: true,
+          org: { select: { name: true, type: true, siret: true, vatNumber: true, billingEmail: true } },
+        },
       }),
       prisma.pass.findMany({
         where: { userId },
@@ -211,6 +240,20 @@ export async function exportUserData(userId: string) {
     orderBy: { createdAt: 'desc' },
     select: { ref: true, createdAt: true },
   });
+  // Lot S : sessions (date, échéance, révocation, IP de création) — jamais le jeton ni son empreinte.
+  const sessions = await prisma.refreshToken.findMany({
+    where: { userId },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true, expiresAt: true, revokedAt: true, createdByIp: true },
+  });
+  // Lot S : journal d'audit de la personne — ses actions et connexions (avec l'IP), et les
+  // tentatives de connexion faites sur son adresse. Les métadonnées ne sont pas restituées :
+  // elles peuvent porter des données de tiers (motifs, autres comptes).
+  const auditLog = await prisma.auditLog.findMany({
+    where: { OR: [{ actorId: userId }, { action: 'auth.login_failed', metadata: { path: ['email'], equals: user.email } }] },
+    orderBy: { createdAt: 'desc' },
+    select: { action: true, targetType: true, ip: true, createdAt: true },
+  });
 
   return {
     exported_at: new Date().toISOString(),
@@ -239,8 +282,19 @@ export async function exportUserData(userId: string) {
     commissions,
     payouts,
     host_penalties: hostPenalties,
-    organizations: memberships,
-    organization_invitations: invitations,
+    organizations: memberships.map(({ org, ...m }) => ({
+      ...m,
+      org: ['owner', 'billing'].includes(m.role)
+        ? org
+        : { name: org.name, type: org.type },
+    })),
+    sessions,
+    audit_log: auditLog,
+    // Lot S : comme `/organizations/invitations/mine`, organisation masquée tant que l'adresse
+    // n'est pas vérifiée.
+    organization_invitations: user.emailVerifiedAt
+      ? invitations
+      : invitations.map((i) => ({ ...i, org: { name: null, type: i.org.type } })),
     uploaded_images: uploadedImages,
     passes,
     access_entries: accessEntries,
@@ -352,6 +406,14 @@ export async function anonymizeUser(userId: string): Promise<void> {
     }
   }
 
+  // Lot S : organisations dont la personne est le seul membre — plus personne pour les gérer.
+  // Leur email de facturation (souvent nominatif) part avec elle ; SIRET et TVA aussi, sauf si
+  // une facture a été émise (ils identifient l'acheteur pendant la durée comptable).
+  const soloOrgs = await prisma.organization.findMany({
+    where: { members: { some: { userId }, every: { userId } } },
+    select: { id: true, _count: { select: { invoices: { where: { number: { not: null } } } } } },
+  });
+
   const disputeIds = (await prisma.dispute.findMany({ where: { cyclistId: userId }, select: { id: true } })).map((d) => d.id);
   // Décision 2 : photos des constats de non-présentation de la personne (aucun litige ouvert
   // ici, sinon l'effacement est refusé plus haut) — supprimées du stockage privé.
@@ -387,6 +449,16 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.organizationInvitation.deleteMany({ where: { email: (hostRecords?.email ?? '').toLowerCase() } }),
     // Appartenances B2B : aucune valeur comptable, l'organisation garde ses autres membres.
     prisma.organizationMember.deleteMany({ where: { userId } }),
+    ...soloOrgs.map((o) =>
+      prisma.organization.update({
+        where: { id: o.id },
+        data: {
+          billingEmail: null,
+          status: 'suspended',
+          ...(o._count.invoices === 0 ? { siret: null, vatNumber: null } : {}),
+        },
+      }),
+    ),
     // Historique des passages : aucune valeur comptable, effacé avec le compte (lot C2).
     prisma.accessEntry.deleteMany({ where: { pass: { userId } } }),
     // Reviews carry free text written by the user: unlink rather than keep it attributed.
@@ -424,6 +496,12 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.$executeRaw`
       UPDATE audit_logs SET ip = NULL, metadata = metadata - 'email'
       WHERE actor_id = ${userId}::uuid OR target_id = ${userId}`,
+    // Lot S : tentatives de connexion faites sur son adresse sans être rattachées au compte
+    // (adresse inconnue à l'époque, verrouillage d'une adresse inconnue).
+    prisma.$executeRaw`
+      UPDATE audit_logs SET ip = NULL, metadata = metadata - 'email'
+      WHERE action = 'auth.login_failed' AND actor_id IS NULL
+        AND metadata->>'email' = ${(hostRecords?.email ?? '').toLowerCase()}`,
     prisma.$executeRaw`
       UPDATE audit_logs SET metadata = metadata - 'resolution' - 'reason'
       WHERE target_type = 'dispute' AND target_id = ANY(${disputeIds}::text[])`,
@@ -447,6 +525,18 @@ export async function anonymizeUser(userId: string): Promise<void> {
       UPDATE audit_logs SET metadata = metadata - 'reason'
       WHERE target_type = 'host_penalty' AND action = 'penalty.waive'
         AND target_id IN (SELECT id::text FROM host_penalties WHERE owner_id = ${userId}::uuid)`,
+    // Lot S : le même motif de remise, gardé sur la pénalité elle-même (servi aux admins).
+    prisma.hostPenalty.updateMany({
+      where: { ownerId: userId, waiveReason: { not: null } },
+      data: { waiveReason: ERASED_TEXT },
+    }),
+    // Lot S : motifs de rejet et de changement de capacité de ses sites (les sanctions sont
+    // traitées juste au-dessus) ; nom et ville des sites fermés.
+    prisma.$executeRaw`
+      UPDATE audit_logs SET metadata = metadata - 'reason'
+      WHERE target_type = 'concierge' AND action IN ('concierge.reject', 'concierge.capacity_change')
+        AND target_id IN (SELECT id::text FROM concierge_services WHERE owner_id = ${userId}::uuid)`,
+    eraseSiteAuditText(closing.map((p) => p.id)),
     // Lot N : le lien vers ses images envoyées (les images d'une fiche fermée sont supprimées
     // plus bas, les autres par la purge des images orphelines).
     prisma.uploadedImage.updateMany({ where: { uploaderId: userId }, data: { uploaderId: null } }),
@@ -478,9 +568,10 @@ export async function anonymizeUser(userId: string): Promise<void> {
           create: { userId: p.successorId!, role: 'owner' },
           update: {},
         }),
+        // Lot S : les motifs de sanction visaient l'ancien hôte ; l'état de la sanction reste.
         prisma.conciergeService.update({
           where: { id: p.id },
-          data: { ownerId: p.successorId!, calendarSecret: randomUUID() },
+          data: { ownerId: p.successorId!, calendarSecret: randomUUID(), sanctionNoticeReason: null, suspensionReason: null },
         }),
       ]),
     // Toute autre fiche est fermée : plus rien de public (nom, adresse, coordonnées, photos,

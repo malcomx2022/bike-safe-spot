@@ -55,8 +55,8 @@ export default function OrganizationInvitationsCard() {
         title: action === 'accept' ? 'Invitation acceptée' : 'Invitation refusée',
         description:
           action === 'accept'
-            ? `Vous avez rejoint ${invitation.org_name}.`
-            : `Vous ne rejoindrez pas ${invitation.org_name}.`,
+            ? `Vous avez rejoint ${invitation.org_name ?? 'l’organisation'}.`
+            : `Vous ne rejoindrez pas ${invitation.org_name ?? 'l’organisation'}.`,
       });
       await load();
     } catch (err) {
@@ -105,14 +105,15 @@ export default function OrganizationInvitationsCard() {
         </p>
         {!data.email_verified && (
           <p role="status" className="text-sm text-yellow-700">
-            Vérifiez d’abord votre adresse email (section « Informations ») pour pouvoir accepter.
+            Vérifiez d’abord votre adresse email (section « Informations ») pour voir quelle
+            organisation vous invite et pour répondre.
           </p>
         )}
         <ul className="space-y-3">
           {data.invitations.map((inv) => (
             <li key={inv.id} className="rounded-md border p-3 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{inv.org_name}</span>
+                <span className="font-medium">{inv.org_name ?? 'Organisation masquée'}</span>
                 <Badge variant="outline">{ORG_TYPE_LABELS[inv.org_type] ?? inv.org_type}</Badge>
               </div>
               <p className="text-sm text-muted-foreground">
@@ -123,7 +124,7 @@ export default function OrganizationInvitationsCard() {
                   size="sm"
                   onClick={() => void act(inv, 'accept')}
                   disabled={busyId !== null || !data.email_verified}
-                  aria-label={`Accepter l’invitation de ${inv.org_name}`}
+                  aria-label={`Accepter l’invitation de ${inv.org_name ?? 'cette organisation'}`}
                 >
                   Accepter
                 </Button>
@@ -131,8 +132,8 @@ export default function OrganizationInvitationsCard() {
                   size="sm"
                   variant="outline"
                   onClick={() => void act(inv, 'decline')}
-                  disabled={busyId !== null}
-                  aria-label={`Refuser l’invitation de ${inv.org_name}`}
+                  disabled={busyId !== null || !data.email_verified}
+                  aria-label={`Refuser l’invitation de ${inv.org_name ?? 'cette organisation'}`}
                 >
                   Refuser
                 </Button>

@@ -63,8 +63,16 @@ export async function rotateRefreshToken(
   const newJti = randomUUID();
   const newToken = signRefreshToken(userId, newJti);
   const { exp } = verifyRefreshToken(newToken);
-  await prisma.$transaction([
-    prisma.refreshToken.create({
+  // Lot S : prise atomique du jeton présenté (`revokedAt: null`). Deux présentations
+  // simultanées passaient toutes les deux la lecture ci-dessus et créaient deux sessions ;
+  // désormais une seule tourne, l'autre est une réutilisation (révocation de la famille).
+  const rotated = await prisma.$transaction(async (tx) => {
+    const claim = await tx.refreshToken.updateMany({
+      where: { id: jti, revokedAt: null },
+      data: { revokedAt: new Date(), replacedById: newJti },
+    });
+    if (claim.count === 0) return false;
+    await tx.refreshToken.create({
       data: {
         id: newJti,
         userId,
@@ -72,12 +80,13 @@ export async function rotateRefreshToken(
         expiresAt: new Date(exp * 1000),
         createdByIp: ip ?? null,
       },
-    }),
-    prisma.refreshToken.update({
-      where: { id: jti },
-      data: { revokedAt: new Date(), replacedById: newJti },
-    }),
-  ]);
+    });
+    return true;
+  });
+  if (!rotated) {
+    await revokeAllForUser(userId);
+    throw new ApiError(401, 'Session révoquée, veuillez vous reconnecter');
+  }
   return { userId, token: newToken };
 }
 

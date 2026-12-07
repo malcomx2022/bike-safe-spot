@@ -123,3 +123,20 @@ export async function inviteAndAccept(inviterToken: string, orgId: string, membe
   await prisma.user.update({ where: { id: member.userId }, data: { emailVerifiedAt: new Date() } });
   return api().post(`/api/organizations/invitations/${invitation.body.id}/accept`).set(auth(member.token));
 }
+
+/**
+ * Lot S — une photo de fiche doit avoir été envoyée par son hôte : inscrit une image (fictive,
+ * sans fichier) au nom du compte, comme le fait `/uploads/images`, et renvoie sa référence.
+ */
+export async function uploadedRef(uploaderId: string): Promise<string> {
+  const { prisma } = await import('../src/prisma.js');
+  const ref = `/uploads/${randomUUID()}.jpg`;
+  await prisma.uploadedImage.create({ data: { ref, uploaderId } });
+  return ref;
+}
+
+/** Lot S — la 2FA exige une adresse vérifiée : marque l'email d'un compte de test comme vérifié. */
+export async function markEmailVerified(email: string): Promise<void> {
+  const { prisma } = await import('../src/prisma.js');
+  await prisma.user.update({ where: { email: email.toLowerCase() }, data: { emailVerifiedAt: new Date() } });
+}

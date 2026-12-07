@@ -114,6 +114,8 @@ model AuditLog {
   @@index([action])
   @@index([targetType, targetId])
   @@index([createdAt])
+  /// Lot S : export RGPD et effacement lisent les lignes d'une personne.
+  @@index([actorId, createdAt])
   @@map("audit_logs")
 }
 

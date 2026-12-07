@@ -78,12 +78,15 @@ describe('OrganizationInvitationsCard (lot B)', () => {
     expect(declineInvitation).toHaveBeenCalledWith('inv1');
   });
 
-  it('sans email vérifié, explique pourquoi l’acceptation est impossible', async () => {
-    listMyInvitations.mockResolvedValue(invitations({ email_verified: false }));
+  it('lot S : sans email vérifié, organisation masquée et aucune réponse possible', async () => {
+    const masked = invitations().invitations.map((i) => ({ ...i, org_name: null }));
+    listMyInvitations.mockResolvedValue({ email_verified: false, invitations: masked });
     renderCard();
     expect(await screen.findByText(/Vérifiez d’abord votre adresse email/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Accepter l’invitation de Vélo Parc' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Refuser l’invitation de Vélo Parc' })).toBeEnabled();
+    expect(screen.getByText('Organisation masquée')).toBeInTheDocument();
+    expect(screen.queryByText('Vélo Parc')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Accepter l’invitation de cette organisation' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Refuser l’invitation de cette organisation' })).toBeDisabled();
   });
 
   it('affiche l’erreur du serveur et propose de réessayer', async () => {

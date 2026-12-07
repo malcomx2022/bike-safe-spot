@@ -102,6 +102,17 @@ describe('Profile', () => {
     expect(screen.queryByText('AAAA-1111')).not.toBeInTheDocument();
   });
 
+  it('lot S : la 2FA attend une adresse email vérifiée', async () => {
+    authState.user = { ...authState.user, email_verified: false };
+    try {
+      renderProfile();
+      expect(await screen.findByText(/Confirmez d’abord votre adresse email/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Activer la 2FA' })).toBeDisabled();
+    } finally {
+      authState.user = { ...authState.user, email_verified: true };
+    }
+  });
+
   it('labels every field of the information card', async () => {
     renderProfile();
     expect(await screen.findByLabelText('Email')).toBeInTheDocument();
