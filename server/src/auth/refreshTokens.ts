@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../prisma.js';
+import { closeUserStreams } from '../events.js';
 import { ApiError } from '../http.js';
 import { signRefreshToken, verifyRefreshToken } from './tokens.js';
 
@@ -101,4 +102,6 @@ export async function revokeAllForUser(userId: string): Promise<void> {
     where: { userId, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+  // Lot N : un flux SSE ouvert avec un ticket survivait à la révocation des sessions.
+  closeUserStreams(userId);
 }

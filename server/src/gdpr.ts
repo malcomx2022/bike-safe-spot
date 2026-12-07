@@ -205,6 +205,12 @@ export async function exportUserData(userId: string) {
       org: { select: { name: true, type: true } },
     },
   });
+  // Lot N : images envoyées par la personne (référence publique et date).
+  const uploadedImages = await prisma.uploadedImage.findMany({
+    where: { uploaderId: userId },
+    orderBy: { createdAt: 'desc' },
+    select: { ref: true, createdAt: true },
+  });
 
   return {
     exported_at: new Date().toISOString(),
@@ -235,6 +241,7 @@ export async function exportUserData(userId: string) {
     host_penalties: hostPenalties,
     organizations: memberships,
     organization_invitations: invitations,
+    uploaded_images: uploadedImages,
     passes,
     access_entries: accessEntries,
   };
@@ -327,6 +334,24 @@ export async function anonymizeUser(userId: string): Promise<void> {
     throw new AccountDeletionBlocked('Un litige est en cours. Attendez sa clôture avant de supprimer votre compte.');
   }
 
+  // Lot N : une organisation garde toujours un owner (`assertNotLastOwner`) ; l'effacement de
+  // son dernier owner la laissait sans personne pour nommer, retirer ou suspendre, alors que
+  // d'autres membres gardaient l'accès à ses sites.
+  const ownedOrgs = await prisma.organizationMember.findMany({ where: { userId, role: 'owner' }, select: { orgId: true } });
+  for (const { orgId } of ownedOrgs) {
+    const [otherOwners, otherMembers] = await Promise.all([
+      prisma.organizationMember.count({
+        where: { orgId, role: 'owner', userId: { not: userId }, user: { isActive: true, deletedAt: null } },
+      }),
+      prisma.organizationMember.count({ where: { orgId, userId: { not: userId } } }),
+    ]);
+    if (otherOwners === 0 && otherMembers > 0) {
+      throw new AccountDeletionBlocked(
+        'Vous êtes le dernier owner d’une organisation qui a d’autres membres : nommez un autre owner avant de supprimer votre compte.',
+      );
+    }
+  }
+
   const disputeIds = (await prisma.dispute.findMany({ where: { cyclistId: userId }, select: { id: true } })).map((d) => d.id);
   // Décision 2 : photos des constats de non-présentation de la personne (aucun litige ouvert
   // ici, sinon l'effacement est refusé plus haut) — supprimées du stockage privé.
@@ -402,6 +427,29 @@ export async function anonymizeUser(userId: string): Promise<void> {
     prisma.$executeRaw`
       UPDATE audit_logs SET metadata = metadata - 'resolution' - 'reason'
       WHERE target_type = 'dispute' AND target_id = ANY(${disputeIds}::text[])`,
+    // Lot N : motifs libres écrits à propos de la personne — suspension ou réactivation de son
+    // compte, coupure ou rétablissement de l'accès de ses pass. L'action et sa date restent.
+    prisma.$executeRaw`
+      UPDATE audit_logs SET metadata = metadata - 'reason'
+      WHERE target_type = 'user' AND target_id = ${userId}
+        AND action IN ('user.suspend', 'user.reactivate')`,
+    prisma.$executeRaw`
+      UPDATE audit_logs SET metadata = metadata - 'reason'
+      WHERE target_type = 'pass' AND action IN ('access.revoke', 'access.restore')
+        AND target_id IN (SELECT id::text FROM passes WHERE user_id = ${userId}::uuid)`,
+    // Lot N : un hôte — motifs des sanctions visant ses sites et des remises de ses pénalités.
+    prisma.$executeRaw`
+      UPDATE audit_logs SET metadata = metadata - 'reason'
+      WHERE target_type = 'concierge'
+        AND action IN ('concierge.sanction_notice', 'concierge.suspend', 'concierge.unsuspend')
+        AND target_id IN (SELECT id::text FROM concierge_services WHERE owner_id = ${userId}::uuid)`,
+    prisma.$executeRaw`
+      UPDATE audit_logs SET metadata = metadata - 'reason'
+      WHERE target_type = 'host_penalty' AND action = 'penalty.waive'
+        AND target_id IN (SELECT id::text FROM host_penalties WHERE owner_id = ${userId}::uuid)`,
+    // Lot N : le lien vers ses images envoyées (les images d'une fiche fermée sont supprimées
+    // plus bas, les autres par la purge des images orphelines).
+    prisma.uploadedImage.updateMany({ where: { uploaderId: userId }, data: { uploaderId: null } }),
     ...(wasHost && hostRecords
       ? [
           prisma.erasedAccountArchive.upsert({

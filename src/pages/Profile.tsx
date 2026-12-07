@@ -26,6 +26,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { roleLabel, receivesOwnerNotifications } from "@/lib/roles";
 import { useToast } from "@/hooks/use-toast";
 import QRCode from "qrcode";
+import { FULL_NAME_MAX } from '@/lib/profileFields';
 
 // `ownerOnly` : le serveur n'envoie cette notification qu'au propriétaire de la
 // conciergerie réservée — l'interrupteur n'aurait aucun effet pour un cycliste.
@@ -277,11 +278,11 @@ export default function Profile() {
     if (!user) return;
     // Le serveur exige 2 caractères minimum et renvoie le message zod brut,
     // en anglais : on valide ici pour afficher une erreur compréhensible.
-    if (fullName.trim().length < 2) {
+    if (fullName.trim().length < 2 || fullName.trim().length > FULL_NAME_MAX) {
       toast({
         variant: "destructive",
         title: "Nom invalide",
-        description: "Votre nom complet doit contenir au moins 2 caractères.",
+        description: `Votre nom complet doit contenir entre 2 et ${FULL_NAME_MAX} caractères.`,
       });
       return;
     }

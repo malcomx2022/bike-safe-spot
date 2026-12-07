@@ -576,7 +576,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 ### Uploads
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| POST | `/uploads/images` | owner/admin | Envoi multipart (`files`, jusqu'à 8) ; renvoie `{ urls: [...] }` |
+| POST | `/uploads/images` | owner/admin | Envoi multipart (`files`, jusqu'à 8) ; renvoie `{ urls: [...] }`. Lot N : inscrit dans `uploaded_images`, 60 images par compte et par 24 h (429) ; image non rattachée à une fiche purgée après 24 h (`purgeOrphanUploads`) |
 | GET | `/uploads/:file` | public | Sert le fichier statique depuis le disque (driver `local` uniquement) |
 
 ### Web Push

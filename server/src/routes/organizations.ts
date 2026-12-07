@@ -128,18 +128,19 @@ router.post(
   asyncHandler(async (req, res) => {
     const invitation = await loadMyInvitation(req.params.invitationId, req.user!.id);
     if (invitation.org.status === 'suspended') throw new ApiError(403, 'Organisation suspendue');
-    const already = await prisma.organizationMember.findUnique({
-      where: { orgId_userId: { orgId: invitation.orgId, userId: req.user!.id } },
-    });
-    if (already) throw new ApiError(409, 'Vous êtes déjà membre de cette organisation');
-
     const member = await prisma.$transaction(async (tx) => {
-      // Prise atomique : deux clics (ou un retrait simultané) n'en font passer qu'un.
+      // Prise atomique : deux clics (ou un retrait simultané) n'en font passer qu'un. Lot N : le
+      // contrôle « déjà membre » suit la prise (même transaction, annulée s'il échoue) — fait
+      // avant, le second clic voyait parfois le membre déjà créé et recevait 409 au lieu de 410.
       const claim = await tx.organizationInvitation.updateMany({
         where: { id: invitation.id, acceptedAt: null, declinedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
         data: { acceptedAt: new Date() },
       });
       if (claim.count === 0) throw new ApiError(410, 'Cette invitation n’est plus valable');
+      const already = await tx.organizationMember.findUnique({
+        where: { orgId_userId: { orgId: invitation.orgId, userId: req.user!.id } },
+      });
+      if (already) throw new ApiError(409, 'Vous êtes déjà membre de cette organisation');
       return tx.organizationMember.create({
         data: { orgId: invitation.orgId, userId: req.user!.id, role: invitation.role },
       });
@@ -467,18 +468,41 @@ router.delete(
     }
     await assertNotLastOwner(orgId, userId);
 
-    await prisma.organizationMember.delete({ where: { id: target.id } });
+    // Lot N : les sites dont le membre est l'hôte quittent l'organisation avec lui ; sans cela,
+    // son équipe gardait la main (contrôle d'accès, statistiques, détachement) sur les sites
+    // d'une personne qui n'en fait plus partie.
+    const ownSites = await prisma.$transaction(async (tx) => {
+      await tx.organizationMember.delete({ where: { id: target.id } });
+      const sites = await tx.conciergeService.findMany({ where: { orgId, ownerId: userId }, select: { id: true } });
+      if (sites.length > 0) {
+        await tx.conciergeService.updateMany({ where: { id: { in: sites.map((x) => x.id) } }, data: { orgId: null } });
+      }
+      return sites.map((x) => x.id);
+    });
     await recordAudit({
       actorId: req.user!.id,
       action: 'organization.member_remove',
       targetType: 'organization',
       targetId: orgId,
-      metadata: { user_id: userId, role: target.role },
+      metadata: { user_id: userId, role: target.role, detached_sites: ownSites },
       ip: req.ip,
     });
-    // Lot K : départ (retrait ou départ volontaire) d'un membre qui détenait la clé PIN des sites.
-    if (PIN_KEY_HOLDER_ROLES.includes(target.role)) {
-      await rotateSitePinKeys(await orgSiteIds([orgId]), 'member_removed', req.user!.id);
+    for (const siteId of ownSites) {
+      await recordAudit({
+        actorId: req.user!.id,
+        action: 'organization.site_detach',
+        targetType: 'organization',
+        targetId: orgId,
+        metadata: { concierge_id: siteId, reason: 'member_left' },
+        ip: req.ip,
+      });
+    }
+    // Lot K : départ (retrait ou départ volontaire) d'un membre qui détenait la clé PIN des sites ;
+    // Lot N : les sites détachés changent aussi de clé (le personnel restant la connaissait).
+    const holder = PIN_KEY_HOLDER_ROLES.includes(target.role);
+    const rotateIds = [...(holder ? await orgSiteIds([orgId]) : []), ...ownSites];
+    if (rotateIds.length > 0) {
+      await rotateSitePinKeys(rotateIds, holder ? 'member_removed' : 'site_detached', req.user!.id);
     }
     res.status(204).end();
   }),

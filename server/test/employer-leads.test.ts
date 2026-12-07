@@ -59,12 +59,12 @@ describe('POST /api/employer-leads', () => {
     expect(sentEmails.filter((e) => e.to === body.email)).toHaveLength(1);
   });
 
-  it('échappe les saisies dans l’email de confirmation', async () => {
+  it('ne reprend aucune saisie dans l’email de confirmation (Lot N : ni échappée, ni brute)', async () => {
     const body = lead({ company: '<a href="http://phish.example">Acme</a>', contact_name: '<b>Eve</b>' });
     await submit(body);
     const mail = sentEmails.find((e) => e.to === body.email)!;
-    expect(mail.html).not.toContain('<a href="http://phish.example">');
-    expect(mail.html).toContain('&lt;b&gt;Eve&lt;/b&gt;');
+    expect(mail.html).not.toContain('phish.example');
+    expect(mail.html).not.toContain('Eve');
   });
 
   it('purge les prospects restés sans contact plus de 3 ans', async () => {

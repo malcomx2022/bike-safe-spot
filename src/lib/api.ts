@@ -704,7 +704,8 @@ export const api = {
 
   // ---- Reviews ----
   listReviews(conciergeId: string) {
-    return request<ReviewDTO[]>(`/reviews?concierge_id=${conciergeId}`, { auth: false });
+    // Lot N : jeton envoyé s'il existe, pour que le serveur marque `is_mine` (route publique).
+    return request<ReviewDTO[]>(`/reviews?concierge_id=${conciergeId}`);
   },
   reviewStats(conciergeId: string) {
     return request<{ average: number; count: number }>(`/reviews/stats?concierge_id=${conciergeId}`, {

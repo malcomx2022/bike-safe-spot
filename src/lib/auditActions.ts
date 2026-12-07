@@ -76,6 +76,8 @@ export const AUDIT_ACTIONS: Record<
   'legal_archive.read': { label: 'Identité légale consultée', variant: 'outline', group: 'Modération' },
   'lead.status_change': { label: 'Prospect employeur suivi', variant: 'outline', group: 'Modération' },
   'lead.export': { label: 'Prospects employeurs exportés', variant: 'outline', group: 'Modération' },
+  'review.delete': { label: 'Avis supprimé par un admin', variant: 'destructive', group: 'Modération' },
+  'audit.export': { label: 'Journal d’audit exporté', variant: 'outline', group: 'Modération' },
   'organization.create': { label: 'Organisation créée', variant: 'outline', group: 'Modération' },
   'organization.status_change': { label: 'Organisation validée ou suspendue', variant: 'secondary', group: 'Modération' },
   'organization.member_add': { label: 'Membre d’organisation ajouté', variant: 'outline', group: 'Modération' },
@@ -160,6 +162,8 @@ export const AUDIT_TARGET_TYPES: Record<string, string> = {
   reservation: 'Réservation',
   block: 'Blocage',
   auth: 'Authentification',
+  review: 'Avis',
+  audit_log: "Journal d'audit",
 };
 
 /** Clés de métadonnées traduites ; les autres s'affichent telles quelles. */

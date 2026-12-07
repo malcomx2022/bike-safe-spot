@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Star, Trash2, Edit } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
-import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 
 interface ReviewsListProps {
@@ -14,8 +13,6 @@ interface ReviewsListProps {
 }
 
 export default function ReviewsList({ reviews, onEdit, onDelete }: ReviewsListProps) {
-  const { user } = useAuth();
-
   if (reviews.length === 0) {
     return (
       <div className="text-center py-8 text-muted-foreground">
@@ -57,13 +54,14 @@ export default function ReviewsList({ reviews, onEdit, onDelete }: ReviewsListPr
                   {format(new Date(review.created_at), 'dd MMMM yyyy', { locale: fr })}
                 </p>
               </div>
-              {user?.id === review.cyclist_id && (
+              {review.is_mine && (
                 <div className="flex gap-2">
                   {onEdit && (
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => onEdit(review)}
+                      aria-label="Modifier mon avis"
                     >
                       <Edit className="w-4 h-4" />
                     </Button>
@@ -73,6 +71,7 @@ export default function ReviewsList({ reviews, onEdit, onDelete }: ReviewsListPr
                       variant="ghost"
                       size="sm"
                       onClick={() => onDelete(review.id)}
+                      aria-label="Supprimer mon avis"
                     >
                       <Trash2 className="w-4 h-4 text-destructive" />
                     </Button>

@@ -218,7 +218,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   données personnelles de prospection, **jamais exposées publiquement** (le `POST` public
   répond toujours `201 { ok: true }`, sans écho), purgées après 3 ans sans contact. Emails
   échappés, objet fixe (aucune saisie publique dans un en-tête). Les exports CSV passent par
-  `toCsv` (`csv.ts`), qui neutralise l'injection de formule.
+  `toCsv` (`csv.ts`), qui neutralise l'injection de formule. **Lot N** : l'accusé de réception ne
+  reprend **aucun** texte saisi (relais de spam) et ne part qu'une fois par adresse et par 24 h.
 - **Organisations B2B (lot B)** : opérateur / employeur = `organizations.type` +
   `organization_members.role`, **lus en base à chaque requête**, jamais dans le token ni
   dans l'enum `Role` (`owner` reste l'hôte). Pas de table `Site` : un site est une
@@ -312,6 +313,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   de secret (hash, secret TOTP, jetons). `DELETE /profiles/me` **anonymise** (`server/src/gdpr.ts`)
   au lieu de supprimer : les lignes comptables référencent l'utilisateur et doivent survivre.
   Toute nouvelle table contenant des données personnelles doit être ajoutée aux deux fonctions.
+  **Lot N** : l'effacement retire aussi le **motif** des lignes d'audit qui visent la personne
+  (`user.suspend`/`user.reactivate`, `access.revoke`/`access.restore` de ses pass ; pour un hôte,
+  sanctions de ses sites et `penalty.waive`) ; refusé (409) au **dernier owner** d'une organisation
+  qui a d'autres membres.
   L'effacement vide aussi les textes libres (demandes particulières, motif et décision des
   litiges, motif des remboursements admin au journal — Lot G) et retire IP et email des lignes d'audit de la personne — seule exception au
   journal « ajout seul ». Il est refusé (409) sous réservation, pass ou litige en cours, et
@@ -366,13 +371,17 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   ces deux fonctions. Une commission ne passe `paid` **que** par `processPayout` : pas de route
   de marquage manuel (retirée, P1-13).
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
-  personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis. Paginé (Lot G :
+  personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis. **Lot N** : ni
+  `cyclist_id` ni `reservation_id` (`serializePublicReview`) ; `is_mine` (jeton facultatif,
+  `optionalAuth`) dit au lecteur si l'avis est le sien. Suppression d'un avis par un admin tracée
+  (`review.delete`, sans le texte). Paginé (Lot G :
   `limit` ≤ 100, 50 par défaut, plus récents d'abord ; total par `/reviews/stats`).
 - **Fiche publique (Lot G)** : `serializeConcierge` n'expose ni `owner_id`, ni `approved_by`, ni
   `rejection_reason` — réservés à `serializeConciergeForHost` (routes de l'hôte et de l'admin).
   `GET /concierges` est plafonné (`PUBLIC_SITES_MAX`). Exports CSV : `exportTooLarge` (`csv.ts`)
   refuse (413) au-delà de 20 000 lignes, jamais de fichier tronqué ; l'export des prospects est
-  tracé (`lead.export`).
+  tracé (`lead.export`), celui du journal d'audit aussi (`audit.export`, Lot N : 413 au-delà du
+  plafond, période invalide 400).
 - **Décisions de l'hôte** (`routes/reservations.ts`, `docs/business/DECISIONS_JURIDIQUES.md`) :
   `POST /reservations/:id/owner-cancel` (hôte du site ou admin, motif) rembourse **tout** ce
   qui reste acquis, commission comprise — jamais de frais retenus sur un service non rendu.
@@ -463,6 +472,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   7 jours d'observations), jamais automatiques. Un site suspendu refuse réservations et pass
   (`assertSiteBookable`) et sort de la liste publique ; son motif n'est servi qu'à l'hôte et
   aux admins (`serializeConciergeForHost`).
+- **Départ d'un membre d'organisation (Lot N)** : les sites dont il est l'hôte quittent
+  l'organisation avec lui (`orgId` à null, `organization.site_detach` motif `member_left`, clé PIN
+  renouvelée) — son ancienne équipe ne garde aucune main sur eux.
 - **Début d'une réservation** : jamais dans le passé — `POST /reservations` refuse (400) un début
   antérieur à maintenant − `RESERVATION_START_TOLERANCE_MINUTES` (15 min), constante reprise par
   `src/lib/reservationStatus.ts` pour le formulaire (à modifier des deux côtés). Les tests qui ont
@@ -503,6 +515,15 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Mot de passe oublié** : jeton de reset à usage unique haché (`password_reset_tokens`),
   réponse anti-énumération (`/auth/forgot-password` renvoie toujours 200). Voir
   `server/src/auth/passwordReset.ts`. Le reset révoque toutes les sessions.
+- **Email et nom (Lot N)** : un email est comparé en minuscules sans espaces (`emailSchema`,
+  `routes/auth.ts` ; migration qui normalise les comptes existants, connexion qui retrouve un
+  ancien compte écrit avec une autre casse) ; le nom affiché fait au plus `FULL_NAME_MAX` (100)
+  caractères des deux côtés (`auth/profileFields.ts` ↔ `src/lib/profileFields.ts`).
+- **Jetons d'accès et mot de passe (Lot N)** : un changement ou une réinitialisation du mot de
+  passe invalide aussi les jetons d'accès émis avant (`iat` < `users.password_changed_at` ⇒ 401,
+  `authenticate`). `revokeAllForUser` ferme aussi les flux SSE ouverts au nom du compte
+  (`closeUserStreams`, `events.ts`) ; le flux des approbations relit le compte à chaque battement
+  et se ferme s'il est suspendu ou change de rôle.
 - **Vérification d'email** : jeton à usage unique haché (`email_verification_tokens`),
   envoyé à l'inscription ; `users.email_verified_at` + `email_verified` exposé. Voir
   `server/src/auth/emailVerification.ts`. Vérification souple (ne bloque pas l'usage).
@@ -542,7 +563,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   photos, tarifs) repasse `pending`, hors ligne jusqu'à réapprobation. Tout nouveau champ
   visible du public et vérifié par la modération doit rejoindre cette liste.
 - **Photos d'une fiche** (Lot B) : uniquement des images envoyées par `/uploads/images`
-  (`imageKey`, `storage.ts`), 8 au plus ; une URL externe ou un chemin fabriqué ⇒ 400
+  (`imageKey`, `storage.ts`), 8 au plus. **Lot N** : chaque envoi est inscrit dans
+  `uploaded_images` (quota `UPLOAD_DAILY_MAX` par compte et par 24 h, 429) ; une image qu'aucune
+  fiche ne référence 24 h après l'envoi est supprimée (`purgeOrphanUploads`, tâche de
+  conservation) ; une URL externe ou un chemin fabriqué ⇒ 400
   (`assertOwnImages`, `routes/concierges.ts`). À la modification, une photo déjà présente sur la
   fiche reste acceptée telle quelle.
 - **Effacement RGPD et sessions** (Lot B) : `anonymizeUser` supprime les `refresh_tokens` (IP de

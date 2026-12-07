@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
-import { authenticate } from '../middleware/authenticate.js';
+import { authenticate, optionalAuth } from '../middleware/authenticate.js';
+import { recordAudit } from '../audit.js';
 import { validateBody } from '../middleware/validate.js';
-import { serializeReview } from '../serializers.js';
+import { serializePublicReview } from '../serializers.js';
 
 const router = Router();
 
@@ -24,9 +25,11 @@ const intParam = (v: unknown, fallback: number, max: number) => {
   return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : fallback;
 };
 
-// GET /api/reviews?concierge_id=...&limit=&offset= — public : nom affiché et avis, jamais l'email
+// GET /api/reviews?concierge_id=...&limit=&offset= — public : nom affiché et avis, jamais
+// l'email ni les identifiants du cycliste (Lot N : `is_mine` pour le lecteur connecté).
 router.get(
   '/',
+  optionalAuth,
   asyncHandler(async (req, res) => {
     const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
     if (!conciergeId) throw new ApiError(400, 'concierge_id requis');
@@ -37,7 +40,7 @@ router.get(
       take: Math.max(1, intParam(req.query.limit, REVIEWS_PAGE_DEFAULT, REVIEWS_PAGE_MAX)),
       skip: intParam(req.query.offset, 0, Number.MAX_SAFE_INTEGER),
     });
-    res.json(reviews.map(serializeReview));
+    res.json(reviews.map((r) => serializePublicReview(r, req.user?.id)));
   }),
 );
 
@@ -99,7 +102,7 @@ router.post(
         comment: comment ?? null,
       },
     });
-    res.status(201).json(serializeReview(review));
+    res.status(201).json(serializePublicReview(review, req.user!.id));
   }),
 );
 
@@ -116,7 +119,7 @@ router.patch(
       where: { id: req.params.id },
       data: { rating: req.body.rating, comment: req.body.comment ?? null },
     });
-    res.json(serializeReview(review));
+    res.json(serializePublicReview(review, req.user!.id));
   }),
 );
 
@@ -131,6 +134,17 @@ router.delete(
       throw new ApiError(403, 'Accès refusé');
     }
     await prisma.review.delete({ where: { id: req.params.id } });
+    // Lot N : retirer l'avis d'autrui est une modération : tracée (le texte n'est pas recopié).
+    if (existing.cyclistId !== req.user!.id) {
+      await recordAudit({
+        actorId: req.user!.id,
+        action: 'review.delete',
+        targetType: 'review',
+        targetId: existing.id,
+        metadata: { concierge_id: existing.conciergeId, rating: existing.rating },
+        ip: req.ip,
+      });
+    }
     res.status(204).end();
   }),
 );

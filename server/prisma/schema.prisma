@@ -74,6 +74,7 @@ model User {
   passes             Pass[]                   @relation("CyclistPasses")
   accessChecks       AccessEntry[]            @relation("AccessVerifiedBy")
   legalArchive       ErasedAccountArchive?
+  uploadedImages     UploadedImage[]          @relation("ImageUploader")
 
   @@map("users")
 }
@@ -925,4 +926,19 @@ model SitePinKeyRotation {
   @@unique([conciergeId, version])
   @@index([conciergeId, rotatedAt])
   @@map("site_pin_key_rotations")
+}
+
+/// Lot N : image envoyée par `/uploads/images` (quota par compte, purge des images jamais
+/// rattachées à une fiche). `ref` est la référence rendue par `putImage`.
+model UploadedImage {
+  id         String   @id @default(uuid()) @db.Uuid
+  ref        String   @unique
+  uploaderId String?  @map("uploader_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  uploader User? @relation("ImageUploader", fields: [uploaderId], references: [id], onDelete: SetNull)
+
+  @@index([uploaderId, createdAt])
+  @@index([createdAt])
+  @@map("uploaded_images")
 }

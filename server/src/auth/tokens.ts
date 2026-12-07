@@ -19,8 +19,8 @@ export function signRefreshToken(userId: string, jti: string): string {
   return jwt.sign({ sub: userId }, env.jwtRefreshSecret, options);
 }
 
-export function verifyAccessToken(token: string): AccessTokenPayload {
-  return jwt.verify(token, env.jwtAccessSecret) as AccessTokenPayload;
+export function verifyAccessToken(token: string): AccessTokenPayload & { iat?: number } {
+  return jwt.verify(token, env.jwtAccessSecret) as AccessTokenPayload & { iat?: number };
 }
 
 export function verifyRefreshToken(token: string): { sub: string; jti: string; exp: number } {

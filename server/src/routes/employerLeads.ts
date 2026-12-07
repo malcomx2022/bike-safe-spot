@@ -77,6 +77,12 @@ router.post(
     });
     if (duplicate) return accepted();
 
+    // Lot N : un seul accusé de réception par adresse et par 24 h, quelle que soit l'entreprise
+    // saisie — le formulaire public ne doit pas servir à faire écrire la plateforme en boucle
+    // à une adresse qui n'a rien demandé.
+    const alreadyAcknowledged = await prisma.employerLead.count({
+      where: { email: lead.email, createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) } },
+    });
     const created = await prisma.employerLead.create({
       data: {
         company: lead.company,
@@ -91,11 +97,13 @@ router.post(
       },
     });
 
-    await sendEmail({
-      to: created.email,
-      subject: 'Votre demande BikeConciergerie entreprise',
-      html: employerLeadConfirmationEmailHtml(created),
-    });
+    if (alreadyAcknowledged === 0) {
+      await sendEmail({
+        to: created.email,
+        subject: 'Votre demande BikeConciergerie entreprise',
+        html: employerLeadConfirmationEmailHtml(),
+      });
+    }
     // Objet fixe : aucune saisie publique dans un en-tête d'email.
     if (env.leadsNotifyEmail) {
       await sendEmail({

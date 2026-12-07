@@ -6,6 +6,7 @@ import { ApiError, asyncHandler } from '../http.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { signAccessToken, verifyRefreshToken } from '../auth/tokens.js';
 import { passwordSchema } from '../auth/passwordPolicy.js';
+import { FULL_NAME_MAX } from '../auth/profileFields.js';
 import {
   issueRefreshToken,
   rotateRefreshToken,
@@ -71,10 +72,35 @@ function termsState(version: string | null | undefined) {
   };
 }
 
+/**
+ * Lot N : un email se compare sans la casse ni les espaces (« Jean@X.fr » et « jean@x.fr »
+ * faisaient deux comptes, et la connexion échouait selon la casse tapée).
+ */
+const emailSchema = z.string().trim().toLowerCase().pipe(z.email('Email invalide').max(254));
+
+/**
+ * Email tel qu'il est enregistré : la forme normalisée si elle existe, sinon un ancien compte
+ * écrit avec une autre casse (la migration du Lot N ne normalise pas les doublons à la casse près).
+ */
+async function storedEmail(email: string): Promise<string> {
+  const exact = await prisma.user.findUnique({ where: { email }, select: { email: true } });
+  if (exact) return exact.email;
+  const legacy = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: 'insensitive' } },
+    orderBy: { createdAt: 'asc' },
+    select: { email: true },
+  });
+  return legacy?.email ?? email;
+}
+
 const signupSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: emailSchema,
   password: passwordSchema,
-  fullName: z.string().min(2, 'Le nom doit contenir au moins 2 caractères'),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, 'Le nom doit contenir au moins 2 caractères')
+    .max(FULL_NAME_MAX, `Le nom doit contenir au plus ${FULL_NAME_MAX} caractères`),
   // Public signup only allows cyclist/owner. Admin requires an out-of-band code.
   role: z.enum(['cyclist', 'owner', 'admin']).default('cyclist'),
   adminCode: z.string().optional(),
@@ -86,7 +112,7 @@ const signupSchema = z.object({
 });
 
 const loginSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: emailSchema,
   password: z.string().min(1, 'Mot de passe requis'),
   // Optional TOTP / recovery code, required when the account has MFA enabled.
   code: z.string().optional(),
@@ -104,7 +130,7 @@ const changePasswordSchema = z.object({
 });
 
 const forgotPasswordSchema = z.object({
-  email: z.string().email('Email invalide'),
+  email: emailSchema,
 });
 
 const resetPasswordSchema = z.object({
@@ -195,7 +221,7 @@ router.post(
       assignedRole = 'owner';
     }
 
-    const existing = await prisma.user.findUnique({ where: { email } });
+    const existing = await prisma.user.findUnique({ where: { email: await storedEmail(email) } });
     if (existing) {
       throw new ApiError(409, 'Un compte existe déjà avec cet email');
     }
@@ -237,7 +263,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { email, password } = req.body as z.infer<typeof loginSchema>;
     const user = await prisma.user.findUnique({
-      where: { email },
+      where: { email: await storedEmail(email) },
       include: { roles: true },
     });
 
@@ -452,7 +478,7 @@ router.post(
   validateBody(forgotPasswordSchema),
   asyncHandler(async (req, res) => {
     const { email } = req.body as z.infer<typeof forgotPasswordSchema>;
-    const user = await prisma.user.findUnique({ where: { email }, include: { profile: true } });
+    const user = await prisma.user.findUnique({ where: { email: await storedEmail(email) }, include: { profile: true } });
     if (user) {
       const rawToken = await createPasswordResetToken(user.id);
       await recordAudit({

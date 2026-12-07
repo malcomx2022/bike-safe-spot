@@ -74,6 +74,9 @@ export type AuditAction =
   // Suivi commercial d'un prospect employeur (landing /employeurs).
   | 'lead.status_change'
   | 'lead.export'
+  // Lot N : modération d'un avis, export du journal d'audit.
+  | 'review.delete'
+  | 'audit.export'
   // Owner (or admin acting on a concierge) actions:
   | 'concierge.create'
   | 'concierge.update'
@@ -111,7 +114,9 @@ export interface AuditInput {
     | 'user'
     | 'dispute'
     | 'payout'
-  | 'host_penalty'
+    | 'host_penalty'
+    | 'review'
+    | 'audit_log'
     | 'commission'
     | 'commission_settings'
     | 'platform'

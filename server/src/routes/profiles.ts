@@ -6,6 +6,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeProfile } from '../serializers.js';
+import { FULL_NAME_MAX } from '../auth/profileFields.js';
 import { getPreferences, setPreferences, NOTIFICATION_TYPES } from '../notifications.js';
 import { assertCurrentPassword } from '../auth/lockout.js';
 import { clearRefreshCookie } from '../auth/cookies.js';
@@ -84,7 +85,7 @@ router.patch(
   authenticate,
   validateBody(
     z.object({
-      full_name: z.string().min(2).optional(),
+      full_name: z.string().trim().min(2).max(FULL_NAME_MAX).optional(),
       phone: z.string().max(30).optional().nullable(),
     }),
   ),

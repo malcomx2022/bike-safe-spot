@@ -2,6 +2,8 @@ import { prisma } from './prisma.js';
 import { env } from './env.js';
 import { OFFLINE_SYNC_MAX_MS } from './access.js';
 import { deleteEvidence, EVIDENCE_RETENTION_DAYS } from './evidence.js';
+import { deleteImage } from './storage.js';
+import { logger } from './logger.js';
 
 const DAY_MS = 86_400_000;
 
@@ -60,6 +62,7 @@ export interface RetentionResult {
   legal_archive_deleted: number;
   /** Photos de non-présentation purgées (Décision 2, 30 jours). */
   no_show_photos_deleted: number;
+  orphan_uploads_deleted: number;
   policy: { access_entry_days: number; audit_personal_data_days: number };
 }
 
@@ -111,6 +114,7 @@ export async function applyRetention(
   const archiveDeleted = await prisma.erasedAccountArchive.deleteMany({ where: { accountingRetainUntil: { lt: now } } });
 
   const photosDeleted = await purgeNoShowPhotos(now);
+  const uploadsDeleted = await purgeOrphanUploads(now);
 
   return {
     access_entries_deleted: accessDeleted,
@@ -118,6 +122,7 @@ export async function applyRetention(
     legal_archive_kyc_cleared: kycCleared.count,
     legal_archive_deleted: archiveDeleted.count,
     no_show_photos_deleted: photosDeleted,
+    orphan_uploads_deleted: uploadsDeleted,
     policy: { access_entry_days: accessDays, audit_personal_data_days: auditDays },
   };
 }
@@ -156,6 +161,35 @@ export async function purgeNoShowPhotos(now: Date = new Date()): Promise<number>
       data: { noShowPhotoKey: null },
     });
     deleted += done.count;
+  }
+  return deleted;
+}
+
+/** Lot N : délai laissé pour rattacher une image envoyée à une fiche (formulaire en cours). */
+export const ORPHAN_UPLOAD_HOURS = 24;
+
+/**
+ * Lot N : supprime les images envoyées il y a plus de `ORPHAN_UPLOAD_HOURS` qu'aucune fiche
+ * ne référence (jamais rattachées, retirées d'une fiche, fiche fermée). Le fichier part avant
+ * la ligne : en cas d'échec, la ligne reste et le passage suivant réessaie. Toujours appliquée.
+ */
+export async function purgeOrphanUploads(now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - ORPHAN_UPLOAD_HOURS * 3_600_000);
+  const due = await prisma.$queryRaw<{ id: string; ref: string }[]>`
+    SELECT u.id, u.ref FROM uploaded_images u
+    WHERE u.created_at < ${cutoff}
+      AND NOT EXISTS (SELECT 1 FROM concierge_services c WHERE u.ref = ANY(c.images))
+    ORDER BY u.created_at
+    LIMIT 500`;
+  let deleted = 0;
+  for (const u of due) {
+    try {
+      await deleteImage(u.ref);
+    } catch (err) {
+      logger.warn('retention.upload_delete_failed', { error: err instanceof Error ? err.message : String(err) });
+      continue;
+    }
+    deleted += (await prisma.uploadedImage.deleteMany({ where: { id: u.id } })).count;
   }
   return deleted;
 }
