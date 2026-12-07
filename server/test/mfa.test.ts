@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, auth, signup, uniqueEmail, TEST_PASSWORD } from './helpers.js';
+import { api, auth, signup, uniqueEmail, TEST_PASSWORD, markEmailVerified } from './helpers.js';
 import { generateTotp } from '../src/auth/totp.js';
 import { prisma } from '../src/prisma.js';
 import { env } from '../src/env.js';
@@ -13,6 +13,7 @@ async function enableMfa(email: string) {
     .post('/api/auth/signup')
     .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'MFA User', role: 'cyclist' });
   const token = signupRes.body.accessToken as string;
+  await markEmailVerified(email);
 
   const setup = await api().post('/api/auth/mfa/setup').set(auth(token));
   expect(setup.status).toBe(200);
@@ -43,6 +44,7 @@ describe('MFA (TOTP)', () => {
 
   it('rejects enabling with an invalid code', async () => {
     const acc = await signup('cyclist');
+    await markEmailVerified(acc.email);
     await api().post('/api/auth/mfa/setup').set(auth(acc.token));
     const res = await api()
       .post('/api/auth/mfa/enable')
@@ -141,6 +143,7 @@ describe('MFA (TOTP)', () => {
 
   it('requires the account password to enable and to disable MFA', async () => {
     const acc = await signup('cyclist');
+    await markEmailVerified(acc.email);
     const setup = await api().post('/api/auth/mfa/setup').set(auth(acc.token));
     const secret = setup.body.secret as string;
     const enable = (body: object) => api().post('/api/auth/mfa/enable').set(auth(acc.token)).send(body);
@@ -164,6 +167,7 @@ describe('MFA (TOTP)', () => {
       .post('/api/auth/signup')
       .send({ acceptTerms: true, email, password: TEST_PASSWORD, fullName: 'MFA User', role: 'cyclist' });
     const token = signupRes.body.accessToken as string;
+    await markEmailVerified(email);
     const cookieOf = (res: { headers: Record<string, unknown> }) =>
       (res.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('bsc_refresh='))!.split(';')[0];
     const refresh = (cookie: string) => api().post('/api/auth/refresh').set('Cookie', cookie).send({});

@@ -277,6 +277,20 @@ Tests : `server/test/lot-q-argent.test.ts`, `host-decisions.test.ts`, `src/compo
 
 Tests : `server/test/lot-r-exploitation.test.ts`, `lot-e-production.test.ts`, `scripts/smoke-compiled.sh`.
 
+## Lot S — Sécurité et RGPD, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| S-1 | Une fiche acceptait toute image du stockage (`imageKey` valide) : un hôte pouvait publier la photo envoyée par un autre compte | ✅ `assertOwnImages` exige que chaque photo ajoutée ait été envoyée par le compte (`uploaded_images.uploader_id`) ou figure déjà sur une de ses fiches ; l'admin modère sans cette limite (400 sinon) |
+| S-2 | Deux rafraîchissements simultanés du même cookie créaient deux sessions (lecture puis écriture séparées) | ✅ Rotation conditionnelle (`revoked_at IS NULL`) dans une transaction : le perdant présente un jeton tourné ⇒ révocation de la famille ; côté front, un seul rafraîchissement à la fois (`refreshTokens` : déduplication dans l'onglet + verrou Web Locks entre onglets, jeton déjà renouvelé réutilisé) |
+| S-3 | Énumération de comptes : verrouillage (423) réservé aux vrais comptes, connexion plus rapide pour une adresse inconnue (pas de bcrypt) | ✅ Adresse inconnue verrouillée au même seuil (`unknownEmailLocked`, journal d'audit) ; bcrypt factice (`verifyPasswordOrDummy`) ; `forgot-password` n'attend plus l'envoi. **Assumé** : `signup` répond 409 sur une adresse prise (choix du 2026-12-07, `THREAT_MODEL.md`) |
+| S-4 | 2FA activable sur une adresse non vérifiée : qui s'inscrit avec l'email d'autrui pouvait verrouiller le compte derrière son propre TOTP | ✅ `mfa/setup` et `mfa/enable` exigent un email vérifié (403) ; la réinitialisation par email vérifie l'adresse et retire une 2FA posée avant cette preuve (codes de secours compris) ; front : bouton désactivé et message (`Profile.tsx`) |
+| S-5 | Invitations reçues : nom de l'organisation servi avant la vérification de l'adresse | ✅ `org_name` nul tant que l'email n'est pas vérifié (route et export) ; « Organisation masquée » côté front, accepter et refuser désactivés |
+| S-6 | Export RGPD incomplet : sessions, journal d'audit de la personne, coordonnées de facturation de ses organisations absents | ✅ `sessions` (dates, IP de création, jamais le jeton), `audit_log` (action, cible, IP, date ; sans métadonnées de tiers), SIRET/TVA/email de facturation pour les rôles `owner` et `billing` ; index `audit_logs(actor_id, created_at)` |
+| S-7 | Effacement incomplet : motif de remise d'une pénalité gardé sur la pénalité, motifs de rejet et de capacité, nom et ville des fiches fermées ou supprimées au journal, motifs de sanction d'un site repris, tentatives de connexion sur l'adresse (IP, email), organisation sans autre membre gardant SIRET et email de facturation | ✅ `eraseSiteAuditText` (fermeture, suppression, effacement de l'hôte) ; motifs vidés ; organisation seule suspendue, email de facturation effacé, SIRET/TVA effacés sauf facture émise |
+
+Tests : `server/test/lot-s-securite-rgpd.test.ts`, `src/pages/Profile.test.tsx`, `src/components/OrganizationInvitationsCard.test.tsx`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -333,3 +347,4 @@ Tests : `server/test/lot-r-exploitation.test.ts`, `lot-e-production.test.ts`, `s
 52. **Ce qui part en production est vérifié tel quel** : migrations égales au schéma, serveur compilé démarré avec ses garde-fous, code serveur linté ; une version des CGU, une migration ou une route ajoutée sans sa documentation fait échouer la CI.
 53. **Un lot ne se verse qu'une fois et une reprise ne se perd pas** : un lot s'annule sous son verrou et jamais en cours de virement ; un virement au résultat inconnu laisse le lot en cours et se cherche chez Stripe avant tout nouvel essai ; une reprise de la part hôte sans remboursement est rendue ; toute reprise se décide sous verrou, après la garde « déjà écrite » ; une commission remboursée ne laisse rien d'acquis.
 54. **Une mauvaise configuration se voit au démarrage, pas en service** : le serveur compilé ne tourne qu'en production (sauf opt-in explicite), refuse un code admin faible quand l'inscription admin est ouverte et un stockage des preuves public ; une sauvegarde se restaure dans une base vide, jamais par-dessus une base en service ; un ordre de fermeture de session atteint toutes les instances.
+55. **Un compte ne prend que ce qui est à lui, et rien ne trahit son existence** : une fiche ne publie que des photos envoyées par son hôte ; un cookie de rafraîchissement ne tourne qu'une fois ; une adresse inconnue se verrouille et se vérifie au même coût qu'un compte ; la 2FA attend une adresse prouvée ; l'export rend tout ce qui est gardé sur la personne, l'effacement retire tout texte qui la désigne.

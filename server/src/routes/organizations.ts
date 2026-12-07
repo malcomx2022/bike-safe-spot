@@ -107,11 +107,14 @@ router.get(
       include: { org: { select: { name: true, type: true } } },
       orderBy: { createdAt: 'desc' },
     });
+    // Lot S : tant que l'adresse n'est pas vérifiée, le compte peut appartenir à quelqu'un qui
+    // s'est inscrit avec l'email d'un autre : le nom de l'organisation qui invite reste masqué.
+    const verified = user.emailVerifiedAt != null;
     res.json({
-      email_verified: user.emailVerifiedAt != null,
+      email_verified: verified,
       invitations: invitations.map((i) => ({
         id: i.id,
-        org_name: i.org.name,
+        org_name: verified ? i.org.name : null,
         org_type: i.org.type,
         role: i.role,
         created_at: i.createdAt,

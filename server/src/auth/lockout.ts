@@ -78,3 +78,24 @@ export function assertCurrentPassword(
 ): Promise<void> {
   return assertFactor(user, () => verifyPassword(password, user.passwordHash), opts);
 }
+
+/**
+ * Lot S : une adresse sans compte se « verrouille » comme un compte réel — après
+ * `AUTH_MAX_FAILED_ATTEMPTS` échecs dans la durée de verrouillage, la connexion répond 423. Sans
+ * cela, le 423 n'arrivait qu'aux comptes existants et trahissait leur existence. Les échecs sont
+ * lus au journal d'audit (`auth.login_failed`, raison `unknown_email`), sans table de plus.
+ */
+export async function unknownEmailLocked(email: string, now: Date = new Date()): Promise<boolean> {
+  const failures = await prisma.auditLog.count({
+    where: {
+      action: 'auth.login_failed',
+      actorId: null,
+      createdAt: { gt: new Date(now.getTime() - env.authLockDurationMs) },
+      AND: [
+        { metadata: { path: ['email'], equals: email } },
+        { metadata: { path: ['reason'], equals: 'unknown_email' } },
+      ],
+    },
+  });
+  return failures >= env.authMaxFailedAttempts;
+}

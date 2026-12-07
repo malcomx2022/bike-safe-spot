@@ -352,7 +352,8 @@ export interface MyOrganizationDTO extends OrganizationDTO {
 /** Lot B — invitation reçue à rejoindre une organisation (adressée à l'email du compte). */
 export interface ReceivedInvitationDTO {
   id: string;
-  org_name: string;
+  /** Lot S : null tant que l'adresse du compte n'est pas vérifiée (organisation masquée). */
+  org_name: string | null;
   org_type: 'operator' | 'employer';
   role: string;
   created_at: string;

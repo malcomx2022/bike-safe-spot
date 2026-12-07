@@ -326,6 +326,12 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   de secret (hash, secret TOTP, jetons). `DELETE /profiles/me` **anonymise** (`server/src/gdpr.ts`)
   au lieu de supprimer : les lignes comptables référencent l'utilisateur et doivent survivre.
   Toute nouvelle table contenant des données personnelles doit être ajoutée aux deux fonctions.
+  **Lot S** : l'export rend aussi `sessions` (sans jeton), `audit_log` (sans métadonnées) et la
+  facturation des organisations (rôles owner/billing) ; l'effacement vide le motif de remise des
+  pénalités, les motifs de rejet/capacité de ses sites, nom et ville des fiches fermées ou
+  supprimées au journal (`eraseSiteAuditText`), les motifs de sanction d'un site repris et les
+  tentatives de connexion sur son adresse ; une organisation dont il est le seul membre est
+  suspendue, email de facturation effacé (SIRET/TVA aussi, sauf facture émise).
   **Lot N** : l'effacement retire aussi le **motif** des lignes d'audit qui visent la personne
   (`user.suspend`/`user.reactivate`, `access.revoke`/`access.restore` de ses pass ; pour un hôte,
   sanctions de ses sites et `penalty.waive`) ; refusé (409) au **dernier owner** d'une organisation
@@ -537,7 +543,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   réutilisation d'un jeton **déjà tourné** ⇒ révocation de la famille ; un jeton révoqué
   par déconnexion ou changement de mot de passe est seulement refusé). Voir
   `server/src/auth/refreshTokens.ts`.
-  Changement de mot de passe et déconnexion révoquent les sessions.
+  Changement de mot de passe et déconnexion révoquent les sessions. **Lot S** : la rotation est
+  conditionnelle (`revoked_at IS NULL`, transaction) — deux rafraîchissements simultanés ⇒ un seul
+  passe, l'autre révoque la famille ; le front n'en lance qu'un à la fois (`refreshTokens`,
+  `src/lib/api.ts` : déduplication + verrou Web Locks `bsc-auth-refresh` entre onglets).
 - **Mot de passe oublié** : jeton de reset à usage unique haché (`password_reset_tokens`),
   réponse anti-énumération (`/auth/forgot-password` renvoie toujours 200). Voir
   `server/src/auth/passwordReset.ts`. Le reset révoque toutes les sessions.
@@ -552,7 +561,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   et se ferme s'il est suspendu ou change de rôle.
 - **Vérification d'email** : jeton à usage unique haché (`email_verification_tokens`),
   envoyé à l'inscription ; `users.email_verified_at` + `email_verified` exposé. Voir
-  `server/src/auth/emailVerification.ts`. Vérification souple (ne bloque pas l'usage).
+  `server/src/auth/emailVerification.ts`. Vérification souple (ne bloque pas l'usage), **sauf**
+  (Lot S) l'activation de la 2FA (403) et le nom d'une organisation qui invite (masqué). Un
+  `reset-password` vérifie l'adresse et retire une 2FA posée avant cette preuve.
+- **Énumération (Lot S)** : une adresse inconnue se verrouille au même seuil qu'un compte
+  (`unknownEmailLocked`, `lockout.ts`) et se vérifie au même coût (`verifyPasswordOrDummy`) ;
+  `forgot-password` n'attend pas l'email. Le `409` de `signup` sur une adresse prise est un
+  risque **assumé** (`docs/THREAT_MODEL.md`).
 - **Double authentification (TOTP)** opt-in (`users.totp_enabled/totp_secret`,
   `mfa_recovery_codes` hachés). Voir `server/src/auth/totp.ts` (RFC 6238 maison) et
   `mfa.ts`. `login` exige un `code` quand activée. Ne jamais logguer le secret TOTP.
@@ -594,7 +609,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   fiche ne référence 24 h après l'envoi est supprimée (`purgeOrphanUploads`, tâche de
   conservation) ; une URL externe ou un chemin fabriqué ⇒ 400
   (`assertOwnImages`, `routes/concierges.ts`). À la modification, une photo déjà présente sur la
-  fiche reste acceptée telle quelle.
+  fiche reste acceptée telle quelle. **Lot S** : une photo ajoutée doit avoir été envoyée par le
+  compte (`uploaded_images.uploader_id`) ou figurer déjà sur une de ses fiches (400 sinon) ; l'admin
+  modère sans cette limite.
 - **Effacement RGPD et sessions** (Lot B) : `anonymizeUser` supprime les `refresh_tokens` (IP de
   création comprise) et les invitations adressées à l'email de la personne.
 

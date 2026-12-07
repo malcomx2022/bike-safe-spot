@@ -611,7 +611,12 @@ export default function Profile() {
                 <p className="text-sm text-muted-foreground">
                   Ajoutez une couche de sécurité : un code temporaire sera demandé à la connexion.
                 </p>
-                <Button onClick={startMfaSetup} disabled={mfaBusy}>
+                {!user?.email_verified && (
+                  <p role="status" className="text-sm text-yellow-700">
+                    Confirmez d’abord votre adresse email (section « Informations ») pour activer la 2FA.
+                  </p>
+                )}
+                <Button onClick={startMfaSetup} disabled={mfaBusy || !user?.email_verified}>
                   {mfaBusy ? "Chargement…" : "Activer la 2FA"}
                 </Button>
               </div>

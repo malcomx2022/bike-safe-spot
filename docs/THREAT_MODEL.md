@@ -41,7 +41,8 @@ Légende remédiation : ✅ traité · 🟢 mitigation préexistante conservée.
 | S1 | Vol du refresh token via XSS (stocké en `localStorage`) → usurpation de session longue durée | Refresh token déplacé en **cookie `httpOnly`** (invisible au JS), rotatif + révocation ; seul l'access token court reste en `localStorage`. **CSP** ajoutée (`script-src 'self'`) pour bloquer le script injecté. | ✅ PR #43 |
 | S2 | Forge de JWT si secret faible/deviné | Secrets requis ; en prod l'app **refuse de démarrer** si `JWT_*_SECRET` sont courts (<32), placeholders ou identiques (`assertProductionSecrets`). | ✅ (renforcé avec P0) |
 | S— | Vol d'identifiants par force brute | bcrypt + **verrouillage de compte** (N échecs → `423`) + rate-limit auth. | 🟢 |
-| S— | Contournement du mot de passe | **MFA TOTP** opt-in avec codes de secours à usage unique. | 🟢 |
+| S— | Contournement du mot de passe | **MFA TOTP** opt-in avec codes de secours à usage unique ; activable seulement sur une adresse vérifiée (lot S). | 🟢 |
+| S— | Course sur le refresh (deux rotations du même cookie) | Rotation conditionnelle en transaction ; le perdant révoque la famille ; un seul rafraîchissement à la fois côté front (lot S). | 🟢 |
 
 ### T — Tampering (altération)
 
@@ -64,7 +65,9 @@ Légende remédiation : ✅ traité · 🟢 mitigation préexistante conservée.
 | # | Vecteur | Mitigation | Remédiation |
 |---|---------|-----------|-------------|
 | I1 | Access token JWT complet passé en **query string** de l'URL SSE → fuite via logs serveur/proxy, historique navigateur, `Referer` | Remplacé par un **ticket éphémère à usage unique** : `POST /concierges/approvals/ticket` (authentifié) → `?ticket=…`. TTL court (`STREAM_TICKET_TTL_MS`), stocké en mémoire ou Redis. Le JWT n'apparaît plus dans une URL. | ✅ PR #46 |
-| I— | Énumération de comptes via `forgot-password` | Réponse générique constante (toujours `200`). | 🟢 |
+| I— | Énumération de comptes via `forgot-password` | Réponse générique constante (toujours `200`), envoi de l'email sans l'attendre (lot S). | 🟢 |
+| I— | Énumération par la connexion (verrouillage, temps de réponse) | Adresse inconnue verrouillée au même seuil qu'un compte (`423`), bcrypt factice pour une adresse inconnue (lot S). | 🟢 |
+| I— | Énumération par l'inscription (`409` sur une adresse prise) | **Risque assumé** (décision du 2026-12-07) : un message générique dégraderait l'inscription (pas de connexion immédiate) ; atténué par le rate-limit d'authentification. | 🟡 assumé |
 | I— | Lecture des profils d'autrui | Profils lisibles par soi-même ou admin uniquement. | 🟢 |
 | I— | Secrets committés | `.env` ignoré, `.env.example` fourni ; aucun secret en dur. | 🟢 |
 

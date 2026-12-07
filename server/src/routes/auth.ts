@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Role } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
-import { hashPassword, verifyPassword } from '../auth/password.js';
+import { hashPassword, verifyPassword, verifyPasswordOrDummy } from '../auth/password.js';
 import { signAccessToken, verifyRefreshToken } from '../auth/tokens.js';
 import { passwordSchema } from '../auth/passwordPolicy.js';
 import { FULL_NAME_MAX } from '../auth/profileFields.js';
@@ -33,7 +33,7 @@ import { env } from '../env.js';
 import { sendEmail, passwordResetEmailHtml, emailVerificationEmailHtml } from '../email.js';
 import { serializeProfile } from '../serializers.js';
 import { recordAudit } from '../audit.js';
-import { assertCurrentPassword, assertFactor, countLoginFailure, LOCKED_MESSAGE } from '../auth/lockout.js';
+import { assertCurrentPassword, assertFactor, countLoginFailure, LOCKED_MESSAGE, unknownEmailLocked } from '../auth/lockout.js';
 
 /** Creates a verification token for the user and emails the confirmation link (best-effort). */
 async function sendVerificationEmail(userId: string, email: string, fullName: string | null): Promise<void> {
@@ -268,19 +268,21 @@ router.post(
     });
 
     // Account lockout: block while a lock window is active (before touching the hash).
-    if (user?.lockedUntil && user.lockedUntil > new Date()) {
+    // Lot S : une adresse sans compte se verrouille de même (`unknownEmailLocked`).
+    if ((user?.lockedUntil && user.lockedUntil > new Date()) || (!user && (await unknownEmailLocked(email)))) {
       await recordAudit({
-        actorId: user.id,
+        actorId: user?.id ?? null,
         action: 'auth.login_failed',
         targetType: 'auth',
-        targetId: user.id,
+        targetId: user?.id ?? null,
         metadata: { email, reason: 'locked' },
         ip: req.ip,
       });
       throw new ApiError(423, LOCKED_MESSAGE);
     }
 
-    if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    // Lot S : hash factice pour une adresse inconnue — même temps de réponse.
+    if (!user || !(await verifyPasswordOrDummy(password, user.passwordHash))) {
       // Count the failure and lock the account once the threshold is reached.
       const locked = user ? await countLoginFailure(user) : false;
       await recordAudit({
@@ -492,7 +494,9 @@ router.post(
       if (rawToken) {
         // rawToken is null when throttled (a reset link was emailed very recently).
         const resetUrl = `${env.appUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
-        await sendEmail({
+        // Lot S : envoi sans attendre le fournisseur d'email — attendre son appel HTTP ralentissait
+        // la réponse pour les seules adresses inscrites (écart de temps = énumération).
+        void sendEmail({
           to: user.email,
           subject: 'Réinitialisation de votre mot de passe BikeConciergerie',
           html: passwordResetEmailHtml({
@@ -519,10 +523,29 @@ router.post(
       throw new ApiError(400, 'Lien de réinitialisation invalide ou expiré');
     }
     const passwordHash = await hashPassword(newPassword);
-    await prisma.user.update({
+    // Lot S : le lien reçu par email prouve la maîtrise de l'adresse. Un compte jamais vérifié
+    // devient vérifié ; une 2FA activée avant cette preuve (comptes antérieurs au lot S) a pu
+    // l'être par quelqu'un d'autre — elle est retirée avec ses codes de secours.
+    const before = await prisma.user.findUnique({
       where: { id: userId },
-      data: { passwordHash, passwordChangedAt: new Date(), failedLoginAttempts: 0, lockedUntil: null },
+      select: { emailVerifiedAt: true, totpEnabled: true, totpSecret: true },
     });
+    const unverified = !before?.emailVerifiedAt;
+    const mfaReset = unverified && Boolean(before?.totpEnabled || before?.totpSecret);
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: userId },
+        data: {
+          passwordHash,
+          passwordChangedAt: new Date(),
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          ...(unverified ? { emailVerifiedAt: new Date() } : {}),
+          ...(mfaReset ? { totpEnabled: false, totpSecret: null, lastTotpStep: null } : {}),
+        },
+      }),
+      ...(mfaReset ? [prisma.mfaRecoveryCode.deleteMany({ where: { userId } })] : []),
+    ]);
     await consumePasswordResetTokens(userId);
     // Invalidate every existing session — a reset should log out other devices.
     await revokeAllForUser(userId);
@@ -531,6 +554,7 @@ router.post(
       action: 'auth.password_reset_completed',
       targetType: 'auth',
       targetId: userId,
+      ...(unverified ? { metadata: { email_verified: true, mfa_reset: mfaReset } } : {}),
       ip: req.ip,
     });
     res.json({ message: 'Mot de passe réinitialisé. Vous pouvez maintenant vous connecter.' });
@@ -570,6 +594,17 @@ router.post(
   }),
 );
 
+/**
+ * Lot S : la 2FA exige une adresse vérifiée. Sinon, qui s'inscrit avec l'email d'un autre
+ * pouvait l'activer et bloquer la vraie titulaire, même après qu'elle a repris le compte par
+ * « mot de passe oublié ».
+ */
+function assertEmailVerifiedForMfa(user: { emailVerifiedAt: Date | null }): void {
+  if (!user.emailVerifiedAt) {
+    throw new ApiError(403, 'Confirmez d’abord votre adresse email pour activer la double authentification');
+  }
+}
+
 // POST /api/auth/mfa/setup — begins TOTP enrolment: stores a pending secret and
 // returns it + the otpauth URI (to render a QR). Not active until /mfa/enable.
 router.post(
@@ -579,6 +614,7 @@ router.post(
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
     if (!user) throw new ApiError(404, 'Utilisateur introuvable');
     if (user.totpEnabled) throw new ApiError(400, 'La double authentification est déjà activée');
+    assertEmailVerifiedForMfa(user);
     const secret = generateTotpSecret();
     // Nouveau secret : l'anti-rejeu repart de zéro avec lui.
     await prisma.user.update({ where: { id: user.id }, data: { totpSecret: secret, lastTotpStep: null } });
@@ -596,6 +632,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
     if (!user) throw new ApiError(404, 'Utilisateur introuvable');
+    assertEmailVerifiedForMfa(user);
     if (user.totpEnabled) throw new ApiError(400, 'La double authentification est déjà activée');
     if (!user.totpSecret) throw new ApiError(400, 'Commencez par /mfa/setup');
     await assertCurrentPassword(user, req.body.password, {

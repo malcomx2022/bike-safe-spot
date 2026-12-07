@@ -35,7 +35,7 @@ import {
 } from '../events.js';
 import { primaryRole } from '../auth/roles.js';
 import { recordAudit } from '../audit.js';
-import { closeSite } from '../gdpr.js';
+import { closeSite, eraseSiteAuditText } from '../gdpr.js';
 import { imageKey } from '../storage.js';
 import { buildCalendar, calendarToken, verifyCalendarToken } from '../ical.js';
 import { sendEmail, conciergeDecisionEmailHtml } from '../email.js';
@@ -89,11 +89,34 @@ const MAX_SITE_PHOTOS = 8;
  * à chaque visiteur une image hébergée ailleurs (pistage par IP, contenu changé après la
  * modération). `keep` : les photos déjà sur la fiche, gardées telles quelles à la mise à jour.
  */
-function assertOwnImages(images: string[] | undefined, keep: string[] = []): void {
+/**
+ * Lot B / Lot S : une photo nouvelle doit être une image envoyée par `/uploads/images` (`imageKey`)
+ * **par l'appelant** — inscrite à son nom dans `uploaded_images`, ou déjà sur l'une de ses fiches
+ * (images envoyées avant l'inscription des envois). Sinon un hôte copiait les URL publiques des
+ * photos d'un autre : elles survivaient sur sa fiche à la fermeture de la fiche d'origine ou à
+ * l'effacement de son auteur. Un admin n'est pas limité ; `keep` = photos déjà sur la fiche.
+ */
+async function assertOwnImages(
+  images: string[] | undefined,
+  user: { id: string; role: string },
+  keep: string[] = [],
+): Promise<void> {
   if (!images) return;
-  const foreign = images.filter((ref) => !keep.includes(ref) && imageKey(ref) === null);
-  if (foreign.length > 0) {
+  const added = [...new Set(images.filter((ref) => !keep.includes(ref)))];
+  if (added.some((ref) => imageKey(ref) === null)) {
     throw new ApiError(400, 'Photo refusée : ajoutez vos photos avec le bouton d’envoi de la fiche');
+  }
+  if (added.length === 0 || user.role === 'admin') return;
+  const [uploaded, onOwnSites] = await Promise.all([
+    prisma.uploadedImage.findMany({ where: { ref: { in: added }, uploaderId: user.id }, select: { ref: true } }),
+    prisma.conciergeService.findMany({
+      where: { ownerId: user.id, images: { hasSome: added } },
+      select: { images: true },
+    }),
+  ]);
+  const mine = new Set([...uploaded.map((u) => u.ref), ...onOwnSites.flatMap((c) => c.images)]);
+  if (added.some((ref) => !mine.has(ref))) {
+    throw new ApiError(400, 'Photo refusée : seules les photos que vous avez envoyées peuvent être ajoutées à votre fiche');
   }
 }
 
@@ -659,7 +682,7 @@ router.post(
   asyncHandler(async (req, res) => {
     // Pénalité impayée après mise en demeure (DECISIONS_JURIDIQUES § 7.2) : pas de nouveau site.
     if (req.user!.role === 'owner') await assertNoPenaltyBlock(req.user!.id);
-    assertOwnImages(req.body.images);
+    await assertOwnImages(req.body.images, req.user!);
     const data = toData(req.body);
     const concierge = await prisma.conciergeService.create({
       data: {
@@ -722,7 +745,7 @@ router.patch(
     }
     if (b.amenities !== undefined) data.amenities = b.amenities;
     if (b.images !== undefined) {
-      assertOwnImages(b.images, existing.images);
+      await assertOwnImages(b.images, req.user!, existing.images);
       data.images = b.images;
     }
     const activation = (req.body as { is_active?: boolean }).is_active;
@@ -806,13 +829,14 @@ router.delete(
     ]);
     const closed = bookings + passes + contracts > 0;
     if (closed) await closeSite(id);
-    else await prisma.conciergeService.delete({ where: { id } });
+    else await prisma.$transaction([prisma.conciergeService.delete({ where: { id } }), eraseSiteAuditText([id])]);
     await recordAudit({
       actorId: req.user!.id,
       action: 'concierge.delete',
       targetType: 'concierge',
       targetId: id,
-      metadata: { name: existing.name, closed },
+      // Lot S : ni nom ni ville au journal d'une fiche fermée ou supprimée (`eraseSiteAuditText`).
+      metadata: { closed },
       ip: req.ip,
     });
     res.status(204).end();

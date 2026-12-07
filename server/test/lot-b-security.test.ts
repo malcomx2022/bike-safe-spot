@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { api, auth, signup, TEST_PASSWORD, inviteAndAccept, type Account } from './helpers.js';
+import { api, auth, signup, TEST_PASSWORD, inviteAndAccept, uploadedRef, markEmailVerified, type Account } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { env } from '../src/env.js';
 import { sentEmails } from '../src/email.js';
@@ -227,6 +227,7 @@ describe('Lot B — verrouillage des vérifications d’un utilisateur connecté
 
   it('2FA : mot de passe et code faux comptent, même après un bon mot de passe', async () => {
     const acc = await signup('cyclist');
+    await markEmailVerified(acc.email);
     const setup = await api().post('/api/auth/mfa/setup').set(auth(acc.token));
     const secret = setup.body.secret as string;
     const enable = (password: string) =>
@@ -247,6 +248,7 @@ describe('Lot B — verrouillage des vérifications d’un utilisateur connecté
 
   it('un code de secours ne sert qu’une fois, même sous des connexions simultanées', async () => {
     const acc = await signup('cyclist');
+    await markEmailVerified(acc.email);
     const setup = await api().post('/api/auth/mfa/setup').set(auth(acc.token));
     const enabled = await api()
       .post('/api/auth/mfa/enable')
@@ -284,7 +286,6 @@ describe('Lot B — /metrics', () => {
 });
 
 describe('Lot B — photos de fiche limitées au stockage de l’application', () => {
-  const own = '/uploads/44444444-4444-4444-8444-444444444444.jpg';
   const site = {
     name: 'Atelier photo', description: 'Abri', address: '1 rue des Tests', city: 'Lyon', postal_code: '69001',
     hourly_rate: 2, daily_rate: 10, capacity: 3,
@@ -292,6 +293,7 @@ describe('Lot B — photos de fiche limitées au stockage de l’application', (
 
   it('refuse une URL externe à la création comme à la modification', async () => {
     const owner = await signup('owner');
+    const own = await uploadedRef(owner.userId);
     const external = await api()
       .post('/api/concierges')
       .set(auth(owner.token))
@@ -311,6 +313,7 @@ describe('Lot B — photos de fiche limitées au stockage de l’application', (
 
   it('garde une photo ancienne déjà sur la fiche (pas de fiche bloquée)', async () => {
     const owner = await signup('owner');
+    const own = await uploadedRef(owner.userId);
     const created = await api().post('/api/concierges').set(auth(owner.token)).send({ ...site, images: [own] });
     const legacy = 'https://images.example/ancienne.jpg';
     await prisma.conciergeService.update({ where: { id: created.body.id }, data: { images: [legacy] } });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, ADMIN_CODE } from './helpers.js';
+import { api, signup, auth, ADMIN_CODE, uploadedRef } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 
 // P1-12 — une fiche approuvée dont le contenu validé change repasse en validation.
@@ -15,10 +15,12 @@ const BASE = {
 async function approvedSite() {
   const admin = await signup('admin', { adminCode: ADMIN_CODE });
   const owner = await signup('owner');
-  const c = await api().post('/api/concierges').set(auth(owner.token)).send({ ...BASE, name: `Reval-${Date.now()}` });
+  // Lot S : la photo de la fiche est une image envoyée par son hôte.
+  const images = [await uploadedRef(owner.userId)];
+  const c = await api().post('/api/concierges').set(auth(owner.token)).send({ ...BASE, images, name: `Reval-${Date.now()}` });
   expect(c.status).toBe(201);
   await api().post(`/api/concierges/${c.body.id}/approve`).set(auth(admin.token));
-  return { admin, owner, id: c.body.id as string, name: c.body.name as string };
+  return { admin, owner, images, id: c.body.id as string, name: c.body.name as string };
 }
 
 const patch = (token: string, id: string, body: object) => api().patch(`/api/concierges/${id}`).set(auth(token)).send(body);
@@ -27,11 +29,12 @@ const isListed = async (id: string) =>
 
 describe('concierge re-validation (P1-12)', () => {
   it('sends an approved listing back to review when its address, photos or rates change', async () => {
-    for (const change of [{ address: '99 rue Ailleurs' }, { images: ['/uploads/22222222-2222-4222-8222-222222222222.jpg'] }, { daily_rate: 40 }, { name: 'Tout autre nom' }]) {
+    for (const change of [{ address: '99 rue Ailleurs' }, { images: 'new' }, { daily_rate: 40 }, { name: 'Tout autre nom' }]) {
       const { owner, id } = await approvedSite();
       expect(await isListed(id)).toBe(true);
 
-      const res = await patch(owner.token, id, change);
+      const body = 'images' in change ? { images: [await uploadedRef(owner.userId)] } : change;
+      const res = await patch(owner.token, id, body);
       expect(res.status).toBe(200);
       expect(res.body.approval_status).toBe('pending');
       // Hors ligne tant qu'un admin n'a pas revu la fiche : ni recherche, ni réservation.
@@ -46,9 +49,9 @@ describe('concierge re-validation (P1-12)', () => {
   });
 
   it('keeps the listing online when nothing validated actually changes', async () => {
-    const { owner, id, name } = await approvedSite();
+    const { owner, id, name, images } = await approvedSite();
     // Le formulaire renvoie tous les champs : des valeurs identiques ne déclenchent rien.
-    const same = await patch(owner.token, id, { ...BASE, name });
+    const same = await patch(owner.token, id, { ...BASE, images, name });
     expect(same.body.approval_status).toBe('approved');
     // Capacité, équipements, politique d'annulation et mise hors ligne se règlent sans relecture.
     const free = await patch(owner.token, id, {
@@ -82,6 +85,6 @@ describe('concierge re-validation (P1-12)', () => {
 
     await api().post(`/api/concierges/${id}/reject`).set(auth(admin.token)).send({ reason: 'Photos non conformes au lieu.' });
     // Corriger une fiche refusée ne la resoumet pas : c'est le rôle de /resubmit.
-    expect((await patch(owner.token, id, { images: ['/uploads/33333333-3333-4333-8333-333333333333.jpg'] })).body.approval_status).toBe('rejected');
+    expect((await patch(owner.token, id, { images: [await uploadedRef(owner.userId)] })).body.approval_status).toBe('rejected');
   });
 });

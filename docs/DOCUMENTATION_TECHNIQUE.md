@@ -238,12 +238,18 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
   appelé par `signOut` côté front).
 - **Mot de passe oublié** (`/auth/forgot-password` → email → `/auth/reset-password`,
   voir `src/auth/passwordReset.ts`) — `forgot-password` renvoie **toujours 200** (pas
-  d'énumération de comptes) et, si l'email existe, envoie un lien à usage unique
+  d'énumération de comptes ; l'email part sans être attendu — lot S) et, si l'email existe, envoie un lien à usage unique
   `APP_URL/reset-password?token=…` (jeton aléatoire, seul son SHA-256 est stocké dans
   `password_reset_tokens`, TTL `PASSWORD_RESET_TTL_MS`, déf. 1 h). `reset-password`
   valide le jeton (non utilisé, non expiré), applique la politique, met à jour le mot
   de passe, **marque le jeton et les autres jetons de reset comme utilisés**, réinitialise
-  le verrouillage et **révoque toutes les sessions**.
+  le verrouillage et **révoque toutes les sessions**. Lot S : le lien prouve la maîtrise de
+  l'adresse — un compte non vérifié le devient, et une 2FA posée avant cette preuve est retirée
+  (secret et codes de secours).
+- **Énumération (lot S)** : une adresse inconnue est verrouillée au même seuil qu'un compte
+  (`unknownEmailLocked`, lu au journal d'audit) et la connexion fait un bcrypt factice
+  (`verifyPasswordOrDummy`). Seule l'inscription répond `409` sur une adresse prise : risque
+  assumé (`THREAT_MODEL.md`).
 - **Double authentification (TOTP)** (voir `src/auth/totp.ts`, `src/auth/mfa.ts`) —
   opt-in par utilisateur. `POST /auth/mfa/setup` génère un secret (base32) et l'URI
   `otpauth://` (QR) ; `POST /auth/mfa/enable` valide un premier code, active
@@ -288,7 +294,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/concierges/:id/calendar-url` | owner(sien)/admin | URL d'abonnement iCal (jeton HMAC dérivé de `JWT_ACCESS_SECRET`) |
 | POST | `/concierges/:id/calendar-url/regenerate` | owner(sien)/admin | Renouvelle le secret du flux iCal : toutes les URL déjà partagées cessent de fonctionner ; renvoie la nouvelle URL ; audit `concierge.calendar_secret.rotate` |
 | GET | `/concierges/:id/calendar.ics?token=` | jeton | Flux iCalendar des créneaux réservés et bloqués. Public par nécessité (les agendas ne posent pas d'en-tête) : **aucune donnée personnelle** n'y figure |
-| GET | `/profiles/me/export` | authentifié | Export RGPD (art. 15/20) : compte, profil, réservations, avis, litiges, conciergeries, commissions, reversements ; aucun secret Le secret du flux iCal des conciergeries n'y figure pas |
+| GET | `/profiles/me/export` | authentifié | Export RGPD (art. 15/20) : compte, profil, réservations, avis, litiges, conciergeries, commissions, reversements, sessions (sans jeton), journal d'audit de la personne, coordonnées de facturation de ses organisations (owner/billing) — lot S ; aucun secret. Le secret du flux iCal des conciergeries n'y figure pas |
 | DELETE | `/profiles/me` | authentifié | Suppression RGPD (art. 17) : exige le mot de passe, refuse (409) si une réservation est en cours, **anonymise** le compte (`deleted_at`) et révoque les sessions Refuse aussi (409) sous pass ou litige en cours ; efface les demandes particulières, le motif et la décision des litiges, et retire IP et email des lignes d'audit de la personne (P1-15). Hôte : ses fiches sont fermées et anonymisées (photos supprimées du stockage, `concierge_services.deleted_at`, 410 sur les routes publiques) ou transférées à un autre owner de leur organisation ; refus (409) si un cycliste a un pass en cours sur une fiche à fermer ; identité légale gardée dans `erased_account_archives` |
 | PATCH | `/admin/users/:id/status` | admin | Suspend (`is_active: false`) ou réactive un compte ; la suspension révoque les sessions et bloque login/refresh/access token (403). `reason` optionnelle, tracée à l'audit |
 | POST | `/auth/signup` | public | Inscription (`role` cyclist/owner ; admin exige `adminCode`) ; politique de mot de passe ; **`acceptTerms: true` obligatoire** — le serveur horodate le consentement (`users.terms_accepted_at`) et enregistre sa propre version des CGU (`users.terms_version`, constante `TERMS_VERSION`) |
@@ -301,7 +307,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/auth/reset-password` | public | Réinitialise via un jeton ; révoque les sessions |
 | POST | `/auth/verify-email` | public | Confirme l'email via un jeton |
 | POST | `/auth/resend-verification` | token | Renvoie le lien de vérification |
-| POST | `/auth/mfa/setup` | token | Démarre l'enrôlement 2FA (secret + otpauth) |
+| POST | `/auth/mfa/setup` | token | Démarre l'enrôlement 2FA (secret + otpauth) ; email vérifié exigé (403, lot S) |
 | POST | `/auth/mfa/enable` | token | Active la 2FA (`code`, `password`) ; renvoie les codes de secours ; déconnecte les autres appareils |
 | POST | `/auth/mfa/disable` | token | Désactive la 2FA (`code`, `password`) ; déconnecte les autres appareils |
 | GET | `/auth/me` | token | Session courante (avec `email_verified`, `terms_version`, `terms_required_version`, `terms_current`) |

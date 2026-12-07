@@ -147,7 +147,7 @@ export const tokenStore = {
   },
 };
 
-async function refreshTokens(): Promise<boolean> {
+async function postRefresh(): Promise<boolean> {
   try {
     // The refresh token travels in the httpOnly cookie, not the body.
     const res = await fetch(`${API_URL}/auth/refresh`, {
@@ -165,6 +165,29 @@ async function refreshTokens(): Promise<boolean> {
   }
 }
 
+let refreshInFlight: Promise<boolean> | null = null;
+
+/**
+ * Lot S : le serveur fait tourner le jeton de session de façon atomique — deux présentations
+ * du même jeton, la seconde est une réutilisation qui révoque toutes les sessions. Le
+ * rafraîchissement est donc fait une seule fois : un seul à la fois dans l'onglet (les requêtes
+ * en 401 attendent le même), et entre onglets sous un verrou (`navigator.locks`) ; un onglet qui
+ * obtient le verrou après un autre trouve un jeton d'accès neuf (localStorage partagé) et ne
+ * rafraîchit pas à son tour. `staleAccess` = le jeton refusé par l'API.
+ */
+export function refreshTokens(staleAccess: string | null = tokenStore.access): Promise<boolean> {
+  if (refreshInFlight) return refreshInFlight;
+  const run = async () => {
+    if (staleAccess !== null && tokenStore.access !== null && tokenStore.access !== staleAccess) return true;
+    return postRefresh();
+  };
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  refreshInFlight = (locks ? locks.request('bsc-auth-refresh', run) : run()).finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
 interface RequestOptions {
   method?: string;
   body?: unknown;
@@ -178,7 +201,8 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   // Un FormData (envoi de fichier) fixe lui-même son Content-Type multipart et sa frontière.
   const multipart = body instanceof FormData;
   if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
-  if (auth && tokenStore.access) headers.Authorization = `Bearer ${tokenStore.access}`;
+  const sentAccess = auth ? tokenStore.access : null;
+  if (sentAccess) headers.Authorization = `Bearer ${sentAccess}`;
 
   const res = await fetch(`${API_URL}${path}`, {
     method,
@@ -189,7 +213,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   });
 
   if (res.status === 401 && auth && !opts._retried) {
-    if (await refreshTokens()) {
+    if (await refreshTokens(sentAccess)) {
       return request<T>(path, { ...opts, _retried: true });
     }
     tokenStore.clear();
