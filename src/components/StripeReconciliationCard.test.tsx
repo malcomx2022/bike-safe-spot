@@ -15,7 +15,7 @@ const result = (over: Partial<StripeReconciliationDTO> = {}): StripeReconciliati
   mode: 'stripe',
   from: '2026-11-01T00:00:00.000Z',
   to: '2026-12-01T00:00:00.000Z',
-  checked: { payments: 3, overstays: 1, penalties: 0, transfers: 2 },
+  checked: { payments: 3, overstays: 1, penalties: 0, passes: 0, transfers: 2 },
   discrepancies: [],
   truncated: false,
   ...over,

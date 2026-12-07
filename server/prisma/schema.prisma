@@ -574,6 +574,9 @@ model HostPenalty {
   formalNoticeAt  DateTime? @map("formal_notice_at")
   /// Paiement direct du reste dû (PaymentIntent `metadata.kind = 'penalty'`).
   paymentIntentId String?   @unique @map("payment_intent_id")
+  /// Lot T : ouverture du paiement direct en cours ; abandonné après 24 h, il est annulé et la
+  /// pénalité redevient compensable sur les versements (`releaseAbandonedPenaltyPayments`).
+  paymentStartedAt DateTime? @map("payment_started_at")
   paidAmount      Decimal?  @map("paid_amount") @db.Decimal(10, 2)
   paidAt          DateTime? @map("paid_at")
   createdAt     DateTime  @default(now()) @map("created_at")

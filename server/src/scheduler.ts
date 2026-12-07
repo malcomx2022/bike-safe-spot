@@ -153,7 +153,7 @@ export function startReminderScheduler(): void {
     try {
       const writtenOff = await writeOffPrescribedOverstays();
       const penalties = await runPenaltyRecovery();
-      if (writtenOff + penalties.invoiced + penalties.noticed > 0) {
+      if (writtenOff + penalties.invoiced + penalties.noticed + penalties.payments_released > 0) {
         logger.info('recovery.run', { overstays_written_off: writtenOff, ...penalties });
       }
     } catch (err) {

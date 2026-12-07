@@ -15,6 +15,8 @@ const KIND_LABELS: Record<string, string> = {
   overstay_payment: 'Dépassement — encaissement',
   overstay_refund: 'Dépassement — remboursement',
   penalty_payment: 'Pénalité payée',
+  pass_payment: 'Pass — facture',
+  pass_refund: 'Pass — remboursement',
   transfer: 'Versement',
   missing: 'Introuvable chez Stripe',
 };
@@ -49,7 +51,7 @@ export default function StripeReconciliationCard({ from, to }: { from?: string; 
 
   const day = (iso: string) => format(new Date(iso), 'dd/MM/yyyy', { locale: fr });
   const checked = result
-    ? result.checked.payments + result.checked.overstays + result.checked.penalties + result.checked.transfers
+    ? result.checked.payments + result.checked.overstays + result.checked.penalties + result.checked.passes + result.checked.transfers
     : 0;
 
   return (

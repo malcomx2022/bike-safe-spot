@@ -151,9 +151,15 @@ router.post(
           metadata: { penaltyId: penalty.id, ownerId: penalty.ownerId, kind: 'penalty' },
           automatic_payment_methods: { enabled: true },
         },
-        { idempotencyKey: `penalty_${penalty.id}_${amount}_${penalty.paymentIntentId ?? 'first'}` },
+        {
+          // Lot T : après la libération d'un paiement abandonné (marque retirée, date gardée),
+          // la date du précédent distingue le nouveau paiement du tout premier.
+          idempotencyKey: `penalty_${penalty.id}_${amount}_${
+            penalty.paymentIntentId ?? (penalty.paymentStartedAt ? `after_${penalty.paymentStartedAt.getTime()}` : 'first')
+          }`,
+        },
       );
-      await tx.hostPenalty.update({ where: { id: penalty.id }, data: { paymentIntentId: intent.id } });
+      await tx.hostPenalty.update({ where: { id: penalty.id }, data: { paymentIntentId: intent.id, paymentStartedAt: new Date() } });
       return { mock: false as const, client_secret: intent.client_secret };
     });
     if (opened && 'alreadyPaid' in opened) {

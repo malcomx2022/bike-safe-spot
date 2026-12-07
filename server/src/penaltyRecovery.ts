@@ -8,6 +8,7 @@ import { lockPenaltyRows, penaltyRemaining, recomputePayout } from './penalties.
 import { acceptedSanctions } from './terms.js';
 import { sendEmail, penaltyEmailHtml } from './email.js';
 import { logger } from './logger.js';
+import { getStripe } from './stripe.js';
 
 /**
  * Pénalité qu'aucun versement ne couvre (DECISIONS_JURIDIQUES § 7.2).
@@ -77,7 +78,73 @@ export async function invoicePenalty(id: string, now: Date = new Date(), trigger
 }
 
 /** Facturation des restes dus non couverts depuis 60 jours, puis mise en demeure des échues. */
-export async function runPenaltyRecovery(now: Date = new Date()): Promise<{ invoiced: number; noticed: number }> {
+/** Lot T : un paiement direct ouvert depuis plus longtemps est tenu pour abandonné. */
+export const PENALTY_PAYMENT_ABANDON_HOURS = 24;
+
+/**
+ * Lot T : paiement direct ouvert puis abandonné par l'hôte. Tant qu'il porte la marque
+ * `payment_intent_id`, la pénalité n'est plus compensée sur ses versements — un hôte y échappait
+ * en ouvrant le paiement sans le régler. Après `PENALTY_PAYMENT_ABANDON_HOURS`, le paiement est
+ * relu chez Stripe : abouti (webhook manqué), il solde la pénalité ; en cours, il attend ; sinon
+ * il est annulé et la marque retirée, sous le verrou de la pénalité. La pénalité redevient
+ * compensable ; l'hôte peut rouvrir un paiement. Retourne le nombre de paiements libérés.
+ */
+export async function releaseAbandonedPenaltyPayments(now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - PENALTY_PAYMENT_ABANDON_HOURS * 3_600_000);
+  const stale = await prisma.hostPenalty.findMany({
+    where: {
+      status: 'pending',
+      paymentIntentId: { not: null },
+      // Sans date (paiement ouvert avant le lot T) : tenu pour ancien.
+      OR: [{ paymentStartedAt: { lte: cutoff } }, { paymentStartedAt: null }],
+    },
+    select: { id: true, paymentIntentId: true },
+    take: 200,
+  });
+  const stripe = getStripe();
+  let released = 0;
+  for (const p of stale) {
+    const intentId = p.paymentIntentId!;
+    if (stripe) {
+      try {
+        const intent = await stripe.paymentIntents.retrieve(intentId);
+        if (intent.status === 'succeeded') {
+          await settlePenaltyPayment(p.id, { amountReceived: intent.amount_received / 100 });
+          continue;
+        }
+        if (intent.status === 'processing' || intent.status === 'requires_capture') continue;
+        if (intent.status !== 'canceled') await stripe.paymentIntents.cancel(intentId);
+      } catch (err) {
+        // Annulation refusée (paiement abouti entre-temps…) : on réessaiera au passage suivant.
+        logger.warn('penalty.payment_release_failed', { penalty_id: p.id, error: err instanceof Error ? err.message : String(err) });
+        continue;
+      }
+    }
+    const done = await prisma.$transaction(async (tx) => {
+      await lockPenaltyRows(tx, p.id);
+      const r = await tx.hostPenalty.updateMany({
+        where: { id: p.id, status: 'pending', paymentIntentId: intentId },
+        data: { paymentIntentId: null },
+      });
+      return r.count === 1;
+    });
+    if (!done) continue;
+    released += 1;
+    await recordAudit({
+      actorId: null,
+      action: 'penalty.payment_released',
+      targetType: 'host_penalty',
+      targetId: p.id,
+      metadata: { payment_intent: intentId },
+    });
+  }
+  return released;
+}
+
+export async function runPenaltyRecovery(
+  now: Date = new Date(),
+): Promise<{ invoiced: number; noticed: number; payments_released: number }> {
+  const paymentsReleased = await releaseAbandonedPenaltyPayments(now);
   const cutoff = new Date(now.getTime() - PENALTY_UNCOVERED_DAYS * DAY_MS);
   const uncovered = await prisma.hostPenalty.findMany({
     where: {
@@ -127,7 +194,7 @@ export async function runPenaltyRecovery(now: Date = new Date()): Promise<{ invo
     });
     noticed += 1;
   }
-  return { invoiced, noticed };
+  return { invoiced, noticed, payments_released: paymentsReleased };
 }
 
 /** Pénalité mise en demeure qui bloque la mise en ligne de nouveaux sites (§ 7.2), sinon null. */
@@ -173,12 +240,17 @@ export async function preparePenaltyPayment<T = undefined>(
       if (p.payout && !['pending', 'failed', 'cancelled'].includes(p.payout.status)) {
         throw new ApiError(409, 'Le versement qui compense cette pénalité est en cours : réessayez dans quelques minutes');
       }
+      let detachedFrom: string | null = null;
       if (p.payoutId) {
         await tx.hostPenalty.update({ where: { id }, data: { payoutId: null, offsetAmount: 0 } });
-        if (p.payout && ['pending', 'failed'].includes(p.payout.status)) await recomputePayout(tx, p.payoutId);
+        if (p.payout && ['pending', 'failed'].includes(p.payout.status)) detachedFrom = p.payoutId;
       }
       const remaining = penaltyRemaining(p);
       const opened = open ? await open(tx, p, remaining) : undefined;
+      // Lot T : le lot se recalcule APRÈS l'ouverture du paiement, qui marque la pénalité
+      // (`payment_intent_id`). Avant, le recalcul la rattachait aussitôt au lot qu'elle venait
+      // de quitter : compensée au versement puis payée par carte, elle était perçue deux fois.
+      if (detachedFrom) await recomputePayout(tx, detachedFrom);
       return { penalty: p, remaining, opened };
     },
     // L'appel Stripe (`open`) se fait sous le verrou : laisser le temps au réseau.
@@ -202,11 +274,9 @@ export async function settlePenaltyPayment(id: string, opts: { now?: Date; amoun
     const p = await tx.hostPenalty.findUnique({ where: { id }, include: { payout: true, offsets: { select: { amount: true } } } });
     if (!p) throw new ApiError(404, 'Pénalité introuvable');
     if (p.status !== 'pending') return false;
-    // Rattachée entre-temps à un lot non versé : l'argent est reçu, le lot est recalculé.
-    if (p.payoutId && p.payout && ['pending', 'failed'].includes(p.payout.status)) {
-      await tx.hostPenalty.update({ where: { id }, data: { payoutId: null, offsetAmount: 0 } });
-      await recomputePayout(tx, p.payoutId);
-    }
+    // Rattachée à un lot en cours de virement : il compense la pénalité, le paiement attendra.
+    const detachable = !p.payoutId || !p.payout || ['pending', 'failed', 'cancelled'].includes(p.payout.status);
+    if (!detachable) throw new ApiError(409, 'Le versement qui compense cette pénalité est en cours : réessayez dans quelques minutes');
     const paid = penaltyRemaining(p);
     if (opts.amountReceived !== undefined) {
       const received = new Prisma.Decimal(opts.amountReceived);
@@ -216,11 +286,15 @@ export async function settlePenaltyPayment(id: string, opts: { now?: Date; amoun
       }
       excess = Number(received.sub(paid));
     }
+    // Lot T : soldée et sortie de son lot non versé d'un seul passage, PUIS le lot est
+    // recalculé — une pénalité soldée n'y est plus rattachable. Avant, le détachement suivi du
+    // recalcul la rattachait de nouveau, et la prise conditionnelle échouait (409).
     const claim = await tx.hostPenalty.updateMany({
-      where: { id, status: 'pending', payoutId: null },
-      data: { status: 'settled', settledAt: now, paidAt: now, paidAmount: paid, offsetAmount: 0 },
+      where: { id, status: 'pending', payoutId: p.payoutId },
+      data: { status: 'settled', settledAt: now, paidAt: now, paidAmount: paid, offsetAmount: 0, payoutId: null },
     });
     if (claim.count === 0) throw new ApiError(409, 'Cette pénalité vient de changer : réessayez');
+    if (p.payoutId && p.payout && ['pending', 'failed'].includes(p.payout.status)) await recomputePayout(tx, p.payoutId);
     await recordLedger(
       tx,
       {

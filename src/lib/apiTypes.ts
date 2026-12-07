@@ -611,7 +611,7 @@ export interface LedgerDTO {
 
 /** Écart entre nos écritures et Stripe (`GET /admin/reconciliation/stripe`). */
 export interface StripeDiscrepancyDTO {
-  kind: 'payment' | 'refund' | 'overstay_payment' | 'overstay_refund' | 'penalty_payment' | 'transfer' | 'missing';
+  kind: 'payment' | 'refund' | 'overstay_payment' | 'overstay_refund' | 'penalty_payment' | 'pass_payment' | 'pass_refund' | 'transfer' | 'missing';
   target_type: 'reservation' | 'host_penalty' | 'payout';
   target_id: string;
   stripe_id: string;
@@ -627,7 +627,7 @@ export interface StripeReconciliationDTO {
   mode: 'stripe' | 'mock';
   from: string;
   to: string;
-  checked: { payments: number; overstays: number; penalties: number; transfers: number };
+  checked: { payments: number; overstays: number; penalties: number; passes: number; transfers: number };
   discrepancies: StripeDiscrepancyDTO[];
   /** Fenêtre non parcourue en entier (plafond d'objets atteint). */
   truncated: boolean;
