@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 const { stripe, stripeState } = vi.hoisted(() => ({
   stripe: {
     refunds: { create: vi.fn(), list: vi.fn() },
-    transfers: { createReversal: vi.fn() },
+    transfers: { createReversal: vi.fn(), listReversals: vi.fn(async () => ({ data: [] })) },
     paymentIntents: { retrieve: vi.fn(), cancel: vi.fn() },
     invoicePayments: { list: vi.fn() },
   },

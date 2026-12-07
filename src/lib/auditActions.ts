@@ -68,6 +68,8 @@ export const AUDIT_ACTIONS: Record<
   'overstay.refund': { label: 'Dépassement remboursé', variant: 'destructive', group: 'Argent' },
   'payment.external_refund': { label: 'Remboursement fait dans Stripe', variant: 'destructive', group: 'Argent' },
   'payment.orphan_refund': { label: 'Paiement remboursé (réservation annulée)', variant: 'destructive', group: 'Argent' },
+  'payment.clawback_returned': { label: 'Part de l’hôte rendue (remboursement refusé)', variant: 'secondary', group: 'Argent' },
+  'payment.clawback_unreturned': { label: 'Part de l’hôte non rendue (à traiter)', variant: 'destructive', group: 'Argent' },
   'pass.orphan_refund': { label: 'Facture de pass remboursée (pass résilié)', variant: 'destructive', group: 'Argent' },
   'payment.chargeback_opened': { label: 'Contestation bancaire ouverte', variant: 'destructive', group: 'Argent' },
   'payment.chargeback_closed': { label: 'Contestation bancaire close', variant: 'secondary', group: 'Argent' },

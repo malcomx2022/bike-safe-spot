@@ -7,7 +7,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
   stripeState: { enabled: false },
   stub: {
     refunds: { list: vi.fn(), create: vi.fn() },
-    transfers: { createReversal: vi.fn() },
+    transfers: { createReversal: vi.fn(), listReversals: vi.fn(async () => ({ data: [] })) },
   },
 }));
 vi.mock('../src/stripe.js', () => ({ getStripe: () => (stripeState.enabled ? stub : null) }));

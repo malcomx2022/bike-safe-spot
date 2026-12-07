@@ -411,9 +411,9 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | POST | `/payouts/connect` | owner/admin | Démarre l'onboarding Stripe Connect (renvoie une `url`, ou `{ mock }`) |
 | GET | `/payouts/:id` | owner(own)/admin | Détail d'un lot + commissions incluses |
 | POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) |
-| POST | `/payouts/:id/process` | admin | Verse le lot (`pending`/`failed` → `processing` → `paid`/`failed`) |
+| POST | `/payouts/:id/process` | admin | Verse le lot (`pending`/`failed` → `processing` → `paid`/`failed`) ; un lot `processing` depuis plus de 10 min est repris en cherchant d'abord son virement chez Stripe (Lot Q), sinon 409 |
 | POST | `/payouts/:id/retry` | admin | Relance un lot en échec (`failed` → …) |
-| POST | `/payouts/:id/cancel` | admin | Annule un lot (`pending`/`failed`) et libère ses commissions |
+| POST | `/payouts/:id/cancel` | admin | Annule un lot (`pending`/`failed`) et libère ses commissions, sous le verrou du lot ; 409 si un virement est en cours ou connu (Lot Q) |
 | GET | `/commission-settings` | public | Version active (taux + frais fixe) |
 | GET | `/commission-settings/history` | admin | Historique des versions |
 | POST | `/commission-settings` | admin | Crée une nouvelle version active (versioning) |
@@ -652,6 +652,11 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   `clawback_<commission>_<reste acquis>_<montant>`) **avant** le remboursement du cycliste ;
   refus de Stripe ou lot sans transfert ⇒ 409, aucun remboursement émis (traitement manuel).
   Mode mock : la reprise ne vit qu'au grand-livre (`owner_paid −`).
+  **Lot Q** : la reprise porte `metadata.acquired` ; une reprise du même état jamais suivie d'un
+  remboursement écrit (`transfers.listReversals`) est réutilisée si elle a le bon montant, rendue
+  sinon. Si le remboursement Stripe échoue après la reprise, elle est rendue à l'hôte
+  (`returnClawback` : virement `clawback_return_<reprise>`, reprise marquée `returned`), tracé
+  `payment.clawback_returned` / `payment.clawback_unreturned`.
 - **Synchronisation Stripe** (`stripeSync.ts`, P1-7b) : les remboursements émis par
   l'application portent `metadata.source = bikeconciergerie` (`APP_REFUND_METADATA`).
   `charge.refunded` ⇒ `syncExternalRefunds` écrit, via `recordRefund` (règle `prorata`,

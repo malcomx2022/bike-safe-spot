@@ -3,6 +3,9 @@ import { prisma } from './prisma.js';
 import { recordLedger, ownerReversalAccount } from './ledger.js';
 import { ApiError } from './http.js';
 import { getStripe } from './stripe.js';
+import { env } from './env.js';
+import { recordAudit } from './audit.js';
+import { logger } from './logger.js';
 import { recomputePayout } from './penalties.js';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -78,6 +81,10 @@ export function assertRefundable(reservation: { commission: CommissionRow | null
  */
 export function acquiredAmount(reservation: { totalAmount: Prisma.Decimal | number; commission: CommissionRow | null }) {
   const c = reservation.commission;
+  // Lot Q : une commission remboursée en entier garde ses montants (statut `refunded`) ; il ne
+  // reste rien d'acquis — comme `acquired_amount` du sérialiseur. Sinon une contestation perdue
+  // après un remboursement total écrivait un second remboursement complet.
+  if (c?.status === 'refunded') return 0;
   return round2(c ? Number(c.platformAmount) + Number(c.ownerPayoutAmount) : Number(reservation.totalAmount));
 }
 
@@ -111,11 +118,39 @@ export async function clawbackOwnerShare(
       "La part de l'hôte a été versée sans transfert Stripe identifiable : remboursement à traiter manuellement",
     );
   }
+  const acquired = String(cents(acquiredAmount(reservation)));
+
+  // Lot Q : une reprise faite pour cet état (même commission, même reste acquis) et jamais
+  // suivie d'un remboursement écrit — processus tombé entre les deux — est retrouvée par ses
+  // métadonnées : réutilisée si elle a le bon montant, rendue à l'hôte sinon. Une reprise
+  // écrite a changé le reste acquis : elle ne correspond plus.
+  let leftovers: { id: string; amount: number; metadata?: Record<string, string> | null }[];
+  try {
+    const list = await stripe.transfers.listReversals(transferId, { limit: 100 });
+    leftovers = list.data.filter(
+      (r) => r.metadata?.commissionId === c.id && r.metadata?.acquired === acquired && !r.metadata?.returned,
+    );
+  } catch {
+    throw new ApiError(502, "Stripe ne répond pas : la part de l'hôte n'a pas pu être vérifiée, aucun remboursement émis");
+  }
+  const reusable = leftovers.find((r) => r.amount === cents(ownerCut));
+  if (reusable) return reusable.id;
+  for (const r of leftovers) {
+    try {
+      await returnClawback({ transferId, id: r.id, amount: r.amount, ownerId: c.ownerId });
+    } catch {
+      throw new ApiError(
+        409,
+        "Une reprise précédente de la part de l'hôte n'a pas pu lui être rendue : aucun remboursement émis, traitement manuel requis",
+      );
+    }
+  }
+
   try {
     const reversal = await stripe.transfers.createReversal(
       transferId,
-      { amount: cents(ownerCut), metadata: { reservationId: reservation.id, commissionId: c.id } },
-      { idempotencyKey: `clawback_${c.id}_${cents(acquiredAmount(reservation))}_${cents(ownerCut)}` },
+      { amount: cents(ownerCut), metadata: { reservationId: reservation.id, commissionId: c.id, acquired } },
+      { idempotencyKey: `clawback_${c.id}_${acquired}_${cents(ownerCut)}` },
     );
     return reversal.id;
   } catch {
@@ -124,6 +159,31 @@ export async function clawbackOwnerShare(
       "Stripe refuse de reprendre la part déjà versée à l'hôte (solde insuffisant ?) : aucun remboursement émis, traitement manuel requis",
     );
   }
+}
+
+/**
+ * Lot Q : rend à l'hôte une reprise de sa part qui n'a été suivie d'aucun remboursement
+ * (remboursement Stripe refusé après la reprise, ou reprise orpheline d'un essai interrompu).
+ * Un virement vers son compte connecté, idempotent par reprise, marqué sur la reprise.
+ * Lève une erreur si Stripe refuse : l'appelant alerte, traitement manuel.
+ */
+export async function returnClawback(reversal: { transferId: string; id: string; amount: number; ownerId: string }): Promise<string> {
+  const stripe = getStripe();
+  if (!stripe) throw new Error('Stripe non configuré');
+  const profile = await prisma.profile.findUnique({ where: { id: reversal.ownerId }, select: { stripeAccountId: true } });
+  if (!profile?.stripeAccountId) throw new Error("Compte de versement de l'hôte introuvable");
+  const transfer = await stripe.transfers.create(
+    {
+      amount: reversal.amount,
+      currency: env.stripeCurrency,
+      destination: profile.stripeAccountId,
+      metadata: { kind: 'clawback_return', reversal_id: reversal.id },
+    },
+    { idempotencyKey: `clawback_return_${reversal.id}` },
+  );
+  // Marque la reprise : plus jamais rendue une seconde fois (au-delà des 24 h de la clé).
+  await stripe.transfers.updateReversal(reversal.transferId, reversal.id, { metadata: { returned: transfer.id } });
+  return transfer.id;
 }
 
 export interface RefundInput {
@@ -305,6 +365,41 @@ export function assertNotPassPeriod(r: { passId: string | null }) {
   }
 }
 
+/**
+ * Lot Q : le remboursement a échoué après la reprise de la part hôte — la reprise est rendue
+ * aussitôt (l'hôte ne perd rien pour un remboursement qui n'a pas eu lieu). Si Stripe refuse
+ * aussi ce retour, il est tracé et signalé : la reprise orpheline sera retrouvée et rendue au
+ * prochain essai (`clawbackOwnerShare`), sinon à traiter à la main.
+ */
+async function giveBackClawback(r: RefundableReservation, refund: number, rule: RefundRule, reversalId: string) {
+  const c = r.commission!;
+  const transferId = c.payout!.stripeTransferId!;
+  const { ownerCut } = splitRefund(Number(c.platformAmount), Number(c.ownerPayoutAmount), refund, rule);
+  try {
+    const transfer = await returnClawback({ transferId, id: reversalId, amount: cents(ownerCut), ownerId: c.ownerId });
+    await recordAudit({
+      actorId: null,
+      action: 'payment.clawback_returned',
+      targetType: 'reservation',
+      targetId: r.id,
+      metadata: { reversal: reversalId, transfer, amount: round2(ownerCut) },
+    });
+  } catch (err) {
+    logger.error('payment.clawback_return_failed', {
+      reservation_id: r.id,
+      reversal: reversalId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    await recordAudit({
+      actorId: null,
+      action: 'payment.clawback_unreturned',
+      targetType: 'reservation',
+      targetId: r.id,
+      metadata: { reversal: reversalId, amount: round2(ownerCut) },
+    });
+  }
+}
+
 /** Verrou d'une réservation pour la durée de la transaction (mêmes clés que `stripeSync.ts`). */
 export async function lockReservation(tx: Prisma.TransactionClient, reservationId: string) {
   await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${reservationId}))`;
@@ -347,20 +442,22 @@ export async function refundReservation<R extends RefundableReservation, T>(opts
       assertNotPassPeriod(r);
       const { refund, rule } = await opts.plan(r, tx);
       assertRefundable(r);
-      const clawbackId = await clawbackOwnerShare(r, refund, rule);
       const stripe = getStripe();
+      if (stripe && refund > 0 && !r.paymentIntentId) {
+        // Lot Q : vérifié avant la reprise — sinon la part de l'hôte partait sans remboursement.
+        throw new ApiError(409, 'Aucun paiement Stripe connu pour cette réservation : remboursement à traiter manuellement');
+      }
+      const clawbackId = await clawbackOwnerShare(r, refund, rule);
       let stripeRefundId: string | null = null;
       if (stripe && refund > 0) {
-        if (!r.paymentIntentId) {
-          throw new ApiError(409, 'Aucun paiement Stripe connu pour cette réservation : remboursement à traiter manuellement');
-        }
         try {
           const created = await stripe.refunds.create(
-            { payment_intent: r.paymentIntentId, amount: cents(refund), metadata: APP_REFUND_METADATA },
+            { payment_intent: r.paymentIntentId!, amount: cents(refund), metadata: APP_REFUND_METADATA },
             { idempotencyKey: `${opts.key ?? 'refund'}_${r.id}_${cents(acquiredAmount(r))}_${cents(refund)}` },
           );
           stripeRefundId = created?.id ?? null;
         } catch {
+          if (clawbackId) await giveBackClawback(r, refund, rule, clawbackId);
           throw new ApiError(502, 'Le remboursement Stripe a échoué');
         }
       }

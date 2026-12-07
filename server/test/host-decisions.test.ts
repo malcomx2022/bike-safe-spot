@@ -256,6 +256,26 @@ describe('non-présentation', () => {
     expect(mail?.subject).toContain('Non-présentation');
   });
 
+  it('lot Q : après un remboursement partiel, les frais portent sur ce qui reste payé', async () => {
+    const b = await booking(12); // 24 € payés
+    const dispute = await api().post('/api/disputes').set(auth(b.cyclist.token)).send({ reservation_id: b.id, reason: 'Accès difficile' });
+    expect(dispute.status).toBe(201);
+    const resolved = await api()
+      .post(`/api/disputes/${dispute.body.id}/resolve`)
+      .set(auth(b.admin.token))
+      .send({ refund_amount: 12, resolution: 'Geste commercial partiel' });
+    expect(resolved.status).toBe(200);
+    await startedAgo(b.id, 3);
+    await contacted(b.owner.token, b.id);
+
+    // Reste payé 12 € : frais = max(2 € de l'heure, 50 % × 12, 5 €) = 6 €, 6 € rendus.
+    // Avant : 50 % des 24 € initiaux, soit les 12 € restants retenus, rien rendu.
+    const res = await noShowWithPhoto(b.owner.token, b.id, 'Deux appels sans réponse, place vide');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ refund_amount: 6, cancellation_fee: 6, payment_status: 'partially_refunded' });
+    expect((await ledgerOf(b.admin.token, b.id)).reconciled).toBe(true);
+  });
+
   it('applique 24 h de grâce et le plafond d’un jour à une réservation longue', async () => {
     const b = await booking(72); // 3 jours = 45 € : frais 15 €
     await startedAgo(b.id, 5);

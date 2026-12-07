@@ -343,35 +343,67 @@ export async function closeChargeback(dispute: ChargebackLike): Promise<void> {
 
   const reference = refFor(sale, `DISPUTE-${dispute.id}`);
   const wanted = round2(dispute.amount / 100);
-  const clawback =
-    c?.status === 'paid' ? await tryClawback(sale.input, Math.min(wanted, acquiredAmount(sale.input))) : null;
 
-  const written = await prisma.$transaction(async (tx) => {
-    await lockReservation(tx, reservation.id);
-    await lockSaleRows(tx, c?.id);
-    if ((await refundedInLedger(tx, reservation.id, sale.kind, reference)) > 0) return 0; // déjà écrite
-    const fresh = await freshSale(tx, sale);
-    const fc = fresh.input.commission;
-    assertPayoutSettled(fc);
-    if (fc?.status === 'on_hold') {
-      await tx.commission.update({ where: { id: fc.id }, data: { status: 'pending' } });
-      fc.status = 'pending';
-    }
-    const amount = round2(Math.min(wanted, acquiredAmount(fresh.input)));
-    if (amount <= 0) return 0;
-    await recordRefund(tx, {
-      reservation: fresh.input,
-      refund: amount,
-      rule: 'prorata',
-      cancellation: false,
-      description: `Contestation bancaire perdue${sale.kind === 'overstay' ? ' (dépassement)' : ''}`,
-      clawbackId: clawback?.id ?? null,
-      reference,
-      sale: sale.kind,
+  // Lot Q : la reprise de la part hôte se décide sous le verrou, **après** la garde « déjà
+  // écrite » — comme `syncExternalRefunds` (Lot M). Avant, elle partait hors verrou : une
+  // contestation perdue en partie, relivrée par Stripe, reprenait une seconde fois la part
+  // de l'hôte (le reste acquis avait changé, donc la clé d'idempotence aussi).
+  let clawback: { id: string | null; failed: boolean } | null = null;
+  const outcome = await prisma.$transaction(
+    async (tx) => {
+      await lockReservation(tx, reservation.id);
+      await lockSaleRows(tx, c?.id);
+      if ((await refundedInLedger(tx, reservation.id, sale.kind, reference)) > 0) return { written: 0, unbacked: false }; // déjà écrite
+      const fresh = await freshSale(tx, sale);
+      const fc = fresh.input.commission;
+      assertPayoutSettled(fc);
+      if (fc?.status === 'on_hold') {
+        await tx.commission.update({ where: { id: fc.id }, data: { status: 'pending' } });
+        fc.status = 'pending';
+      }
+      const amount = round2(Math.min(wanted, acquiredAmount(fresh.input)));
+      // Rien d'acquis (vente déjà remboursée en entier) : la banque a pourtant repris l'argent.
+      if (amount <= 0) return { written: 0, unbacked: wanted > 0 };
+      if (fc?.status === 'paid') clawback = await tryClawback(fresh.input, amount);
+      await recordRefund(tx, {
+        reservation: fresh.input,
+        refund: amount,
+        rule: 'prorata',
+        cancellation: false,
+        description: `Contestation bancaire perdue${sale.kind === 'overstay' ? ' (dépassement)' : ''}`,
+        clawbackId: clawback?.id ?? null,
+        reference,
+        sale: sale.kind,
+      });
+      return { written: amount, unbacked: false };
+    },
+    // La reprise Stripe se fait sous le verrou : laisser le temps au réseau.
+    { maxWait: 10_000, timeout: 60_000 },
+  );
+  const written = outcome.written;
+  if (outcome.unbacked) {
+    // Lot Q : aucune écriture (rien ne reste payé sur cette vente), mais une perte réelle —
+    // signalée une fois par contestation (Stripe peut relivrer l'événement).
+    const known = await prisma.auditLog.findFirst({
+      where: { action: 'payment.chargeback_closed', targetId: reservation.id, metadata: { path: ['dispute_id'], equals: dispute.id } },
+      select: { id: true },
     });
-    return amount;
-  });
+    if (known) return;
+    await recordAudit({
+      actorId: null,
+      action: 'payment.chargeback_closed',
+      targetType: 'reservation',
+      targetId: reservation.id,
+      metadata: { dispute_id: dispute.id, outcome: 'lost', sale: sale.kind, amount: 0, unbacked_amount: wanted },
+    });
+    await alertAdmins('Contestation bancaire perdue sur un paiement déjà remboursé', [
+      `La contestation du paiement ${what(sale)} ${reservation.id} est perdue (${wanted} €), alors que ce paiement avait déjà été remboursé en entier.`,
+      "Rien n'a été écrit au grand-livre : la banque a repris une somme déjà rendue. Contestez-la auprès de Stripe ou passez la perte à la main.",
+    ]);
+    return;
+  }
   if (written <= 0) return;
+  const cb = clawback as { id: string | null; failed: boolean } | null;
 
   releaseIfEmptied(sale, written);
   await recordAudit({
@@ -379,11 +411,11 @@ export async function closeChargeback(dispute: ChargebackLike): Promise<void> {
     action: 'payment.chargeback_closed',
     targetType: 'reservation',
     targetId: reservation.id,
-    metadata: { dispute_id: dispute.id, outcome: 'lost', sale: sale.kind, amount: written, clawback_failed: clawback?.failed ?? false },
+    metadata: { dispute_id: dispute.id, outcome: 'lost', sale: sale.kind, amount: written, clawback_failed: cb?.failed ?? false },
   });
   await alertAdmins('Contestation bancaire perdue', [
     `La contestation du paiement ${what(sale)} ${reservation.id} est perdue : ${written} € ont été repris par la banque et écrits au grand-livre.`,
-    clawback?.failed
+    cb?.failed
       ? "La part de l'hôte avait déjà été versée et Stripe a refusé de la reprendre : à traiter manuellement."
       : "La part de l'hôte a été retirée de ce qui lui reste dû (ou reprise sur son virement).",
   ]);

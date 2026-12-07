@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // P1-14 : la branche Stripe de la reprise, SDK simulé (la suite tourne en mode mock).
-const { createReversal, stripeState } = vi.hoisted(() => ({
+const { createReversal, listReversals, stripeState } = vi.hoisted(() => ({
   createReversal: vi.fn(),
+  // Lot Q : les reprises déjà faites sont relues avant d'en créer une.
+  listReversals: vi.fn(async () => ({ data: [] })),
   stripeState: { enabled: true },
 }));
 vi.mock('../src/stripe.js', () => ({
-  getStripe: () => (stripeState.enabled ? { transfers: { createReversal } } : null),
+  getStripe: () => (stripeState.enabled ? { transfers: { createReversal, listReversals } } : null),
 }));
 
 import { clawbackOwnerShare } from '../src/refunds.js';
@@ -37,7 +39,7 @@ describe('clawbackOwnerShare (P1-14)', () => {
     expect(await clawbackOwnerShare(reservation(), 2, 'prorata')).toBe('trr_1');
     expect(createReversal).toHaveBeenCalledWith(
       'tr_1',
-      { amount: 170, metadata: { reservationId: 'res_1', commissionId: 'c1' } },
+      { amount: 170, metadata: { reservationId: 'res_1', commissionId: 'c1', acquired: '400' } },
       { idempotencyKey: 'clawback_c1_400_170' },
     );
   });

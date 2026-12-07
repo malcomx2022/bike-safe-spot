@@ -1,7 +1,7 @@
 import { creditNoShowRelets } from './noShow.js';
 import { env } from './env.js';
 import { logger } from './logger.js';
-import { runPayouts, processPayout } from './payouts.js';
+import { runPayouts, processPayout, resumeStalePayouts } from './payouts.js';
 import { sendDueReminders } from './reminders.js';
 import { sendOverstayReminders, writeOffPrescribedOverstays } from './overstay.js';
 import { runPenaltyRecovery } from './penaltyRecovery.js';
@@ -90,6 +90,12 @@ export function startPayoutScheduler(): void {
   const tick = async () => {
     try {
       const created = await runPayouts();
+      if (env.payoutAutoProcess) {
+        // Lot Q : les lots restés en cours (virement au résultat inconnu, processus tombé) sont
+        // repris ; chaque reprise cherche d'abord le virement chez Stripe.
+        const resumed = await resumeStalePayouts();
+        if (resumed > 0) logger.info('payouts.resumed', { batches: resumed });
+      }
       if (created.length > 0 && env.payoutAutoProcess) {
         await Promise.all(created.map((p) => processPayout(p.id)));
       }

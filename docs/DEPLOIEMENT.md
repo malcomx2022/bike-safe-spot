@@ -620,7 +620,7 @@ Tâches planifiées intégrées au processus de l'API :
 | `PENDING_EXPIRY_INTERVAL_MS` | `60000` (actif) | Annule les réservations jamais payées (30 min) et clôt les demandes de pass jamais payées (23 h) ; sans danger sur plusieurs instances |
 | `REMINDER_INTERVAL_MS` | `3600000` (actif, 1 h) | Rappels avant une réservation, relances et mises en demeure des dépassements, facturation et mise en demeure des pénalités, prescription, places relouées ; sans danger sur plusieurs instances (prises atomiques) |
 | `RETENTION_INTERVAL_MS` | `86400000` (actif, 1 j) | Purges RGPD (jetons, preuves, archives légales, durées D5) ; idempotent |
-| `PAYOUT_INTERVAL_MS` | `0` (coupé) | Lots de reversement ; **une seule instance** doit l'activer, ou passer par un cron externe |
+| `PAYOUT_INTERVAL_MS` | `0` (coupé) | Lots de reversement ; **une seule instance** doit l'activer, ou passer par un cron externe. Avec `PAYOUT_AUTO_PROCESS`, reprend aussi les lots restés « en cours » plus de 10 min (virement au résultat inconnu), en cherchant d'abord leur virement chez Stripe (Lot Q) |
 
 Chaque tâche active passe une première fois 5 à 60 s après le démarrage (sauf les versements, qui
 attendent leur intervalle) : un redéploiement quotidien ne repousse plus une tâche quotidienne. À

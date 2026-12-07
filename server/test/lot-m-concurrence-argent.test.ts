@@ -9,7 +9,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
   stripeState: { enabled: false },
   stub: {
     refunds: { create: vi.fn(), list: vi.fn() },
-    transfers: { create: vi.fn(), createReversal: vi.fn() },
+    transfers: { create: vi.fn(), createReversal: vi.fn(), listReversals: vi.fn() },
     paymentIntents: { create: vi.fn(), retrieve: vi.fn(), cancel: vi.fn() },
     accounts: { retrieve: vi.fn() },
   },
@@ -67,6 +67,7 @@ beforeEach(() => {
   for (const group of Object.values(stub)) for (const fn of Object.values(group)) fn.mockReset();
   stub.refunds.create.mockResolvedValue({ id: `re_${randomUUID().slice(0, 8)}` });
   stub.transfers.create.mockResolvedValue({ id: 'tr_m' });
+  stub.transfers.listReversals.mockResolvedValue({ data: [] });
 });
 
 describe('lot M — remboursement et lots de versement', () => {
