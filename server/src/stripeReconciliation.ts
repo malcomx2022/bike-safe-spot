@@ -12,7 +12,13 @@ import { saleRefundWhere, type SaleKind } from './refunds.js';
  *   montant reçu par le PaymentIntent contre le montant de la vente ;
  * - **remboursements** : somme des remboursements Stripe du PaymentIntent (réussis ou en
  *   cours) contre la somme du compte `refund` du grand-livre pour cette vente ;
- * - **versements** : montant du transfert Stripe contre le net viré du lot (`payouts.amount`).
+ * - **versements** : montant du transfert Stripe contre le net viré du lot (`payouts.amount`) ;
+ * - **périodes de pass** (Lot T) : payées par la facture de l'abonnement, pas par un
+ *   PaymentIntent de la réservation — montant payé de la facture contre la période, puis
+ *   remboursements du paiement de la facture.
+ *
+ * Les contestations perdues (`DISPUTE-…`) sont au compte `refund` du grand-livre mais ne sont
+ * pas des remboursements Stripe : elles sont exclues de la comparaison (Lot T).
  *
  * Lecture seule : n'écrit rien, ne corrige rien. Les écarts sont à instruire par un admin.
  * Borné : `limit` objets par catégorie, les plus récemment modifiés d'abord (`truncated`).
@@ -24,6 +30,8 @@ export type DiscrepancyKind =
   | 'overstay_payment'
   | 'overstay_refund'
   | 'penalty_payment'
+  | 'pass_payment'
+  | 'pass_refund'
   | 'transfer'
   | 'missing';
 
@@ -43,7 +51,7 @@ export interface StripeReconciliation {
   mode: 'stripe' | 'mock';
   from: string;
   to: string;
-  checked: { payments: number; overstays: number; penalties: number; transfers: number };
+  checked: { payments: number; overstays: number; penalties: number; passes: number; transfers: number };
   discrepancies: StripeDiscrepancy[];
   /** Une catégorie a atteint `limit` : la fenêtre n'a pas été entièrement parcourue. */
   truncated: boolean;
@@ -66,7 +74,11 @@ async function refundedOnStripe(stripe: Stripe, paymentIntent: string): Promise<
 }
 
 async function refundedInLedger(reservationId: string, sale: SaleKind): Promise<number> {
-  const agg = await prisma.ledgerEntry.aggregate({ where: saleRefundWhere(reservationId, sale), _sum: { amount: true } });
+  const agg = await prisma.ledgerEntry.aggregate({
+    // Lot T : une contestation perdue n'est pas un remboursement Stripe.
+    where: { AND: [saleRefundWhere(reservationId, sale), { NOT: { reference: { contains: 'DISPUTE-' } } }] },
+    _sum: { amount: true },
+  });
   return round2(Number(agg._sum.amount ?? 0));
 }
 
@@ -80,7 +92,7 @@ export async function reconcileWithStripe(options: { from?: Date; to?: Date; lim
     mode: 'stripe',
     from: from.toISOString(),
     to: to.toISOString(),
-    checked: { payments: 0, overstays: 0, penalties: 0, transfers: 0 },
+    checked: { payments: 0, overstays: 0, penalties: 0, passes: 0, transfers: 0 },
     discrepancies: [],
     truncated: false,
   };
@@ -215,7 +227,85 @@ export async function reconcileWithStripe(options: { from?: Date; to?: Date; lim
   }
   result.checked.penalties = penalties.length;
 
-  // 4. Versements : le transfert Stripe porte le net viré du lot.
+  // 4. Lot T : périodes de pass, réglées par la facture de l'abonnement.
+  const periods = await prisma.reservation.findMany({
+    where: {
+      stripeInvoiceId: { not: null },
+      paymentStatus: { in: ['paid', 'partially_refunded', 'refunded'] },
+      updatedAt: window,
+    },
+    select: { id: true, stripeInvoiceId: true, totalAmount: true },
+    orderBy: { updatedAt: 'desc' },
+    take: limit,
+  });
+  for (const r of periods) {
+    const invoiceId = r.stripeInvoiceId!;
+    const expected = round2(Number(r.totalAmount));
+    let invoice: Stripe.Invoice;
+    try {
+      invoice = await stripe.invoices.retrieve(invoiceId);
+    } catch (err) {
+      out.push({
+        kind: 'missing',
+        target_type: 'reservation',
+        target_id: r.id,
+        stripe_id: invoiceId,
+        expected,
+        actual: null,
+        message: isMissing(err) ? 'Facture introuvable chez Stripe' : `Lecture Stripe impossible : ${String(err)}`,
+      });
+      continue;
+    }
+    const paid = fromCents(invoice.amount_paid ?? 0);
+    if (invoice.status !== 'paid' || differs(paid, expected)) {
+      out.push({
+        kind: 'pass_payment',
+        target_type: 'reservation',
+        target_id: r.id,
+        stripe_id: invoiceId,
+        expected,
+        actual: paid,
+        message:
+          invoice.status !== 'paid'
+            ? `Période enregistrée, mais Stripe dit la facture « ${invoice.status} »`
+            : 'Montant payé de la facture différent de la période',
+      });
+    }
+    try {
+      const list = await stripe.invoicePayments.list({ invoice: invoiceId, limit: 1 });
+      const pi = list.data[0]?.payment?.payment_intent;
+      const intent = typeof pi === 'string' ? pi : (pi?.id ?? null);
+      if (!intent) continue;
+      const [stripeRefunded, ledgerRefunded] = await Promise.all([refundedOnStripe(stripe, intent), refundedInLedger(r.id, 'booking')]);
+      if (differs(stripeRefunded, ledgerRefunded)) {
+        out.push({
+          kind: 'pass_refund',
+          target_type: 'reservation',
+          target_id: r.id,
+          stripe_id: intent,
+          expected: ledgerRefunded,
+          actual: stripeRefunded,
+          message:
+            stripeRefunded > ledgerRefunded
+              ? 'Stripe a remboursé plus que le grand-livre ne le dit'
+              : 'Le grand-livre compte un remboursement que Stripe n’a pas émis',
+        });
+      }
+    } catch (err) {
+      out.push({
+        kind: 'missing',
+        target_type: 'reservation',
+        target_id: r.id,
+        stripe_id: invoiceId,
+        expected,
+        actual: null,
+        message: `Paiement de la facture illisible : ${String(err)}`,
+      });
+    }
+  }
+  result.checked.passes = periods.length;
+
+  // 5. Versements : le transfert Stripe porte le net viré du lot.
   const payouts = await prisma.payout.findMany({
     where: { status: 'paid', stripeTransferId: { not: null }, updatedAt: window },
     select: { id: true, stripeTransferId: true, amount: true },
@@ -252,6 +342,6 @@ export async function reconcileWithStripe(options: { from?: Date; to?: Date; lim
   }
   result.checked.transfers = payouts.length;
 
-  result.truncated = [reservations, overstays, penalties, payouts].some((rows) => rows.length >= limit);
+  result.truncated = [reservations, overstays, penalties, periods, payouts].some((rows) => rows.length >= limit);
   return result;
 }

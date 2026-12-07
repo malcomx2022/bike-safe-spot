@@ -651,6 +651,7 @@ router.post(
       overstays_written_off: writtenOff,
       penalties_invoiced: penalties.invoiced,
       penalties_noticed: penalties.noticed,
+      penalty_payments_released: penalties.payments_released,
     });
   }),
 );

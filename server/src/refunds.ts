@@ -287,13 +287,24 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
   if (overstay && input.reference && !input.reference.startsWith(OVERSTAY_REF)) {
     throw new Error(`Référence de dépassement sans préfixe ${OVERSTAY_REF} : ${input.reference}`);
   }
+  // Lot T : état de la réservation relu dans la transaction de l'appelant (qui la tient sous
+  // verrou) — vélo déposé, frais d'annulation déjà classés.
+  const current = overstay
+    ? null
+    : await tx.reservation.findUnique({ where: { id: reservation.id }, select: { status: true } });
+  // Lot T : après une annulation, ce que la plateforme garde est classé en frais d'annulation ;
+  // un remboursement suivant (admin, litige, Stripe) le reprend de ce compte, pas de la
+  // commission (avant : commission négative et frais gonflés, total juste mais comptes faux).
+  const fromCancellationFee = input.fromCancellationFee || (!cancellation && current?.status === 'cancelled');
   const reservationData: Prisma.ReservationUpdateInput = {};
   if (overstay) {
     // Le dépassement remboursé ne touche ni la réservation ni son paiement.
     if (refund > 0) reservationData.overstayStatus = left === 0 ? 'refunded' : 'partially_refunded';
   } else {
     if (refund > 0) reservationData.paymentStatus = left === 0 ? 'refunded' : 'partially_refunded';
-    if (cancellation || left === 0) reservationData.status = 'cancelled';
+    // Lot T : remboursée en entier pendant le dépôt, la réservation reste « en cours » — le vélo
+    // est là, il doit pouvoir sortir (check-out), occuper sa place et compter un dépassement.
+    if (cancellation || (left === 0 && current?.status !== 'in_progress')) reservationData.status = 'cancelled';
   }
   if (Object.keys(reservationData).length > 0) {
     await tx.reservation.update({ where: { id: reservation.id }, data: reservationData });
@@ -330,7 +341,7 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
     },
     [
       { account: 'refund', amount: refund },
-      ...(input.fromCancellationFee
+      ...(fromCancellationFee
         ? [{ account: 'cancellation_fee' as const, amount: -platformCut }]
         : [
             { account: 'platform_commission' as const, amount: -(platformCut + feeShare) },
@@ -371,7 +382,7 @@ export function assertNotPassPeriod(r: { passId: string | null }) {
  * aussi ce retour, il est tracé et signalé : la reprise orpheline sera retrouvée et rendue au
  * prochain essai (`clawbackOwnerShare`), sinon à traiter à la main.
  */
-async function giveBackClawback(r: RefundableReservation, refund: number, rule: RefundRule, reversalId: string) {
+export async function giveBackClawback(r: RefundInput['reservation'], refund: number, rule: RefundRule, reversalId: string) {
   const c = r.commission!;
   const transferId = c.payout!.stripeTransferId!;
   const { ownerCut } = splitRefund(Number(c.platformAmount), Number(c.ownerPayoutAmount), refund, rule);

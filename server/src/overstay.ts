@@ -8,6 +8,7 @@ import {
   acquiredAmount,
   assertRefundable,
   clawbackOwnerShare,
+  giveBackClawback,
   lockReservation,
   lockSaleRows,
   recordRefund,
@@ -102,8 +103,13 @@ export async function refundOverstay(reservationId: string, amount: number | und
         throw new ApiError(400, `Le remboursement doit être compris entre 0,01 et ${acquired.toFixed(2)} €`);
       }
 
-      const clawbackId = await clawbackOwnerShare(sale, refund, 'prorata');
       const stripe = getStripe();
+      if (stripe && !r.overstayPaymentIntentId) {
+        // Lot T : comme pour une réservation, jamais « remboursé » au seul grand-livre avec
+        // Stripe actif — et vérifié avant la reprise de la part de l'hôte.
+        throw new ApiError(409, 'Aucun paiement Stripe connu pour ce dépassement : remboursement à traiter manuellement');
+      }
+      const clawbackId = await clawbackOwnerShare(sale, refund, 'prorata');
       const cents = (n: number) => Math.round(n * 100);
       let stripeRefundId: string | null = null;
       if (stripe && r.overstayPaymentIntentId) {
@@ -114,6 +120,8 @@ export async function refundOverstay(reservationId: string, amount: number | und
           );
           stripeRefundId = created?.id ?? null;
         } catch {
+          // Lot T : la reprise de la part hôte est rendue, comme pour une réservation (Lot Q).
+          if (clawbackId) await giveBackClawback(sale, refund, 'prorata', clawbackId);
           throw new ApiError(502, 'Le remboursement Stripe a échoué');
         }
       }

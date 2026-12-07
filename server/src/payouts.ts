@@ -162,6 +162,10 @@ async function disburse(payout: {
 }): Promise<{ ok: boolean; reason?: string; transferId?: string; unknown?: boolean }> {
   const stripe = getStripe();
   if (!stripe) return { ok: true }; // mock mode — no real transfer
+  // Lot T : un lot à 0 € (parts hôte ramenées à zéro par un arbitrage) n'a rien à virer —
+  // Stripe refuse un transfert de 0 centime, le lot échouait à chaque essai et ses
+  // commissions restaient bloquées. Il se finalise sans virement.
+  if (Math.round(payout.amount * 100) === 0) return { ok: true };
 
   const profile = await prisma.profile.findUnique({
     where: { id: payout.ownerId },

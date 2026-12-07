@@ -600,6 +600,7 @@ produisent exactement `schema.prisma` (`prisma migrate diff`, lot P).
 | `site_pin_key_rotations` | Clé PIN d'un site versionnée, renouvelée à chaque départ du personnel (table `site_pin_key_rotations`, ajout seul) | Aucune reprise : la version 0 garde la clé d'origine. Après un départ, un cycliste resté hors ligne doit rouvrir « Mon accès » en ligne (décision A, PLAN_CORRECTION lot K) |
 | `lot_n_uploads_emails` | Images envoyées inscrites (table `uploaded_images`, quota par compte, purge des orphelines) ; emails des comptes passés en minuscules (sauf doublon à la casse près) | Les images envoyées avant cette migration ne sont pas inscrites : jamais purgées comme orphelines. Un doublon d'email à la casse près reste tel quel ; la connexion retrouve le plus ancien compte |
 | `lot_s_audit_actor_index` | Index `audit_logs(actor_id, created_at)` : l'export RGPD lit le journal d'une personne (lot S) | Aucune : création d'index seule (sur un gros journal, prévoir quelques secondes de verrou en écriture) |
+| `lot_t_penalty_payment_started` | `host_penalties.payment_started_at` : date d'ouverture du paiement direct d'une pénalité, libéré après 24 h s'il est abandonné (lot T) | Aucune : colonne nullable. Une pénalité déjà marquée en paiement sans date est relue chez Stripe au premier passage du recouvrement |
 
 **Avant de migrer** une base antérieure à `db_invariants` ou `disputes_one_open`, vérifier que ces
 requêtes ne renvoient rien (sinon corriger les lignes, puis relancer `migrate deploy`) :

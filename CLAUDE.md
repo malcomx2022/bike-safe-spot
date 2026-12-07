@@ -153,7 +153,7 @@ server/
     passes.ts           # abonnements de pass (startPass, recordPassPeriod, webhooks invoice.*)
     access.ts           # accès aux sites par pass (QR Ed25519 + TOTP, PIN, hors ligne, révocation)
     settlement.ts       # écriture unique d'une vente encaissée (recordSale : commission + grand-livre)
-    stripeReconciliation.ts # rapprochement lecture seule avec Stripe (PaymentIntents, remboursements, transferts) — /admin/reconciliation/stripe
+    stripeReconciliation.ts # rapprochement lecture seule avec Stripe (PaymentIntents, remboursements, factures des périodes de pass, transferts ; contestations `DISPUTE-` exclues — Lot T) — /admin/reconciliation/stripe
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER ; deleteImage (n'efface que ses propres clés)
     middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error
@@ -297,7 +297,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `recordRefund`, dans une seule transaction : deux clics ⇒ un seul remboursement (le second
   reçoit 409), et un nouvel essai après une écriture échouée retombe sur le même remboursement.
   Ne jamais rappeler `stripe.refunds.create` hors de ce chemin (seul `refundOverstay` a le sien,
-  sous les mêmes verrous — Lot M). **Lot M** : le remboursement tient aussi la commission et son lot
+  sous les mêmes verrous — Lot M ; Lot T : refus Stripe ⇒ reprise rendue par `giveBackClawback`,
+  sans PaymentIntent connu ⇒ 409 avant toute reprise). **Lot T** : un remboursement total d'une
+  réservation `in_progress` la laisse en cours (seule une annulation pose `cancelled`) ; après une
+  annulation, tout remboursement ultérieur sort de `cancellation_fee`, jamais de `platform_commission`. **Lot M** : le remboursement tient aussi la commission et son lot
   (`lockSaleRows`) pendant l'appel Stripe ; ordre des verrous **toujours** réservation → lot →
   commission → pénalité (`lockPayoutRow`, `lockSaleRows`, `lockPenaltyRows`), sinon interblocage.
   La référence au grand-livre porte l'id Stripe (`RES-xxxxxxxx/re_…`, `appRefundReference`) : un
@@ -392,7 +395,7 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Versements** : `processPayout` est **idempotent** — claim atomique
   (`pending|failed → processing`), clé d'idempotence Stripe `payout_<id>`, `stripe_transfer_id`
   persisté avant la finalisation ; un lot dont le montant ne correspond plus à ses commissions est
-  recalculé avant le virement (`payoutMatchesCommissions`, Lot M). `runPayouts` rattache les commissions avec une garde
+  recalculé avant le virement (`payoutMatchesCommissions`, Lot M) ; un lot à 0 € se finalise sans virement (Lot T). `runPayouts` rattache les commissions avec une garde
   `payoutId IS NULL` et supprime un lot vide. Ne jamais écrire un versement sans passer par
   ces deux fonctions. Une commission ne passe `paid` **que** par `processPayout` : pas de route
   de marquage manuel (retirée, P1-13). **Lot Q** : `cancelPayout` verrouille le lot et refuse (409)
@@ -495,7 +498,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (`/penalties/:id/payment/*`, PaymentIntent `metadata.kind = 'penalty'`) ; seul
   `settlePenaltyPayment` la solde, au **montant encaissé** (`amountReceived` : moins que le dû ⇒
   rien n'est soldé, plus ⇒ excédent tracé ; Lot M) ; le PaymentIntent est ouvert et marqué sous le
-  verrou qui la sort de son lot (`preparePenaltyPayment`) (grand-livre `host_payment` + `host_penalty`, compté dans
+  verrou qui la sort de son lot (`preparePenaltyPayment`) ; **Lot T** : le lot quitté n'est recalculé
+  qu'après ce marquage (sinon il la rattachait : compensée **et** payée), et un paiement ouvert depuis
+  24 h sans aboutir est relu chez Stripe puis annulé et libéré (`releaseAbandonedPenaltyPayments`,
+  `payment_started_at`, tracé `penalty.payment_released`) : la pénalité redevient compensable (grand-livre `host_payment` + `host_penalty`, compté dans
   la réconciliation) ; une pénalité en paiement direct n'est plus rattachée à un lot ; à
   l'échéance, mise en demeure et `assertNoPenaltyBlock` sur `POST /concierges`.
   **Annulations répétées** (`sanctions.ts`) : pénalités non remises par site sur 90 jours ;
