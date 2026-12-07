@@ -17,14 +17,51 @@ bus.setMaxListeners(0);
  * redéploiement. `closeStreams` les termine ; le client se reconnecte (sur une autre instance).
  */
 const openStreams = new Set<{ end: () => void }>();
+/** Lot N : flux ouverts au nom d'un compte (flux des approbations), pour les couper avec lui. */
+const userStreams = new Map<string, Set<{ end: () => void }>>();
 
-/** Enregistre un flux SSE ouvert ; renvoie la fonction qui le retire (à appeler à sa fermeture). */
-export function trackStream(stream: { end: () => void }): () => void {
+/**
+ * Enregistre un flux SSE ouvert ; renvoie la fonction qui le retire (à appeler à sa fermeture).
+ * Avec `userId`, le flux est aussi coupé par `closeUserStreams` (suspension, changement de rôle,
+ * de mot de passe, sessions révoquées).
+ */
+export function trackStream(stream: { end: () => void }, userId?: string): () => void {
   openStreams.add(stream);
+  if (userId) {
+    const set = userStreams.get(userId) ?? new Set();
+    set.add(stream);
+    userStreams.set(userId, set);
+  }
   return () => {
     openStreams.delete(stream);
+    if (userId) {
+      const set = userStreams.get(userId);
+      set?.delete(stream);
+      if (set && set.size === 0) userStreams.delete(userId);
+    }
   };
 }
+
+/**
+ * Lot N : termine les flux de cette instance ouverts au nom d'un compte. Les autres instances
+ * le constatent à leur prochaine vérification périodique (`SSE_ACCOUNT_CHECK_MS`).
+ */
+export function closeUserStreams(userId: string): number {
+  const set = userStreams.get(userId);
+  if (!set) return 0;
+  const streams = [...set];
+  for (const stream of streams) {
+    try {
+      stream.end();
+    } catch {
+      // flux déjà fermé
+    }
+  }
+  return streams.length;
+}
+
+/** Lot N : intervalle de revérification du compte derrière un flux SSE ouvert. */
+export const SSE_ACCOUNT_CHECK_MS = 25_000;
 
 /** Termine tous les flux SSE ouverts (arrêt du serveur). Renvoie leur nombre. */
 export function closeStreams(): number {

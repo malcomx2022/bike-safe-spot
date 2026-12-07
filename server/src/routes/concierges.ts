@@ -31,7 +31,9 @@ import {
   emitApprovalChanged,
   onApprovalChanged,
   trackStream,
+  SSE_ACCOUNT_CHECK_MS,
 } from '../events.js';
+import { primaryRole } from '../auth/roles.js';
 import { recordAudit } from '../audit.js';
 import { closeSite } from '../gdpr.js';
 import { imageKey } from '../storage.js';
@@ -387,8 +389,18 @@ router.get(
       res.write(`event: changed\ndata: ${JSON.stringify(event)}\n\n`);
     };
     const unsubscribe = onApprovalChanged(send);
-    const heartbeat = setInterval(() => res.write(': ping\n\n'), 25000);
-    const untrack = trackStream(res);
+    // Lot N : le compte est relu à chaque battement — suspendu, rétrogradé ou supprimé, le flux
+    // se ferme (sur cette instance, `closeUserStreams` le ferme aussitôt).
+    const heartbeat = setInterval(() => {
+      void prisma.user
+        .findUnique({ where: { id: viewer.id }, select: { isActive: true, roles: { select: { role: true } } } })
+        .then((u) => {
+          if (!u?.isActive || primaryRole(u.roles) !== viewer.role) return res.end();
+          res.write(': ping\n\n');
+        })
+        .catch(() => res.write(': ping\n\n'));
+    }, SSE_ACCOUNT_CHECK_MS);
+    const untrack = trackStream(res, viewer.id);
     res.req.on('close', () => {
       clearInterval(heartbeat);
       untrack();

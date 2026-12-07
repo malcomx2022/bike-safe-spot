@@ -207,6 +207,23 @@ Tests : `server/test/lot-l-connect.test.ts`, `env-secrets.test.ts`.
 
 Tests : `server/test/lot-m-concurrence-argent.test.ts` (+ `stripe-sync`, `lot-a-money`, `lot-f-integrite` ajustés).
 
+## Lot N — Sécurité et RGPD, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| N-1 | Un membre qui quittait (ou était retiré d')une organisation y laissait ses sites : son ancienne équipe gardait le contrôle d'accès, les statistiques et le détachement | ✅ Ses sites sont détachés dans la même transaction que le départ (`organization.site_detach`, motif `member_left`), clé PIN renouvelée |
+| N-2 | L'effacement laissait au journal d'audit les motifs libres écrits à propos de la personne (suspension, coupure d'accès d'un pass, sanctions et remises de pénalité d'un hôte) | ✅ Clé `reason` retirée de ces lignes (`gdpr.ts`) ; l'action et sa date restent |
+| N-3 | L'effacement du dernier owner laissait une organisation sans owner, ses autres membres gardant l'accès aux sites | ✅ Refusé (409) tant que d'autres membres restent ; nommer un owner d'abord |
+| N-4 | `GET /reviews` (public) servait `cyclist_id` et `reservation_id` : tous les avis d'une personne se reliaient entre eux | ✅ `serializePublicReview` : plus d'identifiant, `is_mine` pour le lecteur connecté (`optionalAuth`) ; front aligné (`ReviewsList`, noms accessibles des boutons) |
+| N-5 | Suppression d'un avis par un admin non tracée | ✅ `review.delete` (sans le texte) |
+| N-6 | Nom affiché sans longueur maximale | ✅ 100 caractères (`FULL_NAME_MAX`) à l'inscription et au profil, des deux côtés |
+| N-7 | L'accusé de réception d'un prospect employeur reprenait le nom et l'entreprise saisis et partait à chaque envoi : relais de spam/hameçonnage vers n'importe quelle adresse | ✅ Accusé sans aucun texte saisi, un seul par adresse et par 24 h |
+| N-8 | Images envoyées sans quota ni purge (stockage illimité, images orphelines conservées) | ✅ Table `uploaded_images` ; quota de 60 images par compte et par 24 h (429) ; `purgeOrphanUploads` supprime ce qu'aucune fiche ne référence 24 h après l'envoi ; export et effacement RGPD |
+| N-9 | Export CSV du journal d'audit non tracé et tronqué en silence à 20 000 lignes | ✅ 413 au-delà du plafond (`exportTooLarge`), tracé `audit.export` (filtres, nombre) ; période invalide 400 |
+| N-10 | Jeton d'accès encore valable après un changement de mot de passe ; flux SSE des approbations ouvert après une suspension ; email comparé avec la casse | ✅ `iat` antérieur à `password_changed_at` ⇒ 401 ; `revokeAllForUser` et un changement de rôle ferment les flux du compte, relu à chaque battement ; emails en minuscules (migration + connexion tolérante aux anciens comptes) |
+
+Tests : `server/test/lot-n-securite-rgpd.test.ts`, `src/components/ReviewsList.test.tsx`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -258,3 +275,4 @@ Tests : `server/test/lot-m-concurrence-argent.test.ts` (+ `stripe-sync`, `lot-a-
 47. **Un ancien membre du personnel ne garde aucune clé utile** : tout départ d'un détenteur de la clé PIN d'un site la renouvelle (`rotateSitePinKeys`) ; une entrée se vérifie avec la clé en vigueur à son heure, jamais avec une clé plus ancienne.
 48. **Un versement ne dépend jamais d'un seul webhook** : l'état d'un compte Connect se relit chez Stripe quand le cache dit « pas prêt » ; il ne passe « prêt » que sur une réponse de Stripe.
 49. **Aucun mouvement d'argent sans les verrous de ce qu'il touche, dans un ordre unique** : réservation → lot → commission → pénalité ; un lot vire le montant de ses commissions relu sous verrou ; une pénalité se solde au montant encaissé ; un remboursement émis par l'application finit toujours écrit au grand-livre.
+50. **Aucune trace d'une personne là où elle n'a plus de lien** : un avis public ne la relie pas à ses autres avis ; un membre parti emporte ses sites ; un compte effacé ne laisse ni motif libre à son sujet ni organisation sans owner ; un mot de passe changé coupe toutes ses sessions, jetons d'accès et flux compris.

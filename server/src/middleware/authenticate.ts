@@ -15,12 +15,22 @@ import { prisma } from '../prisma.js';
  * access token expired, and a promotion did nothing until the next refresh.
  * `roles` is a small one-to-few relation on a lookup that already happens.
  */
-async function currentAccount(userId: string): Promise<{ isActive: boolean; role: Role } | null> {
+async function currentAccount(
+  userId: string,
+  issuedAt?: number,
+): Promise<{ isActive: boolean; role: Role } | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { isActive: true, roles: { select: { role: true } } },
+    select: { isActive: true, passwordChangedAt: true, roles: { select: { role: true } } },
   });
   if (!user) return null;
+  // Lot N : un changement (ou une réinitialisation) du mot de passe coupe aussi les jetons
+  // d'accès déjà émis, pas seulement les sessions de rafraîchissement — sinon un jeton volé
+  // restait valable jusqu'à son expiration. `iat` est en secondes : un jeton émis dans la même
+  // seconde que le changement (celui que la réponse renvoie) reste valable.
+  if (user.passwordChangedAt && issuedAt != null && issuedAt < Math.floor(user.passwordChangedAt.getTime() / 1000)) {
+    return null;
+  }
   return { isActive: user.isActive, role: primaryRole(user.roles) };
 }
 
@@ -44,11 +54,14 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   }
   let account: Awaited<ReturnType<typeof currentAccount>>;
   try {
-    account = await currentAccount(payload.sub);
+    account = await currentAccount(payload.sub, payload.iat);
   } catch (err) {
     return next(err);
   }
-  if (!account?.isActive) {
+  if (!account) {
+    return next(new ApiError(401, 'Session invalide ou expirée'));
+  }
+  if (!account.isActive) {
     return next(new ApiError(403, 'Compte suspendu'));
   }
   req.user = { id: payload.sub, email: payload.email, role: account.role };
@@ -65,7 +78,7 @@ export async function optionalAuth(req: Request, _res: Response, next: NextFunct
   try {
     const payload = verifyAccessToken(token);
     // A suspended account is simply treated as anonymous here.
-    const account = await currentAccount(payload.sub);
+    const account = await currentAccount(payload.sub, payload.iat);
     if (account?.isActive) {
       req.user = { id: payload.sub, email: payload.email, role: account.role };
     }

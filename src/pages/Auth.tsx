@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { ApiError } from '@/lib/api';
 import { passwordSchema, PASSWORD_HINT } from '@/lib/password';
 import { returnPath } from '@/lib/returnPath';
+import { FULL_NAME_MAX } from '@/lib/profileFields';
 
 const loginSchema = z.object({
   email: z.string().email('Email invalide'),
@@ -20,7 +21,11 @@ const loginSchema = z.object({
 });
 
 const signupSchema = z.object({
-  fullName: z.string().min(2, 'Le nom doit contenir au moins 2 caractères'),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, 'Le nom doit contenir au moins 2 caractères')
+    .max(FULL_NAME_MAX, `Le nom doit contenir au plus ${FULL_NAME_MAX} caractères`),
   email: z.string().email('Email invalide'),
   password: passwordSchema,
   confirmPassword: z.string(),

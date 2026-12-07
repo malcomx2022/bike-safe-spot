@@ -115,14 +115,20 @@ export function passwordResetEmailHtml(params: {
 
 /** Builds the "new reservation" alert sent to a concierge owner. */
 /** Accusé de réception envoyé au prospect employeur (landing /employeurs). */
-export function employerLeadConfirmationEmailHtml(params: { contactName: string; company: string }): string {
+/**
+ * Accusé de réception d'une demande employeur. Lot N : **aucun texte saisi** dans le formulaire
+ * public (nom, entreprise) — sinon n'importe qui faisait envoyer par la plateforme un message de
+ * son choix à n'importe quelle adresse (relais de spam ou d'hameçonnage, même échappé).
+ */
+export function employerLeadConfirmationEmailHtml(): string {
   return `
     <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
       <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
       <p style="color:#6b7280;margin-top:0">Offre entreprise</p>
-      <p>Bonjour ${escapeHtml(params.contactName)},</p>
-      <p>Nous avons bien reçu votre demande pour <strong>${escapeHtml(params.company)}</strong>.
-        Un membre de l'équipe vous recontacte pour étudier vos besoins.</p>
+      <p>Bonjour,</p>
+      <p>Nous avons bien reçu une demande d'offre entreprise faite avec cette adresse.
+        Un membre de l'équipe vous recontacte pour étudier vos besoins. Si vous n'êtes pas à
+        l'origine de cette demande, ignorez ce message.</p>
       <p style="color:#6b7280;font-size:12px">Vos coordonnées servent uniquement à traiter cette demande ;
         elles sont conservées au plus 3 ans sans échange.</p>
     </div>`;

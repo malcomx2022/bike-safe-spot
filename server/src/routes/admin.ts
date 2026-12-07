@@ -31,7 +31,8 @@ import { acceptedSanctions } from '../terms.js';
 import { runPenaltyRecovery } from '../penaltyRecovery.js';
 import { expirePendingReservations } from '../reservationExpiry.js';
 import { expirePendingPasses } from '../passes.js';
-import { exportTooLarge, toCsv } from '../csv.js';
+import { CSV_EXPORT_MAX_ROWS, exportTooLarge, toCsv } from '../csv.js';
+import { closeUserStreams } from '../events.js';
 import { applyRetention, purgeExpiredTokens } from '../retention.js';
 import { reconcileWithStripe } from '../stripeReconciliation.js';
 
@@ -474,6 +475,8 @@ router.patch(
       metadata: { from: previousRole, to: role },
       ip: req.ip,
     });
+    // Lot N : un flux des approbations ouvert garde le périmètre de l'ancien rôle : fermé.
+    closeUserStreams(target);
     res.json({ id: target, role });
   }),
 );
@@ -532,7 +535,7 @@ router.patch(
  * renvoyé avec la liste pour que la page le dise plutôt que de livrer un export
  * silencieusement tronqué à un auditeur.
  */
-const AUDIT_EXPORT_LIMIT = 20_000;
+const AUDIT_EXPORT_LIMIT = CSV_EXPORT_MAX_ROWS;
 
 // Filtres partagés du journal d'audit (action, type de cible, période).
 function auditWhere(req: { query: Record<string, unknown> }) {
@@ -540,6 +543,9 @@ function auditWhere(req: { query: Record<string, unknown> }) {
   const targetType = typeof req.query.target_type === 'string' ? req.query.target_type : undefined;
   const from = typeof req.query.from === 'string' ? new Date(req.query.from) : undefined;
   const to = typeof req.query.to === 'string' ? new Date(req.query.to) : undefined;
+  if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) {
+    throw new ApiError(400, 'Période invalide');
+  }
   return {
     ...(action ? { action } : {}),
     ...(targetType ? { targetType } : {}),
@@ -583,11 +589,32 @@ router.get(
 router.get(
   '/audit-logs/export.csv',
   asyncHandler(async (req, res) => {
+    // Lot N : au-delà du plafond, refus (413) plutôt qu'un fichier tronqué remis à un auditeur ;
+    // l'export sort des adresses IP et des emails de la plateforme : il est tracé.
+    const where = auditWhere(req);
+    const tooLarge = exportTooLarge(await prisma.auditLog.count({ where }));
+    if (tooLarge) throw new ApiError(413, tooLarge);
     const logs = await prisma.auditLog.findMany({
-      where: auditWhere(req),
+      where,
       include: { actor: { include: { profile: true, roles: true } } },
       orderBy: { createdAt: 'desc' },
       take: AUDIT_EXPORT_LIMIT,
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'audit.export',
+      targetType: 'audit_log',
+      targetId: null,
+      metadata: {
+        count: logs.length,
+        filters: {
+          action: typeof req.query.action === 'string' ? req.query.action : null,
+          target_type: typeof req.query.target_type === 'string' ? req.query.target_type : null,
+          from: typeof req.query.from === 'string' ? req.query.from : null,
+          to: typeof req.query.to === 'string' ? req.query.to : null,
+        },
+      },
+      ip: req.ip,
     });
 
     const csv = toCsv(logs, [

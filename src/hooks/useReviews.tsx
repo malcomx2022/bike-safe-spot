@@ -6,15 +6,14 @@ import { z } from 'zod';
 
 export interface Review {
   id: string;
-  reservation_id: string;
   concierge_id: string;
-  cyclist_id: string;
   rating: number;
   comment: string | null;
   created_at: string;
   updated_at: string;
   cyclist_name?: string;
-  // Pas d'email : les avis sont publics (cf. server/src/serializers.ts).
+  /** Lot N : l'avis du lecteur connecté (ni email ni identifiant du cycliste : avis publics). */
+  is_mine: boolean;
 }
 
 const reviewSchema = z.object({

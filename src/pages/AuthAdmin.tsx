@@ -13,9 +13,14 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 import { z } from 'zod';
 import { api, ApiError } from '@/lib/api';
 import { passwordSchema, PASSWORD_HINT } from '@/lib/password';
+import { FULL_NAME_MAX } from '@/lib/profileFields';
 
 const adminSignupSchema = z.object({
-  fullName: z.string().min(2, 'Le nom doit contenir au moins 2 caractères'),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, 'Le nom doit contenir au moins 2 caractères')
+    .max(FULL_NAME_MAX, `Le nom doit contenir au plus ${FULL_NAME_MAX} caractères`),
   email: z.string().email('Email invalide'),
   // Le formulaire ne vérifiait que la longueur, là où le serveur impose aussi
   // minuscule, majuscule et chiffre : « motdepasse » passait le client pour

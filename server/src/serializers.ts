@@ -408,18 +408,21 @@ export function serializeDispute(d: any): any {
   return out;
 }
 
-export function serializeReview(r: any): any {
+/**
+ * Lot N : avis tel que la liste publique le sert — ni identifiant du cycliste ni de sa
+ * réservation (ils reliaient ses avis entre eux et à ses séjours) ; `is_mine` dit seulement
+ * au lecteur connecté si c'est le sien.
+ */
+export function serializePublicReview(r: any, viewerId?: string | null): any {
   if (!r) return null;
   return {
     id: r.id,
-    reservation_id: r.reservationId,
     concierge_id: r.conciergeId,
-    cyclist_id: r.cyclistId,
     rating: r.rating,
     comment: r.comment ?? null,
     created_at: iso(r.createdAt),
     updated_at: iso(r.updatedAt),
     cyclist_name: r.cyclist?.profile?.fullName ?? undefined,
-    // L'email du cycliste n'est jamais exposé : GET /reviews est public.
+    is_mine: Boolean(viewerId && r.cyclistId === viewerId),
   };
 }
