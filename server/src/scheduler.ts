@@ -77,7 +77,15 @@ export async function stopSchedulers(): Promise<void> {
  * instead of this timer. Started from index.ts (never from the test app).
  */
 export function startPayoutScheduler(): void {
-  if (env.payoutIntervalMs <= 0) return;
+  if (env.payoutIntervalMs <= 0) {
+    // Lot L : coupé par défaut ; en production, le dire au démarrage (comme les relances).
+    if (env.nodeEnv === 'production') {
+      logger.warn('payouts.scheduler_disabled', {
+        detail: 'PAYOUT_INTERVAL_MS=0 : aucun versement automatique aux hôtes ; lancer POST /api/payouts/run (admin) ou un cron externe',
+      });
+    }
+    return;
+  }
 
   const tick = async () => {
     try {

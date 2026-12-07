@@ -13,6 +13,7 @@ import { exportTooLarge, toCsv } from '../csv.js';
 import { generatePayoutBordereauPdf, type BordereauData } from '../pdf.js';
 import { env } from '../env.js';
 import { getStripe } from '../stripe.js';
+import { refreshConnectAccount } from '../connect.js';
 import { randomUUID } from 'node:crypto';
 
 const router = Router();
@@ -77,12 +78,15 @@ router.get(
       select: { stripeAccountId: true, payoutsEnabled: true },
     });
     const configured = Boolean(profile?.stripeAccountId);
-    // The `payouts_enabled` flag is cached and kept fresh by the account.updated
-    // webhook, so no live Stripe read is needed here.
+    // Lot L : le cache (`account.updated`) peut manquer — webhook des comptes connectés non
+    // configuré. Tant qu'il dit « pas prêt », on relit le compte chez Stripe (retour de
+    // l'inscription, `?connect=done`) ; un compte prêt n'est pas relu à chaque affichage.
+    const ready =
+      configured && (profile!.payoutsEnabled || (await refreshConnectAccount(req.user!.id)));
     res.json({
       mock: !getStripe(),
       configured,
-      payouts_enabled: configured && Boolean(profile?.payoutsEnabled),
+      payouts_enabled: ready,
     });
   }),
 );
@@ -110,7 +114,13 @@ router.post(
     }
     let accountId = profile?.stripeAccountId;
     if (!accountId) {
-      const account = await stripe.accounts.create({ type: 'express', metadata: { owner_id: req.user!.id } });
+      // Lot L : la capacité `transfers` est demandée explicitement — sans elle, les virements
+      // de la plateforme vers ce compte sont refusés par Stripe.
+      const account = await stripe.accounts.create({
+        type: 'express',
+        capabilities: { transfers: { requested: true } },
+        metadata: { owner_id: req.user!.id },
+      });
       accountId = account.id;
       await prisma.profile.update({ where: { id: req.user!.id }, data: { stripeAccountId: accountId } });
     }

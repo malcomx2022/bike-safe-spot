@@ -14,7 +14,7 @@ import { commissionTerms, recordSale } from '../settlement.js';
 import { onInvoicePaid, onInvoicePaymentFailed, onSubscriptionDeleted } from '../passes.js';
 import { acquiredAmount, recordRefund, refundReservation, saleRefundWhere } from '../refunds.js';
 import { syncExternalRefunds, holdForChargeback, closeChargeback, refundOrphanPayment, type ChargebackLike } from '../stripeSync.js';
-import { syncConnectAccount } from '../connect.js';
+import { connectAccountReady, syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
 import {
   settleOverstay,
@@ -559,12 +559,28 @@ export const stripeWebhookHandler = [
       return res.json({ received: true, mock: true });
     }
     const signature = req.header('stripe-signature');
-    let event;
-    try {
-      event = stripe.webhooks.constructEvent(req.body, signature ?? '', env.stripeWebhookSecret);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'invalid signature';
+    // Lot L : deux points de réception Stripe peuvent viser cette URL — celui de la plateforme
+    // (STRIPE_WEBHOOK_SECRET) et celui des comptes connectés (STRIPE_CONNECT_WEBHOOK_SECRET),
+    // chacun avec son secret. L'événement est accepté s'il est signé par l'un des deux.
+    const secrets = [env.stripeWebhookSecret, env.stripeConnectWebhookSecret].filter(Boolean);
+    let event: ReturnType<typeof stripe.webhooks.constructEvent> | undefined;
+    let lastError: unknown;
+    for (const secret of secrets) {
+      try {
+        event = stripe.webhooks.constructEvent(req.body, signature ?? '', secret);
+        break;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (!event) {
+      const message = lastError instanceof Error ? lastError.message : 'invalid signature';
       return res.status(400).json({ error: `Webhook signature verification failed: ${message}` });
+    }
+    // Un événement d'un compte connecté (`event.account`) ne sert qu'à l'état de ce compte :
+    // un paiement, un remboursement ou une facture y appartiennent à l'hôte, pas à la plateforme.
+    if ((event as { account?: string }).account && event.type !== 'account.updated') {
+      return res.json({ received: true, ignored: true });
     }
 
     if (event.type === 'payment_intent.succeeded') {
@@ -658,12 +674,14 @@ export const stripeWebhookHandler = [
       }
     } else if (event.type === 'account.updated') {
       // Keep the owner's cached payout readiness in sync with their Connect account.
-      const account = event.data.object as { id: string; payouts_enabled?: boolean };
+      const account = event.data.object as Parameters<typeof connectAccountReady>[0] & { id: string };
       try {
-        await syncConnectAccount(account.id, Boolean(account.payouts_enabled));
+        await syncConnectAccount(account.id, connectAccountReady(account));
       } catch (err) {
-        // eslint-disable-next-line no-console
-        console.error('Failed to sync Connect account from webhook', account.id, err);
+        logger.error('stripe.webhook_connect_failed', {
+          account_id: account.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     }
 

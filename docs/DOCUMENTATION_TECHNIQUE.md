@@ -369,7 +369,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/payments/:reservationId/overstay/confirm` | cycliste(own)/admin | Vérifie le paiement et encaisse le dépassement (vente + commission, idempotent) |
 | GET | `/payments/:reservationId/overstay/receipt` | cycliste(own)/admin | Reçu PDF du dépassement réglé ou remboursé en partie (document distinct, n° suffixé `-D`, remboursements déduits) |
 | POST | `/payments/:reservationId/overstay/refund` | admin | Rembourse tout ou partie d'un dépassement encaissé (`amount?`, `reason`) : part hôte versée reprise d'abord, remboursement Stripe sur le PaymentIntent du dépassement, `recordRefund({ sale: 'overstay' })` ; audit `overstay.refund` ; → réservation + `refund_amount` |
-| POST | `/payments/webhook` | signature Stripe | Webhooks Stripe : `payment_intent.succeeded` → règle la réservation, ou son dépassement si `metadata.kind = 'overstay'` (idempotent) ; `account.updated` → met à jour le cache `payouts_enabled` du propriétaire ; `charge.refunded` → écrit un remboursement fait dans Stripe ; `charge.dispute.created` / `charge.dispute.closed` → gèle puis dégèle ou rembourse (P1-7b, `stripeSync.ts`). Ces trois événements visent la vente payée par ce PaymentIntent : la réservation, ou son dépassement (références `OVS-STRIPE-…` / `OVS-DISPUTE-…`). **Activer ces cinq événements** sur l'endpoint dans le tableau de bord Stripe. |
+| POST | `/payments/webhook` | signature Stripe | Webhooks Stripe : `payment_intent.succeeded` → règle la réservation, ou son dépassement si `metadata.kind = 'overstay'` (idempotent) ; `account.updated` (signé par le secret de la plateforme ou celui des comptes connectés) → met à jour le cache `payouts_enabled` du propriétaire ; d'un compte connecté, tout autre événement est ignoré ; `charge.refunded` → écrit un remboursement fait dans Stripe ; `charge.dispute.created` / `charge.dispute.closed` → gèle puis dégèle ou rembourse (P1-7b, `stripeSync.ts`). Ces trois événements visent la vente payée par ce PaymentIntent : la réservation, ou son dépassement (références `OVS-STRIPE-…` / `OVS-DISPUTE-…`). **Activer ces cinq événements** sur l'endpoint dans le tableau de bord Stripe. |
 
 Le paiement fonctionne en **mode réel** (clés Stripe configurées) ou en **mode mock**
 (aucune clé : `intent` renvoie `{ mock:true }`, le front appelle directement `confirm`).
@@ -696,8 +696,11 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   lot avec motif si le compte n'est pas configuré, **pas encore activé**
   (`payouts_enabled` faux) ou si le transfert échoue. Le transfert a lieu **entre deux
   transactions courtes** (jamais pendant une transaction ouverte). Le flag `payouts_enabled`
-  est mis en cache sur le profil et rafraîchi par le webhook `account.updated`, si bien que
-  `/payouts/connect/status` répond sans appel Stripe à la volée.
+  est mis en cache sur le profil (`payouts_enabled` et capacité `transfers` active,
+  `connectAccountReady`) et rafraîchi par le webhook `account.updated` (endpoint « comptes
+  connectés », `STRIPE_CONNECT_WEBHOOK_SECRET`). **Lot L** : tant que le cache dit « pas prêt »,
+  `refreshConnectAccount` relit le compte chez Stripe — `/payouts/connect/status` (retour
+  d'inscription) et avant de refuser un virement ; un compte prêt n'est pas relu.
 - **Litiges** (`disputes.ts`) : un cycliste ouvre un litige sur sa réservation payée
   (un seul litige `open` à la fois). L'admin **résout avec remboursement** `R` (partiel
   ou total, refund Stripe) ou **rejette**. Impact commission : `R` est prélevé d'abord
@@ -856,6 +859,9 @@ réservations seraient confirmées sans encaissement alors que commissions et ve
 seraient enregistrés. `ALLOW_MOCK_PAYMENTS` est réservé aux démos/staging assumés.
 Avec une clé, **`STRIPE_WEBHOOK_SECRET` est obligatoire en production** (préfixe `whsec_`) :
 sans lui, le webhook répondrait 200 sans rien traiter.
+`STRIPE_CONNECT_WEBHOOK_SECRET` (facultatif, `whsec_…`) : secret du second endpoint, « comptes
+connectés », qui reçoit `account.updated` ; le webhook accepte l'un ou l'autre secret et, d'un
+compte connecté, ne traite que cet événement. `ACCESS_SECRET` est obligatoire en production (lot L).
 `APP_URL` (défaut `CORS_ORIGIN`) sert aux liens de retour de l'onboarding Stripe Connect
 (versements propriétaires).
 

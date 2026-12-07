@@ -3,6 +3,7 @@ import { assertProductionSecrets, assertProductionPayments } from '../src/env.js
 
 const strongA = 'a'.repeat(40);
 const strongB = 'b'.repeat(40);
+const strongC = 'c'.repeat(40);
 
 describe('assertProductionSecrets (S2)', () => {
   it('is a no-op outside production', () => {
@@ -13,32 +14,36 @@ describe('assertProductionSecrets (S2)', () => {
 
   it('rejects short or placeholder secrets in production', () => {
     expect(() =>
-      assertProductionSecrets({ nodeEnv: 'production', jwtAccessSecret: 'short', jwtRefreshSecret: strongB }),
+      assertProductionSecrets({ nodeEnv: 'production', jwtAccessSecret: 'short', jwtRefreshSecret: strongB, accessSecret: strongC }),
     ).toThrow(/too weak/);
     expect(() =>
       assertProductionSecrets({
         nodeEnv: 'production',
         jwtAccessSecret: 'change-me-access-secret-but-long-enough-xx',
         jwtRefreshSecret: strongB,
+        accessSecret: strongC,
       }),
     ).toThrow(/too weak/);
   });
 
   it('rejects identical access and refresh secrets in production', () => {
     expect(() =>
-      assertProductionSecrets({ nodeEnv: 'production', jwtAccessSecret: strongA, jwtRefreshSecret: strongA }),
+      assertProductionSecrets({ nodeEnv: 'production', jwtAccessSecret: strongA, jwtRefreshSecret: strongA, accessSecret: strongC }),
     ).toThrow(/must differ/);
   });
 
-  it('checks ACCESS_SECRET (C2) only when it is set', () => {
+  it('requires a strong ACCESS_SECRET in production (lot L)', () => {
     const jwt = { nodeEnv: 'production', jwtAccessSecret: strongA, jwtRefreshSecret: strongB };
     expect(() => assertProductionSecrets({ ...jwt, accessSecret: 'change-me' })).toThrow(/ACCESS_SECRET is too weak/);
-    expect(() => assertProductionSecrets({ ...jwt, accessSecret: '' })).not.toThrow();
+    expect(() => assertProductionSecrets({ ...jwt, accessSecret: '' })).toThrow(/ACCESS_SECRET is required/);
+    expect(() => assertProductionSecrets(jwt)).toThrow(/ACCESS_SECRET is required/);
+    // Reprise d'un déploiement qui a déjà distribué des QR : même valeur que JWT_ACCESS_SECRET admise.
+    expect(() => assertProductionSecrets({ ...jwt, accessSecret: strongA })).not.toThrow();
   });
 
   it('accepts strong, distinct secrets in production', () => {
     expect(() =>
-      assertProductionSecrets({ nodeEnv: 'production', jwtAccessSecret: strongA, jwtRefreshSecret: strongB }),
+      assertProductionSecrets({ nodeEnv: 'production', jwtAccessSecret: strongA, jwtRefreshSecret: strongB, accessSecret: strongC }),
     ).not.toThrow();
   });
 });
@@ -95,6 +100,7 @@ describe('adminSignupEnabled parsing', () => {
     // valid configuration so the production cases exercise the flag, not the guards.
     vi.stubEnv('JWT_ACCESS_SECRET', strongA);
     vi.stubEnv('JWT_REFRESH_SECRET', strongB);
+    vi.stubEnv('ACCESS_SECRET', strongC);
     vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_dummy');
     vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_dummy');
     vi.stubEnv('RESEND_API_KEY', 're_dummy');

@@ -109,6 +109,9 @@ export const env = {
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',
   stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? '',
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
+  // Lot L : secret du point de réception « comptes connectés » (Stripe Connect). Les événements
+  // d'un compte connecté (`account.updated`) y arrivent, signés par un secret distinct.
+  stripeConnectWebhookSecret: process.env.STRIPE_CONNECT_WEBHOOK_SECRET ?? '',
   stripeCurrency: process.env.STRIPE_CURRENCY ?? 'eur',
   // Explicit opt-in to the mock payment driver in production (demos/staging). Without
   // it, production refuses to start with no Stripe key: otherwise every booking is
@@ -210,11 +213,19 @@ export function assertProductionSecrets(cfg: {
   accessSecret?: string;
 }): void {
   if (cfg.nodeEnv !== 'production') return;
+  // Lot L : sans ACCESS_SECRET, les clés des QR et des PIN dérivent de JWT_ACCESS_SECRET —
+  // changer ce dernier après un incident invaliderait tous les QR et paquets hors ligne.
+  if (!cfg.accessSecret) {
+    throw new Error(
+      'ACCESS_SECRET is required in production: site access keys (QR, PIN) must not depend on JWT_ACCESS_SECRET. ' +
+        'On a deployment that already issued QR codes, set it to the current JWT_ACCESS_SECRET value to keep them valid.',
+    );
+  }
   const weak = /^(change-?me|secret|dev|test|placeholder)/i;
   for (const [name, value] of [
     ['JWT_ACCESS_SECRET', cfg.jwtAccessSecret],
     ['JWT_REFRESH_SECRET', cfg.jwtRefreshSecret],
-    ...(cfg.accessSecret ? ([['ACCESS_SECRET', cfg.accessSecret]] as const) : []),
+    ['ACCESS_SECRET', cfg.accessSecret],
   ] as const) {
     if (value.length < 32 || weak.test(value)) {
       throw new Error(`${name} is too weak for production: use a random secret of at least 32 characters.`);
@@ -243,8 +254,13 @@ export function assertProductionPayments(cfg: {
   stripeSecretKey: string;
   allowMockPayments: boolean;
   stripeWebhookSecret?: string;
+  stripeConnectWebhookSecret?: string;
 }): void {
   if (cfg.nodeEnv !== 'production') return;
+  // Lot L : facultatif (le compte est aussi relu chez Stripe), mais un secret collé doit en être un.
+  if (cfg.stripeConnectWebhookSecret && !cfg.stripeConnectWebhookSecret.startsWith('whsec_')) {
+    throw new Error('STRIPE_CONNECT_WEBHOOK_SECRET must be a Stripe signing secret (whsec_…).');
+  }
   if (!cfg.stripeSecretKey && !cfg.allowMockPayments) {
     throw new Error(
       'STRIPE_SECRET_KEY is required in production (mock payments are disabled). ' +

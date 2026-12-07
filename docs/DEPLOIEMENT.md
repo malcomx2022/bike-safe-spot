@@ -318,14 +318,17 @@ EVIDENCE_S3_BUCKET=""
 # confirmerait des réservations sans encaissement.
 STRIPE_SECRET_KEY="sk_live_..."
 STRIPE_WEBHOOK_SECRET="whsec_..."
+# Second endpoint « comptes connectés » (account.updated), § 2.5.1 — lot L.
+STRIPE_CONNECT_WEBHOOK_SECRET="whsec_..."
 STRIPE_PUBLISHABLE_KEY="pk_live_..."
 STRIPE_CURRENCY="eur"
 # ALLOW_MOCK_PAYMENTS=true uniquement pour une démo/staging assumée.
 
-# Accès aux sites par pass (QR signés, PIN). Vide = dérivé de JWT_ACCESS_SECRET.
-# Le définir (32 caractères au moins) permet de changer les secrets JWT sans invalider
-# les QR déjà distribués ; le CHANGER invalide tous les QR et les paquets hors ligne.
-# ACCESS_SECRET="<openssl rand -hex 32>"
+# Accès aux sites par pass (QR signés, PIN). OBLIGATOIRE en production (lot L, 32 caractères
+# au moins) : les secrets JWT se changent alors sans invalider les QR déjà distribués ; le
+# CHANGER invalide tous les QR et les paquets hors ligne. Sur un déploiement qui a déjà
+# distribué des QR sans lui, y reporter la valeur actuelle de JWT_ACCESS_SECRET.
+ACCESS_SECRET="<openssl rand -hex 32>"
 
 # Réservations jamais payées : annulées après ce délai, place libérée (0 = jamais).
 PENDING_RESERVATION_TTL_MINUTES=30
@@ -396,9 +399,18 @@ Dans Stripe (*Développeurs → Webhooks → Ajouter un endpoint*) :
 > configuration : envoyer un événement de test depuis Stripe et contrôler qu'aucune ligne
 > `stripe.webhook_*_failed` n'apparaît dans les logs.
 >
-> `account.updated` vient des comptes connectés : si Stripe le demande, cocher « Écouter les
-> événements des comptes connectés » ou créer un second endpoint Connect vers la même URL —
-> mais un second endpoint a son propre secret, et l'application n'en lit qu'un.
+**Second endpoint, « comptes connectés » (lot L).** `account.updated` d'un compte Connect
+d'hôte n'arrive **que** sur un endpoint qui écoute les *événements des comptes connectés* :
+créer ce second endpoint vers **la même URL**, avec le seul événement `account.updated`, et
+copier **son** secret dans `STRIPE_CONNECT_WEBHOOK_SECRET`. L'application accepte un
+événement signé par l'un ou l'autre secret ; d'un compte connecté, elle ne traite que
+`account.updated` (tout autre événement est ignoré, `200`).
+
+> Sans ce second endpoint, les versements partent quand même : l'état du compte de l'hôte
+> est relu chez Stripe (`stripe.accounts.retrieve`) quand l'application le croit « pas
+> prêt » — au retour de l'inscription (`/owner/commissions?connect=done`) et avant chaque
+> virement. Le compte Express est créé avec la capacité `transfers` ; il est prêt quand
+> `payouts_enabled` est vrai et `capabilities.transfers` actif.
 
 En local, `stripe listen --forward-to localhost:4000/api/payments/webhook` fournit un secret
 temporaire à placer dans `server/.env`.
@@ -621,8 +633,13 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
       `reminders.scheduler_disabled` est journalisé au démarrage s'il vaut 0.
 - [ ] `TRUST_PROXY=1` (un seul reverse proxy) — pour un rate-limit par IP fiable.
 - [ ] Stripe : clés `sk_live_` / `pk_live_`, `STRIPE_WEBHOOK_SECRET` renseigné, endpoint de
-      webhook créé avec les **huit événements** du § 2.5.1, événement de test reçu sans erreur.
-- [ ] `ACCESS_SECRET` défini avant de distribuer des QR d'accès (le changer ensuite les invalide).
+      webhook créé avec les **huit événements** du § 2.5.1, événement de test reçu sans erreur ;
+      second endpoint « comptes connectés » (`account.updated`) et `STRIPE_CONNECT_WEBHOOK_SECRET`.
+- [ ] Versements : `PAYOUT_INTERVAL_MS` > 0 sur **une seule** instance, ou cron externe sur
+      `POST /api/payouts/run` ; un avertissement `payouts.scheduler_disabled` est journalisé au
+      démarrage s'il vaut 0.
+- [ ] `ACCESS_SECRET` défini (obligatoire : l'app refuse de démarrer sans) avant de distribuer
+      des QR d'accès ; le changer ensuite les invalide.
 - [ ] HTTPS actif (Certbot) ; `CORS_ORIGIN`, `APP_URL`, `VITE_API_URL` en `https://` (les deux
       premiers sont vérifiés au démarrage).
 - [ ] `REFRESH_COOKIE_SAMESITE` cohérent (`lax` même site / `none` cross-site).
