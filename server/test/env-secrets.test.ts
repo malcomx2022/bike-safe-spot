@@ -107,6 +107,8 @@ describe('adminSignupEnabled parsing', () => {
     vi.stubEnv('EMAIL_FROM', 'BikeConciergerie <noreply@example.org>');
     vi.stubEnv('CORS_ORIGIN', 'https://app.example.org');
     vi.stubEnv('APP_URL', 'https://app.example.org');
+    // Lot R : inscription admin ouverte en production ⇒ code fort exigé au démarrage.
+    vi.stubEnv('ADMIN_SIGNUP_CODE', strongC + 'admin');
     vi.resetModules();
     return (await import('../src/env.js')).env.adminSignupEnabled;
   };
