@@ -71,10 +71,12 @@ export async function stopSchedulers(): Promise<void> {
 }
 
 /**
- * Optional in-process scheduler for periodic automatic payout runs. Enabled only
- * when PAYOUT_INTERVAL_MS > 0. Single-instance: for a multi-instance deployment,
- * drive `POST /api/payouts/run` from an external cron with a distributed lock
- * instead of this timer. Started from index.ts (never from the test app).
+ * Versements automatiques, coupés par défaut (PAYOUT_INTERVAL_MS = 0 ; sinon intervalle en ms).
+ * Chaque passage crée les lots (`runPayouts`, rattachement gardé par `payoutId IS NULL`), reprend
+ * les lots restés en cours (lot Q) puis les verse (`processPayout`, prise atomique et clé
+ * d'idempotence Stripe) : deux instances ne versent jamais deux fois. En multi-instances, ne
+ * lancer les tâches que sur une seule (RUN_SCHEDULERS=false ailleurs, lot R). Démarré par
+ * index.ts, jamais par l'application de test.
  */
 export function startPayoutScheduler(): void {
   if (env.payoutIntervalMs <= 0) {
@@ -113,9 +115,11 @@ export function startPayoutScheduler(): void {
 }
 
 /**
- * Optional in-process scheduler for periodic reservation-reminder emails. Enabled
- * only when REMINDER_INTERVAL_MS > 0. Single-instance: for a multi-instance
- * deployment, drive `POST /api/admin/reminders/run` from an external cron instead.
+ * Tâche des rappels, active par défaut (REMINDER_INTERVAL_MS, 1 h ; 0 la coupe). Elle porte bien
+ * plus que les rappels de réservation : relances des dépassements impayés, prescription,
+ * facturation et mise en demeure des pénalités, places relouées après une non-présentation.
+ * Chaque envoi ou écriture est une prise atomique (sans double envoi sur plusieurs instances).
+ * Passage manuel : POST /api/admin/reminders/run.
  */
 export function startReminderScheduler(): void {
   if (env.reminderIntervalMs <= 0) {
@@ -198,9 +202,8 @@ export function startPendingExpiryScheduler(): void {
 
 /**
  * Purge de conservation (retention.ts), une fois par jour par défaut : jetons expirés, puis
- * durées de conservation si le déploiement les fixe. Mono-instance comme les autres tâches ;
- * en multi-instances, appeler POST /api/admin/retention/run depuis un cron externe. Les deux
- * opérations sont idempotentes (un double passage ne fait rien de plus).
+ * durées de conservation si le déploiement les fixe. Les deux opérations sont idempotentes (un
+ * double passage ne fait rien de plus) ; passage manuel : POST /api/admin/retention/run.
  */
 export function startRetentionScheduler(): void {
   if (env.retentionIntervalMs <= 0) return;

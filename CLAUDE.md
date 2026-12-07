@@ -58,8 +58,11 @@ npm run prisma:migrate    # applique les migrations versionnées (dev) — prism
 npm run seed              # admin, taux de commission, formules de pass (+ organisation démo hors prod)
                           # (prod : SEED_ADMIN_EMAIL/PASSWORD au 1er seed, aucun défaut — seedAdmin.ts)
 npm run dev               # http://localhost:4000
-npm run build && npm start # serveur compilé (dist/src/index.js) : NODE_ENV obligatoire
+npm run build && npm start # serveur compilé (dist/src/index.js) : NODE_ENV=production obligatoire
+                          # (development/test : ALLOW_NON_PRODUCTION=true, essai local — lot R)
 bash scripts/smoke-compiled.sh # après le build : démarrage du compilé en production (CI, lot P)
+bash scripts/backup-db.sh [dossier]     # sauvegarde pg_dump datée (lot R)
+bash scripts/restore-db.sh <fichier>    # restauration dans une base VIDE seulement (lot R)
 npx tsc --noEmit          # typecheck backend
 npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)
 ```
@@ -173,7 +176,7 @@ server/
     metrics.ts          # métriques Prometheus (/metrics) + middleware de timing
     logger.ts           # logs structurés JSON (corrélés aux traces trace_id/span_id ; LOG_LEVEL/LOG_FORMAT)
     tracing.ts          # traçage distribué OpenTelemetry (opt-in OTEL_EXPORTER_OTLP_ENDPOINT ; HTTP+Express)
-    events.ts           # bus SSE temps réel : topics disponibilité + approbations ; EventEmitter local (+ pub/sub Redis multi-instances via REDIS_URL)
+    events.ts           # bus SSE temps réel : topics disponibilité + approbations ; EventEmitter local (+ pub/sub Redis multi-instances via REDIS_URL) ; closeUserStreams publie close_user à toutes les instances (lot R)
     serializers.ts      # camelCase Prisma -> snake_case API
 docs/                   # documentation technique & fonctionnelle, planning
 supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
@@ -354,7 +357,14 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   exigés au démarrage (`assertProductionEmail` ; `ALLOW_MOCK_EMAILS=true` pour une démo).
 - **Démarrage en production (Lot E)** : le serveur compilé refuse de démarrer sans `NODE_ENV`
   (`resolveNodeEnv`, `env.ts`) — absent, tous les garde-fous ci-dessous seraient coupés ;
-  `CORS_ORIGIN` et `APP_URL` en https public (`assertProductionUrls`). Les tâches périodiques
+  `CORS_ORIGIN` et `APP_URL` en https public (`assertProductionUrls`). **Lot R** : le compilé
+  refuse aussi `development`/`test` sans `ALLOW_NON_PRODUCTION=true` (un `.env` recopié de
+  `.env.example` ; sous systemd, `EnvironmentFile=` l'emporte sur `Environment=`) ; un
+  `ADMIN_SIGNUP_CODE` faible avec l'inscription admin ouverte (`assertProductionAdminSignup`) et
+  un stockage des preuves public (`assertEvidenceStorage`, tous environnements) bloquent le
+  démarrage. Toute nouvelle configuration dangereuse se refuse au démarrage, pas au premier usage.
+  `RUN_SCHEDULERS=false` coupe les tâches périodiques d'une instance (multi-instances : une seule
+  les garde). Les tâches périodiques
   passent par `scheduleJob` (`scheduler.ts`) : premier passage peu après le démarrage (sauf les
   versements), jamais deux passages simultanés, attendues à l'arrêt (`stopSchedulers`) ;
   `REMINDER_INTERVAL_MS` vaut 1 h par défaut (relances, recouvrement, prescription). Tout flux

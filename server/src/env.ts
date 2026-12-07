@@ -31,8 +31,13 @@ type NodeEnv = (typeof NODE_ENVS)[number];
  * inscription admin, /metrics). Absent, l'ancien défaut `development` les coupait tous en
  * silence. Le serveur compilé (`dist/`, `npm start`) refuse donc de démarrer sans NODE_ENV ;
  * seul `tsx` (dev, seed, tests) garde le défaut `development`. Une valeur inconnue est refusée.
+ *
+ * Lot R : le serveur compilé est celui de la production. Un `.env` recopié de `.env.example`
+ * porte `NODE_ENV="development"` et, sous systemd, `EnvironmentFile=` l'emporte sur
+ * `Environment=NODE_ENV=production` : le serveur démarrait alors sans aucun garde-fou. Le
+ * compilé refuse donc `development`/`test` sans l'opt-in explicite ALLOW_NON_PRODUCTION=true.
  */
-export function resolveNodeEnv(raw: string | undefined, compiled: boolean): NodeEnv {
+export function resolveNodeEnv(raw: string | undefined, compiled: boolean, allowNonProduction = false): NodeEnv {
   const value = (raw ?? '').trim();
   if (!value) {
     if (compiled) {
@@ -46,12 +51,23 @@ export function resolveNodeEnv(raw: string | undefined, compiled: boolean): Node
   if (!(NODE_ENVS as readonly string[]).includes(value)) {
     throw new Error(`NODE_ENV="${value}" is not supported: use development, test or production.`);
   }
+  if (compiled && value !== 'production' && !allowNonProduction) {
+    throw new Error(
+      `NODE_ENV="${value}" refused for the compiled server: it runs in production only. ` +
+        'Check the .env file (copied from .env.example it says development, and a systemd ' +
+        'EnvironmentFile= overrides Environment=). Set ALLOW_NON_PRODUCTION=true only for a local test of the build.',
+    );
+  }
   return value as NodeEnv;
 }
 
 // Exécuté depuis dist/ (JavaScript compilé) ou depuis les sources TypeScript (tsx, vitest).
 const compiledBuild = import.meta.url.endsWith('.js');
-const nodeEnv = resolveNodeEnv(process.env.NODE_ENV, compiledBuild);
+const nodeEnv = resolveNodeEnv(
+  process.env.NODE_ENV,
+  compiledBuild,
+  (process.env.ALLOW_NON_PRODUCTION ?? '') === 'true',
+);
 
 export const env = {
   databaseUrl: required('DATABASE_URL'),
@@ -148,6 +164,11 @@ export const env = {
   s3ForcePathStyle: (process.env.S3_FORCE_PATH_STYLE ?? '') === 'true', // true for MinIO
   // Public base URL for stored objects (e.g. https://cdn… or the MinIO bucket URL).
   s3PublicUrl: process.env.S3_PUBLIC_URL ?? '',
+  // Lot R : cette instance lance-t-elle les tâches périodiques (versements, relances, expiration,
+  // conservation) ? Chaque écriture de ces tâches est une prise atomique, donc deux instances ne
+  // font jamais deux fois la même chose ; mais en multi-instances, n'en garder qu'une (false
+  // ailleurs) évite le travail en double et les requêtes concurrentes. Défaut : true.
+  runSchedulers: (process.env.RUN_SCHEDULERS ?? 'true') !== 'false',
   // Periodic automatic payout runs. 0/unset disables the in-process scheduler
   // (run payouts manually via POST /api/payouts/run, or from an external cron).
   payoutIntervalMs: Number(process.env.PAYOUT_INTERVAL_MS ?? 0),
@@ -332,6 +353,57 @@ assertProductionUrls({
   corsOrigin: process.env.CORS_ORIGIN,
   appUrl: process.env.APP_URL || process.env.CORS_ORIGIN,
 });
+
+/**
+ * Lot R : en production, l'inscription admin ouverte (ADMIN_SIGNUP_ENABLED=true) n'est protégée
+ * que par ADMIN_SIGNUP_CODE. Le code livré par `.env.example` ou un code court se devine : il
+ * donnerait le rôle admin à qui le trouve. Fermée (défaut), le code n'est pas utilisé.
+ */
+export function assertProductionAdminSignup(cfg: {
+  nodeEnv: string;
+  adminSignupEnabled: boolean;
+  adminSignupCode: string;
+}): void {
+  if (cfg.nodeEnv !== 'production' || !cfg.adminSignupEnabled) return;
+  if (cfg.adminSignupCode.length < 32 || /^(change-?me|secret|admin|dev|test|placeholder)/i.test(cfg.adminSignupCode)) {
+    throw new Error(
+      'ADMIN_SIGNUP_CODE is too weak while ADMIN_SIGNUP_ENABLED=true in production: use a random code of at ' +
+        'least 32 characters, or leave admin signup closed and provision admins with the seed.',
+    );
+  }
+}
+
+assertProductionAdminSignup(env);
+
+/**
+ * Lot R : la configuration des preuves privées (photos des constats de non-présentation) n'était
+ * vérifiée qu'au premier envoi — l'hôte recevait une erreur 500 au moment du constat. Elle l'est
+ * désormais au démarrage, dans tous les environnements : driver s3 ⇒ EVIDENCE_S3_BUCKET renseigné
+ * et distinct du bucket public ; driver local ⇒ EVIDENCE_DIR hors de UPLOAD_DIR (servi sur /uploads).
+ */
+export function assertEvidenceStorage(cfg: {
+  storageDriver: string;
+  s3Bucket: string;
+  evidenceS3Bucket: string;
+  uploadDir: string;
+  evidenceDir: string;
+}): void {
+  if (cfg.storageDriver === 's3') {
+    if (!cfg.evidenceS3Bucket) {
+      throw new Error('STORAGE_DRIVER=s3 requires EVIDENCE_S3_BUCKET (private bucket for no-show evidence).');
+    }
+    if (cfg.evidenceS3Bucket === cfg.s3Bucket) {
+      throw new Error('EVIDENCE_S3_BUCKET must differ from S3_BUCKET (public images).');
+    }
+    return;
+  }
+  const rel = path.relative(cfg.uploadDir, cfg.evidenceDir);
+  if (cfg.evidenceDir === cfg.uploadDir || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
+    throw new Error('EVIDENCE_DIR must not be inside UPLOAD_DIR, which is served publicly on /uploads.');
+  }
+}
+
+assertEvidenceStorage(env);
 
 /** True when real Stripe keys are configured; otherwise the API runs in mock mode. */
 export const stripeEnabled = () => Boolean(env.stripeSecretKey);

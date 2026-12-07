@@ -390,7 +390,7 @@ router.get(
     };
     const unsubscribe = onApprovalChanged(send);
     // Lot N : le compte est relu à chaque battement — suspendu, rétrogradé ou supprimé, le flux
-    // se ferme (sur cette instance, `closeUserStreams` le ferme aussitôt).
+    // se ferme ; `closeUserStreams` le ferme aussitôt, sur toutes les instances avec Redis (lot R).
     const heartbeat = setInterval(() => {
       void prisma.user
         .findUnique({ where: { id: viewer.id }, select: { isActive: true, roles: { select: { role: true } } } })

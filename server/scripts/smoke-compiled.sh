@@ -3,7 +3,8 @@
 # les sources (tsx) : un import manquant au build, un fichier non copié ou un garde-fou de
 # démarrage cassé ne se voyait qu'au déploiement.
 #
-# Vérifie : 1) sans NODE_ENV, le serveur compilé refuse de démarrer (resolveNodeEnv) ;
+# Vérifie : 1) sans NODE_ENV, ou avec development sans opt-in (lot R), le serveur compilé
+#              refuse de démarrer (resolveNodeEnv) ;
 #           2) avec NODE_ENV=production et une configuration complète, il démarre et répond
 #              sur /api/health ; 3) il s'arrête proprement sur SIGTERM.
 # Prérequis : `npm run build` fait, DATABASE_URL pointant sur une base migrée.
@@ -19,6 +20,12 @@ if env -u NODE_ENV PORT="$PORT" timeout 20 node dist/src/index.js >"$LOG" 2>&1; 
   echo "ÉCHEC : le serveur compilé a démarré sans NODE_ENV"; cat "$LOG"; exit 1
 fi
 grep -q "NODE_ENV is required" "$LOG" || { echo "ÉCHEC : refus sans le message attendu"; cat "$LOG"; exit 1; }
+
+echo "1b) NODE_ENV=development (un .env recopié de .env.example) : refus attendu (lot R)"
+if env -u ALLOW_NON_PRODUCTION NODE_ENV=development PORT="$PORT" timeout 20 node dist/src/index.js >"$LOG" 2>&1; then
+  echo "ÉCHEC : le serveur compilé a démarré en development"; cat "$LOG"; exit 1
+fi
+grep -q "runs in production only" "$LOG" || { echo "ÉCHEC : refus sans le message attendu"; cat "$LOG"; exit 1; }
 
 echo "2) NODE_ENV=production : démarrage et /api/health"
 NODE_ENV=production PORT="$PORT" \
