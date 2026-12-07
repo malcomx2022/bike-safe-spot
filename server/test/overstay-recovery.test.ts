@@ -7,7 +7,7 @@ const { stripe, stripeState } = vi.hoisted(() => ({
   stripe: {
     paymentIntents: { create: vi.fn(), retrieve: vi.fn(), cancel: vi.fn() },
     refunds: { create: vi.fn(), list: vi.fn() },
-    transfers: { createReversal: vi.fn() },
+    transfers: { createReversal: vi.fn(), listReversals: vi.fn(async () => ({ data: [] })) },
   },
   stripeState: { enabled: false },
 }));

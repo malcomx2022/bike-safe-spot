@@ -293,6 +293,10 @@ router.post(
     const result = await processPayout(req.params.id);
     if (result?.notFound) throw new ApiError(404, 'Reversement introuvable');
     if (result?.invalid) {
+      if (result.status === 'processing') {
+        // Lot Q : un lot en cours n'est repris qu'après le délai de sécurité (virement en vol).
+        throw new ApiError(409, 'Le virement de ce lot est en cours : réessayez dans quelques minutes');
+      }
       throw new ApiError(400, `Un reversement « ${result.status} » ne peut pas être traité`);
     }
     await recordAudit({
@@ -340,6 +344,10 @@ router.post(
     const result = await cancelPayout(req.params.id);
     if (result?.notFound) throw new ApiError(404, 'Reversement introuvable');
     if (result?.invalid) {
+      // Lot Q : un lot en cours de virement (ou déjà viré) ne s'annule pas — 409.
+      if (result.status === 'processing') {
+        throw new ApiError(409, 'Un virement est en cours (ou déjà fait) pour ce lot : il ne peut plus être annulé');
+      }
       throw new ApiError(400, `Un reversement « ${result.status} » ne peut pas être annulé`);
     }
     await recordAudit({

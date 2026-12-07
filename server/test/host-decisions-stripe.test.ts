@@ -2,15 +2,16 @@ import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 
 // Branche Stripe de l'annulation par l'hôte, SDK simulé : la part déjà versée est reprise
 // avant le remboursement, et un refus de reprise n'émet aucun remboursement.
-const { createReversal, refundsCreate, stripeState } = vi.hoisted(() => ({
+const { createReversal, listReversals, refundsCreate, stripeState } = vi.hoisted(() => ({
   createReversal: vi.fn(),
+  listReversals: vi.fn(async () => ({ data: [] })),
   refundsCreate: vi.fn(),
   stripeState: { enabled: false },
 }));
 vi.mock('../src/stripe.js', async (original) => ({
   ...(await original<typeof import('../src/stripe.js')>()),
   getStripe: () =>
-    stripeState.enabled ? { transfers: { createReversal }, refunds: { create: refundsCreate } } : null,
+    stripeState.enabled ? { transfers: { createReversal, listReversals }, refunds: { create: refundsCreate } } : null,
 }));
 
 import { api, signup, auth, createApprovedConcierge, pinCommissionRate } from './helpers.js';

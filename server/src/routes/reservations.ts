@@ -501,7 +501,8 @@ export function noShowGraceHours(r: { startDate: Date; endDate: Date }): number 
 }
 
 /**
- * Frais de non-présentation (DECISIONS_JURIDIQUES §2.2), jamais plus que le montant payé :
+ * Frais de non-présentation (DECISIONS_JURIDIQUES §2.2), jamais plus que ce qui reste payé
+ * (`paid` : le reste acquis, Lot Q) :
  * - jusqu'à 24 h : la première heure ou 50 % du montant, 5 € au moins ;
  * - au-delà : le premier jour ou 25 % du montant, dans la limite de 7 jours.
  * Le solde est remboursé : une retenue de tout le montant serait une clause pénale excessive.
@@ -912,17 +913,11 @@ router.post(
       ? await reencodeEvidence(file.buffer).then((clean) => putEvidence(clean.buffer, clean.mimetype))
       : null;
 
-    // Frais et solde calculés sur la réservation relue sous verrou.
+    // Frais et solde calculés sur la réservation relue sous verrou. Lot Q : la part en
+    // pourcentage porte sur ce qui reste payé (après un geste ou un litige), comme la
+    // pénalité de l'hôte (Lot I) — jamais sur le montant initial.
     const feeOf = (r: HostReservation) =>
-      Math.min(
-        acquiredAmount(r),
-        noShowFee(
-          r,
-          Number(r.totalAmount),
-          bookedRates(r),
-          { photo: photoKey !== null },
-        ),
-      );
+      noShowFee(r, acquiredAmount(r), bookedRates(r), { photo: photoKey !== null });
     let updated;
     let refund: number;
     let fee: number;

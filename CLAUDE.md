@@ -379,7 +379,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   recalculé avant le virement (`payoutMatchesCommissions`, Lot M). `runPayouts` rattache les commissions avec une garde
   `payoutId IS NULL` et supprime un lot vide. Ne jamais écrire un versement sans passer par
   ces deux fonctions. Une commission ne passe `paid` **que** par `processPayout` : pas de route
-  de marquage manuel (retirée, P1-13).
+  de marquage manuel (retirée, P1-13). **Lot Q** : `cancelPayout` verrouille le lot et refuse (409)
+  un lot en cours ou dont un virement est connu ; une erreur Stripe au résultat inconnu
+  (`transferOutcomeUnknown` : coupure, 5xx) laisse le lot `processing`, et sa reprise (après 10 min,
+  `resumeStalePayouts` dans la tâche des versements) cherche d'abord le virement par
+  `transfer_group = payout_<id>`. Une reprise de la part hôte suivie d'un remboursement refusé est
+  rendue (`returnClawback`) ; une reprise se décide toujours sous verrou, après la garde « déjà
+  écrite » (contestations comprises) ; `acquiredAmount` vaut 0 sur une commission `refunded`.
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
   personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis. **Lot N** : ni
   `cyclist_id` ni `reservation_id` (`serializePublicReview`) ; `is_mine` (jeton facultatif,

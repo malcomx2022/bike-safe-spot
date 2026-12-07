@@ -250,6 +250,19 @@ Tests : `server/test/lot-o-litiges-reste.test.ts`, `src/pages/AdminDisputes.test
 
 Tests : `server/test/docs-sync.test.ts` ; CI : `.github/workflows/ci.yml`.
 
+## Lot Q — Intégrité de l'argent, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| Q-1 | Annuler un lot pendant son virement : `cancelPayout` lisait « pending » sans verrou, détachait les commissions puis écrasait « processing » par « cancelled » ; le virement partait quand même et les commissions, libres, étaient versées une seconde fois par le lot suivant | ✅ Verrou du lot (`lockPayoutRow`) et passage conditionnel ; un lot en cours ou dont un virement Stripe est connu ne s'annule pas (409) ; la finalisation exige un lot encore « processing » |
+| Q-2 | Toute erreur de `transfers.create` passait le lot en « failed », même une coupure ou une erreur 5xx où le virement a pu avoir lieu ; un remboursement détachait alors la commission d'un lot en fait viré | ✅ Résultat inconnu (`transferOutcomeUnknown`) ⇒ le lot reste « processing » avec sa raison (remboursements et annulation refusés) ; la reprise d'un lot resté en cours cherche d'abord le virement chez Stripe (`transfer_group = payout_<id>`), le réutilise s'il a le bon montant, demande un rapprochement manuel sinon ; la tâche des versements reprend ces lots (`resumeStalePayouts`) ; bouton « Vérifier le virement » |
+| Q-3 | Remboursement refusé par Stripe **après** la reprise de la part hôte : la reprise restait, sans trace ; un nouvel essai après un changement du taux de frais en faisait une seconde | ✅ La reprise est rendue aussitôt (`returnClawback`, virement idempotent `clawback_return_<reprise>`, reprise marquée `returned`), tracé `payment.clawback_returned` (ou `payment.clawback_unreturned` si Stripe refuse) ; une reprise orpheline du même état (métadonnée `acquired`) est réutilisée ou rendue avant toute nouvelle ; le PaymentIntent manquant se vérifie avant la reprise |
+| Q-4 | Contestation perdue en partie, relivrée par Stripe : la reprise de la part hôte partait hors verrou, avant la garde « déjà écrite », et se refaisait avec une nouvelle clé | ✅ Reprise sous le verrou, après la garde (comme `syncExternalRefunds`, Lot M) |
+| Q-5 | `acquiredAmount` ignorait une commission `refunded` (montants conservés) : une contestation perdue après un remboursement total écrivait un second remboursement complet | ✅ Reste acquis nul ; la contestation n'écrit rien, trace `unbacked_amount` et alerte les admins une fois |
+| Q-6 | Frais de non-présentation calculés sur le montant initial après un remboursement partiel | ✅ Base = ce qui reste payé (comme la pénalité de l'hôte, Lot I) ; jamais plus défavorable au cycliste, CGU inchangées |
+
+Tests : `server/test/lot-q-argent.test.ts`, `host-decisions.test.ts`, `src/components/PayoutBatches.test.tsx`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -304,3 +317,4 @@ Tests : `server/test/docs-sync.test.ts` ; CI : `.github/workflows/ci.yml`.
 50. **Aucune trace d'une personne là où elle n'a plus de lien** : un avis public ne la relie pas à ses autres avis ; un membre parti emporte ses sites ; un compte effacé ne laisse ni motif libre à son sujet ni organisation sans owner ; un mot de passe changé coupe toutes ses sessions, jetons d'accès et flux compris.
 51. **Un écran ne contredit pas le serveur** : il offre ce que le serveur acceptera, sur la base que le serveur utilise (reste payé, compteurs en base) ; une réponse d'une vue quittée n'écrase pas la vue affichée ; un refus garde la saisie ; chaque page a son `<main id="contenu">` et son titre de niveau 1.
 52. **Ce qui part en production est vérifié tel quel** : migrations égales au schéma, serveur compilé démarré avec ses garde-fous, code serveur linté ; une version des CGU, une migration ou une route ajoutée sans sa documentation fait échouer la CI.
+53. **Un lot ne se verse qu'une fois et une reprise ne se perd pas** : un lot s'annule sous son verrou et jamais en cours de virement ; un virement au résultat inconnu laisse le lot en cours et se cherche chez Stripe avant tout nouvel essai ; une reprise de la part hôte sans remboursement est rendue ; toute reprise se décide sous verrou, après la garde « déjà écrite » ; une commission remboursée ne laisse rien d'acquis.

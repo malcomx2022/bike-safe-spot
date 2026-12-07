@@ -133,12 +133,33 @@ export async function runPayouts(opts: RunOptions = {}): Promise<any[]> {
  * two concurrent calls that both reach this point) returns the same transfer
  * instead of sending the money twice.
  */
+/** Groupe Stripe des virements d'un lot : permet de retrouver un virement déjà fait (Lot Q). */
+const transferGroup = (payoutId: string) => `payout_${payoutId}`;
+
+/**
+ * Lot Q : une erreur de Stripe ne dit pas toujours si le virement a eu lieu. Coupure réseau,
+ * délai dépassé ou erreur 5xx de Stripe : il a pu passer. Seul un refus explicite (4xx, ou une
+ * erreur hors Stripe levée avant l'envoi) prouve qu'aucun argent n'est parti.
+ */
+export function transferOutcomeUnknown(err: unknown): boolean {
+  const e = err as { type?: string; statusCode?: number } | null;
+  if (!e || typeof e !== 'object') return false;
+  if (e.type === 'StripeConnectionError' || e.type === 'StripeAPIError') return true;
+  return typeof e.statusCode === 'number' && e.statusCode >= 500;
+}
+
+/** Message d'un lot dont le virement a peut-être eu lieu (laissé `processing`). */
+export const UNKNOWN_TRANSFER_REASON =
+  'Résultat du virement Stripe inconnu (coupure ou erreur de Stripe) : le lot reste en cours et sera vérifié avant tout nouvel essai';
+
 async function disburse(payout: {
   id: string;
   amount: number;
   ownerId: string;
   reference: string;
-}): Promise<{ ok: boolean; reason?: string; transferId?: string }> {
+  /** Reprise d'un lot resté « processing » : chercher d'abord un virement déjà fait. */
+  resume: boolean;
+}): Promise<{ ok: boolean; reason?: string; transferId?: string; unknown?: boolean }> {
   const stripe = getStripe();
   if (!stripe) return { ok: true }; // mock mode — no real transfer
 
@@ -154,19 +175,43 @@ async function disburse(payout: {
   if (!profile.payoutsEnabled && !(await refreshConnectAccount(payout.ownerId))) {
     return { ok: false, reason: "Le compte de versement du propriétaire n'est pas encore activé" };
   }
+  const amountCents = Math.round(payout.amount * 100);
+  if (payout.resume) {
+    // Lot Q : la clé d'idempotence ne protège que 24 h ; au-delà, seul le groupe du virement
+    // dit si l'argent est déjà parti. Un virement trouvé n'est jamais refait.
+    let existing: { id: string; amount: number } | undefined;
+    try {
+      const found = await stripe.transfers.list({ transfer_group: transferGroup(payout.id), limit: 1 });
+      existing = found.data[0];
+    } catch (err) {
+      return { ok: false, unknown: true, reason: `${UNKNOWN_TRANSFER_REASON} (${err instanceof Error ? err.message : 'Stripe indisponible'})` };
+    }
+    if (existing) {
+      if (existing.amount !== amountCents) {
+        return {
+          ok: false,
+          reason: `Un virement Stripe de ${(existing.amount / 100).toFixed(2)} € existe déjà pour ce lot (${existing.id}), différent du montant du lot : rapprochement manuel`,
+        };
+      }
+      return { ok: true, transferId: existing.id };
+    }
+  }
   try {
     const transfer = await stripe.transfers.create(
       {
-        amount: Math.round(payout.amount * 100),
+        amount: amountCents,
         currency: env.stripeCurrency,
         destination: profile.stripeAccountId,
+        transfer_group: transferGroup(payout.id),
         metadata: { payout_id: payout.id, reference: payout.reference },
       },
       { idempotencyKey: `payout_${payout.id}` },
     );
     return { ok: true, transferId: transfer.id };
   } catch (err) {
-    return { ok: false, reason: err instanceof Error ? err.message : 'Échec du transfert Stripe' };
+    const message = err instanceof Error ? err.message : 'Échec du transfert Stripe';
+    if (transferOutcomeUnknown(err)) return { ok: false, unknown: true, reason: `${UNKNOWN_TRANSFER_REASON} (${message})` };
+    return { ok: false, reason: message };
   }
 }
 
@@ -234,6 +279,7 @@ export async function processPayout(id: string): Promise<any> {
 
     return {
       proceed: true as const,
+      resume: staleProcessing,
       attempts: payout.attempts + 1,
       amount: Number(payout.amount),
       penalties: Number(payout.penaltyAmount),
@@ -255,11 +301,17 @@ export async function processPayout(id: string): Promise<any> {
       amount: prep.amount,
       ownerId: prep.ownerId,
       reference: prep.reference,
+      resume: prep.resume,
     });
     if (!result.ok) {
+      // Lot Q : un virement peut-être fait laisse le lot « processing » (remboursements et
+      // annulation refusés, 409) ; la reprise d'un lot resté en cours cherche d'abord le
+      // virement chez Stripe. Seul un refus certain passe le lot en échec.
       return prisma.payout.update({
         where: { id },
-        data: { status: 'failed', failureReason: result.reason ?? 'Échec du versement' },
+        data: result.unknown
+          ? { failureReason: result.reason ?? UNKNOWN_TRANSFER_REASON }
+          : { status: 'failed', failureReason: result.reason ?? 'Échec du versement' },
         include: { commissions: true },
       });
     }
@@ -275,6 +327,12 @@ export async function processPayout(id: string): Promise<any> {
   return prisma.$transaction(async (tx) => {
     // Lot M : le lot d'abord, puis ses commissions et pénalités (ordre de `lockSaleRows`).
     await lockPayoutRow(tx, id);
+    // Lot Q : seul le lot réservé en phase 1 se finalise. Un lot sorti de « processing »
+    // entre-temps (ce qui ne doit plus arriver) n'écrit rien : l'argent viré se rapproche à la main.
+    const current = await tx.payout.findUniqueOrThrow({ where: { id }, select: { status: true } });
+    if (current.status !== 'processing') {
+      throw new Error(`payout_not_processing: lot ${id} en ${current.status} après le virement ${transferId ?? '(mock)'}`);
+    }
     const now = new Date();
     await tx.commission.updateMany({
       where: { payoutId: id, status: 'pending' },
@@ -314,16 +372,44 @@ export async function processPayout(id: string): Promise<any> {
   });
 }
 
-/** Cancel a pending/failed payout, releasing its commissions so they can be re-batched. */
+/**
+ * Cancel a pending/failed payout, releasing its commissions so they can be re-batched.
+ *
+ * Lot Q : sous le verrou du lot (comme `processPayout`), avec un passage conditionnel. Sans
+ * cela, une annulation lue « pending » pendant que le virement réservait le lot détachait ses
+ * commissions puis écrasait « processing » : le virement partait quand même, et les
+ * commissions, libres, étaient versées une seconde fois par le lot suivant. Un lot dont un
+ * virement Stripe est connu ne s'annule jamais (il se finalise par une reprise).
+ */
 export async function cancelPayout(id: string): Promise<any> {
   return prisma.$transaction(async (tx) => {
+    await lockPayoutRow(tx, id);
     const payout = await tx.payout.findUnique({ where: { id } });
     if (!payout) return { notFound: true };
-    if (!['pending', 'failed'].includes(payout.status)) {
-      return { invalid: true, status: payout.status };
+    if (!['pending', 'failed'].includes(payout.status) || payout.stripeTransferId) {
+      return { invalid: true, status: payout.stripeTransferId ? 'processing' : payout.status };
     }
+    const claimed = await tx.payout.updateMany({
+      where: { id, status: payout.status, stripeTransferId: null },
+      data: { status: 'cancelled' },
+    });
+    if (claimed.count === 0) return { invalid: true, status: 'processing' };
     await tx.commission.updateMany({ where: { payoutId: id }, data: { payoutId: null } });
     await releasePenalties(tx, id);
-    return tx.payout.update({ where: { id }, data: { status: 'cancelled' } });
+    return tx.payout.findUniqueOrThrow({ where: { id } });
   });
+}
+
+/**
+ * Lot Q : reprend les lots restés « processing » au-delà du délai (processus tombé, résultat
+ * du virement inconnu). Chaque reprise cherche d'abord le virement chez Stripe : jamais deux
+ * virements pour un lot. Appelée par la tâche des versements.
+ */
+export async function resumeStalePayouts(now = new Date()): Promise<number> {
+  const stale = await prisma.payout.findMany({
+    where: { status: 'processing', updatedAt: { lte: new Date(now.getTime() - STALE_PROCESSING_MS) } },
+    select: { id: true },
+  });
+  for (const p of stale) await processPayout(p.id);
+  return stale.length;
 }

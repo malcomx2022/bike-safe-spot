@@ -265,7 +265,7 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
                       {p.attempts > 0 && <span>Tentatives : {p.attempts}</span>}
                     </div>
 
-                    {p.status === 'failed' && p.failure_reason && (
+                    {(p.status === 'failed' || p.status === 'processing') && p.failure_reason && (
                       <p className="text-xs text-destructive mt-2 flex items-center gap-1">
                         <AlertTriangle className="w-3 h-3" /> {p.failure_reason}
                       </p>
@@ -282,6 +282,18 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
                         {busy === `pdf-${p.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
                         Bordereau
                       </Button>
+                      {/* Lot Q : virement au résultat inconnu — la reprise le cherche chez Stripe avant tout nouvel essai. */}
+                      {p.status === 'processing' && p.failure_reason && (
+                        <Button
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => act(p.id, () => api.processPayout(p.id), `Reversement ${p.reference} vérifié`)}
+                          className="flex items-center gap-2"
+                        >
+                          {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                          Vérifier le virement
+                        </Button>
+                      )}
                       {(p.status === 'pending' || p.status === 'failed') && (
                         <>
                           {p.status === 'pending' && (

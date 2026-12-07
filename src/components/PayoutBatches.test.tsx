@@ -4,11 +4,15 @@ import userEvent from '@testing-library/user-event';
 import PayoutBatches from './PayoutBatches';
 
 const listPayouts = vi.fn();
+const processPayout = vi.fn();
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
     ...actual,
-    api: { listPayouts: (...a: unknown[]) => listPayouts(...a) },
+    api: {
+      listPayouts: (...a: unknown[]) => listPayouts(...a),
+      processPayout: (...a: unknown[]) => processPayout(...a),
+    },
   };
 });
 
@@ -29,7 +33,10 @@ const payout = (id: string) => ({
 });
 
 describe('PayoutBatches (lot C)', () => {
-  beforeEach(() => listPayouts.mockReset());
+  beforeEach(() => {
+    listPayouts.mockReset();
+    processPayout.mockReset();
+  });
 
   it('affiche le reste à verser calculé par le serveur et pagine les lots', async () => {
     listPayouts.mockResolvedValue({
@@ -66,5 +73,22 @@ describe('PayoutBatches (lot C)', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByText('PO-P1')).toBeNull();
     expect(screen.getByText('PO-P2')).toBeInTheDocument();
+  });
+
+  it('lot Q : un virement au résultat inconnu montre la raison et se vérifie, sans annulation', async () => {
+    const inFlight = {
+      ...payout('q1'),
+      status: 'processing',
+      attempts: 1,
+      failure_reason: 'Résultat du virement Stripe inconnu (coupure ou erreur de Stripe)',
+    };
+    listPayouts.mockResolvedValue({ payouts: [inFlight], total: 1, limit: 20, offset: 0, due_total: 10, due_count: 1 });
+    processPayout.mockResolvedValue({ ...inFlight, status: 'paid', failure_reason: null });
+    render(<PayoutBatches />);
+
+    expect(await screen.findByText(/Résultat du virement Stripe inconnu/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Annuler/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Vérifier le virement/ }));
+    await waitFor(() => expect(processPayout).toHaveBeenCalledWith('q1'));
   });
 });
