@@ -118,7 +118,8 @@ const AuthAdmin = () => {
   };
 
   return (
-    <div className="min-h-screen bg-nuit-atelier flex items-center justify-center p-4">
+    // Lot O : comme `Auth.tsx`, la page sans menu est elle-même le contenu principal.
+    <main id="contenu" className="min-h-screen bg-nuit-atelier flex items-center justify-center p-4">
       <Card className="w-full max-w-md shadow-elevated overflow-hidden">
         {/* Bande réfléchissante : la zone admin est un moment de sécurité, et c'est
             le seul de cet écran — la DA en autorise une, jamais deux. */}
@@ -129,7 +130,7 @@ const AuthAdmin = () => {
               <ShieldCheckIcon className="w-8 h-8 text-white" />
             </div>
           </div>
-          <CardTitle className="text-2xl text-center">Inscription Administrateur</CardTitle>
+          <CardTitle as="h1" className="text-2xl text-center">Inscription Administrateur</CardTitle>
           <CardDescription className="text-center">
             Accès réservé aux administrateurs autorisés
           </CardDescription>
@@ -293,7 +294,7 @@ const AuthAdmin = () => {
           )}
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 };
 

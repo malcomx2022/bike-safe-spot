@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import type { OwnerStats } from '@/lib/apiTypes';
@@ -55,25 +56,34 @@ export default function OwnerStats() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Lot O : passer de 6 à 12 mois puis revenir vite — la réponse de la période quittée
+  // n'écrase pas celle de la période affichée.
+  const beginLoad = useStaleGuard();
   const load = useCallback(async (m: number) => {
+    const stale = beginLoad();
     setLoading(true);
     setLoadError(null);
     try {
-      setStats(await api.ownerStats(m));
+      const res = await api.ownerStats(m);
+      if (stale()) return;
+      setStats(res);
     } catch (error) {
+      if (stale()) return;
       // `if (!stats) return null` rendait une page entièrement vide : ni titre,
       // ni menu, juste un toast qui disparaissait au bout de quelques secondes.
       setLoadError(
         error instanceof ApiError ? error.message : 'Impossible de charger les statistiques.',
       );
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, []);
+  }, [beginLoad]);
 
+  // Dépendre de l'identifiant, pas de l'objet `user` (recréé au rafraîchissement du profil).
+  const userId = user?.id;
   useEffect(() => {
-    if (user && userRole === 'owner') load(months);
-  }, [user, userRole, months, load]);
+    if (userId && userRole === 'owner') load(months);
+  }, [userId, userRole, months, load]);
 
   if (authLoading || (loading && !stats && userRole === 'owner')) {
     return (

@@ -14,7 +14,8 @@ import type { ReservationDTO } from '@/lib/apiTypes';
 
 type LoadState =
   | { kind: 'loading' }
-  | { kind: 'error'; message: string }
+  // `retry` : panne passagère (réseau, 5xx) — un 403/404 ne changera pas en réessayant.
+  | { kind: 'error'; message: string; retry: boolean }
   | { kind: 'unpaid'; reservation: ReservationDTO }
   | { kind: 'ready'; reservation: ReservationDTO };
 
@@ -25,12 +26,15 @@ export default function Receipt() {
   const { toast } = useToast();
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [downloading, setDownloading] = useState(false);
+  // Lot O : « Réessayer » relance le chargement sans quitter la page.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setState({ kind: 'loading' });
     (async () => {
       if (!id) {
-        setState({ kind: 'error', message: 'Reçu introuvable.' });
+        setState({ kind: 'error', message: 'Reçu introuvable.', retry: false });
         return;
       }
       try {
@@ -51,13 +55,14 @@ export default function Receipt() {
           error instanceof ApiError
             ? error.message
             : "Impossible de charger ce reçu.";
-        setState({ kind: 'error', message });
+        const retry = !(error instanceof ApiError) || error.status >= 500 || error.status === 429;
+        setState({ kind: 'error', message, retry });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, attempt]);
 
   const handleDownloadPdf = async () => {
     if (!id) return;
@@ -100,7 +105,12 @@ export default function Receipt() {
           <AlertCircle className="h-12 w-12 text-muted-foreground mb-4" />
           <h1 className="text-xl font-semibold mb-2">Reçu indisponible</h1>
           <p className="text-muted-foreground mb-6">{state.message}</p>
-          <Button onClick={() => navigate('/reservations')}>Retour à mes réservations</Button>
+          <div className="flex flex-wrap justify-center gap-2">
+            {state.retry && <Button onClick={() => setAttempt((n) => n + 1)}>Réessayer</Button>}
+            <Button variant={state.retry ? 'outline' : 'default'} onClick={() => navigate('/reservations')}>
+              Retour à mes réservations
+            </Button>
+          </div>
         </CardContent>
       </Card>,
     );

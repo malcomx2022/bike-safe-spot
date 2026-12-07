@@ -121,7 +121,8 @@ export default function AdminCommissions() {
 
     setSavingRate(true);
     try {
-      await updateSettings(rate / 100, fee, reason.trim());
+      // Lot O : la saisie n'est vidée qu'une fois la version enregistrée.
+      if (!(await updateSettings(rate / 100, fee, reason.trim()))) return;
       setNewRate('');
       setNewFee('');
       setNewReason('');
@@ -142,10 +143,10 @@ export default function AdminCommissions() {
     }
     setRefundBusy(true);
     try {
-      await refund(refunding.reservation_id, refundReason.trim());
+      // Un refus laisse la boîte ouverte, motif conservé ; le hook recharge déjà la liste.
+      if (!(await refund(refunding.reservation_id, refundReason.trim()))) return;
       setRefunding(null);
       setRefundReason('');
-      await refetch();
     } finally {
       setRefundBusy(false);
     }

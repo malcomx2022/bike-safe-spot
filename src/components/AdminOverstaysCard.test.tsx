@@ -121,3 +121,30 @@ describe('AdminOverstaysCard', () => {
     expect(waiveOverstay).not.toHaveBeenCalled();
   });
 });
+
+describe('AdminOverstaysCard — Lot O', () => {
+  it('compte les dépassements en base, pas sur la liste plafonnée', async () => {
+    listOverstays.mockImplementation(async (status: OverstayListStatus) =>
+      status === 'pending'
+        ? { count: 250, amount: 1500, overstays: [reservation()] }
+        : status === 'paid'
+          ? { count: 120, amount: 0, overstays: [reservation({ id: 'r9', overstay_status: 'paid' })] }
+          : { count: 3, amount: 0, overstays: [] },
+    );
+    setup();
+    expect(await screen.findByText('Impayés (250)')).toBeInTheDocument();
+    expect(screen.getByText('Encaissés (123)')).toBeInTheDocument();
+    expect(screen.getByText(/1 affichés sur 250/)).toBeInTheDocument();
+  });
+
+  it('propose de réessayer après un échec de chargement', async () => {
+    lists({});
+    // Le premier appel du premier chargement échoue : tout le chargement échoue.
+    listOverstays.mockRejectedValueOnce(new ApiError(500, 'Serveur indisponible'));
+    setup();
+    expect(await screen.findByText('Serveur indisponible')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('Impayés (0)')).toBeInTheDocument();
+  });
+});

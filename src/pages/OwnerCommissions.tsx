@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import HostPenaltiesCard from '@/components/HostPenaltiesCard';
 import ListPager from '@/components/ListPager';
+import { useStaleGuard } from '@/hooks/useStaleGuard';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
@@ -74,35 +75,46 @@ export default function OwnerCommissions() {
     to: to ? `${to}T23:59:59.999Z` : undefined,
   };
 
+  // Lot O : un filtre ou une page quittés ne remplacent pas la vue affichée (réponse lente
+  // de l'ancienne période arrivée après la nouvelle) — même garde que les autres listes.
+  const beginLoad = useStaleGuard();
+  const beginPayoutsLoad = useStaleGuard();
   const load = useCallback(async (params: typeof filters, offset: number) => {
+    const stale = beginLoad();
     setLoading(true);
     setLoadError(null);
     try {
-      setData(await api.myCommissions({ ...params, limit: PAGE_SIZE, offset }));
+      const res = await api.myCommissions({ ...params, limit: PAGE_SIZE, offset });
+      if (stale()) return;
+      setData(res);
     } catch (error) {
+      if (stale()) return;
       // Le hook exposait déjà cette erreur, la page ne la lisait pas : un échec
       // de chargement s'affichait « Aucun paiement enregistré », totaux à zéro.
       setLoadError(
         error instanceof ApiError ? error.message : 'Impossible de charger vos revenus.',
       );
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, []);
+  }, [beginLoad]);
 
   // Les lots ont leur propre pagination : changer de page ici ne recharge pas les commissions.
   const loadPayouts = useCallback(async (offset: number) => {
+    const stale = beginPayoutsLoad();
     setPayoutError(null);
     try {
       const batches = await api.listPayouts('owner', { limit: PAYOUTS_PAGE_SIZE, offset });
+      if (stale()) return;
       setPayouts(batches.payouts);
       setPayoutTotal(batches.total);
     } catch (error) {
+      if (stale()) return;
       setPayoutError(
         error instanceof ApiError ? error.message : 'Impossible de charger vos reversements.',
       );
     }
-  }, []);
+  }, [beginPayoutsLoad]);
 
   const userId = user?.id;
   useEffect(() => {

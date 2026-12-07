@@ -184,6 +184,31 @@ describe('OwnerCommissions', () => {
     );
   });
 
+  it("ignore la réponse tardive d'un filtre déjà quitté (Lot O)", async () => {
+    let resolveSlow: (v: OwnerCommissionsDTO) => void = () => {};
+    myCommissions.mockImplementation((p: { status?: string }) =>
+      p.status === 'refunded'
+        ? new Promise<OwnerCommissionsDTO>((r) => { resolveSlow = r; })
+        : Promise.resolve(payload()),
+    );
+    renderPage();
+    await screen.findByText('Revenus nets');
+
+    await userEvent.click(screen.getByRole('button', { name: /Remboursé/ }));
+    await waitFor(() =>
+      expect(myCommissions).toHaveBeenCalledWith(expect.objectContaining({ status: 'refunded' })),
+    );
+    // Retour à « tout » avant que la réponse filtrée n'arrive.
+    await userEvent.click(screen.getByRole('button', { name: /Remboursé/ }));
+    await waitFor(() => expect(myCommissions).toHaveBeenCalledTimes(3));
+
+    resolveSlow(payload({ totals: { earned: 777, pending: 0, paid: 0, refunded: 0 } }));
+    await new Promise((r) => setTimeout(r, 20));
+    const net = screen.getByText('Revenus nets').closest('div')!.parentElement!;
+    expect(within(net).getByText(/^2,40/)).toBeInTheDocument();
+    expect(screen.queryByText(/^777,00/)).not.toBeInTheDocument();
+  });
+
   it('affiche la conciergerie, les dates et le lot de versement', async () => {
     renderPage();
     // Ces informations étaient déjà dans la réponse : la ligne se résumait à un

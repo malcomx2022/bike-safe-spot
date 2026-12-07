@@ -109,13 +109,41 @@ describe('AdminDisputes', () => {
     expect(screen.queryByRole('button', { name: /Voir la photo du constat/ })).not.toBeInTheDocument();
   });
 
-  it('disables the refund the server would reject anyway', async () => {
+  it('rembourse une réservation déjà remboursée en partie, sur ce qui reste payé (Lot O)', async () => {
     listDisputes.mockResolvedValue(pageOf([
-      dispute({ reservations: { total_amount: 20, payment_status: 'partially_refunded' } as never }),
+      dispute({
+        reservations: { total_amount: 20, acquired_amount: 12, payment_status: 'partially_refunded' } as never,
+      }),
+    ]));
+    resolveDispute.mockResolvedValue({});
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText(/reste payé : 12,00/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Rembourser/ }));
+    const amount = await screen.findByLabelText(/Montant à rembourser/);
+    // Pré-rempli avec le reste, pas avec le montant initial.
+    expect(amount).toHaveValue(12);
+
+    // Au-delà du reste : refusé avant l'appel.
+    await user.clear(amount);
+    await user.type(amount, '15');
+    await user.click(screen.getByRole('button', { name: /Confirmer le remboursement/ }));
+    expect(resolveDispute).not.toHaveBeenCalled();
+
+    await user.clear(amount);
+    await user.type(amount, '12');
+    await user.click(screen.getByRole('button', { name: /Confirmer le remboursement/ }));
+    await vi.waitFor(() => expect(resolveDispute).toHaveBeenCalledWith('d1', { refund_amount: 12, resolution: undefined }));
+  });
+
+  it('bloque le remboursement quand il ne reste rien de payé', async () => {
+    listDisputes.mockResolvedValue(pageOf([
+      dispute({ reservations: { total_amount: 20, acquired_amount: 0, payment_status: 'refunded' } as never }),
     ]));
     renderPage();
 
-    expect(await screen.findByText(/déjà été partiellement remboursée/)).toBeInTheDocument();
+    expect(await screen.findByText(/déjà été intégralement remboursée/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Rembourser/ })).toBeDisabled();
     // Le rejet, lui, reste possible.
     expect(screen.getByRole('button', { name: /Rejeter/ })).toBeEnabled();

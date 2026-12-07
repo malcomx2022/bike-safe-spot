@@ -15,8 +15,10 @@ import { recordAudit } from '../audit.js';
 
 const router = Router();
 
+// Lot O : la vente jointe sert `acquired_amount` (ce qui reste payé) — l'arbitrage se tranche
+// sur ce reste, pas sur le montant initial d'une réservation déjà remboursée en partie.
 const disputeInclude = {
-  reservation: { include: { concierge: true } },
+  reservation: { include: { concierge: true, commission: true } },
   cyclist: { include: { profile: true } },
 } as const;
 

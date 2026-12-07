@@ -97,7 +97,7 @@ export default function ReviewPage() {
         {blocker ? (
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle as="h1" className="flex items-center gap-2">
                 {blocker.kind === 'reviewed' ? (
                   <>
                     <Star className="w-5 h-5 fill-yellow-400 text-yellow-400" />
@@ -128,7 +128,7 @@ export default function ReviewPage() {
           <>
             <Card>
               <CardHeader>
-                <CardTitle>Laisser un avis</CardTitle>
+                <CardTitle as="h1">Laisser un avis</CardTitle>
                 <CardDescription>
                   Comment s'est passée votre expérience à {conciergeName} ?
                 </CardDescription>

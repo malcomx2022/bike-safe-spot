@@ -39,7 +39,10 @@ export default function AdminOverstaysCard() {
   const { toast } = useToast();
   const [pending, setPending] = useState<ReservationDTO[]>([]);
   const [pendingTotal, setPendingTotal] = useState(0);
+  // Lot O : compteurs calculés en base (`count`), jamais la longueur de la liste plafonnée.
+  const [pendingCount, setPendingCount] = useState(0);
   const [collected, setCollected] = useState<ReservationDTO[]>([]);
+  const [collectedCount, setCollectedCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [action, setAction] = useState<Action | null>(null);
@@ -58,9 +61,11 @@ export default function AdminOverstaysCard() {
       ]);
       setPending(due.overstays);
       setPendingTotal(due.amount);
+      setPendingCount(due.count);
       setCollected([...partial.overstays, ...paid.overstays]);
+      setCollectedCount(partial.count + paid.count);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Chargement impossible');
+      setError(e instanceof Error ? e.message : 'Impossible de charger les dépassements.');
     } finally {
       setLoading(false);
     }
@@ -124,12 +129,17 @@ export default function AdminOverstaysCard() {
         {loading ? (
           <Loader2 className="w-5 h-5 animate-spin" aria-label="Chargement" />
         ) : error ? (
-          <p className="text-sm text-destructive">{error}</p>
+          <div className="space-y-2" role="alert">
+            <p className="text-sm text-destructive">{error}</p>
+            <Button variant="outline" size="sm" onClick={() => load()}>
+              Réessayer
+            </Button>
+          </div>
         ) : (
           <Tabs defaultValue="pending">
             <TabsList>
-              <TabsTrigger value="pending">Impayés ({pending.length})</TabsTrigger>
-              <TabsTrigger value="collected">Encaissés ({collected.length})</TabsTrigger>
+              <TabsTrigger value="pending">Impayés ({pendingCount})</TabsTrigger>
+              <TabsTrigger value="collected">Encaissés ({collectedCount})</TabsTrigger>
             </TabsList>
             <TabsContent value="pending" className="space-y-3">
               {pending.length === 0 ? (
@@ -137,6 +147,11 @@ export default function AdminOverstaysCard() {
               ) : (
                 <>
                   <p className="text-sm text-muted-foreground">Total dû : {formatMoney(pendingTotal)}</p>
+                  {pendingCount > pending.length && (
+                    <p className="text-xs text-muted-foreground">
+                      {pending.length} affichés sur {pendingCount}, les plus anciens d'abord.
+                    </p>
+                  )}
                   {pending.map((r) => (
                     <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 border rounded-md p-3">
                       <div className="text-sm">
@@ -170,7 +185,13 @@ export default function AdminOverstaysCard() {
               {collected.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Aucun dépassement encaissé à rembourser.</p>
               ) : (
-                collected.map((r) => (
+                <>
+                {collectedCount > collected.length && (
+                  <p className="text-xs text-muted-foreground">
+                    {collected.length} affichés sur {collectedCount}, les plus récents d'abord.
+                  </p>
+                )}
+                {collected.map((r) => (
                   <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 border rounded-md p-3">
                     <div className="text-sm">
                       <p className="font-medium">
@@ -187,7 +208,8 @@ export default function AdminOverstaysCard() {
                       </Button>
                     </div>
                   </div>
-                ))
+                ))}
+                </>
               )}
             </TabsContent>
           </Tabs>
