@@ -185,6 +185,17 @@ Tests : `server/test/lot-j-listes-cycliste.test.ts`, `useReservations.test.tsx`,
 
 Effet assumé (décision A) : après un départ, le QR et le PIN d'un cycliste resté hors ligne depuis sont refusés jusqu'à sa prochaine ouverture de « Mon accès » en ligne. Tests : `server/test/lot-k-cle-pin.test.ts`, `PassAccess.test.tsx`.
 
+## Lot L — Versements réels aux hôtes, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| L-1 | `account.updated` d'un compte Connect n'arrive que sur un endpoint « comptes connectés », signé par son propre secret, que le webhook ne vérifiait pas ; le cache `payouts_enabled` restait à `false` et `processPayout` refusait chaque lot (« compte pas encore activé ») : **aucun versement réel possible** | ✅ Second secret `STRIPE_CONNECT_WEBHOOK_SECRET` (signature acceptée par l'un ou l'autre ; d'un compte connecté, seul `account.updated` est traité). `refreshConnectAccount` (`connect.ts`) relit le compte chez Stripe tant que le cache dit « pas prêt » : statut (retour d'inscription) et `disburse` avant de refuser ; une erreur Stripe garde le cache |
+| L-2 | Compte Express créé sans demander la capacité `transfers` ; « prêt » ne regardait que `payouts_enabled` | ✅ `capabilities: { transfers: { requested: true } }` ; prêt = `payouts_enabled` et `transfers` actif (`connectAccountReady`) |
+| L-3 | `ACCESS_SECRET` facultatif en production : les clés des QR et PIN dérivaient de `JWT_ACCESS_SECRET`, dont un changement après incident invalidait tous les QR | ✅ Exigé par `assertProductionSecrets` (même valeur que `JWT_ACCESS_SECRET` admise pour reprendre un déploiement existant) |
+| L-4 | Versements automatiques coupés par défaut, sans le dire | ✅ Avertissement `payouts.scheduler_disabled` au démarrage en production ; `DEPLOIEMENT.md` § 2.5.1 et checklist à jour |
+
+Tests : `server/test/lot-l-connect.test.ts`, `env-secrets.test.ts`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -234,3 +245,4 @@ Effet assumé (décision A) : après un départ, le QR et le PIN d'un cycliste r
 45. **La pénalité de l'hôte porte sur ce qui reste payé** au moment de l'annulation (`acquiredAmount`, relu sous verrou), jamais sur le montant initial ; l'estimation affichée lit `acquired_amount`.
 46. **Une liste du cycliste ne cache rien** : ce qu'il doit payer se lit sur un filtre en base, jamais sur une page plafonnée ; une liste plus longue que sa page le dit et se charge à la demande, dans un ordre stable (`created_at`, `id`).
 47. **Un ancien membre du personnel ne garde aucune clé utile** : tout départ d'un détenteur de la clé PIN d'un site la renouvelle (`rotateSitePinKeys`) ; une entrée se vérifie avec la clé en vigueur à son heure, jamais avec une clé plus ancienne.
+48. **Un versement ne dépend jamais d'un seul webhook** : l'état d'un compte Connect se relit chez Stripe quand le cache dit « pas prêt » ; il ne passe « prêt » que sur une réponse de Stripe.

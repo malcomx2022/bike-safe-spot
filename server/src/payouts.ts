@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { recordLedger } from './ledger.js';
 import { getStripe } from './stripe.js';
+import { refreshConnectAccount } from './connect.js';
 import { env } from './env.js';
 import { attachPenalties, releasePenalties, settlePenaltyOffsets } from './penalties.js';
 
@@ -132,7 +133,9 @@ async function disburse(payout: {
   if (!profile?.stripeAccountId) {
     return { ok: false, reason: "Le propriétaire n'a pas configuré son compte de versement Stripe" };
   }
-  if (!profile.payoutsEnabled) {
+  // Lot L : un cache à `false` peut être périmé (webhook des comptes connectés absent ou en
+  // retard) : relire le compte chez Stripe avant de refuser le lot.
+  if (!profile.payoutsEnabled && !(await refreshConnectAccount(payout.ownerId))) {
     return { ok: false, reason: "Le compte de versement du propriétaire n'est pas encore activé" };
   }
   try {

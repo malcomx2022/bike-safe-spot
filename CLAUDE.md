@@ -345,6 +345,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   webhook répond 200 sans rien traiter (renouvellements de pass, remboursements, litiges).
   Une réservation `cancelled` ou `refunded`/`partially_refunded` **ne peut plus être payée**
   (409) : ne jamais ressusciter une réservation via le settlement.
+- **Stripe Connect (Lot L)** : le webhook accepte la signature de `STRIPE_WEBHOOK_SECRET`
+  (plateforme) **ou** de `STRIPE_CONNECT_WEBHOOK_SECRET` (endpoint « comptes connectés ») ; d'un
+  compte connecté (`event.account`), seul `account.updated` est traité. Le cache
+  `profiles.payouts_enabled` (= `connectAccountReady` : `payouts_enabled` et capacité `transfers`
+  active) est relu chez Stripe par `refreshConnectAccount` (`connect.ts`) tant qu'il dit « pas
+  prêt » : `GET /payouts/connect/status` et `disburse` avant de refuser un lot. Jamais
+  d'activation sans réponse de Stripe. `ACCESS_SECRET` est **obligatoire** en production.
 - **Versements** : `processPayout` est **idempotent** — claim atomique
   (`pending|failed → processing`), clé d'idempotence Stripe `payout_<id>`, `stripe_transfer_id`
   persisté avant la finalisation. `runPayouts` rattache les commissions avec une garde
