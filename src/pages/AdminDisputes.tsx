@@ -27,6 +27,7 @@ import type { DisputeDTO } from '@/lib/apiTypes';
 import ListPager from '@/components/ListPager';
 import NoShowPhotoButton from '@/components/NoShowPhotoButton';
 import { useStaleGuard } from '@/hooks/useStaleGuard';
+import { refundableAmount, refundBlockedReason } from '@/lib/disputes';
 
 const PAGE_SIZE = 20;
 type Tab = 'open' | 'closed';
@@ -39,21 +40,6 @@ const STATUS: Record<string, { label: string; variant: 'destructive' | 'default'
 
 /** Repli si le serveur introduit un statut que cette page ne connaît pas encore. */
 const statusOf = (status: string) => STATUS[status] ?? { label: status, variant: 'secondary' as const };
-
-/**
- * Le serveur n'accepte un remboursement que sur une réservation intégralement
- * payée (disputes.ts). Un litige reste pourtant ouvrable après un remboursement
- * partiel : sans ce contrôle, l'admin cliquait et recevait un 400.
- */
-function refundBlockedReason(d: DisputeDTO): string | null {
-  const status = d.reservations?.payment_status;
-  if (!status || status === 'paid') return null;
-  if (status === 'partially_refunded') {
-    return 'Cette réservation a déjà été partiellement remboursée : seul le rejet est possible ici.';
-  }
-  if (status === 'refunded') return 'Cette réservation a déjà été intégralement remboursée.';
-  return "Cette réservation n'est pas dans un état remboursable.";
-}
 
 export default function AdminDisputes() {
   const { user, userRole, loading: authLoading } = useAuth();
@@ -118,24 +104,24 @@ export default function AdminDisputes() {
 
   const openResolve = (d: DisputeDTO) => {
     setActive(d);
-    setRefund(d.reservations?.total_amount != null ? String(d.reservations.total_amount) : '');
+    setRefund(d.reservations ? String(refundableAmount(d)) : '');
     setResolution('');
   };
 
   const submitResolve = async () => {
     if (!active) return;
     const amount = Number(refund);
-    const paid = Number(active.reservations?.total_amount ?? 0);
+    const paid = refundableAmount(active);
     if (!(amount > 0)) {
       toast({ variant: 'destructive', title: 'Montant invalide', description: 'Saisissez un remboursement supérieur à 0.' });
       return;
     }
-    // Le serveur plafonne au montant payé : autant le dire avant d'appeler.
+    // Le serveur plafonne à ce qui reste payé : autant le dire avant d'appeler.
     if (paid > 0 && amount > paid) {
       toast({
         variant: 'destructive',
         title: 'Montant trop élevé',
-        description: `Le remboursement ne peut pas dépasser le montant payé (${formatMoney(paid)}).`,
+        description: `Le remboursement ne peut pas dépasser le montant restant payé (${formatMoney(paid)}).`,
       });
       return;
     }
@@ -221,6 +207,11 @@ export default function AdminDisputes() {
             <div className="text-right">
               <p className="text-lg font-bold">{formatMoney(d.reservations.total_amount)}</p>
               <p className="text-xs text-muted-foreground">montant payé</p>
+              {d.reservations.payment_status === 'partially_refunded' && (
+                <p className="text-xs text-muted-foreground">
+                  reste payé : {formatMoney(refundableAmount(d))}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -386,8 +377,12 @@ export default function AdminDisputes() {
           <DialogHeader>
             <DialogTitle>Rembourser le litige</DialogTitle>
             <DialogDescription>
-              Réservation #{active?.reservation_id.slice(0, 8)} — montant payé{' '}
-              {active?.reservations?.total_amount != null ? formatMoney(active.reservations.total_amount) : '—'}.
+              Réservation #{active?.reservation_id.slice(0, 8)} — reste payé{' '}
+              {active?.reservations ? formatMoney(refundableAmount(active)) : '—'}
+              {active?.reservations?.payment_status === 'partially_refunded' &&
+                active.reservations.total_amount != null &&
+                ` (sur ${formatMoney(active.reservations.total_amount)} réglés, déjà remboursée en partie)`}
+              .
               Le remboursement est prélevé d'abord sur la part du propriétaire.
             </DialogDescription>
             <p className="text-sm text-destructive">
@@ -402,7 +397,7 @@ export default function AdminDisputes() {
                 id="refund"
                 type="number"
                 min="0.01"
-                max={active?.reservations?.total_amount ?? undefined}
+                max={active?.reservations ? refundableAmount(active) : undefined}
                 step="0.5"
                 value={refund}
                 onChange={(e) => setRefund(e.target.value)}

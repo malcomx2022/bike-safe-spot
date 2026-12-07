@@ -224,6 +224,19 @@ Tests : `server/test/lot-m-concurrence-argent.test.ts` (+ `stripe-sync`, `lot-a-
 
 Tests : `server/test/lot-n-securite-rgpd.test.ts`, `src/components/ReviewsList.test.tsx`.
 
+## Lot O — Front, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| O-1 | Litiges admin : une réservation déjà remboursée en partie bloquait le bouton « Rembourser » alors que le serveur l'accepte (P1-10) ; le montant proposé et le plafond étaient le montant initial | ✅ `GET /disputes` sert `reservations.acquired_amount` (vente jointe) ; l'écran pré-remplit et plafonne au reste payé, ne bloque que sans reste (`src/lib/disputes.ts`) |
+| O-2 | Revenus et statistiques de l'hôte : la réponse lente d'un filtre, d'une page ou d'une période quittée remplaçait la vue affichée | ✅ `useStaleGuard` sur les commissions, les lots de reversement et les statistiques ; statistiques rechargées sur l'identifiant du compte, plus sur l'objet `user` |
+| O-3 | Dépassements (admin) : onglets comptés sur la liste plafonnée (100), erreur sans « Réessayer » | ✅ Compteurs `count` calculés en base, troncature annoncée, « Réessayer » |
+| O-4 | Taux de commission : un refus du serveur vidait taux, frais et justification ; le remboursement admin fermait sa boîte et perdait le motif | ✅ `updateSettings` / `refund` renvoient le succès : la saisie n'est vidée qu'après enregistrement |
+| O-5 | Reçu : une panne passagère n'offrait que « Retour » | ✅ « Réessayer » sur une erreur réseau, 5xx ou 429 (pas sur 403/404) |
+| O-6 | Page 404 en anglais, sans menu ni `<main>`, ancre qui rechargeait l'application et `console.error` ; inscription admin sans `<main>` ni `h1` ; page d'avis sans `h1` ; le test des repères ne voyait pas une page sans `<main>` | ✅ 404 en français avec menu, `<main id="contenu">`, `h1` et `Link` ; `h1` sur AuthAdmin et ReviewPage ; `mainLandmark.test.ts` exige un `<main id="contenu">` et un titre de niveau 1 sur chaque page |
+
+Tests : `server/test/lot-o-litiges-reste.test.ts`, `src/pages/AdminDisputes.test.tsx`, `OwnerCommissions.test.tsx`, `OwnerStats.test.tsx`, `AdminCommissions.test.tsx`, `Receipt.test.tsx`, `NotFound.test.tsx`, `mainLandmark.test.ts`, `src/components/AdminOverstaysCard.test.tsx`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -276,3 +289,4 @@ Tests : `server/test/lot-n-securite-rgpd.test.ts`, `src/components/ReviewsList.t
 48. **Un versement ne dépend jamais d'un seul webhook** : l'état d'un compte Connect se relit chez Stripe quand le cache dit « pas prêt » ; il ne passe « prêt » que sur une réponse de Stripe.
 49. **Aucun mouvement d'argent sans les verrous de ce qu'il touche, dans un ordre unique** : réservation → lot → commission → pénalité ; un lot vire le montant de ses commissions relu sous verrou ; une pénalité se solde au montant encaissé ; un remboursement émis par l'application finit toujours écrit au grand-livre.
 50. **Aucune trace d'une personne là où elle n'a plus de lien** : un avis public ne la relie pas à ses autres avis ; un membre parti emporte ses sites ; un compte effacé ne laisse ni motif libre à son sujet ni organisation sans owner ; un mot de passe changé coupe toutes ses sessions, jetons d'accès et flux compris.
+51. **Un écran ne contredit pas le serveur** : il offre ce que le serveur acceptera, sur la base que le serveur utilise (reste payé, compteurs en base) ; une réponse d'une vue quittée n'écrase pas la vue affichée ; un refus garde la saisie ; chaque page a son `<main id="contenu">` et son titre de niveau 1.

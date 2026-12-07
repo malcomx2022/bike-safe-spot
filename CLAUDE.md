@@ -89,7 +89,10 @@ typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwrig
   ou un « Chargement… » infini (ex. `Payments.tsx`, préférences de `Profile.tsx`) — composant
   `ErrorState` (`components/shared/States.tsx`). Un formulaire de modification dont la donnée n'a
   pas pu être relue n'est pas rendu (Lot H, `OwnerConciergeForm`) : l'enregistrer viderait la fiche.
-  Montants affichés : toujours `formatMoney` (`lib/money.ts`).
+  Montants affichés : toujours `formatMoney` (`lib/money.ts`). **Lot O** : une action qui échoue
+  garde la saisie (le hook renvoie le succès, cf. `useCommissions`) ; un litige se rembourse sur
+  `reservations.acquired_amount` servi par `GET /disputes` (`src/lib/disputes.ts`), jamais sur le
+  montant initial.
 - **Listes** : toute liste qui grandit sans fin est paginée côté serveur (`limit`/`offset`,
   plafonné ; réponse `{ <items>, total, limit, offset }`), comme commissions, conciergeries
   admin et litiges (`GET /disputes`, + `counts` par onglet). Lot C : commissions admin
@@ -109,7 +112,8 @@ typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwrig
   `aria-label="Navigation principale"`). `CardTitle` est un `h2` par défaut ; le titre
   principal d'une page sans en-tête passe `as="h1"`. Pas de saut de niveau de titre.
   Tout élément cliquable doit être un `button`/lien (ou `role="button"` + `tabIndex` +
-  Entrée/Espace, cf. marqueurs de `Map.tsx`) avec un nom accessible.
+  Entrée/Espace, cf. marqueurs de `Map.tsx`) avec un nom accessible. `mainLandmark.test.ts`
+  exige sur chaque page un `<main id="contenu">` et un titre de niveau 1 (Lot O).
 - **Routes réservées** : `components/ProtectedRoute.tsx` dans `App.tsx` (`roles={["admin"]}`,
   `roles={["owner"]}`, ou sans rôle pour une page de compte). Toute nouvelle route `/admin*` ou
   `/owner*` la porte — `ProtectedRoute.test.tsx` le vérifie. `/acces` et `/controle` n'en ont

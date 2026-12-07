@@ -91,7 +91,9 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   // Creates a new active commission version (rate + fixed fee); past rates are kept.
   // La justification est exigée par le serveur : chaque version héritait sinon en
   // silence de la description de la précédente.
-  const updateSettings = async (newRate: number, fixedFee: number, description: string) => {
+  // Lot O : renvoie `true` si la version est enregistrée — la page ne vide sa saisie qu'alors
+  // (un refus du serveur effaçait taux, frais et justification à retaper).
+  const updateSettings = async (newRate: number, fixedFee: number, description: string): Promise<boolean> => {
     try {
       await api.createCommissionSettings({
         commission_rate: newRate,
@@ -101,26 +103,31 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
       toast({ title: 'Succès', description: 'Nouvelle version de commission enregistrée' });
       fetchSettings();
       loadHistory();
+      return true;
     } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Erreur',
         description: error instanceof ApiError ? error.message : 'Impossible de mettre à jour la commission',
       });
+      return false;
     }
   };
 
-  const refund = async (reservationId: string, reason: string) => {
+  /** Lot O : `true` si le remboursement est fait — sinon la boîte reste ouverte, motif gardé. */
+  const refund = async (reservationId: string, reason: string): Promise<boolean> => {
     try {
       await api.refundReservation(reservationId, reason);
       toast({ title: 'Remboursé', description: 'La réservation a été remboursée' });
       fetchCommissions();
+      return true;
     } catch (error) {
       toast({
         variant: 'destructive',
         title: 'Erreur',
         description: error instanceof ApiError ? error.message : 'Le remboursement a échoué',
       });
+      return false;
     }
   };
 

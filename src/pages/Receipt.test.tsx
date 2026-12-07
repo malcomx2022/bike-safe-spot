@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReservationDTO } from '@/lib/apiTypes';
 import { ApiError } from '@/lib/api';
@@ -81,5 +81,25 @@ describe('Receipt', () => {
 
     expect(await screen.findByText('Reçu indisponible')).toBeInTheDocument();
     expect(screen.getByText('Accès refusé')).toBeInTheDocument();
+  });
+
+  it('propose de réessayer après une panne passagère, pas après un refus (Lot O)', async () => {
+    getReservation
+      .mockImplementationOnce(() => Promise.reject(new ApiError(503, 'Service indisponible')))
+      .mockImplementation(() => Promise.resolve(reservation({ payment_status: 'paid' })));
+    const before = getReservation.mock.calls.length;
+    renderReceipt();
+
+    expect(await screen.findByText('Service indisponible')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('Total payé')).toBeInTheDocument();
+    expect(getReservation.mock.calls.length - before).toBe(2);
+  });
+
+  it("n'offre pas de « Réessayer » sur un accès refusé", async () => {
+    getReservation.mockImplementation(() => Promise.reject(new ApiError(403, 'Accès refusé')));
+    renderReceipt();
+    await screen.findByText('Accès refusé');
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).not.toBeInTheDocument();
   });
 });

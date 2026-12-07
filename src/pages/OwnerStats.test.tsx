@@ -95,6 +95,38 @@ describe('OwnerStats', () => {
     await waitFor(() => expect(ownerStats).toHaveBeenCalledWith(3));
   });
 
+  it("ignore la réponse tardive d'une période déjà quittée (Lot O)", async () => {
+    let resolveSlow: (v: OwnerStatsDTO) => void = () => {};
+    ownerStats.mockImplementation((m: number) => {
+      if (m === 3) return new Promise<OwnerStatsDTO>((r) => { resolveSlow = r; });
+      if (m === 12) {
+        return Promise.resolve(payload({
+          months: 12,
+          per_concierge: [{ concierge_id: 'c2', name: 'Abri Douze Mois', revenue: 1, gross: 2 }],
+        }));
+      }
+      return Promise.resolve(payload());
+    });
+    renderPage();
+    await screen.findByRole('button', { name: /Abri Part-Dieu/ });
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Période' }));
+    await userEvent.click(await screen.findByRole('option', { name: '3 derniers mois' }));
+    await waitFor(() => expect(ownerStats).toHaveBeenCalledWith(3));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Période' }));
+    await userEvent.click(await screen.findByRole('option', { name: '12 derniers mois' }));
+    expect(await screen.findByRole('button', { name: /Abri Douze Mois/ })).toBeInTheDocument();
+
+    // La réponse des 3 mois arrive après : elle ne remplace pas la vue affichée.
+    resolveSlow(payload({
+      months: 3,
+      per_concierge: [{ concierge_id: 'c3', name: 'Abri Trois Mois', revenue: 1, gross: 2 }],
+    }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole('button', { name: /Abri Trois Mois/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Abri Douze Mois/ })).toBeInTheDocument();
+  });
+
   it('annonce le périmètre de chaque indicateur', async () => {
     renderPage();
     await screen.findByText('Revenu net');

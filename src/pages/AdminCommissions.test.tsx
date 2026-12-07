@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { CommissionDTO } from '@/lib/apiTypes';
@@ -147,6 +147,32 @@ describe('AdminCommissions', () => {
       '1c1726cf-0000-4000-8000-000000000001',
       'Incident constaté',
     );
+  });
+
+  it('garde la saisie du taux quand le serveur refuse la nouvelle version (Lot O)', async () => {
+    createCommissionSettings.mockRejectedValueOnce(new ApiError(400, 'Taux refusé'));
+    renderPage();
+    await screen.findByLabelText('Nouveau taux (%)');
+
+    await userEvent.type(screen.getByLabelText('Nouveau taux (%)'), '12');
+    await userEvent.type(screen.getByLabelText('Justification'), 'Baisse de printemps');
+    await userEvent.click(screen.getByRole('button', { name: /Publier une nouvelle version/i }));
+
+    await waitFor(() => expect(createCommissionSettings).toHaveBeenCalled());
+    expect(await screen.findByText('Taux refusé')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nouveau taux (%)')).toHaveValue(12);
+    expect(screen.getByLabelText('Justification')).toHaveValue('Baisse de printemps');
+  });
+
+  it('laisse la boîte de remboursement ouverte, motif gardé, après un refus (Lot O)', async () => {
+    refundReservation.mockRejectedValueOnce(new ApiError(409, 'Remboursement déjà en cours'));
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Rembourser' }));
+    await userEvent.type(await screen.findByLabelText('Motif'), 'Incident constaté');
+    await userEvent.click(screen.getByRole('button', { name: /Confirmer le remboursement/i }));
+
+    expect(await screen.findByText('Remboursement déjà en cours')).toBeInTheDocument();
+    expect(screen.getByLabelText('Motif')).toHaveValue('Incident constaté');
   });
 
   it('ne propose plus de marquer une commission payée hors des lots', async () => {
