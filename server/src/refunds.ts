@@ -151,15 +151,47 @@ export interface RefundInput {
   /** Frais d'annulation déjà retenus, rendus ensuite (place relouée après une non-présentation,
    *  P1-11) : la part plateforme reprise sort de `cancellation_fee`, où elle avait été classée. */
   fromCancellationFee?: boolean;
+  /** Lot M : id du remboursement Stripe émis par l'application, porté par la référence par
+   *  défaut (`RES-xxxxxxxx/re_…`). La synchronisation retrouve ainsi un remboursement émis
+   *  mais jamais écrit (`syncExternalRefunds`). */
+  stripeRefundId?: string | null;
+}
+
+/** Ce que Stripe a émis pour un remboursement de l'application, à passer à `recordRefund`. */
+export type StripeRefundIds = { clawbackId: string | null; stripeRefundId: string | null };
+
+/** Référence au grand-livre d'un remboursement émis par l'application. */
+export function appRefundReference(reservationId: string, sale: SaleKind | undefined, stripeRefundId?: string | null) {
+  const base = `${sale === 'overstay' ? OVERSTAY_REF : 'RES-'}${reservationId.slice(0, 8)}`;
+  return stripeRefundId ? `${base}/${stripeRefundId}` : base;
+}
+
+/**
+ * Lot M : verrouille la commission d'une vente puis son lot de versement jusqu'à la fin de
+ * la transaction — même ordre que `processPayout` et `runPayouts` (lot, commission,
+ * pénalité : le lot est lu sans verrou, verrouillé, puis la commission ; si un lot a été
+ * rattaché entre les deux, il est verrouillé à son tour). Sans cela, un lot créé ou
+ * passé « processing » pendant l'appel Stripe virait l'ancien montant à l'hôte.
+ * À relire ensuite (`load`) : l'état lu avant n'est plus sûr.
+ */
+export async function lockSaleRows(tx: Prisma.TransactionClient, commissionId: string | null | undefined) {
+  if (!commissionId) return;
+  const before = await tx.$queryRaw<{ payout_id: string | null }[]>`
+    SELECT payout_id FROM commissions WHERE id = ${commissionId}::uuid`;
+  const first = before[0]?.payout_id ?? null;
+  if (first) await tx.$queryRaw`SELECT id FROM payouts WHERE id = ${first}::uuid FOR UPDATE`;
+  const locked = await tx.$queryRaw<{ payout_id: string | null }[]>`
+    SELECT payout_id FROM commissions WHERE id = ${commissionId}::uuid FOR UPDATE`;
+  const now = locked[0]?.payout_id ?? null;
+  if (now && now !== first) await tx.$queryRaw`SELECT id FROM payouts WHERE id = ${now}::uuid FOR UPDATE`;
 }
 
 /**
  * Le montant d'un lot est figé au rattachement : une commission dont le montant change (ou
  * qui est gelée) ne doit pas y rester, sinon le lot verserait l'ancien montant. On la
  * détache d'un lot pas encore versé (le lot suivant reprendra ce qui reste dû) et on
- * recalcule le lot ; vide, il est annulé.
- * ponytail: un lot passé « processing » entre assertRefundable et ici n'est pas revérifié
- * (fenêtre de quelques ms) ; verrouiller la ligne du lot si cela arrive un jour.
+ * recalcule le lot ; vide, il est annulé. L'appelant tient les lignes de la commission et
+ * du lot (`lockSaleRows`, Lot M) : le lot ne peut pas passer « processing » entre-temps.
  */
 export async function detachFromUnpaidPayout(tx: Prisma.TransactionClient, c: CommissionRow) {
   if (!c.payoutId || !c.payout || !['pending', 'failed'].includes(c.payout.status)) return;
@@ -231,7 +263,7 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
     {
       entryType: cancellation ? 'cancellation' : 'refund',
       occurredAt: new Date(),
-      reference: input.reference ?? `${overstay ? OVERSTAY_REF : 'RES-'}${reservation.id.slice(0, 8)}`,
+      reference: input.reference ?? appRefundReference(reservation.id, input.sale, input.stripeRefundId),
       description,
       ownerId: c?.ownerId ?? null,
       reservationId: reservation.id,
@@ -299,34 +331,40 @@ export async function refundReservation<R extends RefundableReservation, T>(opts
   reservationId: string;
   load: (tx: Prisma.TransactionClient) => Promise<R | null>;
   plan: (r: R, tx: Prisma.TransactionClient) => Promise<{ refund: number; rule: RefundRule }> | { refund: number; rule: RefundRule };
-  write: (tx: Prisma.TransactionClient, r: R, refund: number, clawbackId: string | null) => Promise<T>;
+  write: (tx: Prisma.TransactionClient, r: R, refund: number, stripeIds: StripeRefundIds) => Promise<T>;
   /** Préfixe de la clé d'idempotence Stripe (défaut `refund`), pour séparer deux usages. */
   key?: string;
 }): Promise<T> {
   return prisma.$transaction(
     async (tx) => {
       await lockReservation(tx, opts.reservationId);
-      const r = await opts.load(tx);
+      const first = await opts.load(tx);
+      if (!first) throw new ApiError(404, 'Réservation introuvable');
+      // Lot M : commission et lot tenus jusqu'à l'écriture, puis relecture sur l'état frais.
+      await lockSaleRows(tx, first.commission?.id);
+      const r = first.commission ? await opts.load(tx) : first;
       if (!r) throw new ApiError(404, 'Réservation introuvable');
       assertNotPassPeriod(r);
       const { refund, rule } = await opts.plan(r, tx);
       assertRefundable(r);
       const clawbackId = await clawbackOwnerShare(r, refund, rule);
       const stripe = getStripe();
+      let stripeRefundId: string | null = null;
       if (stripe && refund > 0) {
         if (!r.paymentIntentId) {
           throw new ApiError(409, 'Aucun paiement Stripe connu pour cette réservation : remboursement à traiter manuellement');
         }
         try {
-          await stripe.refunds.create(
+          const created = await stripe.refunds.create(
             { payment_intent: r.paymentIntentId, amount: cents(refund), metadata: APP_REFUND_METADATA },
             { idempotencyKey: `${opts.key ?? 'refund'}_${r.id}_${cents(acquiredAmount(r))}_${cents(refund)}` },
           );
+          stripeRefundId = created?.id ?? null;
         } catch {
           throw new ApiError(502, 'Le remboursement Stripe a échoué');
         }
       }
-      return opts.write(tx, r, refund, clawbackId);
+      return opts.write(tx, r, refund, { clawbackId, stripeRefundId });
     },
     // L'appel Stripe se fait sous le verrou : laisser le temps au réseau.
     { maxWait: 10_000, timeout: 60_000 },

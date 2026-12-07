@@ -8,6 +8,8 @@ import {
   acquiredAmount,
   assertRefundable,
   clawbackOwnerShare,
+  lockReservation,
+  lockSaleRows,
   recordRefund,
   saleRefundWhere,
 } from './refunds.js';
@@ -74,56 +76,62 @@ export async function overstayRefunded(reservationId: string): Promise<number> {
  * lot en cours, reprise de la part hôte déjà versée, remboursement Stripe, puis l'écriture
  * unique `recordRefund` (`sale: 'overstay'`). La réservation elle-même ne change pas.
  *
- * Deux demandes simultanées : la clé d'idempotence Stripe dérive de l'état (reste acquis,
- * montant), donc elles retombent sur le même remboursement, et le verrou par réservation ne
- * laisse écrire que la première ; la seconde reçoit 409.
+ * Lot M : tout se fait sous le verrou de la réservation, puis de la commission et de son lot
+ * (`lockSaleRows`), dans une seule transaction — relecture, garde, reprise, remboursement
+ * Stripe, écriture. Deux demandes simultanées sont servies l'une après l'autre, la seconde
+ * sur l'état laissé par la première : jamais un remboursement Stripe émis puis refusé à
+ * l'écriture (avant, l'appel Stripe se faisait hors verrou et le second restait non écrit).
  */
 export async function refundOverstay(reservationId: string, amount: number | undefined) {
   const include = { overstayCommission: { include: { payout: true } } } as const;
-  const r = await prisma.reservation.findUnique({ where: { id: reservationId }, include });
-  if (!r) throw new ApiError(404, 'Réservation introuvable');
-  if (!OVERSTAY_REFUNDABLE.includes(r.overstayStatus ?? '')) {
-    throw new ApiError(409, 'Aucun dépassement encaissé à rembourser');
-  }
-  const sale = overstaySale(r);
-  assertRefundable(sale);
-  const acquired = acquiredAmount(sale);
-  const refund = round2(amount ?? acquired);
-  if (refund <= 0 || refund > acquired + 0.001) {
-    throw new ApiError(400, `Le remboursement doit être compris entre 0,01 et ${acquired.toFixed(2)} €`);
-  }
+  const { r, refund } = await prisma.$transaction(
+    async (tx) => {
+      await lockReservation(tx, reservationId);
+      const first = await tx.reservation.findUnique({ where: { id: reservationId }, include });
+      if (!first) throw new ApiError(404, 'Réservation introuvable');
+      await lockSaleRows(tx, first.overstayCommission?.id);
+      const r = await tx.reservation.findUniqueOrThrow({ where: { id: reservationId }, include });
+      if (!OVERSTAY_REFUNDABLE.includes(r.overstayStatus ?? '')) {
+        throw new ApiError(409, 'Aucun dépassement encaissé à rembourser');
+      }
+      const sale = overstaySale(r);
+      assertRefundable(sale);
+      const acquired = acquiredAmount(sale);
+      const refund = round2(amount ?? acquired);
+      if (refund <= 0 || refund > acquired + 0.001) {
+        throw new ApiError(400, `Le remboursement doit être compris entre 0,01 et ${acquired.toFixed(2)} €`);
+      }
 
-  const clawbackId = await clawbackOwnerShare(sale, refund, 'prorata');
-  const stripe = getStripe();
-  const cents = (n: number) => Math.round(n * 100);
-  if (stripe && r.overstayPaymentIntentId) {
-    try {
-      await stripe.refunds.create(
-        { payment_intent: r.overstayPaymentIntentId, amount: cents(refund), metadata: APP_REFUND_METADATA },
-        { idempotencyKey: `overstay_refund_${r.id}_${cents(acquired)}_${cents(refund)}` },
-      );
-    } catch {
-      throw new ApiError(502, 'Le remboursement Stripe a échoué');
-    }
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${r.id}))`;
-    const fresh = await tx.reservation.findUniqueOrThrow({ where: { id: r.id }, include });
-    const freshSale = overstaySale(fresh);
-    if (acquiredAmount(freshSale) !== acquired) {
-      throw new ApiError(409, 'Ce dépassement vient d\'être remboursé : rechargez avant de recommencer');
-    }
-    await recordRefund(tx, {
-      reservation: freshSale,
-      refund,
-      rule: 'prorata',
-      cancellation: false,
-      description: 'Remboursement du dépassement',
-      clawbackId,
-      sale: 'overstay',
-    });
-  });
+      const clawbackId = await clawbackOwnerShare(sale, refund, 'prorata');
+      const stripe = getStripe();
+      const cents = (n: number) => Math.round(n * 100);
+      let stripeRefundId: string | null = null;
+      if (stripe && r.overstayPaymentIntentId) {
+        try {
+          const created = await stripe.refunds.create(
+            { payment_intent: r.overstayPaymentIntentId, amount: cents(refund), metadata: APP_REFUND_METADATA },
+            { idempotencyKey: `overstay_refund_${r.id}_${cents(acquired)}_${cents(refund)}` },
+          );
+          stripeRefundId = created?.id ?? null;
+        } catch {
+          throw new ApiError(502, 'Le remboursement Stripe a échoué');
+        }
+      }
+      await recordRefund(tx, {
+        reservation: sale,
+        refund,
+        rule: 'prorata',
+        cancellation: false,
+        description: 'Remboursement du dépassement',
+        clawbackId,
+        stripeRefundId,
+        sale: 'overstay',
+      });
+      return { r, refund };
+    },
+    // L'appel Stripe se fait sous le verrou : laisser le temps au réseau.
+    { maxWait: 10_000, timeout: 60_000 },
+  );
   const updated = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id }, include: overstayInclude });
   await notifyOverstay(updated, 'refunded', { amount: refund });
   return { reservation: updated, refund };

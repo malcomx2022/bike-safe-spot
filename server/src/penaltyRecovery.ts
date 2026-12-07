@@ -4,7 +4,7 @@ import { ApiError } from './http.js';
 import { env } from './env.js';
 import { recordLedger } from './ledger.js';
 import { recordAudit } from './audit.js';
-import { penaltyRemaining, recomputePayout } from './penalties.js';
+import { lockPenaltyRows, penaltyRemaining, recomputePayout } from './penalties.js';
 import { acceptedSanctions } from './terms.js';
 import { sendEmail, penaltyEmailHtml } from './email.js';
 import { logger } from './logger.js';
@@ -149,33 +149,56 @@ export async function assertNoPenaltyBlock(ownerId: string) {
   }
 }
 
+type PenaltyWithPayout = Prisma.HostPenaltyGetPayload<{ include: { payout: true; offsets: { select: { amount: true } } } }>;
+
 /**
  * Prépare le paiement direct d'une pénalité par son hôte : la sort du lot non versé qui la
- * compensait (lot recalculé) et la réserve au paiement direct (`payment_intent_id`, posé par
- * l'appelant) pour qu'aucun lot ne la compense en même temps. Retourne ce qui reste à payer.
+ * compensait (lot recalculé) et, dans la même transaction, ouvre le paiement (`open`, qui pose
+ * `payment_intent_id`). Lot M : lot puis pénalité sont verrouillés (`lockPenaltyRows`) et la
+ * marque du paiement direct est posée avant de relâcher le verrou — aucun lot ne peut plus
+ * compenser une part de la pénalité entre la création du paiement et son règlement (l'hôte
+ * paierait alors plus que ce qui reste dû). Retourne ce qui reste à payer.
  */
-export async function preparePenaltyPayment(id: string, ownerId: string) {
-  return prisma.$transaction(async (tx) => {
-    const p = await tx.hostPenalty.findUnique({ where: { id }, include: { payout: true, offsets: { select: { amount: true } } } });
-    if (!p || p.ownerId !== ownerId) throw new ApiError(404, 'Pénalité introuvable');
-    if (p.status !== 'pending') throw new ApiError(409, 'Cette pénalité n’est plus due');
-    if (p.payout && !['pending', 'failed', 'cancelled'].includes(p.payout.status)) {
-      throw new ApiError(409, 'Le versement qui compense cette pénalité est en cours : réessayez dans quelques minutes');
-    }
-    if (p.payoutId) {
-      await tx.hostPenalty.update({ where: { id }, data: { payoutId: null, offsetAmount: 0 } });
-      if (p.payout && ['pending', 'failed'].includes(p.payout.status)) await recomputePayout(tx, p.payoutId);
-    }
-    return { penalty: p, remaining: penaltyRemaining(p) };
-  });
+export async function preparePenaltyPayment<T = undefined>(
+  id: string,
+  ownerId: string,
+  open?: (tx: Prisma.TransactionClient, penalty: PenaltyWithPayout, remaining: Prisma.Decimal) => Promise<T>,
+) {
+  return prisma.$transaction(
+    async (tx) => {
+      await lockPenaltyRows(tx, id);
+      const p = await tx.hostPenalty.findUnique({ where: { id }, include: { payout: true, offsets: { select: { amount: true } } } });
+      if (!p || p.ownerId !== ownerId) throw new ApiError(404, 'Pénalité introuvable');
+      if (p.status !== 'pending') throw new ApiError(409, 'Cette pénalité n’est plus due');
+      if (p.payout && !['pending', 'failed', 'cancelled'].includes(p.payout.status)) {
+        throw new ApiError(409, 'Le versement qui compense cette pénalité est en cours : réessayez dans quelques minutes');
+      }
+      if (p.payoutId) {
+        await tx.hostPenalty.update({ where: { id }, data: { payoutId: null, offsetAmount: 0 } });
+        if (p.payout && ['pending', 'failed'].includes(p.payout.status)) await recomputePayout(tx, p.payoutId);
+      }
+      const remaining = penaltyRemaining(p);
+      const opened = open ? await open(tx, p, remaining) : undefined;
+      return { penalty: p, remaining, opened };
+    },
+    // L'appel Stripe (`open`) se fait sous le verrou : laisser le temps au réseau.
+    { maxWait: 10_000, timeout: 60_000 },
+  );
 }
 
 /**
  * Solde une pénalité payée directement (claim atomique `pending → settled`, un seul gagnant
  * entre /confirm et le webhook) et écrit le grand-livre dans la même transaction. Rejouable.
+ *
+ * Lot M : `amountReceived` (euros, `amount_received` du PaymentIntent) est comparé au reste
+ * dû. Moins ⇒ rien n'est soldé (erreur journalisée, traitement manuel) ; plus ⇒ la pénalité
+ * est soldée et l'excédent tracé au journal (`penalty.pay`, `excess`) pour être rendu.
  */
-export async function settlePenaltyPayment(id: string, now: Date = new Date()) {
+export async function settlePenaltyPayment(id: string, opts: { now?: Date; amountReceived?: number } = {}) {
+  const now = opts.now ?? new Date();
+  let excess = 0;
   const won = await prisma.$transaction(async (tx) => {
+    await lockPenaltyRows(tx, id);
     const p = await tx.hostPenalty.findUnique({ where: { id }, include: { payout: true, offsets: { select: { amount: true } } } });
     if (!p) throw new ApiError(404, 'Pénalité introuvable');
     if (p.status !== 'pending') return false;
@@ -185,6 +208,14 @@ export async function settlePenaltyPayment(id: string, now: Date = new Date()) {
       await recomputePayout(tx, p.payoutId);
     }
     const paid = penaltyRemaining(p);
+    if (opts.amountReceived !== undefined) {
+      const received = new Prisma.Decimal(opts.amountReceived);
+      if (received.lessThan(paid)) {
+        logger.error('penalty.payment_short', { penalty_id: id, received: opts.amountReceived, due: Number(paid) });
+        return false;
+      }
+      excess = Number(received.sub(paid));
+    }
     const claim = await tx.hostPenalty.updateMany({
       where: { id, status: 'pending', payoutId: null },
       data: { status: 'settled', settledAt: now, paidAt: now, paidAmount: paid, offsetAmount: 0 },
@@ -215,8 +246,9 @@ export async function settlePenaltyPayment(id: string, now: Date = new Date()) {
       action: 'penalty.pay',
       targetType: 'host_penalty',
       targetId: id,
-      metadata: { amount: Number(p.paidAmount ?? 0), payment_intent_id: p.paymentIntentId },
+      metadata: { amount: Number(p.paidAmount ?? 0), payment_intent_id: p.paymentIntentId, ...(excess > 0 ? { excess } : {}) },
     });
+    if (excess > 0) logger.error('penalty.payment_excess', { penalty_id: id, excess });
   }
   return p;
 }

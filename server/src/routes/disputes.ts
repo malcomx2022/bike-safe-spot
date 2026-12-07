@@ -204,7 +204,7 @@ router.post(
         // reprise sur son transfert Stripe avant de rembourser (refus Stripe ⇒ 409, rien émis).
         return { refund, rule: 'owner_first' };
       },
-      write: async (tx, r, amount, clawbackId) => {
+      write: async (tx, r, amount, stripeIds) => {
         const full = amount >= acquiredAmount(r);
         // L'hôte rend d'abord sa part, la plateforme ensuite ; un remboursement du reste
         // annule la réservation et libère le créneau.
@@ -213,7 +213,7 @@ router.post(
           refund: amount,
           rule: 'owner_first',
           cancellation: false,
-          clawbackId,
+          ...stripeIds,
           description: full ? 'Remboursement de litige (total)' : 'Remboursement de litige (partiel)',
         });
         const d = await tx.dispute.update({

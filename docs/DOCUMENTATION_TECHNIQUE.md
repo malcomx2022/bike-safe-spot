@@ -745,7 +745,8 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   **Relances** : `overstay_due_at` (check-out) ; `sendOverstayReminders` (tâche des rappels)
   envoie un rappel à J+3 puis un dernier rappel à J+10 (claim atomique sur
   `overstay_reminders`, email + push), puis s'arrête — aucun blocage de compte.
-  **Remboursement** (admin) : `refundOverstay` — `clawbackOwnerShare` sur la commission du
+  **Remboursement** (admin) : `refundOverstay` — dans une seule transaction, sous les verrous
+  réservation → lot → commission (Lot M), `clawbackOwnerShare` sur la commission du
   dépassement, `stripe.refunds.create` sur `overstay_payment_intent_id` (clé d'idempotence,
   `APP_REFUND_METADATA`), puis `recordRefund({ sale: 'overstay' })` : seul
   `overstay_status` change (`partially_refunded` / `refunded`), jamais `payment_status`.

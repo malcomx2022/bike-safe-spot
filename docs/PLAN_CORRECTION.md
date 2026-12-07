@@ -196,6 +196,17 @@ Effet assumé (décision A) : après un départ, le QR et le PIN d'un cycliste r
 
 Tests : `server/test/lot-l-connect.test.ts`, `env-secrets.test.ts`.
 
+## Lot M — Concurrence sur l'argent, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| M-1 | Un remboursement ne tenait que le verrou de la réservation : pendant l'appel Stripe, `runPayouts` pouvait rattacher la commission à un lot et `processPayout` virer un montant figé avant le remboursement | ✅ `lockSaleRows` (lot puis commission, `FOR UPDATE`) dans `refundReservation`, `refundOverstay` et les écritures du webhook ; `processPayout` verrouille le lot en phase 1 et 3 et recalcule un lot dont le montant ne correspond plus à ses commissions (`payoutMatchesCommissions`). Ordre unique : réservation → lot → commission → pénalité |
+| M-2 | Pénalité payée en ligne : le PaymentIntent était ouvert hors verrou (un lot créé entre-temps la compensait aussi) et la pénalité se soldait sans regarder le montant encaissé | ✅ `preparePenaltyPayment` ouvre et marque le paiement dans la transaction qui la sort de son lot (`lockPenaltyRows`) ; `settlePenaltyPayment({ amountReceived })` : moins que le dû ⇒ rien n'est soldé (`penalty.payment_short`), plus ⇒ excédent dans l'audit `penalty.pay` |
+| M-3 | Un remboursement émis par l'application mais dont l'écriture avait échoué n'était jamais rattrapé (le webhook ignorait tout remboursement marqué par l'application) | ✅ Référence `RES-/OVS-xxxxxxxx/<id Stripe>` ; `syncExternalRefunds` écrit les remboursements de l'application absents du grand-livre (`unwrittenAppRefunds`), jamais ceux d'un paiement orphelin (`kind: 'orphan'`) ; reprise de la part hôte faite sous verrou |
+| M-4 | Deux remboursements simultanés d'un dépassement partaient chez Stripe, le second était refusé à l'écriture | ✅ `refundOverstay` : verrous, relecture, reprise, appel Stripe (clé dérivée de l'état) et écriture dans une seule transaction |
+
+Tests : `server/test/lot-m-concurrence-argent.test.ts` (+ `stripe-sync`, `lot-a-money`, `lot-f-integrite` ajustés).
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -246,3 +257,4 @@ Tests : `server/test/lot-l-connect.test.ts`, `env-secrets.test.ts`.
 46. **Une liste du cycliste ne cache rien** : ce qu'il doit payer se lit sur un filtre en base, jamais sur une page plafonnée ; une liste plus longue que sa page le dit et se charge à la demande, dans un ordre stable (`created_at`, `id`).
 47. **Un ancien membre du personnel ne garde aucune clé utile** : tout départ d'un détenteur de la clé PIN d'un site la renouvelle (`rotateSitePinKeys`) ; une entrée se vérifie avec la clé en vigueur à son heure, jamais avec une clé plus ancienne.
 48. **Un versement ne dépend jamais d'un seul webhook** : l'état d'un compte Connect se relit chez Stripe quand le cache dit « pas prêt » ; il ne passe « prêt » que sur une réponse de Stripe.
+49. **Aucun mouvement d'argent sans les verrous de ce qu'il touche, dans un ordre unique** : réservation → lot → commission → pénalité ; un lot vire le montant de ses commissions relu sous verrou ; une pénalité se solde au montant encaissé ; un remboursement émis par l'application finit toujours écrit au grand-livre.

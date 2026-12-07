@@ -5,7 +5,23 @@ import { recordLedger } from './ledger.js';
 import { getStripe } from './stripe.js';
 import { refreshConnectAccount } from './connect.js';
 import { env } from './env.js';
-import { attachPenalties, releasePenalties, settlePenaltyOffsets } from './penalties.js';
+import { attachPenalties, recomputePayout, releasePenalties, settlePenaltyOffsets } from './penalties.js';
+
+/** Lot M : verrou de la ligne d'un lot (toujours pris avant ses commissions et pénalités). */
+async function lockPayoutRow(tx: Prisma.TransactionClient, id: string) {
+  await tx.$queryRaw`SELECT id FROM payouts WHERE id = ${id}::uuid FOR UPDATE`;
+}
+
+/** Le lot vire la somme des parts hôte de ses commissions, moins les pénalités compensées. */
+function payoutMatchesCommissions(payout: {
+  amount: Prisma.Decimal;
+  penaltyAmount: Prisma.Decimal;
+  commissions: { status: string; ownerPayoutAmount: Prisma.Decimal }[];
+}): boolean {
+  // Même somme que `recomputePayout` ; une commission qui n'est plus due fait échouer le lot plus bas.
+  const gross = payout.commissions.reduce((sum, c) => sum.add(c.ownerPayoutAmount), new Prisma.Decimal(0));
+  return gross.equals(payout.amount.add(payout.penaltyAmount));
+}
 
 /** Human-readable batch reference, e.g. PO-3F2A9C1B. */
 function generateReference(): string {
@@ -173,7 +189,10 @@ export async function processPayout(id: string): Promise<any> {
 
   // Phase 1 — claim + validate.
   const prep = await prisma.$transaction(async (tx) => {
-    const payout = await tx.payout.findUnique({ where: { id }, include: { commissions: true } });
+    // Lot M : ligne du lot tenue jusqu'au claim (même ordre que `lockSaleRows` : lot, puis
+    // commission) — un remboursement en cours sur une de ses commissions finit d'abord.
+    await lockPayoutRow(tx, id);
+    let payout = await tx.payout.findUnique({ where: { id }, include: { commissions: true } });
     if (!payout) return { notFound: true as const };
 
     const staleProcessing =
@@ -181,6 +200,14 @@ export async function processPayout(id: string): Promise<any> {
       attemptAt.getTime() - payout.updatedAt.getTime() >= STALE_PROCESSING_MS;
     if (!['pending', 'failed'].includes(payout.status) && !staleProcessing) {
       return { invalid: true as const, status: payout.status };
+    }
+
+    // Lot M : le lot ne vire jamais un montant qui ne correspond plus à ses commissions
+    // (montant figé avant un remboursement, écriture concurrente) — il est d'abord recalculé.
+    if (!staleProcessing && !payoutMatchesCommissions(payout)) {
+      await recomputePayout(tx, id);
+      payout = await tx.payout.findUniqueOrThrow({ where: { id }, include: { commissions: true } });
+      if (payout.status === 'cancelled') return { invalid: true as const, status: payout.status };
     }
 
     // Compare-and-set: only one caller can move the row out of its current state.
@@ -246,6 +273,8 @@ export async function processPayout(id: string): Promise<any> {
 
   // Phase 3 — finalise.
   return prisma.$transaction(async (tx) => {
+    // Lot M : le lot d'abord, puis ses commissions et pénalités (ordre de `lockSaleRows`).
+    await lockPayoutRow(tx, id);
     const now = new Date();
     await tx.commission.updateMany({
       where: { payoutId: id, status: 'pending' },

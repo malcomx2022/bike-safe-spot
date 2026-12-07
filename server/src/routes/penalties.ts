@@ -130,32 +130,40 @@ router.post(
   authenticate,
   requireRole('owner'),
   asyncHandler(async (req, res) => {
-    const { penalty, remaining } = await preparePenaltyPayment(req.params.id, req.user!.id);
     const stripe = getStripe();
-    if (!stripe) return res.json({ mock: true, amount: Number(remaining) });
-    const amount = Math.round(Number(remaining) * 100);
-    if (penalty.paymentIntentId) {
-      const existing = await stripe.paymentIntents.retrieve(penalty.paymentIntentId);
-      if (existing.status !== 'canceled' && existing.status !== 'succeeded' && existing.amount === amount) {
-        return res.json({ mock: false, client_secret: existing.client_secret, publishable_key: env.stripePublishableKey, amount: Number(remaining) });
+    // Lot M : le paiement est ouvert (et marqué sur la pénalité) dans la transaction qui la
+    // sort de son lot, sous verrou : aucun lot ne la compense plus avant son règlement.
+    const { remaining, opened } = await preparePenaltyPayment(req.params.id, req.user!.id, async (tx, penalty, due) => {
+      if (!stripe) return { mock: true as const };
+      const amount = Math.round(Number(due) * 100);
+      if (penalty.paymentIntentId) {
+        const existing = await stripe.paymentIntents.retrieve(penalty.paymentIntentId);
+        if (existing.status !== 'canceled' && existing.status !== 'succeeded' && existing.amount === amount) {
+          return { mock: false as const, client_secret: existing.client_secret };
+        }
+        if (existing.status === 'succeeded') return { alreadyPaid: true as const, received: existing.amount_received };
+        if (existing.status !== 'canceled') await stripe.paymentIntents.cancel(existing.id);
       }
-      if (existing.status === 'succeeded') {
-        await settlePenaltyPayment(penalty.id);
-        throw new ApiError(409, 'Cette pénalité est déjà réglée');
-      }
-      if (existing.status !== 'canceled') await stripe.paymentIntents.cancel(existing.id);
+      const intent = await stripe.paymentIntents.create(
+        {
+          amount,
+          currency: env.stripeCurrency,
+          metadata: { penaltyId: penalty.id, ownerId: penalty.ownerId, kind: 'penalty' },
+          automatic_payment_methods: { enabled: true },
+        },
+        { idempotencyKey: `penalty_${penalty.id}_${amount}_${penalty.paymentIntentId ?? 'first'}` },
+      );
+      await tx.hostPenalty.update({ where: { id: penalty.id }, data: { paymentIntentId: intent.id } });
+      return { mock: false as const, client_secret: intent.client_secret };
+    });
+    if (opened && 'alreadyPaid' in opened) {
+      await settlePenaltyPayment(req.params.id, {
+        amountReceived: opened.received != null ? opened.received / 100 : undefined,
+      });
+      throw new ApiError(409, 'Cette pénalité est déjà réglée');
     }
-    const intent = await stripe.paymentIntents.create(
-      {
-        amount,
-        currency: env.stripeCurrency,
-        metadata: { penaltyId: penalty.id, ownerId: penalty.ownerId, kind: 'penalty' },
-        automatic_payment_methods: { enabled: true },
-      },
-      { idempotencyKey: `penalty_${penalty.id}_${amount}_${penalty.paymentIntentId ?? 'first'}` },
-    );
-    await prisma.hostPenalty.update({ where: { id: penalty.id }, data: { paymentIntentId: intent.id } });
-    res.json({ mock: false, client_secret: intent.client_secret, publishable_key: env.stripePublishableKey, amount: Number(remaining) });
+    if (!opened || opened.mock) return res.json({ mock: true, amount: Number(remaining) });
+    res.json({ mock: false, client_secret: opened.client_secret, publishable_key: env.stripePublishableKey, amount: Number(remaining) });
   }),
 );
 
@@ -174,11 +182,14 @@ router.post(
         if (!penalty.paymentIntentId) throw new ApiError(400, 'Aucun paiement en cours pour cette pénalité');
         const intent = await stripe.paymentIntents.retrieve(penalty.paymentIntentId);
         if (intent.status !== 'succeeded') throw new ApiError(402, "Le paiement n'est pas confirmé");
+        await settlePenaltyPayment(penalty.id, { amountReceived: intent.amount_received / 100 });
       } else {
         await preparePenaltyPayment(penalty.id, req.user!.id);
+        await settlePenaltyPayment(penalty.id);
       }
+    } else {
+      await settlePenaltyPayment(penalty.id);
     }
-    await settlePenaltyPayment(penalty.id);
     const full = await prisma.hostPenalty.findUniqueOrThrow({ where: { id: penalty.id }, include: penaltyInclude });
     res.json(serializeHostPenalty(full));
   }),

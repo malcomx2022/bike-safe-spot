@@ -7,6 +7,7 @@ import {
   clawbackOwnerShare,
   detachFromUnpaidPayout,
   lockReservation,
+  lockSaleRows,
   recordRefund,
   saleRefundWhere,
   OVERSTAY_REF,
@@ -130,6 +131,29 @@ function assertPayoutSettled(c: { payout?: { status: string } | null } | null) {
   if (c?.payout?.status === 'processing') throw new Error('payout_processing: événement Stripe à rejouer après le versement');
 }
 
+/** Marque des remboursements de paiements orphelins (rendus sans vente écrite). */
+const ORPHAN_REFUND_KIND = 'orphan';
+
+/**
+ * Lot M : remboursements émis par l'application dont l'id Stripe n'apparaît dans aucune
+ * référence du grand-livre de la vente (`RES-xxxxxxxx/re_…`, `appRefundReference`). Ceux
+ * d'avant le Lot M n'y portent pas leur id : la borne « total Stripe − total écrit » de
+ * l'appelant les neutralise.
+ */
+async function unwrittenAppRefunds(
+  db: LedgerDb,
+  sale: Sale,
+  appRefunds: { id: string; amount: number }[],
+): Promise<number> {
+  if (appRefunds.length === 0) return 0;
+  const rows = await db.ledgerEntry.findMany({
+    where: saleRefundWhere(sale.input.id, sale.kind),
+    select: { reference: true },
+  });
+  const unwritten = appRefunds.filter((r) => !rows.some((row) => row.reference.endsWith(`/${r.id}`)));
+  return round2(unwritten.reduce((sum, r) => sum + r.amount, 0) / 100);
+}
+
 /** Relit la vente sous verrou, dans la transaction. */
 async function freshSale(tx: Prisma.TransactionClient, sale: Sale): Promise<Sale> {
   const reservation = await loadReservation({ id: sale.reservation.id }, tx);
@@ -149,9 +173,16 @@ function releaseIfEmptied(sale: Sale, written: number) {
 
 /**
  * Écrit les remboursements faits dans Stripe et absents du grand-livre. Le montant manquant
- * est borné deux fois : par les remboursements Stripe non émis par l'application, et par
- * l'écart total Stripe − total écrit (ce qui couvre les remboursements de l'application
- * antérieurs à la marque `APP_REFUND_METADATA`). Retourne le montant écrit.
+ * est borné deux fois : par les remboursements Stripe non émis par l'application — plus,
+ * Lot M, ceux de l'application jamais écrits (`unwrittenAppRefunds`) — et par l'écart total
+ * Stripe − total écrit (ce qui couvre les remboursements de l'application antérieurs à la
+ * marque `APP_REFUND_METADATA`). Retourne le montant écrit.
+ *
+ * Lot M : tout se décide sous le verrou de la réservation puis de la commission et de son lot
+ * (`lockSaleRows`) — y compris la reprise de la part hôte, qui se faisait avant, hors verrou.
+ * L'application émet ses remboursements sous ce même verrou : ici, aucun n'est en cours, et
+ * un remboursement de l'application absent du grand-livre est donc un remboursement perdu
+ * (écriture échouée après l'appel Stripe), à écrire.
  */
 export async function syncExternalRefunds(paymentIntentId: string): Promise<number> {
   const stripe = getStripe();
@@ -167,39 +198,49 @@ export async function syncExternalRefunds(paymentIntentId: string): Promise<numb
   const live = refunds.data.filter((r) => r.status === 'succeeded' || r.status === 'pending');
   const euros = (list: typeof live) => round2(list.reduce((s, r) => s + r.amount, 0) / 100);
   const stripeTotal = euros(live);
-  const external = euros(live.filter((r) => r.metadata?.source !== APP_REFUND_METADATA.source));
+  const isApp = (r: (typeof live)[number]) => r.metadata?.source === APP_REFUND_METADATA.source;
+  const external = euros(live.filter((r) => !isApp(r)));
+  // Un paiement orphelin est rendu sans aucune vente écrite : jamais rattrapé ici.
+  const appRefunds = live.filter((r) => isApp(r) && r.metadata?.kind !== ORPHAN_REFUND_KIND);
   const reference = refFor(sale, `STRIPE-${paymentIntentId}`);
 
   const missing = async (db: LedgerDb, sl: Sale) => {
-    const [all, synced] = await Promise.all([
+    const [all, synced, appUnwritten] = await Promise.all([
       refundedInLedger(db, sl.input.id, sl.kind),
       refundedInLedger(db, sl.input.id, sl.kind, reference),
+      // Une vente jamais réglée (sans commission) n'a rien à rattraper.
+      sl.input.commission ? unwrittenAppRefunds(db, sl, appRefunds) : 0,
     ]);
-    return round2(Math.min(external - synced, stripeTotal - all, acquiredAmount(sl.input)));
+    return round2(Math.min(external + appUnwritten - synced, stripeTotal - all, acquiredAmount(sl.input)));
   };
 
-  const planned = await missing(prisma, sale);
-  if (planned <= 0) return 0;
-  const clawback = await tryClawback(sale.input, planned);
+  if ((await missing(prisma, sale)) <= 0) return 0;
 
-  const written = await prisma.$transaction(async (tx) => {
-    await lockReservation(tx, reservation.id);
-    const fresh = await freshSale(tx, sale);
-    const amount = await missing(tx, fresh);
-    if (amount <= 0) return 0;
-    assertPayoutSettled(fresh.input.commission);
-    await recordRefund(tx, {
-      reservation: fresh.input,
-      refund: amount,
-      rule: 'prorata',
-      cancellation: false,
-      description: `Remboursement ${sale.kind === 'overstay' ? 'du dépassement ' : ''}émis dans Stripe (hors application)`,
-      clawbackId: clawback.id,
-      reference,
-      sale: sale.kind,
-    });
-    return amount;
-  });
+  let clawback: { id: string | null; failed: boolean } = { id: null, failed: false };
+  const written = await prisma.$transaction(
+    async (tx) => {
+      await lockReservation(tx, reservation.id);
+      await lockSaleRows(tx, sale.input.commission?.id);
+      const fresh = await freshSale(tx, sale);
+      const amount = await missing(tx, fresh);
+      if (amount <= 0) return 0;
+      assertPayoutSettled(fresh.input.commission);
+      clawback = await tryClawback(fresh.input, amount);
+      await recordRefund(tx, {
+        reservation: fresh.input,
+        refund: amount,
+        rule: 'prorata',
+        cancellation: false,
+        description: `Remboursement ${sale.kind === 'overstay' ? 'du dépassement ' : ''}émis dans Stripe (hors application)`,
+        clawbackId: clawback.id,
+        reference,
+        sale: sale.kind,
+      });
+      return amount;
+    },
+    // La reprise Stripe se fait sous le verrou : laisser le temps au réseau.
+    { maxWait: 10_000, timeout: 60_000 },
+  );
   if (written <= 0) return 0;
 
   releaseIfEmptied(sale, written);
@@ -245,6 +286,7 @@ export async function holdForChargeback(dispute: ChargebackLike): Promise<void> 
   if (c && held) {
     await prisma.$transaction(async (tx) => {
       await lockReservation(tx, reservation.id);
+      await lockSaleRows(tx, c.id);
       const fc = (await freshSale(tx, sale)).input.commission;
       if (!fc || fc.status !== 'pending') return;
       assertPayoutSettled(fc);
@@ -306,6 +348,7 @@ export async function closeChargeback(dispute: ChargebackLike): Promise<void> {
 
   const written = await prisma.$transaction(async (tx) => {
     await lockReservation(tx, reservation.id);
+    await lockSaleRows(tx, c?.id);
     if ((await refundedInLedger(tx, reservation.id, sale.kind, reference)) > 0) return 0; // déjà écrite
     const fresh = await freshSale(tx, sale);
     const fc = fresh.input.commission;
@@ -359,7 +402,7 @@ export async function refundOrphanPayment(intent: { id: string; amount_received?
   const reservation = await prisma.reservation.findUnique({ where: { id: reservationId }, include: { commission: true } });
   if (!reservation || reservation.status !== 'cancelled' || reservation.commission || reservation.passId) return false;
   await stripe.refunds.create(
-    { payment_intent: intent.id, amount: intent.amount_received, metadata: APP_REFUND_METADATA },
+    { payment_intent: intent.id, amount: intent.amount_received, metadata: { ...APP_REFUND_METADATA, kind: ORPHAN_REFUND_KIND } },
     { idempotencyKey: `orphan_${intent.id}` },
   );
   const amount = round2(intent.amount_received / 100);
@@ -413,7 +456,7 @@ export async function refundOrphanPassInvoice(
       throw new Error(`pass_orphan_invoice_without_payment: ${invoice.id}`);
     }
     await stripe.refunds.create(
-      { payment_intent: paymentIntent, amount: invoice.amount_paid, metadata: APP_REFUND_METADATA },
+      { payment_intent: paymentIntent, amount: invoice.amount_paid, metadata: { ...APP_REFUND_METADATA, kind: ORPHAN_REFUND_KIND } },
       { idempotencyKey: `pass_orphan_${invoice.id}` },
     );
   }

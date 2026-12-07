@@ -464,14 +464,14 @@ router.post(
         }
         return { refund: acquiredAmount(r), rule: 'prorata' };
       },
-      write: async (tx, r, refund, clawbackId) => {
+      write: async (tx, r, refund, stripeIds) => {
         await recordRefund(tx, {
           reservation: r,
           refund,
           rule: 'prorata',
           cancellation: false,
           description: 'Remboursement total (admin)',
-          clawbackId,
+          ...stripeIds,
         });
         const fresh = await tx.reservation.findUniqueOrThrow({ where: { id: r.id }, include: reservationInclude });
         return { updated: fresh, refundAmount: refund };
@@ -593,7 +593,10 @@ export const stripeWebhookHandler = [
       // Paiement direct d'une pénalité d'hôte (DECISIONS_JURIDIQUES § 7.2).
       if (intent.metadata?.kind === 'penalty' && intent.metadata.penaltyId) {
         try {
-          await settlePenaltyPayment(intent.metadata.penaltyId);
+          // Lot M : soldée au montant réellement encaissé, jamais au seul reste dû.
+          await settlePenaltyPayment(intent.metadata.penaltyId, {
+            amountReceived: intent.amount_received != null ? intent.amount_received / 100 : undefined,
+          });
         } catch (err) {
           logger.error('stripe.webhook_penalty_failed', {
             penalty_id: intent.metadata.penaltyId,

@@ -236,7 +236,7 @@ describe('Lot A — argent', () => {
       stripeState.enabled = true;
       expect(await refundOrphanPayment({ id: `pi_open_${RUN}`, amount_received: 400 }, r.id)).toBe(true);
       expect(stripe.refunds.create).toHaveBeenCalledWith(
-        { payment_intent: `pi_open_${RUN}`, amount: 400, metadata: { source: 'bikeconciergerie' } },
+        { payment_intent: `pi_open_${RUN}`, amount: 400, metadata: { source: 'bikeconciergerie', kind: 'orphan' } },
         { idempotencyKey: `orphan_pi_open_${RUN}` },
       );
       expect(await prisma.ledgerEntry.count({ where: { reservationId: r.id } })).toBe(0);

@@ -282,7 +282,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   avec une clé d'idempotence dérivée de l'état (`refund_<id>_<acquis>_<montant>`), puis
   `recordRefund`, dans une seule transaction : deux clics ⇒ un seul remboursement (le second
   reçoit 409), et un nouvel essai après une écriture échouée retombe sur le même remboursement.
-  Ne jamais rappeler `stripe.refunds.create` hors de ce chemin (seul `refundOverstay` a le sien).
+  Ne jamais rappeler `stripe.refunds.create` hors de ce chemin (seul `refundOverstay` a le sien,
+  sous les mêmes verrous — Lot M). **Lot M** : le remboursement tient aussi la commission et son lot
+  (`lockSaleRows`) pendant l'appel Stripe ; ordre des verrous **toujours** réservation → lot →
+  commission → pénalité (`lockPayoutRow`, `lockSaleRows`, `lockPenaltyRows`), sinon interblocage.
+  La référence au grand-livre porte l'id Stripe (`RES-xxxxxxxx/re_…`, `appRefundReference`) : un
+  remboursement de l'application émis mais jamais écrit est rattrapé par `syncExternalRefunds` ;
+  un remboursement d'orphelin porte `kind: 'orphan'` et n'est jamais rattrapé.
   Avec Stripe, une réservation payée sans PaymentIntent n'est jamais remboursée au seul
   grand-livre (409). **Période de pass** (`pass_id`) : ni annulation, ni annulation par l'hôte,
   ni remboursement admin, ni litige avec remboursement (409, `assertNotPassPeriod`) — le pass se
@@ -354,7 +360,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   d'activation sans réponse de Stripe. `ACCESS_SECRET` est **obligatoire** en production.
 - **Versements** : `processPayout` est **idempotent** — claim atomique
   (`pending|failed → processing`), clé d'idempotence Stripe `payout_<id>`, `stripe_transfer_id`
-  persisté avant la finalisation. `runPayouts` rattache les commissions avec une garde
+  persisté avant la finalisation ; un lot dont le montant ne correspond plus à ses commissions est
+  recalculé avant le virement (`payoutMatchesCommissions`, Lot M). `runPayouts` rattache les commissions avec une garde
   `payoutId IS NULL` et supprime un lot vide. Ne jamais écrire un versement sans passer par
   ces deux fonctions. Une commission ne passe `paid` **que** par `processPayout` : pas de route
   de marquage manuel (retirée, P1-13).
@@ -445,7 +452,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   **Pénalité** (`penaltyRecovery.ts`) : facturée après 60 jours sans versement ou à la
   fermeture du compte (`DELETE /profiles/me` ⇒ 409), payable en ligne
   (`/penalties/:id/payment/*`, PaymentIntent `metadata.kind = 'penalty'`) ; seul
-  `settlePenaltyPayment` la solde (grand-livre `host_payment` + `host_penalty`, compté dans
+  `settlePenaltyPayment` la solde, au **montant encaissé** (`amountReceived` : moins que le dû ⇒
+  rien n'est soldé, plus ⇒ excédent tracé ; Lot M) ; le PaymentIntent est ouvert et marqué sous le
+  verrou qui la sort de son lot (`preparePenaltyPayment`) (grand-livre `host_payment` + `host_penalty`, compté dans
   la réconciliation) ; une pénalité en paiement direct n'est plus rattachée à un lot ; à
   l'échéance, mise en demeure et `assertNoPenaltyBlock` sur `POST /concierges`.
   **Annulations répétées** (`sanctions.ts`) : pénalités non remises par site sur 90 jours ;
