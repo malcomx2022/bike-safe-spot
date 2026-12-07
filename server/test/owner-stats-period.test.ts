@@ -118,7 +118,7 @@ describe('owner stats — amounts', () => {
   });
 
   it('compte une réservation partiellement remboursée', async () => {
-    const { concierge, owner, admin } = await createApprovedConcierge(5);
+    const { concierge, owner } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     const reservation = await paidReservation(concierge.id, cyclist.token, 850);
     // Un remboursement partiel laisse la commission active : l'ancien filtre

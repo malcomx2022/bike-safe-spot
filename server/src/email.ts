@@ -76,13 +76,11 @@ export async function sendEmail(input: SendEmailInput): Promise<boolean> {
     });
     if (!res.ok) {
       const body = await res.text();
-      // eslint-disable-next-line no-console
       console.error(`[email] Resend error ${res.status}: ${body}`);
       return false;
     }
     return true;
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[email] send failed', err);
     return false;
   }

@@ -1,6 +1,6 @@
 # Documentation technique — BikeConciergerie
 
-Version : 1.1 · Dernière mise à jour : 2026-11-19
+Version : 1.2 · Dernière mise à jour : 2026-12-07 (lot P)
 
 ## 1. Vue d'ensemble
 
@@ -286,11 +286,13 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
 | GET | `/concierges/:id/calendar-url` | owner(sien)/admin | URL d'abonnement iCal (jeton HMAC dérivé de `JWT_ACCESS_SECRET`) |
+| POST | `/concierges/:id/calendar-url/regenerate` | owner(sien)/admin | Renouvelle le secret du flux iCal : toutes les URL déjà partagées cessent de fonctionner ; renvoie la nouvelle URL ; audit `concierge.calendar_secret.rotate` |
 | GET | `/concierges/:id/calendar.ics?token=` | jeton | Flux iCalendar des créneaux réservés et bloqués. Public par nécessité (les agendas ne posent pas d'en-tête) : **aucune donnée personnelle** n'y figure |
 | GET | `/profiles/me/export` | authentifié | Export RGPD (art. 15/20) : compte, profil, réservations, avis, litiges, conciergeries, commissions, reversements ; aucun secret Le secret du flux iCal des conciergeries n'y figure pas |
 | DELETE | `/profiles/me` | authentifié | Suppression RGPD (art. 17) : exige le mot de passe, refuse (409) si une réservation est en cours, **anonymise** le compte (`deleted_at`) et révoque les sessions Refuse aussi (409) sous pass ou litige en cours ; efface les demandes particulières, le motif et la décision des litiges, et retire IP et email des lignes d'audit de la personne (P1-15). Hôte : ses fiches sont fermées et anonymisées (photos supprimées du stockage, `concierge_services.deleted_at`, 410 sur les routes publiques) ou transférées à un autre owner de leur organisation ; refus (409) si un cycliste a un pass en cours sur une fiche à fermer ; identité légale gardée dans `erased_account_archives` |
 | PATCH | `/admin/users/:id/status` | admin | Suspend (`is_active: false`) ou réactive un compte ; la suspension révoque les sessions et bloque login/refresh/access token (403). `reason` optionnelle, tracée à l'audit |
 | POST | `/auth/signup` | public | Inscription (`role` cyclist/owner ; admin exige `adminCode`) ; politique de mot de passe ; **`acceptTerms: true` obligatoire** — le serveur horodate le consentement (`users.terms_accepted_at`) et enregistre sa propre version des CGU (`users.terms_version`, constante `TERMS_VERSION`) |
+| GET | `/auth/config` | public | `{ admin_signup_enabled }` : l'inscription administrateur est-elle ouverte (jamais le code lui-même) |
 | POST | `/auth/login` | public | Connexion ; verrouillage après N échecs (`423`) ; `code` 2FA requis si activée (`401 { mfa_required }`) |
 | POST | `/auth/refresh` | public | Rotation du refresh token (usage unique ; réutilisation ⇒ révocation) |
 | POST | `/auth/logout` | public | Révoque le refresh token présenté |
@@ -330,6 +332,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/concierges/:id/suspend` | admin | Après 7 j d'observations : suspend les nouvelles réservations 30 j (`reason`) ; renvoie `recidivism` ; audit `concierge.suspend` |
 | POST | `/concierges/:id/unsuspend` | admin | Lève la suspension ou clôt la procédure (`reason`) ; audit `concierge.unsuspend` |
 | POST | `/concierges/:id/reject` | admin | Rejette (`reason`) |
+| POST | `/concierges/:id/resubmit` | owner(own)/admin | Remet une fiche **refusée** dans la file de modération (`pending`, motif de refus effacé) ; 409 si la fiche n'est pas refusée ; audit |
 | PATCH | `/concierges/:id/capacity` | owner(own)/admin | MAJ capacité + audit |
 | GET | `/concierges/availability` | public | Disponibilité de plusieurs sites sur un créneau (`?ids=a,b,…&start=&end=`, au plus 100 identifiants UUID) : `{ [id]: { capacity, available_capacity, booked, blocked, available } }`, un identifiant inconnu est absent ; 400 si liste vide, trop longue, identifiant ou créneau invalide |
 | GET | `/concierges/:id/availability` | public | Disponibilité pour un créneau (`?start=&end=`) |
@@ -343,6 +346,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
 | GET | `/reservations?scope=mine\|owner\|admin` | token | Liste selon le rôle (500 au plus ; `offset` pour la suite ; `payment=due\|history\|disputable`, Lot J) |
+| GET | `/reservations/counts` | token | Mêmes filtres que la liste (Lot H) : `{ total, by_status, limit }` calculés en base — un total ou des onglets se lisent ici, jamais sur la liste plafonnée |
 | GET | `/reservations/:id` | cycliste/owner/admin | Détail (imbrique concierge + profil) |
 | POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) ; refusée (400) si le début est passé de plus de `RESERVATION_START_TOLERANCE_MINUTES` (15 min) |
 | POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`) |
@@ -397,6 +401,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 ### Commissions & reversements
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
+| GET | `/commissions/mine?status=&concierge_id=&reservation_id=&from=&to=&limit=&offset=` | authentifié (hôte) | Ses commissions, paginées (20 par défaut, 100 au plus), même forme que `/commissions/admin` (totaux et `counts` calculés en base) ; `concierge_id` vient du classement de l'écran Statistiques |
 | GET | `/commissions/admin?status=&concierge_id=&reservation_id=&from=&to=&limit=&offset=` | admin | Lot C — toutes les commissions, paginées (100 max) : `{ commissions, total, limit, offset, totals: { earned, pending, paid, refunded, platform_revenue }, counts }`, totaux calculés en base |
 | GET | `/commissions/export.csv?scope=&status=` | owner/admin | Export CSV du grand-livre des commissions |
 | GET | `/payouts?scope=owner\|admin&status=&limit=&offset=` | owner/admin | Lots de reversement paginés (100 max) : `{ payouts, total, limit, offset, due_total, due_count }` (`due_*` : lots en attente ou en échec du périmètre) |
@@ -555,13 +560,15 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 |---------|-------|------|-------------|
 | GET | `/admin/stats` | admin | Agrégats dashboard |
 | GET | `/admin/reports?months=` | admin | KPIs + séries mensuelles (GMV, commission, reversements) + réservations par statut + top conciergeries |
+| GET | `/admin/reports/export.csv?months=` | admin | Série mensuelle et totaux de la période affichée, en CSV (même format que les autres exports comptables) |
 | GET | `/admin/ledger?type=&account=&from=&to=&limit=&offset=` | admin | Journal du grand-livre + soldes par compte + réconciliation |
 | GET | `/admin/ledger/export.csv` | admin | Export CSV du grand-livre |
 | GET | `/admin/reconciliation/stripe?from=&to=` | admin | Rapprochement lecture seule avec Stripe (encaissements, remboursements, transferts) ; 30 derniers jours par défaut |
 | GET | `/admin/users?q=&role=&limit=&offset=` | admin | Utilisateurs + rôle, paginés (100 max) ; `q` cherche dans l'email et le nom, `role` filtre : `{ users, total, limit, offset, active }` (`active` : comptes non effacés de la plateforme) |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
-| GET | `/admin/audit-logs?action=&target_type=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) |
-| POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, access_entries_deleted, audit_logs_cleared, legal_archive_kyc_cleared, legal_archive_deleted, policy }` |
+| GET | `/admin/audit-logs?action=&target_type=&from=&to=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) ; date invalide 400 (Lot N) |
+| GET | `/admin/audit-logs/export.csv?action=&target_type=&from=&to=` | admin | Export CSV du journal, filtres compris ; 413 au-delà de 20 000 lignes (jamais tronqué) ; tracé `audit.export` (Lot N) |
+| POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, access_entries_deleted, audit_logs_cleared, legal_archive_kyc_cleared, legal_archive_deleted, no_show_photos_deleted, orphan_uploads_deleted, policy }` |
 | GET | `/admin/legal-archive/:userId` | admin | Identité légale gardée d'un hôte dont le compte a été effacé (lecture tracée `legal_archive.read`, `no-store`) ; 404 sinon |
 | POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders, overstays_written_off, penalties_invoiced, penalties_noticed }` (prescription des dépassements, facture et mise en demeure des pénalités) |
 | GET | `/admin/sanctions` | admin | Sites à ≥ 2 annulations d'hôte sur 90 j, procédures ouvertes, suspensions (`cancellations`, `owner_accepted_terms`, `suspensions_12_months`) |

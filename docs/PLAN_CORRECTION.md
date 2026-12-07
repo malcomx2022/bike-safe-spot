@@ -237,6 +237,19 @@ Tests : `server/test/lot-n-securite-rgpd.test.ts`, `src/components/ReviewsList.t
 
 Tests : `server/test/lot-o-litiges-reste.test.ts`, `src/pages/AdminDisputes.test.tsx`, `OwnerCommissions.test.tsx`, `OwnerStats.test.tsx`, `AdminCommissions.test.tsx`, `Receipt.test.tsx`, `NotFound.test.tsx`, `mainLandmark.test.ts`, `src/components/AdminOverstaysCard.test.tsx`.
 
+## Lot P — Exploitation et documentation, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| P-1 | Rien ne vérifiait que les migrations versionnées produisent `schema.prisma` : un champ ajouté au schéma sans migration passait la CI (le client Prisma lit le schéma, la base de production les migrations) | ✅ Étape CI `prisma migrate diff --from-migrations … --to-schema-datamodel … --exit-code` sur une base fantôme |
+| P-2 | Le serveur compilé (`dist/`) n'était jamais démarré : un import cassé au build ou un garde-fou de démarrage ne se voyait qu'au déploiement | ✅ `server/scripts/smoke-compiled.sh` (CI) : refus sans `NODE_ENV`, démarrage en production et `/api/health`, arrêt propre sur `SIGTERM` |
+| P-3 | Code serveur jamais linté (imports morts, directives `eslint-disable` sans objet, espace insécable dans `csv.ts`) | ✅ `npm run lint:server` (`eslint.server.config.js`, outillage de la racine, aucune dépendance) dans la CI ; `no-console` hors `warn`/`error` ; findings corrigés |
+| P-4 | `DEPLOIEMENT.md` : 7 migrations absentes de la table (dont des contraintes qui échouent sur des données existantes) | ✅ Lignes ajoutées, requêtes de vérification « Avant de migrer » pour `db_invariants` et `disputes_one_open` |
+| P-5 | `RELECTURE_JURIDIQUE.md` citait une ancienne `TERMS_VERSION` ; `PLANNING.md` affichait les compteurs de novembre et un défaut de fuseau déjà réglé ; référence API sans 7 routes (`/auth/config`, `/commissions/mine`, `/reservations/counts`, `/concierges/:id/resubmit`, `/concierges/:id/calendar-url/regenerate`, `/admin/reports/export.csv`, `/admin/audit-logs/export.csv`) | ✅ Corrigés ; `server/test/docs-sync.test.ts` fait échouer la CI si les versions des CGU, la table des migrations ou la référence API décrochent du code |
+| P-6 | Réservations simultanées : après un conflit de sérialisation, les demandes perdantes étaient rejouées aussitôt et, sous charge, épuisaient leurs 3 essais — 409 « réessayez » alors qu'il restait de la place (vu sur la suite complète, `concurrency.test.ts`) | ✅ Attente aléatoire croissante entre les essais (`bookingBackoff`), 5 essais au plus |
+
+Tests : `server/test/docs-sync.test.ts` ; CI : `.github/workflows/ci.yml`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -290,3 +303,4 @@ Tests : `server/test/lot-o-litiges-reste.test.ts`, `src/pages/AdminDisputes.test
 49. **Aucun mouvement d'argent sans les verrous de ce qu'il touche, dans un ordre unique** : réservation → lot → commission → pénalité ; un lot vire le montant de ses commissions relu sous verrou ; une pénalité se solde au montant encaissé ; un remboursement émis par l'application finit toujours écrit au grand-livre.
 50. **Aucune trace d'une personne là où elle n'a plus de lien** : un avis public ne la relie pas à ses autres avis ; un membre parti emporte ses sites ; un compte effacé ne laisse ni motif libre à son sujet ni organisation sans owner ; un mot de passe changé coupe toutes ses sessions, jetons d'accès et flux compris.
 51. **Un écran ne contredit pas le serveur** : il offre ce que le serveur acceptera, sur la base que le serveur utilise (reste payé, compteurs en base) ; une réponse d'une vue quittée n'écrase pas la vue affichée ; un refus garde la saisie ; chaque page a son `<main id="contenu">` et son titre de niveau 1.
+52. **Ce qui part en production est vérifié tel quel** : migrations égales au schéma, serveur compilé démarré avec ses garde-fous, code serveur linté ; une version des CGU, une migration ou une route ajoutée sans sa documentation fait échouer la CI.

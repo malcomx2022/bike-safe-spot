@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
-import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializeProfile } from '../serializers.js';
 import { FULL_NAME_MAX } from '../auth/profileFields.js';

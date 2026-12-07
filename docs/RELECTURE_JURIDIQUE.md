@@ -56,7 +56,10 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
   l'API, case non pré-cochée dans l'UI (`server/src/routes/auth.ts`, `src/pages/Auth.tsx`).
 - La **date** et la **version** acceptées sont horodatées par le serveur
   (`users.terms_accepted_at`, `users.terms_version`). La version courante est la
-  constante `TERMS_VERSION` — actuellement `2026-12-03.3`.
+  constante `TERMS_VERSION` — actuellement `2026-12-05.1` (pages datées du 5 décembre
+  2026). Les sanctions exigent au moins `SANCTIONS_TERMS_VERSION` = `2026-12-04.1`
+  (`server/src/terms.ts`). Un test (`server/test/docs-sync.test.ts`) échoue si ces valeurs
+  changent sans que ce document suive.
 - **Nouvelle version des textes** : à la connexion, un compte qui a accepté une version
   antérieure se voit présenter la nouvelle (`TermsUpdateDialog`), et son acceptation est
   horodatée par `POST /auth/accept-terms`. Les sanctions (§ 7 des décisions juridiques) ne

@@ -153,9 +153,9 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | PWA (manifest, SW prod, installation, shortcuts) | Livré | `vite.config.ts:31-103`, `InstallAppPrompt.tsx` |
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
-| Tests backend | Livré, **104 fichiers** (668 tests) | `server/test/**` |
+| Tests backend | Livré, **105 fichiers** (671 tests) | `server/test/**` |
 | Tests front | Livré, **85 fichiers** (521 tests) | `src/**/*.test.*` |
-| e2e Playwright | Livré | 9 specs (12 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
+| e2e Playwright | Livré | 9 specs (13 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, parcours pass depuis l’accueil, en-têtes anti-clickjacking, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
 | Accessibilité | Livré | `lang="fr"` ; zone `main` sur chaque écran et lien « Aller au contenu » ; titres sans saut de niveau (`CardTitle` en `h2`, un `h1` sur chaque page, vérifié par `mainLandmark.test.ts`) ; page 404 en français ; fiche en `role="dialog"` avec focus géré ; étoiles d'avis en groupe radio au clavier ; contrastes AA vérifiés (rouge d'erreur du mode sombre relevé à 4,7:1) ; fiches et marqueurs de carte ouvrables au clavier |
 
@@ -358,9 +358,9 @@ seulement une relecture de la doc.
 | Pages | 41 |
 | Routes API montées | 22 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
-| Tests back | 104 fichiers (668 tests) |
+| Tests back | 105 fichiers (671 tests) |
 | Tests front | 85 fichiers (521 tests) |
-| e2e Playwright | 9 specs (12 tests) |
+| e2e Playwright | 9 specs (13 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |
 | Docs les plus récentes | `PLANNING.md` (19 août 2026), `THREAT_MODEL.md`, `RELECTURE_JURIDIQUE.md` |
 | Docs les plus anciennes | `DOCUMENTATION_FONCTIONNELLE.md` et `DOCUMENTATION_TECHNIQUE.md` (9 juillet 2026) |
