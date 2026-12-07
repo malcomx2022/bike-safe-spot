@@ -1,3 +1,4 @@
+import { orgSiteIds, PIN_KEY_HOLDER_ROLES, rotateSitePinKeys } from '../access.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
@@ -439,6 +440,11 @@ router.patch(
       metadata: { user_id: userId, from: target.role, to: updated.role },
       ip: req.ip,
     });
+    // Lot K : un rôle qui ne contrôle plus les entrées (ex. `billing`) garde la clé PIN reçue :
+    // elle change pour tous les sites de l'organisation.
+    if (PIN_KEY_HOLDER_ROLES.includes(target.role) && !PIN_KEY_HOLDER_ROLES.includes(updated.role)) {
+      await rotateSitePinKeys(await orgSiteIds([orgId]), 'member_role_changed', req.user!.id);
+    }
     res.json({ user_id: updated.userId, role: updated.role });
   }),
 );
@@ -470,6 +476,10 @@ router.delete(
       metadata: { user_id: userId, role: target.role },
       ip: req.ip,
     });
+    // Lot K : départ (retrait ou départ volontaire) d'un membre qui détenait la clé PIN des sites.
+    if (PIN_KEY_HOLDER_ROLES.includes(target.role)) {
+      await rotateSitePinKeys(await orgSiteIds([orgId]), 'member_removed', req.user!.id);
+    }
     res.status(204).end();
   }),
 );
@@ -531,6 +541,8 @@ router.delete(
       metadata: { concierge_id: site.id },
       ip: req.ip,
     });
+    // Lot K : le personnel de l'organisation n'a plus accès au site ; sa clé PIN change.
+    await rotateSitePinKeys([site.id], 'site_detached', req.user!.id);
     res.status(204).end();
   }),
 );

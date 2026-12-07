@@ -311,6 +311,8 @@ export interface OfflineBundleDTO {
   kid: string;
   public_key: string;
   site_pin_key: string;
+  /** Lot K : version de la clé PIN (renouvelée à chaque départ du personnel du site). */
+  pin_key_version?: number;
   step_seconds: number;
   digits: number;
   passes: { id: string; starts_at: string | null; ends_at: string | null }[];

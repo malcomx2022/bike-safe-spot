@@ -98,6 +98,8 @@ describe('PassAccess', () => {
     listMyPasses.mockRejectedValue(new TypeError('Failed to fetch'));
     renderPage();
     expect(await screen.findByText(/Serveur injoignable/)).toBeInTheDocument();
+    // Lot K : un code refusé après un départ du personnel se règle en rouvrant la page en ligne.
+    expect(screen.getByText(/rouvrez cette page avec du réseau/)).toBeInTheDocument();
     expect(await screen.findByText(/^\d{6}$/)).toBeInTheDocument();
   });
 

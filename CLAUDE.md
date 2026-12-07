@@ -257,6 +257,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   paquet hors ligne, redirection vers `/auth` avec `state.from` (lien complet) ; `Auth.tsx` y revient après
   connexion (`returnPath` : chemin interne seulement, anti-redirection ouverte). Pas de bibliothèque de
   scan : `BarcodeDetector` (`QrScanner`) reste un confort Chrome/Edge, jamais le seul chemin ; PIN inchangé.
+  **Clé PIN versionnée (Lot K)** : tout départ d'un détenteur de la clé PIN d'un site (membre
+  `owner`/`manager`/`staff` retiré ou parti, rôle passé à `billing`, compte effacé, site détaché) appelle
+  `rotateSitePinKeys` (`access.ts`, table `site_pin_key_rotations`, ajout seul, tracé `access.pin_key_rotate`) ;
+  une entrée se vérifie avec la version en vigueur à son heure (`pinKeyVersionAt`). Tout nouveau chemin qui
+  retire l'accès du personnel à un site doit roter sa clé.
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).

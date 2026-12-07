@@ -487,8 +487,14 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
   Charge `{pass, site, exp, kid}`, `exp` = fin de la période payée du pass. Le code TOTP (6 chiffres, 30 s,
   `auth/totp.ts`) rend une capture d'écran inutilisable.
 - **PIN** = ce même code, tapé à la main. Secret du pass = `HMAC-SHA256(clé PIN du site, pass_id)[0..20]` ; clé du
-  site = `HMAC(clé PIN maître, site_id)`. Le cycliste reçoit le secret de **son** pass, l'appareil de contrôle la
-  clé du **site** (il retrouve n'importe quel pass du site hors ligne).
+  site = `HMAC(clé PIN maître, site_id)` en version 0, `HMAC(clé PIN maître, site_id:v<n>)` ensuite. Le cycliste
+  reçoit le secret de **son** pass, l'appareil de contrôle la clé du **site** (il retrouve n'importe quel pass du
+  site hors ligne).
+- **Rotation (Lot K)** : chaque départ du personnel d'un site (membre `owner`/`manager`/`staff` retiré ou parti,
+  rôle passé à `billing`, compte effacé, site détaché de l'organisation) ajoute une version à
+  `site_pin_key_rotations` (`rotateSitePinKeys`, tracé `access.pin_key_rotate`). Une entrée est vérifiée avec la
+  version en vigueur à son heure (`pinKeyVersionAt`) : une entrée hors ligne antérieure reste valable. Le cycliste
+  reçoit son nouveau secret à la prochaine ouverture en ligne de « Mon accès ».
 - **Clés** dérivées par HKDF de `ACCESS_SECRET` (optionnel ; à défaut `JWT_ACCESS_SECRET`) : stables entre
   redémarrages, rien à provisionner. Une seule clé (`kid`) : changer le secret invalide tous les QR jusqu'au
   prochain rafraîchissement en ligne.
@@ -503,7 +509,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 |---------|-------|------|-------------|
 | GET | `/access/passes/:passId/credential` | titulaire | `token` signé, `pin_secret` (base64url), `expires_at` ; pass sans accès ⇒ 409 |
 | POST | `/access/verify` | personnel du site | `{site_id, qr \| pin, occurred_at?}` ⇒ `{granted, entry_id, pass_id, method, offline}`. 400 QR falsifié/illisible ou horodatage hors fenêtre, 404 PIN inconnu, 409 mauvais site / expiré / révoqué ou inactif / code périmé / rejeu. Un refus à la resynchronisation est tracé `access.offline_rejected` |
-| GET | `/access/sites/:siteId/offline` | personnel du site | Paquet hors ligne : `public_key`, `kid`, `site_pin_key`, `passes` valides, `revoked` (révoqués ou résiliés non expirés), `refresh_before` (24 h) |
+| GET | `/access/sites/:siteId/offline` | personnel du site | Paquet hors ligne : `public_key`, `kid`, `site_pin_key` et `pin_key_version` (Lot K), `passes` valides, `revoked` (révoqués ou résiliés non expirés), `refresh_before` (24 h) |
 | POST | `/access/passes/:passId/revoke` \| `/restore` | gestionnaire du site | Coupe / rétablit l'accès sur incident (`reason` obligatoire, audit `access.revoke` / `access.restore`) |
 
 **Côté appareil (C2b)** — `src/lib/access.ts` (WebCrypto, sans dépendance) refait les calculs du serveur :

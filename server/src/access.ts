@@ -4,6 +4,7 @@ import { prisma } from './prisma.js';
 import { env } from './env.js';
 import { ApiError } from './http.js';
 import { base32Encode, matchTotpCounter } from './auth/totp.js';
+import { recordAudit } from './audit.js';
 
 /**
  * Lot C2 — entrée sur un site avec un pass, y compris sans réseau.
@@ -19,9 +20,15 @@ import { base32Encode, matchTotpCounter } from './auth/totp.js';
  *   acceptées hors ligne puis resynchronisées (`occurredAt`), et l'unicité (pass, pas TOTP)
  *   en base empêche le rejeu.
  *
- * ponytail: une seule clé (`ACCESS_KID`) ; changer ACCESS_SECRET invalide tous les QR et les
- * clés de site jusqu'au prochain rafraîchissement en ligne. Garder l'ancienne clé publique
- * pendant une rotation, et versionner les clés de site, quand un appareil perdu l'exigera.
+ * - **Lot K — clé PIN versionnée** : chaque départ du personnel d'un site (retrait de
+ *   l'organisation, rôle sans accès, effacement du compte, site détaché) ajoute une version
+ *   (`site_pin_key_rotations`). L'ancien membre garde une clé qui ne vérifie plus rien ; les
+ *   cyclistes reçoivent leur nouveau secret à la prochaine ouverture de « Mon accès » en ligne.
+ *   La clé d'un instant est celle de la dernière version rotée avant lui : une entrée acceptée
+ *   hors ligne avant la rotation se revalide encore à la resynchronisation.
+ *
+ * ponytail: une seule clé de signature (`ACCESS_KID`) ; changer ACCESS_SECRET invalide tous les
+ * QR jusqu'au prochain rafraîchissement en ligne.
  */
 
 const master = env.accessSecret || env.jwtAccessSecret;
@@ -45,21 +52,72 @@ export const OFFLINE_SYNC_MAX_MS = 7 * 86_400_000;
 const BUNDLE_TTL_MS = 86_400_000;
 /** Statuts de pass qui ouvrent la porte (un impayé garde sa période déjà payée). */
 const ENTITLED = ['active', 'past_due'];
-const SITE_STAFF = ['owner', 'manager', 'staff'];
+const SITE_STAFF = ['owner', 'manager', 'staff']; // = PIN_KEY_HOLDER_ROLES
 const SITE_MANAGERS = ['owner', 'manager'];
 
 const b64 = (b: Buffer) => b.toString('base64url');
 
-export function sitePinKey(siteId: string): Buffer {
-  return createHmac('sha256', pinMaster).update(siteId).digest();
+/** Clé PIN d'un site pour une version : la version 0 garde la dérivation d'origine. */
+export function sitePinKey(siteId: string, version = 0): Buffer {
+  return createHmac('sha256', pinMaster).update(version === 0 ? siteId : `${siteId}:v${version}`).digest();
 }
 
-/** Secret TOTP d'un pass (20 octets) : HMAC de son id par la clé PIN du site. */
-export function passPinSecret(siteId: string, passId: string): Buffer {
-  return createHmac('sha256', sitePinKey(siteId)).update(passId).digest().subarray(0, 20);
+/** Secret TOTP d'un pass (20 octets) : HMAC de son id par la clé PIN du site (version donnée). */
+export function passPinSecret(siteId: string, passId: string, version = 0): Buffer {
+  return createHmac('sha256', sitePinKey(siteId, version)).update(passId).digest().subarray(0, 20);
 }
 
-const passTotpSecret = (siteId: string, passId: string) => base32Encode(passPinSecret(siteId, passId));
+const passTotpSecret = (siteId: string, passId: string, version: number) =>
+  base32Encode(passPinSecret(siteId, passId, version));
+
+/** Version de la clé PIN en vigueur sur un site à l'instant `at` (0 sans rotation). */
+export async function pinKeyVersionAt(siteId: string, at: Date = new Date()): Promise<number> {
+  const last = await prisma.sitePinKeyRotation.findFirst({
+    where: { conciergeId: siteId, rotatedAt: { lte: at } },
+    orderBy: { version: 'desc' },
+    select: { version: true },
+  });
+  return last?.version ?? 0;
+}
+
+export type PinKeyRotationReason = 'member_removed' | 'member_role_changed' | 'account_erased' | 'site_detached';
+
+/**
+ * Lot K — nouvelle version de la clé PIN de chaque site, sous verrou de sa ligne (deux départs
+ * simultanés donnent deux versions, jamais un conflit). Tracé `access.pin_key_rotate` par site.
+ */
+export async function rotateSitePinKeys(siteIds: string[], reason: PinKeyRotationReason, actorId: string | null) {
+  for (const siteId of new Set(siteIds)) {
+    const version = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM concierge_services WHERE id = ${siteId}::uuid FOR UPDATE`;
+      const last = await tx.sitePinKeyRotation.findFirst({
+        where: { conciergeId: siteId },
+        orderBy: { version: 'desc' },
+        select: { version: true },
+      });
+      const next = (last?.version ?? 0) + 1;
+      await tx.sitePinKeyRotation.create({ data: { conciergeId: siteId, version: next, reason } });
+      return next;
+    });
+    await recordAudit({
+      actorId,
+      action: 'access.pin_key_rotate',
+      targetType: 'concierge',
+      targetId: siteId,
+      metadata: { reason, version },
+    });
+  }
+}
+
+/** Sites dont le personnel vient de l'organisation (`org_id`) : à roter au départ d'un membre. */
+export async function orgSiteIds(orgIds: string[]): Promise<string[]> {
+  if (orgIds.length === 0) return [];
+  const sites = await prisma.conciergeService.findMany({ where: { orgId: { in: orgIds } }, select: { id: true } });
+  return sites.map((s) => s.id);
+}
+
+/** Rôles d'organisation qui reçoivent la clé PIN d'un site (paquet hors ligne). */
+export const PIN_KEY_HOLDER_ROLES = ['owner', 'manager', 'staff'];
 
 interface PassTokenPayload {
   pass: string;
@@ -136,7 +194,7 @@ export async function issueCredential(userId: string, passId: string) {
     pass_id: pass.id,
     site_id: pass.conciergeId,
     token: signPassToken({ passId: pass.id, siteId: pass.conciergeId, exp: pass.endsAt! }),
-    pin_secret: b64(passPinSecret(pass.conciergeId, pass.id)),
+    pin_secret: b64(passPinSecret(pass.conciergeId, pass.id, await pinKeyVersionAt(pass.conciergeId))),
     expires_at: pass.endsAt,
     step_seconds: STEP_SECONDS,
     digits: 6,
@@ -166,6 +224,9 @@ export async function verifyAccess(input: VerifyInput, actor: Actor) {
 
   let passId: string;
   let counter: number | null;
+  // Lot K : la clé valable au moment du passage (une entrée hors ligne d'avant une rotation
+  // se vérifie avec l'ancienne version, une entrée d'après avec la nouvelle seulement).
+  const keyVersion = await pinKeyVersionAt(input.siteId, at);
   if (input.qr) {
     const parts = input.qr.trim().split('.');
     const payload = parts.length === 4 ? readPassToken(parts.slice(0, 3).join('.')) : null;
@@ -173,7 +234,7 @@ export async function verifyAccess(input: VerifyInput, actor: Actor) {
     if (payload.site !== input.siteId) throw new ApiError(409, "Ce pass n'est pas valable sur ce site");
     if (payload.exp * 1000 <= at.getTime()) throw new ApiError(409, 'QR code expiré');
     passId = payload.pass;
-    counter = matchTotpCounter(passTotpSecret(input.siteId, passId), parts[3], at.getTime());
+    counter = matchTotpCounter(passTotpSecret(input.siteId, passId, keyVersion), parts[3], at.getTime());
   } else {
     // ponytail: un HMAC par pass valide du site et par PIN tapé — à indexer si un site
     // dépasse quelques milliers de pass actifs.
@@ -188,7 +249,10 @@ export async function verifyAccess(input: VerifyInput, actor: Actor) {
       select: { id: true },
     });
     const matches = candidates
-      .map((p) => ({ id: p.id, counter: matchTotpCounter(passTotpSecret(input.siteId, p.id), input.pin ?? '', at.getTime()) }))
+      .map((p) => ({
+        id: p.id,
+        counter: matchTotpCounter(passTotpSecret(input.siteId, p.id, keyVersion), input.pin ?? '', at.getTime()),
+      }))
       .filter((m) => m.counter !== null);
     if (matches.length === 0) throw new ApiError(404, 'Code PIN inconnu ou expiré');
     if (matches.length > 1) throw new ApiError(409, 'Ce PIN correspond à plusieurs pass : scannez le QR code');
@@ -235,11 +299,13 @@ export async function offlineBundle(siteId: string, actor: Actor) {
     where: { conciergeId: siteId, endsAt: { gt: now } },
     select: { id: true, status: true, startsAt: true, endsAt: true, accessRevokedAt: true },
   });
+  const version = await pinKeyVersionAt(siteId, now);
   return {
     site_id: siteId,
     kid: ACCESS_KID,
     public_key: b64(publicKeyRaw),
-    site_pin_key: b64(sitePinKey(siteId)),
+    site_pin_key: b64(sitePinKey(siteId, version)),
+    pin_key_version: version,
     step_seconds: STEP_SECONDS,
     digits: 6,
     passes: passes.filter((p) => entitled(p, now)).map((p) => ({ id: p.id, starts_at: p.startsAt, ends_at: p.endsAt })),
