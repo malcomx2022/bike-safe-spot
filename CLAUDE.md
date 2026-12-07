@@ -40,6 +40,7 @@ npm run build      # build de prod (tsc implicite via vite)
 npm run typecheck  # typecheck (le tsconfig racine est une solution :
                    # `npx tsc --noEmit` n'y vérifierait rien)
 npm run lint       # eslint
+npm run lint:server # eslint du serveur (eslint.server.config.js, outillage de la racine — lot P)
 npm test           # tests unitaires Vitest + jsdom/Testing Library (src/**/*.test.ts[x])
 npm run test:e2e   # tests e2e Playwright (nécessite API + preview lancés ; e2e/ —
                    # cycliste, hôte, admin, PWA — manifeste, service worker, pass hors ligne
@@ -58,13 +59,18 @@ npm run seed              # admin, taux de commission, formules de pass (+ organ
                           # (prod : SEED_ADMIN_EMAIL/PASSWORD au 1er seed, aucun défaut — seedAdmin.ts)
 npm run dev               # http://localhost:4000
 npm run build && npm start # serveur compilé (dist/src/index.js) : NODE_ENV obligatoire
+bash scripts/smoke-compiled.sh # après le build : démarrage du compilé en production (CI, lot P)
 npx tsc --noEmit          # typecheck backend
 npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)
 ```
 
-CI : `.github/workflows/ci.yml` lance, sur chaque PR, le typecheck+build front, le
-typecheck+tests back (avec un PostgreSQL de service) et les **tests e2e Playwright**
-(API + preview lancés dans le job).
+CI : `.github/workflows/ci.yml` lance, sur chaque PR, le lint (front **et serveur**), typecheck,
+tests et build front, le typecheck+tests back (avec un PostgreSQL de service), la vérification
+**migrations = schéma** (`prisma migrate diff`), le **démarrage du serveur compilé** en production,
+et les **tests e2e Playwright** (API + preview lancés dans le job). `server/test/docs-sync.test.ts`
+échoue si une route montée manque à la référence API (`DOCUMENTATION_TECHNIQUE.md`), une
+migration à la table de `DEPLOIEMENT.md`, ou si `RELECTURE_JURIDIQUE.md` ne cite pas les versions
+des CGU en vigueur (lot P).
 
 ## Architecture & conventions
 

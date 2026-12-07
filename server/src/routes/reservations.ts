@@ -39,7 +39,14 @@ import {
 } from '../evidence.js';
 
 /** Tentatives d'une réservation prise dans un conflit de sérialisation (P2034). */
-const BOOKING_ATTEMPTS = 3;
+const BOOKING_ATTEMPTS = 5;
+/**
+ * Lot P : attente aléatoire et croissante avant de rejouer. Rejouées aussitôt, les demandes
+ * perdantes se heurtaient de nouveau entre elles et, sous charge, épuisaient leurs essais :
+ * 409 « réessayez » alors qu'il restait de la place (vu en CI, `concurrency.test.ts`).
+ */
+const bookingBackoff = (attempt: number) =>
+  new Promise((resolve) => setTimeout(resolve, attempt * (10 + Math.random() * 40)));
 
 /** Formats a Date for emails (French locale, date + time). */
 function fmtDate(d: Date): string {
@@ -348,6 +355,7 @@ router.post(
         if (attempt >= BOOKING_ATTEMPTS) {
           throw new ApiError(409, 'Ce créneau vient de recevoir une autre demande : réessayez');
         }
+        await bookingBackoff(attempt);
       }
     }
 

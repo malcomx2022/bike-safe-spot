@@ -25,6 +25,9 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: Lint
         run: npm run lint
+      # Lot P : le serveur est linté avec l'outillage de la racine (eslint.server.config.js).
+      - name: Lint (server)
+        run: npm run lint:server
       - name: Typecheck
         run: npm run typecheck
       - name: Unit tests
@@ -72,10 +75,26 @@ jobs:
         run: npx prisma generate
       - name: Apply migrations
         run: npx prisma migrate deploy
+      # Lot P : les migrations versionnées produisent exactement schema.prisma. Un champ ajouté
+      # au schéma sans migration (ou l'inverse) passait : `prisma generate` lit le schéma, la
+      # base de production les migrations.
+      - name: Migrations match schema
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE shadow"
+          npx prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url postgresql://postgres:postgres@localhost:5432/shadow \
+            --exit-code
       - name: Typecheck
         run: npx tsc --noEmit
       - name: Test
         run: npm test
+      # Lot P : le serveur compilé (dist/) démarre en production et s'arrête proprement.
+      - name: Build
+        run: npm run build
+      - name: Start compiled server
+        run: bash scripts/smoke-compiled.sh
 
   e2e:
     name: E2E (Playwright)

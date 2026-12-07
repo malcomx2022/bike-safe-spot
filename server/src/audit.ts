@@ -152,7 +152,6 @@ export async function recordAudit(input: AuditInput, db: Db = prisma): Promise<v
       },
     });
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[audit] failed to record', input.action, err);
   }
 }

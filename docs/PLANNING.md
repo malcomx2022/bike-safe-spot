@@ -1,6 +1,6 @@
 # Planning & feuille de route — BikeConciergerie
 
-Dernière mise à jour : 2026-11-19
+Dernière mise à jour : 2026-12-07 (lot P)
 
 Ce document décrit l'état d'avancement et la feuille de route priorisée. Il fait
 suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`).
@@ -120,7 +120,7 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 | Tâche | Détail | État |
 |-------|--------|------|
 | Tests backend | Vitest + supertest (auth, RBAC, prix serveur, commission/idempotence, anti-surbooking, reçu) — `server/test/` | ✅ |
-| CI GitHub Actions | Frontend (typecheck + build), backend (Postgres + prisma + typecheck + tests) et **e2e Playwright** sur chaque PR — `.github/workflows/ci.yml` | ✅ |
+| CI GitHub Actions | Frontend (audit, lint front **et serveur**, typecheck, tests, build), backend (audit, Postgres, migrations, **migrations = schéma**, typecheck, tests, **serveur compilé démarré en production**) et **e2e Playwright** sur chaque PR — `.github/workflows/ci.yml` | ✅ |
 | Tests e2e front | Playwright (`e2e/`) : auth, découverte (recherche/tri/géoloc/filtres), anti-surbooking + paiement mock — intégrés à la CI (Postgres + API + preview) | ✅ |
 | Tests unitaires front | **Vitest + jsdom + Testing Library** (`src/**/*.test.ts[x]`, `npm test`) : logique pure (géo/Haversine, filtres+tri découverte extraits dans `src/lib/discovery.ts`, `assetUrl`, politique mot de passe) + hook `usePwaInstall`. Lancés dans le job frontend de la CI | ✅ |
 | Accessibilité | Passe a11y : `aria-label` sur les boutons icône (fermeture de modale, menu mobile + `aria-expanded`), toutes les images portent un `alt` | ✅ |
@@ -145,7 +145,24 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-11-19 — point de contrôle
+## État au 2026-12-07 — point de contrôle (après le lot P)
+
+Plan de correction livré jusqu'au lot P (`PLAN_CORRECTION.md`). Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` (serveur, lot P) | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 521 tests / 85 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 671 tests / 105 fichiers |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (migrations = schéma, lot P) | ✅ |
+| Serveur compilé démarré en production (`scripts/smoke-compiled.sh`, lot P) | ✅ |
+
+Les chiffres de référence suivent `POINT_FONCTIONNEL.md`.
+
+## État au 2026-11-19 — point de contrôle (historique)
 
 Vérifié sur le dépôt à ce jour (branche `main`, après le lot 1 du plan de correction) :
 
@@ -158,10 +175,8 @@ Vérifié sur le dépôt à ce jour (branche `main`, après le lot 1 du plan de 
 | `npm test` (Vitest back, Postgres) | ✅ 298 tests / 59 fichiers |
 | CI GitHub Actions | ✅ (workflow inchangé : lint, typecheck, tests, e2e) |
 
-> ⚠️ Un test front (`OwnerCommissions`) est **sensible au fuseau horaire** : il attend un
-> format `fr-FR` calculé en UTC. Il passe en CI (UTC) mais échoue sur un poste en
-> Africa/Lagos. À corriger (épingler `TZ=UTC` dans la config Vitest) — suivi Q-6 du plan
-> de correction.
+> Réglé depuis : le fuseau est épinglé (`process.env.TZ = "UTC"` dans `vitest.config.ts`),
+> le test `OwnerCommissions` passe sur tout poste (suivi Q-6).
 
 Toutes les phases P0 → P5 et le chantier transverse PT sont livrés (voir tableaux
 ci-dessus), y compris le check-out avec surcoût de dépassement

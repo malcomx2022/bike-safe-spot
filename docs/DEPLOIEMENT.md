@@ -566,7 +566,10 @@ npm run build                   # regénère dist/ (Nginx sert automatiquement l
 ```
 
 `migrate deploy` applique tout ce qui manque, dans l'ordre. Sauvegarder la base avant
-(§ 2.11). Migrations récentes, toutes additives (aucune réécriture de table) :
+(§ 2.11). Les migrations jusqu'à `no_show_photo` sont additives ; à partir de `db_invariants`,
+certaines **posent des contraintes sur les données existantes** et échouent si une ligne ne les
+respecte pas (voir « Avant de migrer » sous le tableau). La CI vérifie que les migrations
+produisent exactement `schema.prisma` (`prisma migrate diff`, lot P).
 
 | Migration | Contenu | À faire en plus |
 |---|---|---|
@@ -584,6 +587,31 @@ npm run build                   # regénère dist/ (Nginx sert automatiquement l
 | `no_show_contacts_relets` | Non-présentation (P1-11) : tentatives de contact (table `no_show_contacts`), places relouées (table `no_show_relets`, `reservations.relet_claimed_at`) | **Nouvelles CGU (2026-12-04.2)**, acceptées à la prochaine connexion. Les crédits « place relouée » partent après chaque paiement et avec les rappels (`REMINDER_INTERVAL_MS` > 0 ou cron `POST /admin/reminders/run`) |
 | `host_erasure` | Effacement d'un hôte (`concierge_services.deleted_at`, table `erased_account_archives`) | Purge des archives légales avec la tâche de conservation quotidienne |
 | `no_show_photo` | Photo facultative du constat de non-présentation (`reservations.no_show_photo_key`, `no_show_photo_at`) | Créer `EVIDENCE_DIR` (ou le bucket privé `EVIDENCE_S3_BUCKET`) ; **nouvelles CGU (2026-12-05.1)**, acceptées à la prochaine connexion. Purge à 30 jours avec la tâche de conservation (`RETENTION_INTERVAL_MS`) |
+| `db_invariants` | La base impose l'ajout seul (`ledger_entries` : ni UPDATE, ni DELETE, ni TRUNCATE ; `audit_logs` : seule l'anonymisation RGPD) et borne les statuts par des `CHECK` | **Contrainte sur l'existant** : un statut hors liste fait échouer la migration (requête ci-dessous). Tout outil externe qui corrigeait le grand-livre en place doit contre-passer |
+| `reservation_site_restrict` | `reservations.concierge_id` en `ON DELETE RESTRICT` : un site avec des réservations ne se supprime plus, il se ferme (410) | — |
+| `org_invitations` | Invitations aux organisations (table `organization_invitations`, une ouverte par adresse et par organisation) | Emails d'invitation : `RESEND_API_KEY` et `APP_URL` (lien d'acceptation) |
+| `reservation_booked_terms` | Conditions figées à la réservation (`reservations.booked_hourly_rate`, `booked_daily_rate`, `booked_cancellation_cutoff_hours`, `booked_cancellation_fee_rate`, NOT NULL) ; les réservations existantes reprennent les conditions **actuelles** de leur site | — |
+| `disputes_one_open` | Un seul litige ouvert par réservation (index unique partiel) | **Contrainte sur l'existant** : deux litiges ouverts sur une même réservation font échouer la migration ; en trancher un d'abord (requête ci-dessous) |
+| `site_pin_key_rotations` | Clé PIN d'un site versionnée, renouvelée à chaque départ du personnel (table `site_pin_key_rotations`, ajout seul) | Aucune reprise : la version 0 garde la clé d'origine. Après un départ, un cycliste resté hors ligne doit rouvrir « Mon accès » en ligne (décision A, PLAN_CORRECTION lot K) |
+| `lot_n_uploads_emails` | Images envoyées inscrites (table `uploaded_images`, quota par compte, purge des orphelines) ; emails des comptes passés en minuscules (sauf doublon à la casse près) | Les images envoyées avant cette migration ne sont pas inscrites : jamais purgées comme orphelines. Un doublon d'email à la casse près reste tel quel ; la connexion retrouve le plus ancien compte |
+
+**Avant de migrer** une base antérieure à `db_invariants` ou `disputes_one_open`, vérifier que ces
+requêtes ne renvoient rien (sinon corriger les lignes, puis relancer `migrate deploy`) :
+
+```sql
+-- db_invariants : statuts hors liste
+SELECT 'reservations', id, status, payment_status FROM reservations
+ WHERE status NOT IN ('pending','confirmed','in_progress','completed','cancelled')
+    OR payment_status NOT IN ('pending','paid','refunded','partially_refunded');
+SELECT 'commissions', id, status FROM commissions WHERE status NOT IN ('pending','paid','on_hold','refunded');
+SELECT 'payouts', id, status FROM payouts WHERE status NOT IN ('pending','processing','paid','failed','cancelled');
+SELECT 'disputes', id, status FROM disputes WHERE status NOT IN ('open','resolved','rejected');
+-- disputes_one_open : plusieurs litiges ouverts sur une même réservation
+SELECT reservation_id, count(*) FROM disputes WHERE status = 'open' GROUP BY reservation_id HAVING count(*) > 1;
+```
+
+La liste complète des contraintes est dans
+`server/prisma/migrations/20261205030000_db_invariants/migration.sql`.
 
 Tâches planifiées intégrées au processus de l'API :
 

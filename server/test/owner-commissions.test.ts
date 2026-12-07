@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, ADMIN_CODE } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
 
 /** Réserve, paie, et renvoie l'identifiant de la réservation. */
 async function paidReservation(conciergeId: string, cyclistToken: string, dayOffset: number) {
