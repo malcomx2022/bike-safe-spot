@@ -148,6 +148,23 @@ export async function recomputePayout(tx: Prisma.TransactionClient, payoutId: st
 }
 
 /**
+ * Lot M : verrouille le lot qui compense une pénalité puis la pénalité (ordre de
+ * `processPayout` : lot, commissions, pénalités), pour la transaction. Sans cela, un lot
+ * passé « processing » après la lecture écrivait la compensation d'une pénalité remise ou
+ * payée en direct. Relire la pénalité ensuite.
+ */
+export async function lockPenaltyRows(tx: Prisma.TransactionClient, penaltyId: string) {
+  const before = await tx.$queryRaw<{ payout_id: string | null }[]>`
+    SELECT payout_id FROM host_penalties WHERE id = ${penaltyId}::uuid`;
+  const first = before[0]?.payout_id ?? null;
+  if (first) await tx.$queryRaw`SELECT id FROM payouts WHERE id = ${first}::uuid FOR UPDATE`;
+  const locked = await tx.$queryRaw<{ payout_id: string | null }[]>`
+    SELECT payout_id FROM host_penalties WHERE id = ${penaltyId}::uuid FOR UPDATE`;
+  const now = locked[0]?.payout_id ?? null;
+  if (now && now !== first) await tx.$queryRaw`SELECT id FROM payouts WHERE id = ${now}::uuid FOR UPDATE`;
+}
+
+/**
  * Remise d'une pénalité par un admin (force majeure, erreur) : remet ce qui reste à
  * recouvrer ; les parts déjà compensées sur des versements restent acquises. Impossible
  * une fois soldée, ou pendant que son lot est en cours de virement.
@@ -157,6 +174,7 @@ export async function waivePenalty(
   id: string,
   by: { adminId: string; reason: string },
 ) {
+  await lockPenaltyRows(tx, id);
   const penalty = await tx.hostPenalty.findUnique({ where: { id }, include: { payout: true } });
   if (!penalty) throw new ApiError(404, 'Pénalité introuvable');
   if (penalty.status !== 'pending') {

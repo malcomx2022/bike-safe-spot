@@ -200,7 +200,7 @@ describe('Lot F — intégrité', () => {
 
       expect(stripe.refunds.create).toHaveBeenCalledTimes(1);
       expect(stripe.refunds.create).toHaveBeenCalledWith(
-        { payment_intent: `pi_${invoiceId}`, amount: 2490, metadata: { source: 'bikeconciergerie' } },
+        { payment_intent: `pi_${invoiceId}`, amount: 2490, metadata: { source: 'bikeconciergerie', kind: 'orphan' } },
         { idempotencyKey: `pass_orphan_${invoiceId}` },
       );
       expect(await prisma.reservation.count({ where: { stripeInvoiceId: invoiceId } })).toBe(0);

@@ -203,7 +203,7 @@ async function refundRelet(row: { id: string; noShowReservationId: string; relet
       }
       return { refund, rule: 'prorata' };
     },
-    write: async (tx, r, amount, clawbackId) => {
+    write: async (tx, r, amount, stripeIds) => {
       await tx.noShowRelet.update({ where: { id: row.id }, data: { status: 'refunded', amount, processedAt: now } });
       await recordRefund(tx, {
         reservation: r,
@@ -211,7 +211,7 @@ async function refundRelet(row: { id: string; noShowReservationId: string; relet
         rule: 'prorata',
         cancellation: false,
         fromCancellationFee: true,
-        clawbackId,
+        ...stripeIds,
         description: 'Place relouée après non-présentation — frais réduits',
       });
     },

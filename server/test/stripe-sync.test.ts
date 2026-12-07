@@ -51,9 +51,11 @@ describe('Stripe sync (P1-7b)', () => {
     stub.transfers.createReversal.mockReset();
   });
 
-  it('writes a refund made in the Stripe dashboard once, pro rata, and ignores app refunds', async () => {
+  // Lot M : un remboursement de l'application est ignoré quand il est écrit (voir
+  // lot-m-concurrence-argent.test.ts) ; absent du grand-livre, il est rattrapé.
+  it('writes a refund made in the Stripe dashboard once, pro rata', async () => {
     const { id, pi } = await paidReservation();
-    stub.refunds.list.mockResolvedValue({ data: [refund(200), refund(100, { source: 'bikeconciergerie' })] });
+    stub.refunds.list.mockResolvedValue({ data: [refund(200)] });
 
     expect(await syncExternalRefunds(pi)).toBeCloseTo(2, 5);
     const r = await state(id);

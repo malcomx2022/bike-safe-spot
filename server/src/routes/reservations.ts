@@ -458,13 +458,13 @@ router.post(
         const feeRate = cancellationFeeRateAt(r);
         return { refund: Math.round(acquiredAmount(r) * (1 - feeRate) * 100) / 100, rule: 'prorata' };
       },
-      write: async (tx, r, refund, clawbackId) => {
+      write: async (tx, r, refund, stripeIds) => {
         const result = await recordRefund(tx, {
           reservation: r,
           refund,
           rule: 'prorata',
           cancellation: true,
-          clawbackId,
+          ...stripeIds,
           description: refund > 0 ? 'Annulation avec remboursement' : 'Annulation sans remboursement (frais 100 %)',
         });
         const fresh = await tx.reservation.findUniqueOrThrow({ where: { id: r.id }, include: reservationInclude });
@@ -562,7 +562,7 @@ async function refundAndClose(
       }
       return { refund: refundOf(r), rule: 'prorata' };
     },
-    write: async (tx, r, refund, clawbackId) => {
+    write: async (tx, r, refund, stripeIds) => {
       // Lot I : pénalité calculée sur l'état relu sous verrou, avant l'écriture du remboursement.
       const penalty = penaltyOf ? penaltyOf(r) : 0;
       const result = await recordRefund(tx, {
@@ -570,7 +570,7 @@ async function refundAndClose(
         refund,
         rule: 'prorata',
         cancellation: true,
-        clawbackId,
+        ...stripeIds,
         description: description(refund),
       });
       const updated = await tx.reservation.update({
