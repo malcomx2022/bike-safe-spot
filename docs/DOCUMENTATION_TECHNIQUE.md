@@ -700,8 +700,9 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   et la finalisation est donc repris **sans re-transfert**. `cancelPayout()` détache les
   commissions (`payout_id = null`) pour re-batchage. Un compteur `attempts` suit les
   tentatives. Génération manuelle (`/payouts/run`) ou périodique via le scheduler
-  in-process opt-in (`scheduler.ts`, `PAYOUT_INTERVAL_MS`) — mono-instance ; en
-  multi-instances, piloter `/payouts/run` depuis un cron externe avec verrou distribué.
+  in-process opt-in (`scheduler.ts`, `PAYOUT_INTERVAL_MS`). Sans danger sur plusieurs
+  instances (rattachement gardé, prise atomique, clé d'idempotence Stripe) ; en multi-instances,
+  `RUN_SCHEDULERS=false` partout sauf sur une (lot R) évite le travail en double.
   **Versement** (`disburse`, `payouts.ts`) : sans clé Stripe, mode mock (succès) ; avec
   Stripe, un **transfer Stripe Connect** est émis vers le **compte connecté** du
   propriétaire (`profile.stripe_account_id`, onboardé via `/payouts/connect`) — échec du
@@ -840,7 +841,10 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   d'où une livraison locale **exactement une fois**. Un changement sur n'importe quelle
   réplica atteint ainsi les clients SSE connectés à **toutes** les répliques. Les clients
   Redis (`ioredis`, un pour `SUBSCRIBE`, un pour `PUBLISH`) sont chargés à la demande
-  (import dynamique) et fermés proprement à l'arrêt.
+  (import dynamique) et fermés proprement à l'arrêt. **Lot R** : `closeUserStreams` (suspension,
+  changement de rôle ou de mot de passe, sessions révoquées) publie aussi un ordre `close_user`
+  sur ce canal ; chaque instance ferme aussitôt les flux du compte (la revérification périodique
+  des flux, `SSE_ACCOUNT_CHECK_MS`, reste le filet si Redis est coupé).
 
 ## 9. Variables d'environnement
 
@@ -848,6 +852,16 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
 `DATABASE_URL, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, JWT_ACCESS_TTL, JWT_REFRESH_TTL,
 PORT, CORS_ORIGIN, ADMIN_SIGNUP_CODE, DEFAULT_COMMISSION_RATE` (+ seed :
 `SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD`).
+
+Démarrage (lot R) : le serveur **compilé** n'accepte que `NODE_ENV=production` —
+`development`/`test` exigent `ALLOW_NON_PRODUCTION=true` (essai local du build) ; un `.env`
+recopié de `.env.example` ne coupe donc plus les garde-fous en silence. En production, avec
+`ADMIN_SIGNUP_ENABLED=true`, `ADMIN_SIGNUP_CODE` doit faire 32 caractères au moins
+(`assertProductionAdminSignup`). Le stockage des preuves (`EVIDENCE_DIR` hors de `UPLOAD_DIR`,
+ou `EVIDENCE_S3_BUCKET` distinct de `S3_BUCKET` avec le driver s3) est vérifié au démarrage
+(`assertEvidenceStorage`). `RUN_SCHEDULERS` (défaut `true`) : `false` coupe les tâches
+périodiques sur l'instance. Sauvegarde et restauration : `scripts/backup-db.sh`,
+`scripts/restore-db.sh` (`DEPLOIEMENT.md` § 2.11).
 
 Rate limiting : `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX` (global), `AUTH_RATE_LIMIT_MAX`
 (auth) — désactivé sous `NODE_ENV=test`. Avec `REDIS_URL`, les compteurs sont stockés dans

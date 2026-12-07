@@ -1,6 +1,6 @@
 # Documentation fonctionnelle — BikeConciergerie
 
-Version : 1.1 · Dernière mise à jour : 2026-11-19
+Version : 1.2 · Dernière mise à jour : 2026-12-07
 
 ## 1. Présentation
 
@@ -167,7 +167,11 @@ par la plateforme (validé côté serveur).
 2. Chaque lot suit un cycle de vie : **en attente → en cours → versé**, ou **échec**
    (avec motif) si une commission n'est plus due entre-temps (remboursement).
 3. Un lot en échec peut être **relancé** ; un lot en attente ou en échec peut être
-   **annulé**, ce qui libère ses commissions pour un futur regroupement.
+   **annulé**, ce qui libère ses commissions pour un futur regroupement. Un lot **en cours**
+   ne s'annule pas (un virement est peut-être parti). Si Stripe ne dit pas si le virement a
+   abouti (coupure réseau, panne), le lot reste **en cours** avec un motif ; il est revérifié
+   automatiquement après 10 minutes, ou par le bouton **« Vérifier le virement »** : le virement
+   déjà fait est retrouvé, jamais refait.
 4. Le propriétaire consulte ses propres lots et leur statut. Il **configure son compte
    de versement** (Stripe Connect) depuis sa page Revenus ; le versement échoue tant que
    ce compte n'est pas prêt (en mode Stripe réel).
@@ -333,7 +337,9 @@ réduit ses montants (au prorata pour une annulation, part du propriétaire d'ab
 litige) ; elle reste due pour le reste.
 
 **Lot de reversement (Payout)** : `pending` → `processing` → `paid`, ou `failed` (retry
-possible), ou `cancelled` (les commissions rattachées sont libérées).
+possible), ou `cancelled` (depuis `pending`/`failed` seulement ; les commissions rattachées sont
+libérées). Un lot `processing` dont le virement a un résultat inconnu y reste jusqu'à sa
+vérification.
 
 **Litige (Dispute)** : `open` → `resolved` (remboursement total/partiel) ou `rejected`.
 

@@ -43,10 +43,18 @@ export function trackStream(stream: { end: () => void }, userId?: string): () =>
 }
 
 /**
- * Lot N : termine les flux de cette instance ouverts au nom d'un compte. Les autres instances
- * le constatent à leur prochaine vérification périodique (`SSE_ACCOUNT_CHECK_MS`).
+ * Lot N : termine les flux ouverts au nom d'un compte. Lot R : avec Redis, l'ordre est aussi
+ * publié aux autres instances, qui ferment les leurs aussitôt (avant, elles attendaient leur
+ * vérification périodique, `SSE_ACCOUNT_CHECK_MS`, qui reste le filet si Redis est coupé).
+ * Renvoie le nombre de flux fermés sur cette instance.
  */
 export function closeUserStreams(userId: string): number {
+  const closed = closeLocalUserStreams(userId);
+  publishRemote({ topic: 'close_user', data: userId, origin: INSTANCE_ID });
+  return closed;
+}
+
+function closeLocalUserStreams(userId: string): number {
   const set = userStreams.get(userId);
   if (!set) return 0;
   const streams = [...set];
@@ -111,7 +119,24 @@ let subscriber: RedisClient | null = null;
 // Envelope carried over the shared Redis channel, discriminated by topic.
 type Envelope =
   | { topic: 'availability'; data: string; origin: string }
-  | { topic: 'approval'; data: ApprovalEvent; origin: string };
+  | { topic: 'approval'; data: ApprovalEvent; origin: string }
+  | { topic: 'close_user'; data: string; origin: string };
+
+/**
+ * Remet à cette instance un message reçu sur le canal Redis partagé. Ses propres publications
+ * sont ignorées (déjà remises localement) ; un message mal formé aussi. Exporté pour les tests.
+ */
+export function deliverRemoteMessage(payload: string): void {
+  try {
+    const msg = JSON.parse(payload) as Envelope;
+    if (msg.origin === INSTANCE_ID) return;
+    if (msg.topic === 'availability') localEmitAvailability(msg.data);
+    else if (msg.topic === 'approval') localEmitApproval(msg.data);
+    else if (msg.topic === 'close_user' && typeof msg.data === 'string') closeLocalUserStreams(msg.data);
+  } catch {
+    /* ignore malformed messages */
+  }
+}
 
 /**
  * Connects the real-time bus to Redis when REDIS_URL is configured. Idempotent; a no-op
@@ -127,17 +152,7 @@ export async function initAvailabilityBus(): Promise<void> {
   publisher.on('error', (err) => logger.error('redis.publisher_error', { error: err.message }));
   subscriber.on('error', (err) => logger.error('redis.subscriber_error', { error: err.message }));
 
-  subscriber.on('message', (_ch, payload) => {
-    try {
-      const msg = JSON.parse(payload) as Envelope;
-      // Skip our own publications — they were already delivered via localEmit.
-      if (msg.origin === INSTANCE_ID) return;
-      if (msg.topic === 'availability') localEmitAvailability(msg.data);
-      else if (msg.topic === 'approval') localEmitApproval(msg.data);
-    } catch {
-      /* ignore malformed messages */
-    }
-  });
+  subscriber.on('message', (_ch, payload) => deliverRemoteMessage(payload));
 
   await subscriber.subscribe(env.redisAvailabilityChannel);
   logger.info('redis.availability_bus_connected', { channel: env.redisAvailabilityChannel });

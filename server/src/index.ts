@@ -20,10 +20,15 @@ const { app } = await import('./app.js');
 
 const server = app.listen(env.port, () => {
   logger.info('server.listening', { port: env.port });
-  startPayoutScheduler();
-  startReminderScheduler();
-  startPendingExpiryScheduler();
-  startRetentionScheduler();
+  // Lot R : en multi-instances, RUN_SCHEDULERS=false sur toutes les instances sauf une.
+  if (env.runSchedulers) {
+    startPayoutScheduler();
+    startReminderScheduler();
+    startPendingExpiryScheduler();
+    startRetentionScheduler();
+  } else {
+    logger.info('schedulers.disabled', { detail: 'RUN_SCHEDULERS=false : tâches périodiques laissées à une autre instance' });
+  }
   // Connect the availability SSE bus to Redis when REDIS_URL is set (multi-instance).
   initAvailabilityBus().catch((err) => logger.error('redis.init_failed', { error: String(err) }));
 });

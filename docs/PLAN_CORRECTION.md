@@ -263,6 +263,20 @@ Tests : `server/test/docs-sync.test.ts` ; CI : `.github/workflows/ci.yml`.
 
 Tests : `server/test/lot-q-argent.test.ts`, `host-decisions.test.ts`, `src/components/PayoutBatches.test.tsx`.
 
+## Lot R — Exploitation, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| R-1 | `.env.example` porte `NODE_ENV="development"` ; recopié en production, et sous systemd où `EnvironmentFile=` l'emporte sur `Environment=NODE_ENV=production`, le serveur démarrait sans aucun garde-fou (secrets, paiement, emails, URLs, inscription admin) | ✅ Le serveur compilé refuse `development`/`test` sans `ALLOW_NON_PRODUCTION=true` ; unité systemd et `.env` de production corrigés dans `DEPLOIEMENT.md` ; `smoke-compiled.sh` vérifie le refus |
+| R-2 | Inscription admin ouverte en production avec le code d'exemple (`change-me-admin-code`) ou un code court : le rôle admin à qui le devine | ✅ `assertProductionAdminSignup` : 32 caractères au moins, pas de valeur d'exemple, sinon refus de démarrer (fermée, rien n'est exigé) |
+| R-3 | Stockage des preuves mal configuré (bucket absent ou identique au bucket public, dossier sous `UPLOAD_DIR`) découvert au premier constat de non-présentation, par une erreur 500 | ✅ `assertEvidenceStorage` au démarrage, dans tous les environnements |
+| R-4 | Sauvegarde réduite à une ligne `pg_dump`, aucune procédure de restauration | ✅ `scripts/backup-db.sh` (archive datée en 0600, relue avant d'être gardée, rotation) et `scripts/restore-db.sh` (base vide seulement, une transaction, `migrate status`) ; procédure, bascule et rapprochement Stripe après restauration dans `DEPLOIEMENT.md` § 2.11 ; essayé sur une copie de la base de test (comptes identiques, grand-livre toujours en ajout seul) |
+| R-5 | `closeUserStreams` ne fermait que les flux de l'instance qui traitait la suspension ; les autres attendaient jusqu'à 25 s | ✅ Ordre `close_user` publié sur le canal Redis, appliqué par chaque instance (`deliverRemoteMessage`) |
+| R-6 | Tâches périodiques lancées par chaque instance, documentées « mono-instance » à tort ou sans moyen de les limiter à une seule | ✅ `RUN_SCHEDULERS=false` ; commentaires du planificateur et doc alignés sur le code (prises atomiques) |
+| R-7 | Documentation périmée : « Node 20 » dans `DEPLOIEMENT.md`, `server/README.md` (routes retirées, identifiants du seed présentés comme valables partout), index `docs/README.md` incomplet, `.docx` présentés comme à jour, lots « en cours » absents de la doc fonctionnelle | ✅ Réécrits ou complétés |
+
+Tests : `server/test/lot-r-exploitation.test.ts`, `lot-e-production.test.ts`, `scripts/smoke-compiled.sh`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -318,3 +332,4 @@ Tests : `server/test/lot-q-argent.test.ts`, `host-decisions.test.ts`, `src/compo
 51. **Un écran ne contredit pas le serveur** : il offre ce que le serveur acceptera, sur la base que le serveur utilise (reste payé, compteurs en base) ; une réponse d'une vue quittée n'écrase pas la vue affichée ; un refus garde la saisie ; chaque page a son `<main id="contenu">` et son titre de niveau 1.
 52. **Ce qui part en production est vérifié tel quel** : migrations égales au schéma, serveur compilé démarré avec ses garde-fous, code serveur linté ; une version des CGU, une migration ou une route ajoutée sans sa documentation fait échouer la CI.
 53. **Un lot ne se verse qu'une fois et une reprise ne se perd pas** : un lot s'annule sous son verrou et jamais en cours de virement ; un virement au résultat inconnu laisse le lot en cours et se cherche chez Stripe avant tout nouvel essai ; une reprise de la part hôte sans remboursement est rendue ; toute reprise se décide sous verrou, après la garde « déjà écrite » ; une commission remboursée ne laisse rien d'acquis.
+54. **Une mauvaise configuration se voit au démarrage, pas en service** : le serveur compilé ne tourne qu'en production (sauf opt-in explicite), refuse un code admin faible quand l'inscription admin est ouverte et un stockage des preuves public ; une sauvegarde se restaure dans une base vide, jamais par-dessus une base en service ; un ordre de fermeture de session atteint toutes les instances.

@@ -20,7 +20,7 @@ L'application se compose de **deux parties** dans ce dépôt :
 
 | Outil | Version | Rôle |
 |-------|---------|------|
-| **Node.js** | **20 LTS** (aligné sur la CI) | Frontend + backend |
+| **Node.js** | **24** (`.nvmrc`, `engines`, aligné sur la CI) | Frontend + backend |
 | **npm** | fourni avec Node | Gestion des paquets (ne pas utiliser bun/yarn) |
 | **PostgreSQL** | **16** | Base de données |
 | **Git** | récent | Récupération du code |
@@ -270,6 +270,8 @@ cp .env.example .env
 DATABASE_URL="postgresql://bikeapp:un-mot-de-passe-fort@localhost:5432/bikeconciergerie?schema=public"
 # OBLIGATOIRE (lot E) : le serveur compilé refuse de démarrer sans NODE_ENV. Absent, tous les
 # garde-fous de production (secrets, paiement, emails, URLs, inscription admin) seraient coupés.
+# Lot R : .env.example dit "development" — à REMPLACER ici. Ce fichier l'emporte sur l'unité
+# systemd (EnvironmentFile=) ; le serveur compilé refuse d'ailleurs development/test.
 NODE_ENV="production"
 
 # Secrets forts et DISTINCTS — en production l'app REFUSE de démarrer si un secret fait
@@ -300,8 +302,9 @@ REFRESH_COOKIE_SAMESITE="lax"
 TRUST_PROXY=1
 
 # Inscription admin : rester DÉSACTIVÉE en prod (provisionner via le seed). Ne pas activer
-# ADMIN_SIGNUP_ENABLED sauf besoin explicite.
-ADMIN_SIGNUP_CODE="<code secret si un jour ADMIN_SIGNUP_ENABLED=true>"
+# ADMIN_SIGNUP_ENABLED sauf besoin explicite ; activée, le serveur refuse de démarrer avec un
+# code de moins de 32 caractères ou la valeur d'exemple (lot R).
+ADMIN_SIGNUP_CODE="<openssl rand -hex 32, seulement si un jour ADMIN_SIGNUP_ENABLED=true>"
 
 # Stockage des photos : 'local' (disque, monter un volume persistant) ou 's3' (S3/MinIO,
 # recommandé si plusieurs instances). Voir .env.example pour les clés S3_*.
@@ -309,7 +312,7 @@ STORAGE_DRIVER="local"
 UPLOAD_DIR="/opt/bikeconciergerie/server/uploads"
 # Preuves privées (photo d'un constat de non-présentation) : HORS de UPLOAD_DIR (servi en
 # public), volume persistant, droits restreints. Driver s3 : EVIDENCE_S3_BUCKET, bucket PRIVÉ
-# distinct de S3_BUCKET (obligatoire, sinon le premier envoi échoue).
+# distinct de S3_BUCKET — vérifié au démarrage (lot R) : le serveur refuse de démarrer sinon.
 EVIDENCE_DIR="/opt/bikeconciergerie/server/evidence"
 EVIDENCE_S3_BUCKET=""
 
@@ -340,7 +343,9 @@ Renseigner ensuite selon les intégrations réelles (paiement Stripe et emails R
 **obligatoires** en production ; les autres sont optionnelles — vides = désactivées) :
 Web Push (`VAPID_*` via `npx web-push generate-vapid-keys`),
 et, pour du **multi-instances**, `REDIS_URL="redis://127.0.0.1:6379"` (fan-out SSE + rate-limit
-distribué + tickets SSE partagés).
+distribué + tickets SSE partagés + fermeture immédiate des flux d'un compte suspendu sur toutes les
+instances, lot R) et `RUN_SCHEDULERS="false"` sur toutes les instances **sauf une** (tâches
+périodiques sur une seule, lot R).
 
 Construire, migrer, semer, démarrer :
 
@@ -526,7 +531,7 @@ After=network.target postgresql.service
 Type=simple
 User=deploy
 WorkingDirectory=/opt/bikeconciergerie/server
-Environment=NODE_ENV=production
+# NODE_ENV se règle dans .env : EnvironmentFile= l'emporte sur toute ligne Environment= (lot R).
 EnvironmentFile=/opt/bikeconciergerie/server/.env
 ExecStart=/usr/bin/node dist/src/index.js
 Restart=on-failure
@@ -620,6 +625,7 @@ Tâches planifiées intégrées au processus de l'API :
 | `PENDING_EXPIRY_INTERVAL_MS` | `60000` (actif) | Annule les réservations jamais payées (30 min) et clôt les demandes de pass jamais payées (23 h) ; sans danger sur plusieurs instances |
 | `REMINDER_INTERVAL_MS` | `3600000` (actif, 1 h) | Rappels avant une réservation, relances et mises en demeure des dépassements, facturation et mise en demeure des pénalités, prescription, places relouées ; sans danger sur plusieurs instances (prises atomiques) |
 | `RETENTION_INTERVAL_MS` | `86400000` (actif, 1 j) | Purges RGPD (jetons, preuves, archives légales, durées D5) ; idempotent |
+| `RUN_SCHEDULERS` | `true` | Lot R : `false` coupe toutes les tâches ci-dessous sur cette instance. En multi-instances, les garder sur **une seule** (chaque écriture est une prise atomique, mais les autres feraient le même travail en double) |
 | `PAYOUT_INTERVAL_MS` | `0` (coupé) | Lots de reversement ; **une seule instance** doit l'activer, ou passer par un cron externe. Avec `PAYOUT_AUTO_PROCESS`, reprend aussi les lots restés « en cours » plus de 10 min (virement au résultat inconnu), en cherchant d'abord leur virement chez Stripe (Lot Q) |
 
 Chaque tâche active passe une première fois 5 à 60 s après le démarrage (sauf les versements, qui
@@ -629,12 +635,34 @@ puis s'arrête (10 s au plus).
 
 ### 2.11 Sauvegardes & supervision
 
-- **Sauvegarde base** (cron quotidien) :
+- **Sauvegarde base** (lot R) : `server/scripts/backup-db.sh` écrit une archive `pg_dump` au
+  format personnalisé, datée, en `0600`, relue avant d'être gardée (jamais de fichier tronqué),
+  et supprime celles du dossier plus vieilles que `BACKUP_KEEP_DAYS` (14 par défaut). Cron
+  quotidien, sous l'utilisateur `deploy` :
   ```bash
-  pg_dump -U bikeapp -h 127.0.0.1 bikeconciergerie | gzip > /var/backups/bike-$(date +\%F).sql.gz
+  15 3 * * * cd /opt/bikeconciergerie/server && set -a && . ./.env && set +a && bash scripts/backup-db.sh /var/backups/bikeconciergerie >> /var/log/bike-backup.log 2>&1
   ```
 - **Copie hors du serveur** : envoyer chaque sauvegarde vers un autre hébergement (stockage
-  objet chiffré) et **tester une restauration** régulièrement sur une base vide.
+  objet chiffré). Une sauvegarde restée sur le serveur disparaît avec lui.
+- **Restauration** (lot R) — à **tester régulièrement** sur une base vide, pas seulement le jour
+  d'un incident :
+  ```bash
+  sudo -u postgres createdb -O bikeapp bikeconciergerie_restore
+  cd /opt/bikeconciergerie/server
+  DATABASE_URL="postgresql://bikeapp:…@localhost:5432/bikeconciergerie_restore?schema=public" \
+    bash scripts/restore-db.sh /var/backups/bikeconciergerie/bikeconciergerie-<date>.dump
+  ```
+  Le script refuse une base qui contient déjà des tables (il n'écrase jamais une base en service),
+  restaure en une seule transaction, puis affiche `prisma migrate status`. Si le code est plus
+  récent que la sauvegarde, `npm run prisma:deploy` applique les migrations manquantes. Pour
+  basculer : arrêter l'API, pointer `DATABASE_URL` sur la base restaurée, redémarrer, vérifier
+  `GET /api/ready`. Les protections de la base (grand-livre et journal d'audit en ajout seul,
+  contraintes `CHECK`) font partie de l'archive et sont restaurées avec elle.
+- **Après une restauration** : les paiements, remboursements et virements faits chez Stripe
+  depuis la sauvegarde n'y sont pas. Lancer le rapprochement (`GET /api/admin/reconciliation/stripe`)
+  et traiter les écarts avant de reprendre les versements (`PAYOUT_INTERVAL_MS`). Les événements
+  Stripe déjà reçus ne sont pas renvoyés d'eux-mêmes : les renvoyer depuis le tableau de bord
+  Stripe (Développeurs → Événements) ; leur traitement est idempotent.
 - **Photos** (driver local) : sauvegarder `server/uploads/` (ou utiliser S3 versionné).
 - **Preuves privées** (`EVIDENCE_DIR`, photos des constats) : à sauvegarder **à part**, avec la
   même durée que la purge (30 jours) — une sauvegarde plus longue garderait ce que l'application efface.
@@ -653,7 +681,8 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
 
 - [ ] `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` forts (≥ 32 car.) et **distincts** — l'app
       refuse de démarrer sinon.
-- [ ] `NODE_ENV=production` (le serveur compilé refuse de démarrer sans).
+- [ ] `NODE_ENV=production` **dans `.env`** (le serveur compilé refuse de démarrer sans, et refuse
+      `development`/`test` — lot R).
 - [ ] `ADMIN_SIGNUP_ENABLED` **non activé** (admins provisionnés via le seed, avec
       `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` — aucun mot de passe par défaut en production).
 - [ ] `RESEND_API_KEY` et `EMAIL_FROM` (domaine vérifié) — l'app refuse de démarrer sinon.
@@ -676,8 +705,9 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
 - [ ] Sauvegardes base + uploads planifiées, **copiées hors du serveur**, restauration testée ;
       `EVIDENCE_DIR` sauvegardé à part (30 jours au plus).
 - [ ] `METRICS_TOKEN` défini (sans lui, `/metrics` répond 404 en production).
-- [ ] Pour du **multi-instances** : `REDIS_URL` configuré (SSE + rate-limit + tickets partagés)
-      et `STORAGE_DRIVER=s3` (photos partagées entre répliques).
+- [ ] Pour du **multi-instances** : `REDIS_URL` configuré (SSE + rate-limit + tickets partagés),
+      `STORAGE_DRIVER=s3` (photos partagées entre répliques) et `RUN_SCHEDULERS=false` sur toutes
+      les instances sauf une.
 
 ---
 

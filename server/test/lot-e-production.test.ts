@@ -31,8 +31,10 @@ describe('NODE_ENV obligatoire pour le serveur compilé', () => {
     expect(() => resolveNodeEnv('staging', false)).toThrow(/not supported/);
   });
 
-  it('accepte les trois valeurs connues', () => {
-    for (const v of ['development', 'test', 'production'] as const) expect(resolveNodeEnv(v, true)).toBe(v);
+  it('accepte les trois valeurs connues (lot R : le compilé hors production sur opt-in seulement)', () => {
+    for (const v of ['development', 'test', 'production'] as const) expect(resolveNodeEnv(v, false)).toBe(v);
+    for (const v of ['development', 'test', 'production'] as const) expect(resolveNodeEnv(v, true, true)).toBe(v);
+    expect(resolveNodeEnv('production', true)).toBe('production');
   });
 });
 
