@@ -30,7 +30,7 @@ describe('email verification', () => {
     const token = res.body.accessToken as string;
     const rawToken = verifyTokenFor(email)!;
 
-    const verify = await api().post('/api/auth/verify-email').send({ token: rawToken });
+    const verify = await api().post('/api/auth/verify-email').set(auth(token)).send({ token: rawToken });
     expect(verify.status).toBe(200);
 
     const me = await api().get('/api/auth/me').set(auth(token));
@@ -39,14 +39,16 @@ describe('email verification', () => {
 
   it('rejects an invalid or already-used token', async () => {
     const email = uniqueEmail('verif');
-    await signupRaw(email);
+    const res = await signupRaw(email);
+    const token = res.body.accessToken as string;
     const rawToken = verifyTokenFor(email)!;
+    const verify = (t: string) => api().post('/api/auth/verify-email').set(auth(token)).send({ token: t });
 
-    expect((await api().post('/api/auth/verify-email').send({ token: rawToken })).status).toBe(200);
+    expect((await verify(rawToken)).status).toBe(200);
     // Reusing the same token fails.
-    expect((await api().post('/api/auth/verify-email').send({ token: rawToken })).status).toBe(400);
+    expect((await verify(rawToken)).status).toBe(400);
     // A garbage token fails.
-    expect((await api().post('/api/auth/verify-email').send({ token: 'not-a-real-token' })).status).toBe(400);
+    expect((await verify('not-a-real-token')).status).toBe(400);
   });
 
   it('resends a verification email, and refuses once already verified', async () => {
@@ -58,7 +60,7 @@ describe('email verification', () => {
     expect(resend.status).toBe(200);
     // A fresh token was emailed; it verifies.
     const rawToken = verifyTokenFor(email)!;
-    expect((await api().post('/api/auth/verify-email').send({ token: rawToken })).status).toBe(200);
+    expect((await api().post('/api/auth/verify-email').set(auth(token)).send({ token: rawToken })).status).toBe(200);
 
     // Now verified — resending is refused.
     const resendAgain = await api().post('/api/auth/resend-verification').set(auth(token));

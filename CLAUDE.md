@@ -188,7 +188,7 @@ server/
     push.ts             # Web Push (VAPID, web-push) : sendPushToUser (opt-in VAPID_*), routes/push (subscribe/unsubscribe) ; Lot G : endpoint https d'un service de notification connu seulement (isAllowedPushEndpoint, anti-SSRF), 10 appareils/compte
     metrics.ts          # métriques Prometheus (/metrics) + middleware de timing
     logger.ts           # logs structurés JSON (corrélés aux traces trace_id/span_id ; LOG_LEVEL/LOG_FORMAT)
-    tracing.ts          # traçage distribué OpenTelemetry (opt-in OTEL_EXPORTER_OTLP_ENDPOINT ; HTTP+Express)
+    tracing.ts          # traçage distribué OpenTelemetry (opt-in OTEL_EXPORTER_OTLP_ENDPOINT ; HTTP+Express) ; REDACTED_QUERY_PARAMS masque les jetons d'URL (Lot X)
     events.ts           # bus SSE temps réel : topics disponibilité + approbations ; EventEmitter local (+ pub/sub Redis multi-instances via REDIS_URL) ; closeUserStreams publie close_user à toutes les instances (lot R)
     serializers.ts      # camelCase Prisma -> snake_case API
 docs/                   # documentation technique & fonctionnelle, planning
@@ -256,7 +256,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   nouvelle route qui sert une organisation à un membre passe par elle. Toute route `/organizations/:id/*`
   passe par `requireOrgRole` (`middleware/orgRole.ts`) : non-membre ⇒ 404 (pas d'IDOR), rôle
   insuffisant ou organisation suspendue ⇒ 403 ; seul un owner nomme un owner, personne ne
-  change son propre rôle, le dernier owner reste. La console opérateur (`routes/operator.ts`,
+  change son propre rôle, le dernier owner **actif** reste (Lot X : `lockMemberKeepingOwner`, compté
+  sous verrou de la ligne `organizations` dans la transaction du retrait). La console opérateur (`routes/operator.ts`,
   C1) suit les mêmes règles et calcule chaque indicateur en une requête pour tous les sites
   (pas de N+1) ; l'équipe n'y est servie qu'aux owners et managers.
   **Invitations (Lot B, sécurité)** : on n'ajoute **jamais** un compte directement par son email.
@@ -267,7 +268,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (`OrganizationInvitationsCard`), avec un compte dont l'email **vérifié** est celui invité
   (sinon 404 / 403) ; prise atomique, usage unique (410). L'adresse invitée n'entre pas au
   journal d'audit ; invitations couvertes par `gdpr.ts` (export, effacement) et purgées 30 j
-  après expiration (`purgeExpiredTokens`).
+  après expiration (`purgeExpiredTokens`). **Lot X** : 3 invitations par adresse (toutes
+  organisations) et 50 par organisation sur 24 h ⇒ 429, sans email (relais d'emails).
 - **Accès aux sites (lot C2)** : `access.ts` — QR = jeton **Ed25519** `{pass, site, exp, kid}` + code
   TOTP 30 s ; PIN = ce code tapé. **Aucun secret dans le QR** ; clés dérivées (HKDF) de `ACCESS_SECRET`
   (à défaut `JWT_ACCESS_SECRET`). Une entrée ne s'écrit **que** par `verifyAccess` (`access_entries`,
@@ -355,6 +357,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   personne** (`capacity_audit_log.changed_by`, `capacity_blocks.created_by`), même sur un site repris
   (le flux iCal publiait le motif d'un blocage) ; l'export ne rend pas l'IP des tentatives de
   connexion échouées (`auth.login_failed` / `auth.account_locked` : peut-être un tiers).
+  **Lot X** : l'export rend aussi les verrouillages posés sur son adresse (`auth.account_locked`
+  sans acteur) ; l'effacement vide tout `billing_email` d'organisation égal à son adresse.
   **Lot N** : l'effacement retire aussi le **motif** des lignes d'audit qui visent la personne
   (`user.suspend`/`user.reactivate`, `access.revoke`/`access.restore` de ses pass ; pour un hôte,
   sanctions de ses sites et `penalty.waive`) ; refusé (409) au **dernier owner** d'une organisation
@@ -598,7 +602,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `server/src/auth/emailVerification.ts`. Vérification souple (ne bloque pas l'usage), **sauf**
   (Lot S) l'activation de la 2FA (403) et le nom d'une organisation qui invite (masqué). Un
   `reset-password` vérifie l'adresse et retire une 2FA posée avant cette preuve, ainsi que le
-  compte de versement Stripe (Lot W : `stripe_account_id`, `payouts_enabled`).
+  compte de versement Stripe (Lot W : `stripe_account_id`, `payouts_enabled`). **Lot X** : le lien
+  `POST /auth/verify-email` exige la session du compte visé (`authenticate` ; jeton d'un autre
+  compte ⇒ 400, non consommé) — sinon la titulaire d'une adresse vérifiait d'un clic le compte
+  qu'un autre avait ouvert à son nom. `/verify-email` passe par la connexion (`state.from`).
 - **Énumération (Lot S)** : une adresse inconnue se verrouille au même seuil qu'un compte
   (`unknownEmailLocked`, `lockout.ts` ; Lot W : sans fenêtre de temps, marque `auth.account_locked`
   posée par `countUnknownEmailFailure`) et se vérifie au même coût (`verifyPasswordOrDummy`) ;
@@ -638,7 +645,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Modération des fiches** : une fiche approuvée dont l'hôte change le contenu validé
   (`REVALIDATED_FIELDS` dans `routes/concierges.ts` : nom, description, adresse, coordonnées,
   photos, tarifs) repasse `pending`, hors ligne jusqu'à réapprobation. Tout nouveau champ
-  visible du public et vérifié par la modération doit rejoindre cette liste.
+  visible du public et vérifié par la modération doit rejoindre cette liste. **Lot X** : les
+  équipements n'en font pas partie mais viennent d'une **liste fermée** (`SITE_AMENITIES`,
+  `server/src/amenityOptions.ts` ↔ `AMENITY_OPTIONS`, `src/lib/amenities.ts`, comparées par
+  `amenities.test.ts` — modifier les deux) ; une valeur déjà sur la fiche reste ; l'admin hors liste.
+  Un nouveau texte public est soit modéré, soit pris dans une liste.
 - **Photos d'une fiche** (Lot B) : uniquement des images envoyées par `/uploads/images`
   (`imageKey`, `storage.ts`), 8 au plus. **Lot N** : chaque envoi est inscrit dans
   `uploaded_images` (quota `UPLOAD_DAILY_MAX` par compte et par 24 h, 429) ; une image qu'aucune

@@ -394,12 +394,11 @@ export const api = {
       auth: false,
     });
   },
-  /** Confirm an email address from a verification-link token. */
+  /** Confirm an email address from a verification-link token (Lot X : connecté au compte). */
   verifyEmail(token: string) {
     return request<{ message: string }>('/auth/verify-email', {
       method: 'POST',
       body: { token },
-      auth: false,
     });
   },
   /** Re-send the email-verification link to the current user. */

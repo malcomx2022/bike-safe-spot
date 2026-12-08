@@ -349,6 +349,22 @@ Tests : `server/test/lot-v-exploitation.test.ts`, `server/test/docs-sync.test.ts
 
 Tests : `server/test/lot-w-securite-rgpd.test.ts`, `src/hooks/useAuth.test.tsx`, `src/hooks/usePushNotifications.test.tsx`.
 
+## Lot X — Sécurité et RGPD, point global du 2026-12-08
+
+| # | Défaut | État |
+|---|---|---|
+| X-1 | Prise de compte préalable par le lien de vérification : `/auth/verify-email` était public ; la vraie titulaire d'une adresse, en cliquant sur le lien reçu, vérifiait le compte qu'un autre avait ouvert à son nom — 2FA, invitations d'organisation et compte de versement lui étaient ouverts, et la reprise par « mot de passe oublié » ne nettoyait plus rien | ✅ `verify-email` exige la session du compte visé (`authenticate`) ; jeton d'un autre compte ⇒ 400 comme un jeton inconnu, rien n'est consommé ; la page `/verify-email` passe par la connexion (`state.from`) ; l'email l'annonce et renvoie vers « Mot de passe oublié » |
+| X-2 | « Dernier owner » compté hors transaction : deux owners qui se retiraient l'un l'autre passaient tous les deux ; un owner suspendu comptait | ✅ `lockMemberKeepingOwner` : verrou de la ligne `organizations` (`FOR UPDATE`), cible relue, owners **actifs** comptés, dans la transaction du retrait ou de la rétrogradation |
+| X-3 | Équipements d'une fiche : texte libre sans limite, public, hors modération | ✅ Liste fermée `SITE_AMENITIES` (`server/src/amenityOptions.ts`, copie `AMENITY_OPTIONS` de `src/lib/amenities.ts`, comparées par `amenities.test.ts`) ; une valeur déjà présente reste ; 20 au plus, 60 caractères, doublons retirés ; l'admin modère sans la liste |
+| X-4 | Invitations : retirer puis ré-inviter (ou inviter depuis plusieurs organisations) relayait des emails sans limite vers une même adresse | ✅ 3 invitations par adresse (toutes organisations) et 50 par organisation sur 24 h glissantes ⇒ 429, sans email |
+| X-5 | Jetons d'URL (`calendar.ics?token=`, `?ticket=`) envoyés en clair dans les traces OpenTelemetry | ✅ `REDACTED_QUERY_PARAMS` (`tracing.ts`) masque `token`, `ticket`, `code` (et les signatures par défaut) dans `url.query` |
+| X-6 | L'export omettait les verrouillages posés sur l'adresse (`auth.account_locked` sans acteur), que l'effacement traitait | ✅ Exportés, sans IP |
+| X-7 | L'email de facturation d'une organisation qui garde d'autres membres restait l'adresse personnelle d'un owner effacé | ✅ Effacement : tout `billing_email` égal à l'adresse (casse ignorée) est vidé |
+
+Hors périmètre : un compte déjà vérifié par l'ancien lien public avant ce lot n'est pas réexaminé (aucune trace ne distingue un clic de la titulaire de celui du squatteur).
+
+Tests : `server/test/lot-x-securite-rgpd.test.ts`, `server/test/email-verification.test.ts`, `src/pages/PasswordFlow.test.tsx`, `src/lib/amenities.test.ts`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -410,3 +426,4 @@ Tests : `server/test/lot-w-securite-rgpd.test.ts`, `src/hooks/useAuth.test.tsx`,
 57. **Un écran ne promet que ce qui est vrai côté serveur** : toute requête authentifiée renouvelle sa session ; un 401 ne veut dire que « jeton refusé » ; une action réussie met la session à jour ; une saisie refusée reste dans son champ ; un bouton n'apparaît que si le serveur l'acceptera, un état « activé » que si le serveur l'a enregistré ; un chargement qui échoue le dit, en français.
 58. **Une panne ou une mise à jour ne prend pas le service en otage** : Redis tombé, l'API répond (limiteur ouvert, sondes jamais limitées) ; une IP partagée ne déconnecte personne ; une seule origine publique ; une version déployée est un tag, se construit à côté et se défait ; un cron fait exactement ce que fait le planificateur, avec un jeton de tâche, jamais celui d'une personne.
 59. **Reprendre son compte coupe tout ce que l'autre y avait branché** : sessions, notifications push, second facteur et compte de versement posés avant la preuve de l'adresse ; une donnée de facturation ne sort qu'aux rôles qui facturent ; une donnée saisie par une personne lui est restituée et s'efface avec elle, même sur un site qui ne lui appartient plus ; une adresse inconnue se comporte en tout point comme un compte.
+60. **Une preuve ne vaut que pour qui la présente, et un texte public passe par la modération** : un lien reçu par email n'agit que sur le compte connecté qui l'a demandé ; une garde de comptage se vérifie sous le verrou de l'action qu'elle protège, en ne comptant que des comptes actifs ; un texte affiché au public vient d'une liste ou d'un champ modéré ; aucune action d'un tiers ne fait partir d'emails sans plafond par destinataire ; aucun secret ne quitte le serveur dans une trace.

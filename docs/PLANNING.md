@@ -145,7 +145,25 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-08 — point de contrôle (après le lot W)
+## État au 2026-12-08 — point de contrôle (après le lot X)
+
+Plan de correction livré jusqu'au lot X (`PLAN_CORRECTION.md`). Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 550 tests / 90 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 766 tests / 113 fichiers |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (aucune migration dans ce lot) | ✅ |
+
+Lot X : lien de vérification d'email réservé au compte connecté, dernier owner actif sous verrou,
+équipements en liste fermée, invitations plafonnées, jetons masqués dans les traces, export et
+effacement RGPD complétés.
+
+## État au 2026-12-08 — point de contrôle (après le lot W, historique)
 
 Plan de correction livré jusqu'au lot W (`PLAN_CORRECTION.md`). Vérifié sur la branche du lot :
 

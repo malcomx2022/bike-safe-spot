@@ -36,4 +36,23 @@ const ICONS: Record<string, LucideIcon> = {
   'Recharge vélo électrique': BatteryCharging,
 };
 
+/**
+ * Lot X — équipements qu'un hôte peut cocher. Le serveur n'accepte que cette liste
+ * (`server/src/amenities.ts`, `SITE_AMENITIES`) : la modifier des deux côtés,
+ * sinon `amenities.test.ts` échoue.
+ */
+export const AMENITY_OPTIONS = [
+  'Surveillance 24/7',
+  'Casiers sécurisés',
+  'Station de réparation',
+  'Gonflage gratuit',
+  'Vestiaires',
+  'Douches',
+  'Casiers',
+  'WiFi gratuit',
+  'Abri couvert',
+  'Accès électricité',
+  'Recharge vélo électrique',
+] as const;
+
 export const amenityIcon = (amenity: string): LucideIcon => ICONS[amenity] ?? Dot;
