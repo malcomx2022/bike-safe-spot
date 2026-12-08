@@ -769,7 +769,10 @@ puis s'arrête (10 s au plus).
     bash scripts/restore-db.sh /opt/bikeconciergerie/backups/daily/bikeconciergerie-<date>.dump
   ```
   `DATABASE_URL` est toujours donné à la main (jamais lu dans `.env`, qui vise la base en
-  service) ; le chemin du fichier peut être relatif (lot AA).
+  service) ; le chemin du fichier peut être relatif (lot AA). Les outils PostgreSQL doivent être ceux de la
+  version du serveur : un `pg_restore` plus récent écrit des réglages que l'ancien serveur ne
+  connaît pas, et le script le refuse ; préciser alors `PG_BIN=/usr/lib/postgresql/<version>/bin`
+  (valable aussi pour `backup-db.sh`).
   Le script refuse une base qui contient déjà des tables (il n'écrase jamais une base en service),
   restaure en une seule transaction, puis affiche `prisma migrate status`. Si le code est plus
   récent que la sauvegarde, le script le signale et `npm run prisma:deploy` (avec le même

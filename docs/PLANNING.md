@@ -156,7 +156,7 @@ du 2026-12-08 sont traités (X, Y, Z, AA). Vérifié sur la branche du lot :
 | `npm run lint:server` | ✅ |
 | `npx tsc --noEmit` (back) | ✅ |
 | `npm test` (Vitest front) | ✅ 566 tests / 92 fichiers (aucun changement front) |
-| `npm test` (Vitest back, Postgres) | ✅ 795 tests / 116 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 796 tests / 116 fichiers |
 | e2e Playwright | ✅ 13 tests / 9 specs |
 | `prisma migrate diff` (aucune migration dans ce lot) | ✅ |
 

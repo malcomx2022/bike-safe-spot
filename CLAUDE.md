@@ -66,7 +66,7 @@ npm run build && npm start # serveur compilé (dist/src/index.js) : NODE_ENV=pro
                           # (development/test : ALLOW_NON_PRODUCTION=true, essai local — lot R)
 bash scripts/smoke-compiled.sh # après le build : démarrage du compilé en production (CI, lot P)
 bash scripts/backup-db.sh [dossier]     # sauvegarde pg_dump datée (lot R ; DATABASE_URL lu dans .env sans l'exécuter — lot AA)
-bash scripts/restore-db.sh <fichier>    # restauration dans une base VIDE seulement (lot R ; DATABASE_URL explicite)
+bash scripts/restore-db.sh <fichier>    # restauration dans une base VIDE seulement (lot R ; DATABASE_URL explicite ; PG_BIN = outils de la version du serveur — lot AA)
 bash scripts/deploy-release.sh <tag>    # mise à jour par version figée, --rollback pour revenir (lot V)
 npx tsc --noEmit          # typecheck backend
 npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)

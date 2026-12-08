@@ -88,14 +88,20 @@ jobs:
             --exit-code
       - name: Typecheck
         run: npx tsc --noEmit
-      # Lot AA : scripts d'exploitation relus, et outils PostgreSQL présents pour que le test de
-      # sauvegarde/restauration (lot-aa-exploitation) tourne vraiment au lieu d'être sauté.
+      # Lot AA : scripts d'exploitation relus, et outils PostgreSQL de la version du service (16)
+      # pour que le test de sauvegarde/restauration (lot-aa-exploitation) tourne vraiment : le
+      # client par défaut du runner est plus récent et restore-db.sh le refuse.
       - name: Scripts d'exploitation
         run: |
           for f in scripts/*.sh; do bash -n "$f"; done
-          pg_dump --version && pg_restore --version && psql --version
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client-16
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          /usr/lib/postgresql/16/bin/pg_restore --version
       - name: Test
         run: npm test
+        env:
+          PG_BIN: /usr/lib/postgresql/16/bin
       # Lot P : le serveur compilé (dist/) démarre en production et s'arrête proprement.
       - name: Build
         run: npm run build

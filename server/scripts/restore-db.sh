@@ -18,13 +18,27 @@ FILE="$(cd "$(dirname "$FILE")" && pwd)/$(basename "$FILE")"
 URL="${DATABASE_URL%%\?*}"
 cd "$(dirname "$0")/.."
 
-TABLES="$(psql "$URL" -tAc "select count(*) from information_schema.tables where table_schema = 'public'")"
+# Lot AA : pg_restore plus récent que le serveur écrit des réglages inconnus de celui-ci (ex.
+# pg_restore 18 → `SET transaction_timeout` refusé par PostgreSQL 16) : la restauration échouait
+# à mi-chemin. Utiliser les outils de la version du serveur (PG_BIN=/usr/lib/postgresql/<n>/bin).
+PG_BIN="${PG_BIN:-}"
+PSQL="${PG_BIN:+$PG_BIN/}psql"
+PG_RESTORE="${PG_BIN:+$PG_BIN/}pg_restore"
+SERVER_MAJOR="$("$PSQL" "$URL" -tAc "select current_setting('server_version_num')::int / 10000")"
+CLIENT_MAJOR="$("$PG_RESTORE" --version | sed -E 's/.* ([0-9]+)(\.[0-9]+)?.*/\1/')"
+if [ "$CLIENT_MAJOR" -gt "$SERVER_MAJOR" ]; then
+  echo "Refus : pg_restore $CLIENT_MAJOR est plus récent que le serveur PostgreSQL $SERVER_MAJOR." >&2
+  echo "Utiliser les outils de la version $SERVER_MAJOR : PG_BIN=/usr/lib/postgresql/$SERVER_MAJOR/bin" >&2
+  exit 1
+fi
+
+TABLES="$("$PSQL" "$URL" -tAc "select count(*) from information_schema.tables where table_schema = 'public'")"
 if [ "$TABLES" != "0" ]; then
   echo "Refus : la base cible contient déjà $TABLES table(s). Restaurer dans une base vide." >&2
   exit 1
 fi
 
-pg_restore --no-owner --no-privileges --single-transaction --exit-on-error --dbname="$URL" "$FILE"
+"$PG_RESTORE" --no-owner --no-privileges --single-transaction --exit-on-error --dbname="$URL" "$FILE"
 echo "Restauration terminée. État des migrations :"
 # Lot AA : un code plus récent que la sauvegarde fait sortir `migrate status` en erreur ; la
 # restauration est pourtant faite : le dire au lieu de finir en échec.

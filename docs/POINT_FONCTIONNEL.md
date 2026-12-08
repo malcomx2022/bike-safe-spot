@@ -153,7 +153,7 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | PWA (manifest, SW prod, installation, shortcuts) | Livré | `vite.config.ts:31-103`, `InstallAppPrompt.tsx` |
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
-| Tests backend | Livré, **116 fichiers** (795 tests) | `server/test/**` |
+| Tests backend | Livré, **116 fichiers** (796 tests) | `server/test/**` |
 | Tests front | Livré, **92 fichiers** (566 tests) | `src/**/*.test.*` |
 | e2e Playwright | Livré | 9 specs (13 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, parcours pass depuis l’accueil, en-têtes anti-clickjacking, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
@@ -358,7 +358,7 @@ seulement une relecture de la doc.
 | Pages | 41 |
 | Routes API montées | 23 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
-| Tests back | 116 fichiers (795 tests) |
+| Tests back | 116 fichiers (796 tests) |
 | Tests front | 92 fichiers (566 tests) |
 | e2e Playwright | 9 specs (13 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |

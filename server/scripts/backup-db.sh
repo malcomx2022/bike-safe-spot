@@ -5,7 +5,8 @@
 # - Lot AA : sans DATABASE_URL, la valeur est lue (sans exécuter le fichier) dans ENV_FILE, par
 #   défaut le `.env` du serveur (lien vers shared/server.env en production) : le cron n'a plus à
 #   « sourcer » ce fichier, dont un mot de passe avec `$` ou `&` cassait la commande. Lancé de
-#   n'importe quel dossier ; un dossier relatif se lit depuis le dossier courant.
+#   n'importe quel dossier ; un dossier relatif se lit depuis le dossier courant. PG_BIN choisit
+#   les outils PostgreSQL (ceux de la version du serveur, comme pour restore-db.sh).
 #
 # - Le fichier porte la date et l'heure UTC ; il est créé en 0600 (il contient des données
 #   personnelles et comptables). Écrit d'abord sous un nom temporaire : jamais de sauvegarde
@@ -35,9 +36,9 @@ FILE="$DIR/bikeconciergerie-$STAMP.dump"
 TMP="$FILE.partial"
 trap 'rm -f "$TMP"' EXIT
 
-pg_dump --format=custom --no-owner --no-privileges --file="$TMP" "$URL"
+"${PG_BIN:+$PG_BIN/}pg_dump" --format=custom --no-owner --no-privileges --file="$TMP" "$URL"
 # Vérifie que l'archive se relit (table des matières) avant de la garder.
-pg_restore --list "$TMP" >/dev/null
+"${PG_BIN:+$PG_BIN/}pg_restore" --list "$TMP" >/dev/null
 mv "$TMP" "$FILE"
 trap - EXIT
 
