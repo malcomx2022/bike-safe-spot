@@ -84,33 +84,67 @@ export async function rotateRefreshToken(
     return true;
   });
   if (!rotated) {
-    await revokeAllForUser(userId);
+    // Lot W : le jeton a été révoqué entre la lecture et la prise. Tourné par une autre
+    // présentation ⇒ réutilisation, toute la famille tombe ; révoqué par une déconnexion
+    // simultanée ⇒ simple refus (sinon se déconnecter fermait la session de tous les appareils).
+    const after = await prisma.refreshToken.findUnique({ where: { id: jti }, select: { replacedById: true } });
+    if (after?.replacedById) await revokeAllForUser(userId);
     throw new ApiError(401, 'Session révoquée, veuillez vous reconnecter');
   }
   return { userId, token: newToken };
 }
 
-/** Revokes a single refresh token (best-effort logout). Silent if unknown/invalid. */
-export async function revokeRefreshToken(presented: string): Promise<void> {
-  let jti: string;
+/** Successeurs suivis au plus à la déconnexion (une session ne tourne pas sans fin). */
+const MAX_SUCCESSORS = 20;
+
+/**
+ * Revokes a single refresh token (best-effort logout). Silent if unknown/invalid.
+ * Lot W : si le jeton présenté a déjà tourné (rafraîchissement parti juste avant la
+ * déconnexion), ses successeurs sont révoqués aussi — sinon la session de cet appareil
+ * survivait à « Se déconnecter ». Retourne l'id du compte quand le jeton est reconnu.
+ */
+export async function revokeRefreshToken(presented: string): Promise<string | null> {
+  let payload: { sub: string; jti: string };
   try {
-    jti = verifyRefreshToken(presented).jti;
+    payload = verifyRefreshToken(presented);
   } catch {
-    return;
+    return null;
   }
-  if (!jti) return;
+  if (!payload.jti) return null;
+  const record = await prisma.refreshToken.findUnique({ where: { id: payload.jti } });
+  if (!record || record.userId !== payload.sub || record.tokenHash !== hashToken(presented)) return null;
+  const ids = [record.id];
+  let next = record.replacedById;
+  while (next && ids.length < MAX_SUCCESSORS) {
+    ids.push(next);
+    const successor = await prisma.refreshToken.findUnique({ where: { id: next }, select: { replacedById: true } });
+    next = successor?.replacedById ?? null;
+  }
   await prisma.refreshToken.updateMany({
-    where: { id: jti, revokedAt: null },
+    where: { id: { in: ids }, userId: record.userId, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+  return record.userId;
 }
 
-/** Revokes all of a user's active refresh tokens (password change / logout-all). */
-export async function revokeAllForUser(userId: string): Promise<void> {
+/**
+ * Revokes all of a user's active refresh tokens (password change / reset, suspension, reuse).
+ * Lot W : les abonnements push du compte partent avec ses sessions — sinon un appareil
+ * déconnecté (voleur de session compris) recevait encore le lieu et l'heure de dépôt des
+ * vélos. `keepPushSubscriptions` : seul un changement de second facteur, fait par qui vient
+ * de prouver mot de passe et code, garde les appareils inscrits.
+ */
+export async function revokeAllForUser(
+  userId: string,
+  opts: { keepPushSubscriptions?: boolean } = {},
+): Promise<void> {
   await prisma.refreshToken.updateMany({
     where: { userId, revokedAt: null },
     data: { revokedAt: new Date() },
   });
+  if (!opts.keepPushSubscriptions) {
+    await prisma.pushSubscription.deleteMany({ where: { userId } });
+  }
   // Lot N : un flux SSE ouvert avec un ticket survivait à la révocation des sessions.
   closeUserStreams(userId);
 }

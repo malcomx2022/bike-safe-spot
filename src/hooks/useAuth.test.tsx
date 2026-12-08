@@ -1,18 +1,30 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { ApiError, tokenStore } from '@/lib/api';
 import { AuthProvider, useAuth } from './useAuth';
 
 const me = vi.fn();
+const logout = vi.fn(async (_endpoint?: string) => undefined);
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
-  return { ...actual, api: { ...actual.api, me: (...a: unknown[]) => me(...a) } };
+  return {
+    ...actual,
+    api: { ...actual.api, me: (...a: unknown[]) => me(...a), logout: (e?: string) => logout(e) },
+  };
 });
+const pushSub = { endpoint: 'https://fcm.googleapis.com/fcm/send/appareil', unsubscribe: vi.fn(async () => true) };
+const currentPush = vi.fn(async () => null as typeof pushSub | null);
+vi.mock('@/hooks/usePushNotifications', () => ({ currentPushSubscription: () => currentPush() }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
 function Probe() {
-  const { user, loading } = useAuth();
-  return <p>{loading ? 'chargement' : user ? `connecté ${user.email}` : 'anonyme'}</p>;
+  const { user, loading, signOut } = useAuth();
+  return (
+    <>
+      <p>{loading ? 'chargement' : user ? `connecté ${user.email}` : 'anonyme'}</p>
+      <button onClick={() => void signOut()}>sortir</button>
+    </>
+  );
 }
 const mount = () =>
   render(
@@ -39,5 +51,30 @@ describe('AuthProvider — reprise de session', () => {
     mount();
     await waitFor(() => expect(screen.getByText('anonyme')).toBeInTheDocument());
     expect(tokenStore.access).toBeNull();
+  });
+});
+
+describe('AuthProvider — déconnexion (lot W)', () => {
+  beforeEach(() => {
+    me.mockReset().mockRejectedValue(new TypeError('Failed to fetch'));
+    logout.mockClear();
+    pushSub.unsubscribe.mockClear();
+  });
+
+  it('retire l’abonnement push de l’appareil, au serveur puis au navigateur', async () => {
+    currentPush.mockResolvedValueOnce(pushSub);
+    mount();
+    await screen.findByText('anonyme');
+    fireEvent.click(screen.getByText('sortir'));
+    await waitFor(() => expect(pushSub.unsubscribe).toHaveBeenCalled());
+    expect(logout).toHaveBeenCalledWith('https://fcm.googleapis.com/fcm/send/appareil');
+  });
+
+  it('sans abonnement push, la déconnexion part sans adresse', async () => {
+    currentPush.mockResolvedValueOnce(null);
+    mount();
+    await screen.findByText('anonyme');
+    fireEvent.click(screen.getByText('sortir'));
+    await waitFor(() => expect(logout).toHaveBeenCalledWith(undefined));
   });
 });

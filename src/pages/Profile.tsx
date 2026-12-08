@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { api, ApiError, tokenStore, type NotificationPrefs } from "@/lib/api";
 import PushNotificationsCard from "@/components/PushNotificationsCard";
+import { resyncPushSubscription } from "@/hooks/usePushNotifications";
 import OrganizationInvitationsCard from "@/components/OrganizationInvitationsCard";
 import { passwordSchema, PASSWORD_HINT } from "@/lib/password";
 import { useAuth } from "@/hooks/useAuth";
@@ -315,6 +316,9 @@ export default function Profile() {
       const res = await api.changePassword(currentPassword, newPassword);
       // The server revoked all sessions and returned a fresh one — persist it.
       tokenStore.set(res.accessToken);
+      // Lot W : les notifications push du compte sont parties avec les sessions ; cet
+      // appareil réinscrit la sienne.
+      await resyncPushSubscription();
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");

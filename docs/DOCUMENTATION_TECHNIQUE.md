@@ -235,7 +235,14 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
   actuel, applique la politique, **révoque toutes les sessions** (refresh tokens) puis
   renvoie une session fraîche à l'appelant.
 - **Déconnexion** (`/auth/logout`) — révoque le refresh token présenté (best-effort ;
-  appelé par `signOut` côté front).
+  appelé par `signOut` côté front). **Lot W** : ses successeurs aussi (rafraîchissement parti
+  juste avant) ; `push_endpoint` (facultatif) retire l'abonnement push de l'appareil, que le
+  front désinscrit ensuite du navigateur. Une déconnexion concurrente à un rafraîchissement ne
+  révoque pas les autres appareils (seule une vraie réutilisation d'un jeton tourné le fait).
+- **Abonnements push et sessions (lot W)** : `revokeAllForUser` (changement ou réinitialisation
+  du mot de passe, suspension, réutilisation d'un jeton) supprime aussi les abonnements push du
+  compte ; seul un changement de 2FA les garde. Après un changement de mot de passe, l'appareil
+  courant réinscrit le sien (`resyncPushSubscription`).
 - **Mot de passe oublié** (`/auth/forgot-password` → email → `/auth/reset-password`,
   voir `src/auth/passwordReset.ts`) — `forgot-password` renvoie **toujours 200** (pas
   d'énumération de comptes ; l'email part sans être attendu — lot S) et, si l'email existe, envoie un lien à usage unique
@@ -245,9 +252,11 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
   de passe, **marque le jeton et les autres jetons de reset comme utilisés**, réinitialise
   le verrouillage et **révoque toutes les sessions**. Lot S : le lien prouve la maîtrise de
   l'adresse — un compte non vérifié le devient, et une 2FA posée avant cette preuve est retirée
-  (secret et codes de secours).
+  (secret et codes de secours). Lot W : le compte de versement Stripe branché avant cette preuve
+  aussi (`stripe_account_id` vidé, `payouts_enabled` faux ; audit `payout_account_reset`).
 - **Énumération (lot S)** : une adresse inconnue est verrouillée au même seuil qu'un compte
-  (`unknownEmailLocked`, lu au journal d'audit) et la connexion fait un bcrypt factice
+  (`unknownEmailLocked`, lu au journal d'audit ; lot W : sans fenêtre de temps, comme le compteur
+  d'un compte — le seuil pose une marque `auth.account_locked` sans auteur, `countUnknownEmailFailure`) et la connexion fait un bcrypt factice
   (`verifyPasswordOrDummy`). Seule l'inscription répond `409` sur une adresse prise : risque
   assumé (`THREAT_MODEL.md`).
 - **Double authentification (TOTP)** (voir `src/auth/totp.ts`, `src/auth/mfa.ts`) —
@@ -294,14 +303,14 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/concierges/:id/calendar-url` | owner(sien)/admin | URL d'abonnement iCal (jeton HMAC dérivé de `JWT_ACCESS_SECRET`) |
 | POST | `/concierges/:id/calendar-url/regenerate` | owner(sien)/admin | Renouvelle le secret du flux iCal : toutes les URL déjà partagées cessent de fonctionner ; renvoie la nouvelle URL ; audit `concierge.calendar_secret.rotate` |
 | GET | `/concierges/:id/calendar.ics?token=` | jeton | Flux iCalendar des créneaux réservés et bloqués. Public par nécessité (les agendas ne posent pas d'en-tête) : **aucune donnée personnelle** n'y figure |
-| GET | `/profiles/me/export` | authentifié | Export RGPD (art. 15/20) : compte, profil, réservations, avis, litiges, conciergeries, commissions, reversements, sessions (sans jeton), journal d'audit de la personne, coordonnées de facturation de ses organisations (owner/billing) — lot S ; aucun secret. Le secret du flux iCal des conciergeries n'y figure pas |
+| GET | `/profiles/me/export` | authentifié | Export RGPD (art. 15/20) : compte, profil, réservations, avis, litiges, conciergeries, commissions, reversements, sessions (sans jeton), journal d'audit de la personne, coordonnées de facturation de ses organisations (owner/billing) — lot S ; changements de capacité et blocages saisis (`capacity_changes`, `capacity_blocks`, motif compris) ; IP des tentatives de connexion échouées non restituée — lot W ; aucun secret. Le secret du flux iCal des conciergeries n'y figure pas |
 | DELETE | `/profiles/me` | authentifié | Suppression RGPD (art. 17) : exige le mot de passe (faux ⇒ 400, jamais 401 — lot U), refuse (409) si une réservation est en cours, **anonymise** le compte (`deleted_at`) et révoque les sessions Refuse aussi (409) sous pass ou litige en cours ; efface les demandes particulières, le motif et la décision des litiges, et retire IP et email des lignes d'audit de la personne (P1-15). Hôte : ses fiches sont fermées et anonymisées (photos supprimées du stockage, `concierge_services.deleted_at`, 410 sur les routes publiques) ou transférées à un autre owner de leur organisation ; refus (409) si un cycliste a un pass en cours sur une fiche à fermer ; identité légale gardée dans `erased_account_archives` |
 | PATCH | `/admin/users/:id/status` | admin | Suspend (`is_active: false`) ou réactive un compte ; la suspension révoque les sessions et bloque login/refresh/access token (403). `reason` optionnelle, tracée à l'audit |
 | POST | `/auth/signup` | public | Inscription (`role` cyclist/owner ; admin exige `adminCode`) ; politique de mot de passe ; **`acceptTerms: true` obligatoire** — le serveur horodate le consentement (`users.terms_accepted_at`) et enregistre sa propre version des CGU (`users.terms_version`, constante `TERMS_VERSION`) |
 | GET | `/auth/config` | public | `{ admin_signup_enabled }` : l'inscription administrateur est-elle ouverte (jamais le code lui-même) |
 | POST | `/auth/login` | public | Connexion ; verrouillage après N échecs (`423`) ; `code` 2FA requis si activée (`401 { mfa_required }`) |
 | POST | `/auth/refresh` | public | Rotation du refresh token (usage unique ; réutilisation ⇒ révocation) |
-| POST | `/auth/logout` | public | Révoque le refresh token présenté |
+| POST | `/auth/logout` | public | Révoque le refresh token présenté et ses successeurs ; `push_endpoint` facultatif : retire l'abonnement push de l'appareil (lot W) |
 | POST | `/auth/change-password` | token | Change le mot de passe ; révoque toutes les sessions |
 | POST | `/auth/forgot-password` | public | Envoie un lien de réinitialisation (toujours `200`) |
 | POST | `/auth/reset-password` | public | Réinitialise via un jeton ; révoque les sessions |
@@ -446,10 +455,10 @@ ou organisation `suspended` ⇒ **403**. Toutes les écritures sont tracées (`o
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
 | POST | `/organizations` | connecté | Crée une organisation `operator\|employer` (`pending`) ; le créateur en est `owner` |
-| GET | `/organizations/me` | connecté | Mes organisations, avec mon rôle |
+| GET | `/organizations/me` | connecté | Mes organisations, avec mon rôle (SIRET, TVA, email de facturation à `null` hors owner/billing — lot W) |
 | GET | `/organizations?status=` | admin | File de validation / annuaire (nombre de membres et de sites) |
 | PATCH | `/organizations/:id/status` | admin | `active` (validation) ou `suspended` ; `from`/`to` audités |
-| GET | `/organizations/:id` | membre | Détail + mon rôle |
+| GET | `/organizations/:id` | membre | Détail + mon rôle ; coordonnées de facturation servies aux seuls owner et billing (`serializeOrganizationForMember`, lot W) |
 | GET | `/organizations/:id/members` | owner, manager | Membres (email, nom, rôle) |
 | POST | `/organizations/:id/invitations` | owner, manager | **Lot B** — invite une adresse email (201, même réponse qu'il existe un compte ou non ; email envoyé ; 409 si déjà membre ou invitation en attente ; 403 si l'organisation n'est pas validée) ; seul un owner invite un owner ; validité 14 j, 50 en attente au plus |
 | GET | `/organizations/:id/invitations` | owner, manager | Invitations en attente |

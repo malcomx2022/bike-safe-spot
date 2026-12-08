@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
-import { usePushNotifications } from './usePushNotifications';
+import { usePushNotifications, currentPushSubscription, resyncPushSubscription } from './usePushNotifications';
 
 const subscribePush = vi.fn();
 vi.mock('@/lib/api', () => ({
@@ -68,5 +68,29 @@ describe('usePushNotifications (lot U)', () => {
     });
     expect(existing?.unsubscribe).toHaveBeenCalled();
     expect(result.current.status).toBe('off');
+  });
+});
+
+describe('abonnement de l’appareil (lot W)', () => {
+  it('currentPushSubscription : l’abonnement existant, ou null sans push', async () => {
+    expect(await currentPushSubscription()).toBeNull();
+    existing = subscription();
+    expect((await currentPushSubscription())?.endpoint).toBe('https://fcm.googleapis.com/fcm/send/abc');
+    vi.stubGlobal('PushManager', undefined);
+    // Sans API push dans le navigateur : jamais d'erreur, null.
+    delete (window as { PushManager?: unknown }).PushManager;
+    expect(await currentPushSubscription()).toBeNull();
+  });
+
+  it('resyncPushSubscription réinscrit l’abonnement existant, et ne fait rien sans abonnement', async () => {
+    await resyncPushSubscription();
+    expect(subscribePush).not.toHaveBeenCalled();
+    existing = subscription();
+    subscribePush.mockRejectedValueOnce(new Error('hors ligne'));
+    await expect(resyncPushSubscription()).resolves.toBeUndefined();
+    expect(subscribePush).toHaveBeenCalledWith({
+      endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
+      keys: { p256dh: 'p', auth: 'a' },
+    });
   });
 });

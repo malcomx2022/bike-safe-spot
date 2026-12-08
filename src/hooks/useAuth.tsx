@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, createContext, useContext, ReactNode 
 import { api, tokenStore, ApiError, type AuthUser, type Profile } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { clearAccessSecrets } from '@/lib/access';
+import { currentPushSubscription } from '@/hooks/usePushNotifications';
 
 export type Role = 'cyclist' | 'owner' | 'admin';
 
@@ -108,7 +109,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     // Best-effort server-side revocation of the refresh token before clearing local state.
-    await api.logout();
+    // Lot W : l'abonnement push de l'appareil est retiré au serveur puis au navigateur —
+    // sinon un appareil déconnecté (partagé, perdu) recevait encore les notifications.
+    const push = await currentPushSubscription();
+    await api.logout(push?.endpoint);
+    await push?.unsubscribe().catch(() => undefined);
     tokenStore.clear();
     // Secrets d'accès hors ligne (lot C2) : ils ne survivent pas au compte qui les a reçus.
     clearAccessSecrets();

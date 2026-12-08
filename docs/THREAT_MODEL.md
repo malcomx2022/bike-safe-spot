@@ -66,8 +66,11 @@ Légende remédiation : ✅ traité · 🟢 mitigation préexistante conservée.
 |---|---------|-----------|-------------|
 | I1 | Access token JWT complet passé en **query string** de l'URL SSE → fuite via logs serveur/proxy, historique navigateur, `Referer` | Remplacé par un **ticket éphémère à usage unique** : `POST /concierges/approvals/ticket` (authentifié) → `?ticket=…`. TTL court (`STREAM_TICKET_TTL_MS`), stocké en mémoire ou Redis. Le JWT n'apparaît plus dans une URL. | ✅ PR #46 |
 | I— | Énumération de comptes via `forgot-password` | Réponse générique constante (toujours `200`), envoi de l'email sans l'attendre (lot S). | 🟢 |
-| I— | Énumération par la connexion (verrouillage, temps de réponse) | Adresse inconnue verrouillée au même seuil qu'un compte (`423`), bcrypt factice pour une adresse inconnue (lot S). | 🟢 |
+| I— | Énumération par la connexion (verrouillage, temps de réponse) | Adresse inconnue verrouillée au même seuil qu'un compte (`423`), bcrypt factice pour une adresse inconnue (lot S) ; compteur sans fenêtre de temps, comme celui d'un compte — une attaque lente ne les distingue plus (lot W). | 🟢 |
 | I— | Énumération par l'inscription (`409` sur une adresse prise) | **Risque assumé** (décision du 2026-12-07) : un message générique dégraderait l'inscription (pas de connexion immédiate) ; atténué par le rate-limit d'authentification. | 🟡 assumé |
+| I— | Notifications push reçues après la perte de contrôle du compte (lieu et heure de dépôt des vélos) | Abonnements supprimés avec les sessions (changement/réinitialisation du mot de passe, suspension, réutilisation d'un jeton) et à la déconnexion de l'appareil (lot W). | 🟢 |
+| I— | Coordonnées de facturation d'une organisation lues par tout membre | SIRET, TVA, email de facturation servis aux seuls rôles owner et billing (lot W). | 🟢 |
+| S— | Prise de compte préalable (inscription avec l'email d'un tiers, compte de versement de l'intrus) | La réinitialisation qui prouve l'adresse retire la 2FA (lot S) et le compte de versement Stripe posés avant (lot W). | 🟢 |
 | I— | Lecture des profils d'autrui | Profils lisibles par soi-même ou admin uniquement. | 🟢 |
 | I— | Secrets committés | `.env` ignoré, `.env.example` fourni ; aucun secret en dur. | 🟢 |
 

@@ -4,7 +4,7 @@ import { salesOfSites } from '../settlement.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireOrgRole } from '../middleware/orgRole.js';
-import { serializeOrganization } from '../serializers.js';
+import { serializeOrganizationForMember } from '../serializers.js';
 
 /**
  * Console opérateur (lot C1) : vue consolidée des sites d'une organisation `operator`.
@@ -103,7 +103,7 @@ router.get(
     const net = Number(revenue._sum.ownerPayoutAmount ?? 0);
 
     res.json({
-      organization: { ...serializeOrganization(org), role },
+      organization: serializeOrganizationForMember(org, role),
       site_count: sites.length,
       capacity: sites.reduce((sum, s) => sum + s.capacity, 0),
       occupied,

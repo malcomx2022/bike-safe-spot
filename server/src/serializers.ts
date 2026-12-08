@@ -54,6 +54,20 @@ export function serializeOrganization(o: Organization) {
   };
 }
 
+/** Rôles d'organisation qui voient ses coordonnées de facturation (lot W). */
+export const ORG_BILLING_ROLES: readonly string[] = ['owner', 'billing'];
+
+/**
+ * Lot W : l'organisation vue par l'un de ses membres. SIRET, TVA et email de facturation
+ * (souvent nominatifs pour un indépendant) ne sont servis qu'aux rôles owner et billing —
+ * un manager ou un staff reçoit `null`.
+ */
+export function serializeOrganizationForMember(o: Organization, role: string) {
+  const org = serializeOrganization(o);
+  if (ORG_BILLING_ROLES.includes(role)) return { ...org, role };
+  return { ...org, siret: null, vat_number: null, billing_email: null, role };
+}
+
 /** Prospect employeur : réservé à l'admin, jamais servi par une route publique. */
 export function serializeEmployerLead(l: EmployerLead) {
   return {

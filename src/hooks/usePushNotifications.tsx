@@ -27,6 +27,29 @@ function subscriptionBody(sub: PushSubscription) {
   return { endpoint: json.endpoint, keys: json.keys };
 }
 
+/**
+ * Lot W : abonnement push de cet appareil, s'il existe (sans demander de permission).
+ * Jamais d'erreur : un navigateur sans push ou sans service worker répond `null`.
+ */
+export async function currentPushSubscription(): Promise<PushSubscription | null> {
+  if (!browserSupportsPush()) return null;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    return (await registration?.pushManager.getSubscription()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Lot W : un changement de mot de passe retire les abonnements push du compte (avec ses
+ * sessions). L'appareil qui vient de le faire réinscrit le sien, sans rien demander.
+ */
+export async function resyncPushSubscription(): Promise<void> {
+  const sub = await currentPushSubscription();
+  if (sub) await api.subscribePush(subscriptionBody(sub)).catch(() => undefined);
+}
+
 type PushStatus = 'loading' | 'unsupported' | 'unavailable' | 'blocked' | 'off' | 'on';
 
 /**

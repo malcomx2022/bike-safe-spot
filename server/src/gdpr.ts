@@ -240,6 +240,20 @@ export async function exportUserData(userId: string) {
     orderBy: { createdAt: 'desc' },
     select: { ref: true, createdAt: true },
   });
+  // Lot W : changements de capacité et blocages saisis par la personne (motif compris), sur
+  // ses sites ou sur un site d'organisation où elle a agi.
+  const [capacityChanges, capacityBlocks] = await Promise.all([
+    prisma.capacityAuditLog.findMany({
+      where: { changedById: userId },
+      orderBy: { createdAt: 'desc' },
+      select: { oldCapacity: true, newCapacity: true, reason: true, createdAt: true, concierge: { select: { name: true } } },
+    }),
+    prisma.capacityBlock.findMany({
+      where: { createdById: userId },
+      orderBy: { startDate: 'desc' },
+      select: { startDate: true, endDate: true, spots: true, reason: true, createdAt: true, concierge: { select: { name: true } } },
+    }),
+  ]);
   // Lot S : sessions (date, échéance, révocation, IP de création) — jamais le jeton ni son empreinte.
   const sessions = await prisma.refreshToken.findMany({
     where: { userId },
@@ -252,7 +266,7 @@ export async function exportUserData(userId: string) {
   const auditLog = await prisma.auditLog.findMany({
     where: { OR: [{ actorId: userId }, { action: 'auth.login_failed', metadata: { path: ['email'], equals: user.email } }] },
     orderBy: { createdAt: 'desc' },
-    select: { action: true, targetType: true, ip: true, createdAt: true },
+    select: { action: true, targetType: true, ip: true, createdAt: true, actorId: true },
   });
 
   return {
@@ -289,7 +303,13 @@ export async function exportUserData(userId: string) {
         : { name: org.name, type: org.type },
     })),
     sessions,
-    audit_log: auditLog,
+    // Lot W : l'IP d'une tentative de connexion échouée sur son adresse est celle de qui a
+    // essayé — peut-être un tiers ; elle n'est pas restituée (ses propres actions gardent la leur).
+    audit_log: auditLog.map(({ actorId: _actorId, ...row }) =>
+      row.action === 'auth.login_failed' || row.action === 'auth.account_locked' ? { ...row, ip: null } : row,
+    ),
+    capacity_changes: capacityChanges,
+    capacity_blocks: capacityBlocks,
     // Lot S : comme `/organizations/invitations/mine`, organisation masquée tant que l'adresse
     // n'est pas vérifiée.
     organization_invitations: user.emailVerifiedAt
@@ -500,7 +520,7 @@ export async function anonymizeUser(userId: string): Promise<void> {
     // (adresse inconnue à l'époque, verrouillage d'une adresse inconnue).
     prisma.$executeRaw`
       UPDATE audit_logs SET ip = NULL, metadata = metadata - 'email'
-      WHERE action = 'auth.login_failed' AND actor_id IS NULL
+      WHERE action IN ('auth.login_failed', 'auth.account_locked') AND actor_id IS NULL
         AND metadata->>'email' = ${(hostRecords?.email ?? '').toLowerCase()}`,
     prisma.$executeRaw`
       UPDATE audit_logs SET metadata = metadata - 'resolution' - 'reason'
@@ -537,6 +557,10 @@ export async function anonymizeUser(userId: string): Promise<void> {
       WHERE target_type = 'concierge' AND action IN ('concierge.reject', 'concierge.capacity_change')
         AND target_id IN (SELECT id::text FROM concierge_services WHERE owner_id = ${userId}::uuid)`,
     eraseSiteAuditText(closing.map((p) => p.id)),
+    // Lot W : motifs saisis par la personne sur la capacité et les blocages — y compris sur un
+    // site repris par un autre membre, dont le flux iCal publiait encore le motif du blocage.
+    prisma.capacityAuditLog.updateMany({ where: { changedById: userId, reason: { not: null } }, data: { reason: null } }),
+    prisma.capacityBlock.updateMany({ where: { createdById: userId, reason: { not: null } }, data: { reason: null } }),
     // Lot N : le lien vers ses images envoyées (les images d'une fiche fermée sont supprimées
     // plus bas, les autres par la purge des images orphelines).
     prisma.uploadedImage.updateMany({ where: { uploaderId: userId }, data: { uploaderId: null } }),
