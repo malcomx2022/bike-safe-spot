@@ -1,5 +1,6 @@
 import { orgSiteIds, PIN_KEY_HOLDER_ROLES, rotateSitePinKeys } from '../access.js';
 import { Router } from 'express';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
@@ -278,6 +279,9 @@ const roleSchema = z.enum(ORG_ROLES);
 /** Lot B — durée de validité d'une invitation, et plafond des invitations ouvertes. */
 export const INVITATION_TTL_DAYS = 14;
 export const MAX_OPEN_INVITATIONS = 50;
+/** Lot X : invitations (donc emails) par adresse, toutes organisations, et par organisation, sur 24 h. */
+export const INVITATIONS_PER_ADDRESS_PER_DAY = 3;
+export const INVITATIONS_PER_ORG_PER_DAY = 50;
 
 /** Une invitation encore ouverte : ni acceptée, ni refusée, ni retirée, ni expirée. */
 const openInvitation = (now: Date) => ({
@@ -331,6 +335,17 @@ router.post(
       }
       const pending = await tx.organizationInvitation.findFirst({ where: { orgId: org.id, email, ...openInvitation(now) } });
       if (pending) throw new ApiError(409, 'Une invitation est déjà en attente pour cette adresse');
+      // Lot X : chaque invitation envoie un email. Retirer puis ré-inviter (ou inviter depuis
+      // plusieurs organisations) en faisait un relais d'emails vers une même adresse : nombre
+      // d'invitations par adresse (toutes organisations) et par organisation, sur 24 h glissantes.
+      const since = new Date(now.getTime() - 24 * 3600 * 1000);
+      const [toAddress, fromOrg] = await Promise.all([
+        tx.organizationInvitation.count({ where: { email, createdAt: { gt: since } } }),
+        tx.organizationInvitation.count({ where: { orgId: org.id, createdAt: { gt: since } } }),
+      ]);
+      if (toAddress >= INVITATIONS_PER_ADDRESS_PER_DAY || fromOrg >= INVITATIONS_PER_ORG_PER_DAY) {
+        throw new ApiError(429, 'Trop d’invitations envoyées récemment : réessayez demain');
+      }
       return tx.organizationInvitation.create({
         data: {
           orgId: org.id,
@@ -413,13 +428,23 @@ router.delete(
   }),
 );
 
-/** Une organisation garde toujours au moins un owner. */
-async function assertNotLastOwner(orgId: string, userId: string) {
-  const owners = await prisma.organizationMember.count({ where: { orgId, role: 'owner' } });
-  const target = await prisma.organizationMember.findUnique({ where: { orgId_userId: { orgId, userId } } });
-  if (target?.role === 'owner' && owners <= 1) {
-    throw new ApiError(400, 'L’organisation doit garder au moins un owner');
+/**
+ * Une organisation garde toujours au moins un owner **actif**.
+ * Lot X : vérifié dans la transaction qui retire ou rétrograde, sous le verrou de la ligne de
+ * l'organisation. Deux owners qui se retiraient l'un l'autre en même temps comptaient chacun
+ * deux owners et passaient tous les deux. Un owner suspendu ou effacé ne compte pas : il ne peut
+ * plus rien gérer. Relit la cible sous verrou et la renvoie (null : plus membre).
+ */
+async function lockMemberKeepingOwner(tx: Prisma.TransactionClient, orgId: string, userId: string) {
+  await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${orgId}::uuid FOR UPDATE`;
+  const target = await tx.organizationMember.findUnique({ where: { orgId_userId: { orgId, userId } } });
+  if (target?.role === 'owner') {
+    const others = await tx.organizationMember.count({
+      where: { orgId, role: 'owner', userId: { not: userId }, user: { isActive: true, deletedAt: null } },
+    });
+    if (others === 0) throw new ApiError(400, 'L’organisation doit garder au moins un owner actif');
   }
+  return target;
 }
 
 // PATCH /api/organizations/:id/members/:userId — owner seulement, jamais sur soi-même.
@@ -431,11 +456,15 @@ router.patch(
   asyncHandler(async (req, res) => {
     const { id: orgId, userId } = req.params;
     if (userId === req.user!.id) throw new ApiError(400, 'Vous ne pouvez pas changer votre propre rôle');
-    const target = await prisma.organizationMember.findUnique({ where: { orgId_userId: { orgId, userId } } });
-    if (!target) throw new ApiError(404, 'Membre introuvable');
-    if (req.body.role !== 'owner') await assertNotLastOwner(orgId, userId);
-
-    const updated = await prisma.organizationMember.update({ where: { id: target.id }, data: { role: req.body.role } });
+    const { target, updated } = await prisma.$transaction(async (tx) => {
+      const target =
+        req.body.role !== 'owner'
+          ? await lockMemberKeepingOwner(tx, orgId, userId)
+          : await tx.organizationMember.findUnique({ where: { orgId_userId: { orgId, userId } } });
+      if (!target) throw new ApiError(404, 'Membre introuvable');
+      const updated = await tx.organizationMember.update({ where: { id: target.id }, data: { role: req.body.role } });
+      return { target, updated };
+    });
     await recordAudit({
       actorId: req.user!.id,
       action: 'organization.member_role_change',
@@ -469,13 +498,19 @@ router.delete(
     if (!self && target.role === 'owner' && me.role !== 'owner') {
       throw new ApiError(403, 'Seul un owner peut retirer un owner');
     }
-    await assertNotLastOwner(orgId, userId);
 
     // Lot N : les sites dont le membre est l'hôte quittent l'organisation avec lui ; sans cela,
     // son équipe gardait la main (contrôle d'accès, statistiques, détachement) sur les sites
     // d'une personne qui n'en fait plus partie.
     const ownSites = await prisma.$transaction(async (tx) => {
-      await tx.organizationMember.delete({ where: { id: target.id } });
+      // Lot X : garde du dernier owner sous verrou ; la cible relue n'a pas pu changer de rôle.
+      const locked = await lockMemberKeepingOwner(tx, orgId, userId);
+      if (!locked) throw new ApiError(404, 'Membre introuvable');
+      if (!self && locked.role === 'owner' && me.role !== 'owner') {
+        throw new ApiError(403, 'Seul un owner peut retirer un owner');
+      }
+      target.role = locked.role;
+      await tx.organizationMember.delete({ where: { id: locked.id } });
       const sites = await tx.conciergeService.findMany({ where: { orgId, ownerId: userId }, select: { id: true } });
       if (sites.length > 0) {
         await tx.conciergeService.updateMany({ where: { id: { in: sites.map((x) => x.id) } }, data: { orgId: null } });

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ApiError } from '@/lib/api';
 import ForgotPassword from './ForgotPassword';
 import ResetPassword from './ResetPassword';
@@ -11,11 +11,13 @@ const forgotPassword = vi.fn();
 const resetPassword = vi.fn();
 const verifyEmail = vi.fn();
 const navigate = vi.fn();
+let authState: { user: { id: string; email: string; role: string } | null; loading: boolean };
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom');
   return { ...actual, useNavigate: () => navigate };
 });
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => authState }));
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
@@ -28,6 +30,11 @@ vi.mock('@/lib/api', async () => {
   };
 });
 
+function AuthProbe() {
+  const location = useLocation();
+  return <p data-testid="from">{(location.state as { from?: string } | null)?.from}</p>;
+}
+
 const renderAt = (node: React.ReactNode, path: string) =>
   render(<MemoryRouter initialEntries={[path]}>{node}</MemoryRouter>);
 
@@ -36,6 +43,7 @@ beforeEach(() => {
   forgotPassword.mockResolvedValue(undefined);
   resetPassword.mockResolvedValue(undefined);
   verifyEmail.mockResolvedValue(undefined);
+  authState = { user: { id: 'u1', email: 'moi@example.com', role: 'cyclist' }, loading: false };
 });
 
 describe('ForgotPassword', () => {
@@ -122,6 +130,35 @@ describe('VerifyEmail', () => {
     verifyEmail.mockRejectedValue(new ApiError(400, 'Lien de vérification expiré'));
     renderAt(<VerifyEmail />, '/verify-email?token=abc');
     expect(await screen.findByText('Lien de vérification expiré')).toBeInTheDocument();
+  });
+
+  it('passe par la connexion sans session, puis revient sur le lien (Lot X)', async () => {
+    // Le lien ne confirme l'adresse que pour la personne connectée au compte visé : sinon,
+    // qui s'inscrit avec l'adresse d'un autre la faisait vérifier par la vraie titulaire.
+    authState = { user: null, loading: false };
+    render(
+      <MemoryRouter initialEntries={['/verify-email?token=abc']}>
+        <Routes>
+          <Route path="/verify-email" element={<VerifyEmail />} />
+          <Route path="/auth" element={<AuthProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('from')).toHaveTextContent('/verify-email?token=abc');
+    expect(verifyEmail).not.toHaveBeenCalled();
+  });
+
+  it('attend la session avant d’appeler le serveur', async () => {
+    authState = { user: null, loading: true };
+    renderAt(<VerifyEmail />, '/verify-email?token=abc');
+    expect(screen.getByText(/Vérification en cours/)).toBeInTheDocument();
+    expect(verifyEmail).not.toHaveBeenCalled();
+  });
+
+  it('dit pour quel compte le lien a échoué', async () => {
+    verifyEmail.mockRejectedValue(new ApiError(400, 'Lien de vérification invalide ou expiré'));
+    renderAt(<VerifyEmail />, '/verify-email?token=abc');
+    expect(await screen.findByText(/connecté·e en tant que\s+moi@example.com/)).toBeInTheDocument();
   });
 
   it('n’appelle pas le serveur sans jeton', async () => {

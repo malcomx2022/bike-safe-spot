@@ -1,3 +1,4 @@
+import { AMENITIES_MAX, AMENITY_MAX_LENGTH, assertKnownAmenities } from '../amenities.js';
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -135,7 +136,12 @@ const conciergeInput = z.object({
   cancellation_cutoff_hours: z.number().int().min(0).optional(),
   cancellation_fee_rate: z.number().min(0).max(1).optional(),
   capacity: z.number().int().min(1),
-  amenities: z.array(z.string()).optional(),
+  // Lot X : liste fermée (`assertKnownAmenities`), bornée même pour l'admin.
+  amenities: z
+    .array(z.string().trim().min(1).max(AMENITY_MAX_LENGTH))
+    .max(AMENITIES_MAX, `${AMENITIES_MAX} équipements au plus`)
+    .transform((list) => [...new Set(list)])
+    .optional(),
   images: z.array(z.string().max(1000)).max(MAX_SITE_PHOTOS, `${MAX_SITE_PHOTOS} photos au plus`).optional(),
 });
 
@@ -168,7 +174,8 @@ function toData(body: z.infer<typeof conciergeInput>) {
  * P1-12 — ce que la modération a validé : l'identité de la fiche, son emplacement, ses photos
  * et ses tarifs. Les modifier sur une fiche approuvée la renvoie en validation. La capacité,
  * les équipements, la politique d'annulation et la mise hors ligne n'y sont pas : ils se
- * règlent sans relecture.
+ * règlent sans relecture (Lot X : les équipements ne viennent que d'une liste fermée,
+ * `SITE_AMENITIES` — aucun texte libre ne contourne ainsi la modération).
  */
 const REVALIDATED_FIELDS = [
   'name', 'description', 'address', 'city', 'postalCode', 'latitude', 'longitude',
@@ -683,6 +690,7 @@ router.post(
     // Pénalité impayée après mise en demeure (DECISIONS_JURIDIQUES § 7.2) : pas de nouveau site.
     if (req.user!.role === 'owner') await assertNoPenaltyBlock(req.user!.id);
     await assertOwnImages(req.body.images, req.user!);
+    if (req.body.amenities) assertKnownAmenities(req.body.amenities, req.user!);
     const data = toData(req.body);
     const concierge = await prisma.conciergeService.create({
       data: {
@@ -743,7 +751,10 @@ router.patch(
       // Keep the open-spots pool within the new maximum.
       if (b.capacity < existing.availableCapacity) data.availableCapacity = b.capacity;
     }
-    if (b.amenities !== undefined) data.amenities = b.amenities;
+    if (b.amenities !== undefined) {
+      assertKnownAmenities(b.amenities, req.user!, existing.amenities ?? []);
+      data.amenities = b.amenities;
+    }
     if (b.images !== undefined) {
       await assertOwnImages(b.images, req.user!, existing.images);
       data.images = b.images;

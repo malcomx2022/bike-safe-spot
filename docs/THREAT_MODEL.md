@@ -42,6 +42,7 @@ Légende remédiation : ✅ traité · 🟢 mitigation préexistante conservée.
 | S2 | Forge de JWT si secret faible/deviné | Secrets requis ; en prod l'app **refuse de démarrer** si `JWT_*_SECRET` sont courts (<32), placeholders ou identiques (`assertProductionSecrets`). | ✅ (renforcé avec P0) |
 | S— | Vol d'identifiants par force brute | bcrypt + **verrouillage de compte** (N échecs → `423`) + rate-limit auth. | 🟢 |
 | S— | Contournement du mot de passe | **MFA TOTP** opt-in avec codes de secours à usage unique ; activable seulement sur une adresse vérifiée (lot S). | 🟢 |
+| S— | Prise de compte préalable : inscription avec l'adresse d'un tiers, puis vérification de l'adresse par la titulaire qui clique sur le lien reçu | Le lien ne vérifie que le compte **connecté** qu'il vise (Lot X) ; un compte jamais vérifié repris par « mot de passe oublié » perd 2FA, sessions, push et compte de versement (lots S, W). | ✅ Lot X |
 | S— | Course sur le refresh (deux rotations du même cookie) | Rotation conditionnelle en transaction ; le perdant révoque la famille ; un seul rafraîchissement à la fois côté front (lot S). | 🟢 |
 
 ### T — Tampering (altération)
@@ -73,6 +74,8 @@ Légende remédiation : ✅ traité · 🟢 mitigation préexistante conservée.
 | S— | Prise de compte préalable (inscription avec l'email d'un tiers, compte de versement de l'intrus) | La réinitialisation qui prouve l'adresse retire la 2FA (lot S) et le compte de versement Stripe posés avant (lot W). | 🟢 |
 | I— | Lecture des profils d'autrui | Profils lisibles par soi-même ou admin uniquement. | 🟢 |
 | I— | Secrets committés | `.env` ignoré, `.env.example` fourni ; aucun secret en dur. | 🟢 |
+| I— | Jetons passés dans l'URL (iCal `token`, ticket SSE) exportés dans les traces OpenTelemetry | `REDACTED_QUERY_PARAMS` masque leur valeur dans `url.query` (`tracing.ts`). | ✅ Lot X |
+| I— | Texte libre publié sans modération (équipements d'une fiche) | Liste fermée `SITE_AMENITIES` ; le reste du contenu public repasse en modération (P1-12). | ✅ Lot X |
 
 ### D — Denial of service (déni de service)
 
@@ -83,6 +86,7 @@ Légende remédiation : ✅ traité · 🟢 mitigation préexistante conservée.
 | D3 | Épuisement des sockets/mémoire par ouverture massive de connexions SSE longue durée | **Plafond de connexions SSE** par client (`SSE_MAX_CONNECTIONS_PER_CLIENT`, déf. 5) — par utilisateur (approbations) ou par IP (disponibilités) ; au-delà, `429`. | ✅ PR #48 |
 | D— | Flood applicatif | Rate-limit global + auth (`express-rate-limit`) ; webhook Stripe exclu. | 🟢 |
 | D— | Bombe de décompression d'image | Limite de pixels par défaut de `sharp` + bornage des dimensions. | ✅ PR #49 |
+| D— | Relais d'emails par invitation d'organisation (inviter, retirer, ré-inviter) | 3 invitations par adresse et 50 par organisation sur 24 h (429, sans email). | ✅ Lot X |
 
 ### E — Elevation of privilege (élévation de privilège)
 

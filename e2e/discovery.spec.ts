@@ -13,17 +13,17 @@ test.describe('discovery: search, filters, sort, geolocation', () => {
     const owner = await signup('owner');
     await createApprovedConcierge(admin, owner, {
       name: `${tag}-A`, address: '1 rue A', city: 'Lyon', postal_code: '69001',
-      hourly_rate: 2, daily_rate: 16, capacity: 5, amenities: ['couvert', 'surveillance'],
+      hourly_rate: 2, daily_rate: 16, capacity: 5, amenities: ['Abri couvert', 'Surveillance 24/7'],
       latitude: 45.75, longitude: 4.85,
     });
     await createApprovedConcierge(admin, owner, {
       name: `${tag}-B`, address: '1 rue B', city: 'Paris', postal_code: '75001',
-      hourly_rate: 5, daily_rate: 40, capacity: 2, amenities: ['casier'],
+      hourly_rate: 5, daily_rate: 40, capacity: 2, amenities: ['Casiers'],
       latitude: 48.8566, longitude: 2.3522,
     });
     await createApprovedConcierge(admin, owner, {
       name: `${tag}-C`, address: '1 rue C', city: 'Lyon', postal_code: '69002',
-      hourly_rate: 1, daily_rate: 8, capacity: 10, amenities: ['couvert'],
+      hourly_rate: 1, daily_rate: 8, capacity: 10, amenities: ['Abri couvert'],
       latitude: 45.76, longitude: 4.86,
     });
   });
@@ -54,9 +54,9 @@ test.describe('discovery: search, filters, sort, geolocation', () => {
     // distance badges shown
     await expect(page.locator('text=/\\d+(\\.\\d+)?\\s*(m|km)/').first()).toBeVisible();
 
-    // Amenity filter: only A has "surveillance".
+    // Amenity filter: only A has "Surveillance 24/7".
     await page.getByRole('button', { name: 'Filtres' }).click();
-    await page.getByText('surveillance', { exact: true }).first().click();
+    await page.getByText('Surveillance 24/7', { exact: true }).first().click();
     await page.waitForTimeout(300);
     expect(await letters()).toEqual(['A']);
   });

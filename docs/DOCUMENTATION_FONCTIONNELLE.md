@@ -48,7 +48,8 @@ par la plateforme (validé côté serveur).
 ### 3.2 Owner
 - Création et édition de sa **conciergerie** (adresse, coordonnées GPS, tarifs
   horaire/journalier et, en option, hebdomadaire/mensuel, **politique d'annulation**
-  — délai gratuit et taux de frais —, capacité, équipements, **photos**).
+  — délai gratuit et taux de frais —, capacité, équipements choisis dans une liste fixe (Lot X),
+  **photos**).
 - Ajout de **photos** de la conciergerie (jusqu'à 8, la première servant de vignette),
   affichées sur les listes et la fiche détaillée.
 - Soumission à **validation** de la plateforme (statut en attente → approuvée/rejetée).
@@ -367,7 +368,7 @@ vérification.
 | `/employeurs` | Offre employeurs (formulaire de contact) | public |
 | `/auth`, `/auth/admin` | Connexion / inscription | public |
 | `/forgot-password`, `/reset-password` | Mot de passe oublié / réinitialisation | public |
-| `/verify-email` | Confirmation d'adresse email | public |
+| `/verify-email` | Confirmation d'adresse email (Lot X : connexion au compte demandée d'abord) | public |
 | `/cgu`, `/confidentialite` | Conditions générales / politique de confidentialité | public |
 | `/reservations` | Mes réservations | cyclist |
 | `/reservation/:id/qr` | QR / PIN de check-in | cyclist |

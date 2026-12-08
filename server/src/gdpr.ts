@@ -264,7 +264,15 @@ export async function exportUserData(userId: string) {
   // tentatives de connexion faites sur son adresse. Les métadonnées ne sont pas restituées :
   // elles peuvent porter des données de tiers (motifs, autres comptes).
   const auditLog = await prisma.auditLog.findMany({
-    where: { OR: [{ actorId: userId }, { action: 'auth.login_failed', metadata: { path: ['email'], equals: user.email } }] },
+    // Lot X : et les verrouillages posés sur son adresse (`auth.account_locked` sans acteur, Lot W),
+    // que l'effacement traite déjà.
+    where: {
+      OR: [
+        { actorId: userId },
+        { action: 'auth.login_failed', metadata: { path: ['email'], equals: user.email } },
+        { action: 'auth.account_locked', actorId: null, metadata: { path: ['email'], equals: user.email } },
+      ],
+    },
     orderBy: { createdAt: 'desc' },
     select: { action: true, targetType: true, ip: true, createdAt: true, actorId: true },
   });
@@ -479,6 +487,16 @@ export async function anonymizeUser(userId: string): Promise<void> {
         },
       }),
     ),
+    // Lot X : une organisation qui garde d'autres membres gardait l'adresse personnelle de la
+    // personne comme email de facturation ; ses owners/billing en saisiront une autre.
+    ...(hostRecords?.email
+      ? [
+          prisma.organization.updateMany({
+            where: { billingEmail: { equals: hostRecords.email, mode: 'insensitive' } },
+            data: { billingEmail: null },
+          }),
+        ]
+      : []),
     // Historique des passages : aucune valeur comptable, effacé avec le compte (lot C2).
     prisma.accessEntry.deleteMany({ where: { pass: { userId } } }),
     // Reviews carry free text written by the user: unlink rather than keep it attributed.

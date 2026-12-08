@@ -9,7 +9,7 @@ const BASE = {
   address: '4 rue des Halles', city: 'Lyon', postal_code: '69001', latitude: 45.76, longitude: 4.83,
   hourly_rate: 2, daily_rate: 15, weekly_rate: null, monthly_rate: 24.9,
   cancellation_cutoff_hours: 24, cancellation_fee_rate: 0.5,
-  capacity: 6, amenities: ['Vidéosurveillance'], images: ['/uploads/11111111-1111-4111-8111-111111111111.jpg'],
+  capacity: 6, amenities: ['Surveillance 24/7'], images: ['/uploads/11111111-1111-4111-8111-111111111111.jpg'],
 };
 
 async function approvedSite() {

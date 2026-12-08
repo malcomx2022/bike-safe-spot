@@ -12,6 +12,19 @@ import { logger } from './logger.js';
 
 let sdkRef: { shutdown: () => Promise<void> } | null = null;
 
+/**
+ * Lot X — paramètres d'URL dont la valeur est masquée dans les traces (attribut `url.query`).
+ * Des jetons passent dans l'URL : flux iCal (`token`), ticket éphémère du flux des approbations
+ * (`ticket`) ; sans ce masquage, ils partaient en clair vers le collecteur OTLP. Les clés par
+ * défaut de l'instrumentation (signatures S3/GCS) sont gardées. Toute nouvelle route qui lit un
+ * secret dans l'adresse ajoute ici son paramètre.
+ */
+export const REDACTED_QUERY_PARAMS = [
+  'sig', 'Signature', 'AWSAccessKeyId', 'X-Goog-Signature', 'X-Amz-Signature', 'X-Amz-Credential',
+  'X-Amz-Security-Token',
+  'token', 'ticket', 'code',
+] as const;
+
 export async function startTracing(): Promise<void> {
   if (!tracingEnabled() || sdkRef) return;
 
@@ -39,6 +52,8 @@ export async function startTracing(): Promise<void> {
     traceExporter: new OTLPTraceExporter({ url: `${env.otelExporterEndpoint.replace(/\/$/, '')}/v1/traces` }),
     instrumentations: [
       new HttpInstrumentation({
+        redactedQueryParamsServer: [...REDACTED_QUERY_PARAMS],
+        redactedQueryParams: [...REDACTED_QUERY_PARAMS],
         // Health/readiness/metrics probes would flood the trace store with noise.
         ignoreIncomingRequestHook: (req) => {
           const url = req.url ?? '';

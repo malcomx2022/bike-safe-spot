@@ -587,12 +587,18 @@ router.post(
 );
 
 // POST /api/auth/verify-email — confirms an email from the emailed token.
+// Lot X : le lien ne vaut que pour la personne CONNECTÉE au compte qu'il confirme. Sans cela,
+// qui ouvre un compte avec l'adresse d'un autre le faisait vérifier par la vraie titulaire (un
+// simple clic sur le lien reçu) : 2FA, invitations et compte de versement lui étaient ouverts,
+// et la reprise par « mot de passe oublié » ne nettoyait plus rien (compte déjà « vérifié »).
 router.post(
   '/verify-email',
+  authenticate,
   validateBody(z.object({ token: z.string().min(1, 'Jeton requis') })),
   asyncHandler(async (req, res) => {
     const userId = await verifyEmailVerificationToken(req.body.token as string);
-    if (!userId) {
+    // Un jeton d'un autre compte répond comme un jeton inconnu (rien n'est consommé).
+    if (!userId || userId !== req.user!.id) {
       throw new ApiError(400, 'Lien de vérification invalide ou expiré');
     }
     await prisma.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });

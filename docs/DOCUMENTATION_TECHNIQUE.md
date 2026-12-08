@@ -274,7 +274,10 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
 - **Vérification d'email** (voir `src/auth/emailVerification.ts`) — à l'inscription, un
   lien à usage unique `APP_URL/verify-email?token=…` est envoyé (jeton haché SHA-256 dans
   `email_verification_tokens`, TTL `EMAIL_VERIFICATION_TTL_MS`, déf. 24 h). `POST
-  /auth/verify-email` valide le jeton et renseigne `users.email_verified_at` ; `POST
+  /auth/verify-email` valide le jeton et renseigne `users.email_verified_at` — **Lot X** :
+  seulement pour la personne connectée au compte visé (`authenticate` ; jeton d'un autre compte
+  ⇒ 400, non consommé), sinon la titulaire d'une adresse vérifiait en un clic le compte ouvert
+  par un autre à son nom ; la page `/verify-email` passe par la connexion ; `POST
   /auth/resend-verification` (authentifié) renvoie un lien tant que l'email n'est pas
   confirmé. La vérification est **souple** : le compte est utilisable sans bloquer, et
   `email_verified` est exposé dans la réponse d'auth et `/auth/me` (bannière UI + renvoi).
@@ -314,7 +317,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | POST | `/auth/change-password` | token | Change le mot de passe ; révoque toutes les sessions |
 | POST | `/auth/forgot-password` | public | Envoie un lien de réinitialisation (toujours `200`) |
 | POST | `/auth/reset-password` | public | Réinitialise via un jeton ; révoque les sessions |
-| POST | `/auth/verify-email` | public | Confirme l'email via un jeton |
+| POST | `/auth/verify-email` | connecté | Confirme l'email via un jeton — **Lot X** : du compte connecté seulement (sans session 401 ; jeton d'un autre compte 400, non consommé) |
 | POST | `/auth/resend-verification` | token | Renvoie le lien de vérification |
 | POST | `/auth/mfa/setup` | token | Démarre l'enrôlement 2FA (secret + otpauth) ; email vérifié exigé (403, lot S) |
 | POST | `/auth/mfa/enable` | token | Active la 2FA (`code`, `password`) ; renvoie les codes de secours ; déconnecte les autres appareils |
@@ -339,8 +342,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/concierges/mine` | owner/admin | Ses conciergeries |
 | GET | `/concierges/admin` | admin | Toutes (`?status=pending`) |
 | GET | `/concierges/:id` | public* | Détail (*owner/admin si non approuvée) |
-| POST | `/concierges` | owner/admin | Création (statut `pending`) |
-| PATCH | `/concierges/:id` | owner(own)/admin | Modification. Sur une fiche approuvée, un hôte qui change le nom, la description, l'adresse, les coordonnées, les photos ou un tarif la remet `pending` (hors ligne jusqu'à réapprobation ; audit `concierge.revalidation_required` avec les champs) |
+| POST | `/concierges` | owner/admin | Création (statut `pending`). **Lot X** : `amenities` pris dans `SITE_AMENITIES` (`amenityOptions.ts`, 400 sinon ; 20 au plus, doublons retirés ; l'admin hors liste) |
+| PATCH | `/concierges/:id` | owner(own)/admin | Modification. Sur une fiche approuvée, un hôte qui change le nom, la description, l'adresse, les coordonnées, les photos ou un tarif la remet `pending` (hors ligne jusqu'à réapprobation ; audit `concierge.revalidation_required` avec les champs). Équipements : liste fermée, une valeur déjà présente reste (Lot X) |
 | DELETE | `/concierges/:id` | owner(own)/admin | Suppression (Lot A). Refusée (409) sous réservation à venir ou en cours, pass en cours ou litige ouvert. Avec un historique (réservations, pass, contrats), la fiche est **fermée** comme à l'effacement d'un hôte (`closeSite` : anonymisée, photos supprimées, `deleted_at`, 410 ensuite) — réservations, commissions, pénalités et avis restent ; sans historique, elle est supprimée. La base refuse la suppression d'un site qui a des réservations (`ON DELETE RESTRICT`) ; audit `concierge.delete` (`closed`) |
 | POST | `/concierges/:id/approve` | admin | Approuve |
 | POST | `/concierges/:id/sanction-notice` | admin | Ouvre la procédure « annulations répétées » (`reason`, ≥ 3 annulations sur 90 j, CGU acceptées) ; email d'observations sous 7 j ; audit `concierge.sanction_notice` |
@@ -460,14 +463,14 @@ ou organisation `suspended` ⇒ **403**. Toutes les écritures sont tracées (`o
 | PATCH | `/organizations/:id/status` | admin | `active` (validation) ou `suspended` ; `from`/`to` audités |
 | GET | `/organizations/:id` | membre | Détail + mon rôle ; coordonnées de facturation servies aux seuls owner et billing (`serializeOrganizationForMember`, lot W) |
 | GET | `/organizations/:id/members` | owner, manager | Membres (email, nom, rôle) |
-| POST | `/organizations/:id/invitations` | owner, manager | **Lot B** — invite une adresse email (201, même réponse qu'il existe un compte ou non ; email envoyé ; 409 si déjà membre ou invitation en attente ; 403 si l'organisation n'est pas validée) ; seul un owner invite un owner ; validité 14 j, 50 en attente au plus |
+| POST | `/organizations/:id/invitations` | owner, manager | **Lot B** — invite une adresse email (201, même réponse qu'il existe un compte ou non ; email envoyé ; 409 si déjà membre ou invitation en attente ; 403 si l'organisation n'est pas validée) ; seul un owner invite un owner ; validité 14 j, 50 en attente au plus ; **Lot X** : 3 invitations par adresse (toutes organisations) et 50 par organisation sur 24 h ⇒ 429, sans email |
 | GET | `/organizations/:id/invitations` | owner, manager | Invitations en attente |
 | DELETE | `/organizations/:id/invitations/:invitationId` | owner, manager | Retire une invitation (un manager ne retire pas celle d'un owner) |
 | GET | `/organizations/invitations/mine` | connecté | Invitations en attente adressées à mon email (`email_verified`, `invitations`) |
 | POST | `/organizations/invitations/:invitationId/accept` | invité·e | Rejoint l'organisation (email du compte = email invité **et vérifié**, sinon 404 / 403 ; close ⇒ 410) |
 | POST | `/organizations/invitations/:invitationId/decline` | invité·e | Refuse l'invitation |
-| PATCH | `/organizations/:id/members/:userId` | owner | Change un rôle — jamais le sien (400) ; le dernier owner reste owner (400) |
-| DELETE | `/organizations/:id/members/:userId` | membre (soi) / owner, manager | Retire un membre ; un manager ne retire pas un owner ; le dernier owner ne part pas |
+| PATCH | `/organizations/:id/members/:userId` | owner | Change un rôle — jamais le sien (400) ; le dernier owner **actif** reste owner (400 ; Lot X : vérifié sous verrou de l'organisation) |
+| DELETE | `/organizations/:id/members/:userId` | membre (soi) / owner, manager | Retire un membre ; un manager ne retire pas un owner ; le dernier owner **actif** ne part pas (Lot X : garde sous verrou, deux retraits croisés n'en laissent passer qu'un) |
 | GET | `/organizations/:id/sites` | membre | Sites (conciergeries) rattachés |
 | POST | `/organizations/:id/sites` | owner, manager | Rattache une conciergerie **dont l'appelant est propriétaire** (409 si déjà rattachée ailleurs) |
 | DELETE | `/organizations/:id/sites/:conciergeId` | owner, manager | Détache un site |
@@ -1108,7 +1111,9 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   `OTEL_EXPORTER_OTLP_ENDPOINT`, no-op (dev/test/single-node inchangés). Défini, le SDK
   Node auto-instrumente **HTTP** et **Express** et exporte les spans en **OTLP/HTTP** vers
   un collecteur ; le contexte se propage entre services via l'en-tête `traceparent` (W3C).
-  Les sondes `/api/health`, `/api/ready` et `/metrics` sont exclues du traçage. Démarré
+  Les sondes `/api/health`, `/api/ready` et `/metrics` sont exclues du traçage. **Lot X** : la
+  valeur des paramètres d'URL de `REDACTED_QUERY_PARAMS` (`token`, `ticket`, `code`, signatures)
+  est masquée dans `url.query` — flux iCal et ticket SSE ne partent plus en clair vers le collecteur. Démarré
   **avant** l'import de l'app (dans `index.ts`) pour instrumenter les modules au chargement ;
   SDK importé dynamiquement (jamais chargé sans endpoint) et arrêté proprement à l'extinction.
 - **Santé** : `GET /api/health` (liveness : `status`, `uptime`, `timestamp`) et

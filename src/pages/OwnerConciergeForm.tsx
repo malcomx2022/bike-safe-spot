@@ -1,3 +1,4 @@
+import { AMENITY_OPTIONS } from '@/lib/amenities';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
@@ -82,19 +83,6 @@ const conciergeSchema = z
     }
   });
 
-const AMENITIES_OPTIONS = [
-  "Surveillance 24/7",
-  "Casiers sécurisés",
-  "Station de réparation",
-  "Gonflage gratuit",
-  "Vestiaires",
-  "Douches",
-  "Casiers",
-  "WiFi gratuit",
-  "Abri couvert",
-  "Accès électricité",
-  "Recharge vélo électrique",
-];
 
 const INITIAL_FORM = {
   name: '',
@@ -689,7 +677,7 @@ export default function OwnerConciergeForm() {
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                {AMENITIES_OPTIONS.map((amenity) => (
+                {AMENITY_OPTIONS.map((amenity) => (
                   <Button
                     key={amenity}
                     type="button"

@@ -303,7 +303,7 @@ export function emailVerificationEmailHtml(params: {
       <p style="color:#6b7280;margin-top:0">Confirmez votre adresse email</p>
       <p>Bonjour ${escapeHtml(params.customerName || '')},</p>
       <p>Bienvenue ! Confirmez votre adresse email en cliquant sur le bouton ci-dessous.
-        Ce lien expire dans ${params.expiresInHours} heures.</p>
+        Il vous sera demandé de vous connecter à votre compte. Ce lien expire dans ${params.expiresInHours} heures.</p>
       <p style="margin:24px 0">
         <a href="${params.verifyUrl}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block">
           Confirmer mon email
@@ -311,7 +311,8 @@ export function emailVerificationEmailHtml(params: {
       </p>
       <p style="color:#6b7280;font-size:12px">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br>
         <span style="word-break:break-all">${params.verifyUrl}</span></p>
-      <p style="color:#6b7280;font-size:12px">Si vous n'êtes pas à l'origine de cette inscription, ignorez cet email.</p>
+      <p style="color:#6b7280;font-size:12px">Si vous n'êtes pas à l'origine de cette inscription, ne cliquez pas sur ce lien.
+        Pour reprendre l'adresse, utilisez « Mot de passe oublié ».</p>
     </div>`;
 }
 
