@@ -304,7 +304,12 @@ export async function recordRefund(tx: Prisma.TransactionClient, input: RefundIn
     if (refund > 0) reservationData.paymentStatus = left === 0 ? 'refunded' : 'partially_refunded';
     // Lot T : remboursée en entier pendant le dépôt, la réservation reste « en cours » — le vélo
     // est là, il doit pouvoir sortir (check-out), occuper sa place et compter un dépassement.
-    if (cancellation || (left === 0 && current?.status !== 'in_progress')) reservationData.status = 'cancelled';
+    // Lot Y : une réservation terminée le reste aussi — le service a été rendu ; la réécrire
+    // « annulée » faussait l'historique, les statistiques de l'hôte et le rattachement d'un
+    // dépassement. Seule une réservation pas encore commencée devient annulée.
+    if (cancellation || (left === 0 && (current?.status === 'pending' || current?.status === 'confirmed'))) {
+      reservationData.status = 'cancelled';
+    }
   }
   if (Object.keys(reservationData).length > 0) {
     await tx.reservation.update({ where: { id: reservation.id }, data: reservationData });

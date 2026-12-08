@@ -528,6 +528,9 @@ model Payout {
   periodStart      DateTime? @map("period_start")
   periodEnd        DateTime? @map("period_end")
   attempts         Int       @default(0)
+  /// Lot Y : essai dont la clé d'idempotence du virement est en usage. Un nouvel essai après un
+  /// refus certain prend une nouvelle clé ; la reprise d'un essai au résultat inconnu garde la sienne.
+  transferKeyAttempt Int?    @map("transfer_key_attempt")
   failureReason    String?   @map("failure_reason")
   /// Stripe Connect transfer id once the money has left. Stored to make a retry
   /// idempotent even if the process crashes before the batch is marked paid.

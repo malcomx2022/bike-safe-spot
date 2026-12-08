@@ -13,7 +13,9 @@ import { generateReceiptPdf, type ReceiptData } from '../pdf.js';
 import { commissionTerms, recordSale } from '../settlement.js';
 import { onInvoicePaid, onInvoicePaymentFailed, onSubscriptionDeleted } from '../passes.js';
 import { acquiredAmount, recordRefund, refundReservation, saleRefundWhere } from '../refunds.js';
-import { syncExternalRefunds, holdForChargeback, closeChargeback, refundOrphanPayment, type ChargebackLike } from '../stripeSync.js';
+import { syncExternalRefunds, holdForChargeback, closeChargeback, refundOrphanPayment,
+  refundOrphanOverstayPayment,
+  onRefundFailed, type ChargebackLike } from '../stripeSync.js';
 import { connectAccountReady, syncConnectAccount } from '../connect.js';
 import { sendEmail, receiptEmailHtml } from '../email.js';
 import {
@@ -234,7 +236,13 @@ router.post(
     // Reuse an existing, still-open PaymentIntent if we already created one.
     if (reservation.paymentIntentId) {
       const existing = await stripe.paymentIntents.retrieve(reservation.paymentIntentId);
-      if (existing.status !== 'canceled' && existing.status !== 'succeeded') {
+      // Lot Y : un paiement déjà abouti (webhook pas encore reçu) règle la réservation ; en
+      // créer un second faisait payer deux fois.
+      if (existing.status === 'succeeded') {
+        await settleReservation(reservation.id);
+        throw new ApiError(409, 'Le paiement a déjà abouti : la réservation est réglée');
+      }
+      if (existing.status !== 'canceled') {
         return res.json({
           mock: false,
           client_secret: existing.client_secret,
@@ -311,7 +319,12 @@ router.post(
     const amount = Math.round(Number(reservation.overstayAmount) * 100);
     if (reservation.overstayPaymentIntentId) {
       const existing = await stripe.paymentIntents.retrieve(reservation.overstayPaymentIntentId);
-      if (existing.status !== 'canceled' && existing.status !== 'succeeded') {
+      // Lot Y : déjà payé (webhook en retard) ⇒ réglé ici, jamais un second paiement.
+      if (existing.status === 'succeeded') {
+        await settleOverstay(reservation.id);
+        throw new ApiError(409, 'Le paiement de ce dépassement a déjà abouti : il est réglé');
+      }
+      if (existing.status !== 'canceled') {
         return res.json({ mock: false, client_secret: existing.client_secret, publishable_key: env.stripePublishableKey });
       }
     }
@@ -619,9 +632,11 @@ export const stripeWebhookHandler = [
           // is transient: answer 5xx so Stripe retries instead of losing the payment.
           if (err instanceof ApiError && err.status < 500) {
             // Lot A : réservation annulée avant d'être réglée ⇒ le paiement est rendu en entier.
-            if (intent.metadata?.kind !== 'overstay') {
+            // Lot Y : un dépassement abandonné ou prescrit avant son paiement aussi.
+            {
               try {
-                await refundOrphanPayment(intent, reservationId);
+                if (intent.metadata?.kind === 'overstay') await refundOrphanOverstayPayment(intent, reservationId);
+                else await refundOrphanPayment(intent, reservationId);
               } catch (refundErr) {
                 logger.error('stripe.orphan_refund_failed', { reservation_id: reservationId, error: String(refundErr) });
                 return res.status(500).json({ error: 'Refund failed' });
@@ -654,6 +669,14 @@ export const stripeWebhookHandler = [
           type: event.type,
           error: err instanceof Error ? err.message : String(err),
         });
+        return res.status(500).json({ error: 'Sync failed' });
+      }
+    } else if (event.type === 'refund.failed' || event.type === 'refund.updated' || event.type === 'charge.refund.updated') {
+      // Lot Y : un remboursement écrit mais refusé ensuite par la banque — alerte, une fois.
+      try {
+        await onRefundFailed(event.data.object as unknown as Parameters<typeof onRefundFailed>[0]);
+      } catch (err) {
+        logger.error('stripe.webhook_refund_failed_sync', { type: event.type, error: err instanceof Error ? err.message : String(err) });
         return res.status(500).json({ error: 'Sync failed' });
       }
     } else if (

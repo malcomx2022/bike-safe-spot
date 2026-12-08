@@ -8,6 +8,7 @@ import { runPenaltyRecovery } from './penaltyRecovery.js';
 import { expirePendingReservations } from './reservationExpiry.js';
 import { expirePendingPasses } from './passes.js';
 import { applyRetention, purgeExpiredTokens } from './retention.js';
+import { recoverUnwrittenAppRefunds } from './stripeSync.js';
 
 /**
  * Lot E — socle commun des tâches périodiques.
@@ -115,8 +116,11 @@ export async function runReminderCycle() {
   });
   // P1-11 : place relouée après une non-présentation ⇒ frais réduits (§ 2.2).
   const relets = await step('no_show.relets_run', failed, creditNoShowRelets, 0);
+  // Lot Y : remboursements émis par l'application et jamais écrits (passé le délai de grâce).
+  const appRefunds = await step('stripe.app_refund_recovery', failed, () => recoverUnwrittenAppRefunds(), 0);
   return {
     result: {
+      app_refunds_recovered: appRefunds,
       no_show_relets_credited: relets,
       sent,
       overstay_reminders: overstay,

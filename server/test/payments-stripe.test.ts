@@ -241,7 +241,7 @@ describe('versement à l’hôte — Stripe', () => {
     expect(payout.commissions.every((c) => c.status === 'pending')).toBe(true);
   });
 
-  it('un refus de Stripe laisse le lot en échec ; la reprise garde la même clé', async () => {
+  it('un refus de Stripe laisse le lot en échec ; le nouvel essai prend une nouvelle clé (Lot Y)', async () => {
     const p = await pendingPayout();
     stub.transfers.create.mockRejectedValueOnce(new Error('Solde insuffisant')).mockResolvedValueOnce({ id: 'tr_retry' });
 
@@ -254,7 +254,7 @@ describe('versement à l’hôte — Stripe', () => {
     payout = await payoutState(p.payoutId);
     expect(payout).toMatchObject({ status: 'paid', stripeTransferId: 'tr_retry' });
     const keys = stub.transfers.create.mock.calls.map((c) => c[1].idempotencyKey);
-    expect(keys).toEqual([`payout_${p.payoutId}`, `payout_${p.payoutId}`]);
+    expect(keys).toEqual([`payout_${p.payoutId}`, `payout_${p.payoutId}_2`]);
   });
 
   it('un virement déjà fait n’est jamais refait : la reprise ne fait que finaliser', async () => {
