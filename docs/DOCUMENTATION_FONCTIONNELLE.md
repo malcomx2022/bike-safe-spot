@@ -435,8 +435,14 @@ vérification.
   elles ne sont pas payées (la place est libérée) ; une demande de pass jamais payée est
   close après 23 h.
 - **2FA** : disponible, avec anti-rejeu et verrouillage des échecs (P1-16 livré).
+- **Reprise de compte (lot W)** : se déconnecter retire les notifications push de l'appareil ;
+  changer ou réinitialiser son mot de passe les retire de tous les appareils (l'appareil courant
+  se réinscrit). Une réinitialisation qui prouve l'adresse pour la première fois retire la 2FA
+  et le compte de versement branchés avant. Dans une organisation, SIRET, TVA et email de
+  facturation ne sont visibles que des rôles owner et billing.
 - **RGPD** : export et effacement complets (textes libres, motifs, IP et email du journal
-  d'audit, photos des fiches fermées compris — lots N et S) ; durées de conservation des
+  d'audit, photos des fiches fermées compris — lots N et S ; motifs de capacité et de blocage
+  saisis par la personne — lot W) ; durées de conservation des
   passages et du journal fixées par le déploiement (décision D5 en attente).
 - **Exploitation** (lots R et V) : sauvegarde et restauration outillées, démarrage refusé
   sur une configuration dangereuse, mises à jour par version figée avec retour arrière ;

@@ -4,7 +4,7 @@ import type { Role } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { hashPassword, verifyPassword, verifyPasswordOrDummy } from '../auth/password.js';
-import { signAccessToken, verifyRefreshToken } from '../auth/tokens.js';
+import { signAccessToken } from '../auth/tokens.js';
 import { passwordSchema } from '../auth/passwordPolicy.js';
 import { FULL_NAME_MAX } from '../auth/profileFields.js';
 import {
@@ -33,7 +33,14 @@ import { env } from '../env.js';
 import { sendEmail, passwordResetEmailHtml, emailVerificationEmailHtml } from '../email.js';
 import { serializeProfile } from '../serializers.js';
 import { recordAudit } from '../audit.js';
-import { assertCurrentPassword, assertFactor, countLoginFailure, LOCKED_MESSAGE, unknownEmailLocked } from '../auth/lockout.js';
+import {
+  assertCurrentPassword,
+  assertFactor,
+  countLoginFailure,
+  countUnknownEmailFailure,
+  LOCKED_MESSAGE,
+  unknownEmailLocked,
+} from '../auth/lockout.js';
 
 /** Creates a verification token for the user and emails the confirmation link (best-effort). */
 async function sendVerificationEmail(userId: string, email: string, fullName: string | null): Promise<void> {
@@ -144,7 +151,7 @@ const resetPasswordSchema = z.object({
  * redonne un cookie de refresh à celui qui vient d'agir (son access token reste valable).
  */
 async function keepOnlyThisSession(req: Request, res: Response, userId: string): Promise<void> {
-  await revokeAllForUser(userId);
+  await revokeAllForUser(userId, { keepPushSubscriptions: true });
   setRefreshCookie(res, await issueRefreshToken(userId, req.ip));
 }
 
@@ -293,6 +300,7 @@ router.post(
         metadata: { email, reason: user ? 'bad_password' : 'unknown_email' },
         ip: req.ip,
       });
+      if (!user) await countUnknownEmailFailure(email, req.ip);
       if (locked && user) {
         await recordAudit({
           actorId: user.id,
@@ -409,20 +417,23 @@ router.post(
 );
 
 // POST /api/auth/logout — revokes the presented refresh token and clears the cookie.
+const logoutSchema = refreshSchema.extend({
+  // Lot W : abonnement push de l'appareil qui se déconnecte, retiré avec sa session.
+  push_endpoint: z.string().max(2048).optional(),
+});
+
 router.post(
   '/logout',
-  validateBody(refreshSchema),
+  validateBody(logoutSchema),
   asyncHandler(async (req, res) => {
     const presented = readRefreshToken(req);
     if (presented) {
-      // Identify the session owner (best-effort) before revoking, for the audit trail.
-      let userId: string | null = null;
-      try {
-        userId = verifyRefreshToken(presented).sub;
-      } catch {
-        /* invalid/expired token — nothing to audit */
+      // Lot W : le compte n'est retenu que si le jeton est bien l'un des siens (empreinte).
+      const userId = await revokeRefreshToken(presented);
+      const endpoint = (req.body as z.infer<typeof logoutSchema>).push_endpoint;
+      if (userId && endpoint) {
+        await prisma.pushSubscription.deleteMany({ where: { userId, endpoint } });
       }
-      await revokeRefreshToken(presented);
       if (userId) {
         await recordAudit({ actorId: userId, action: 'auth.logout', targetType: 'auth', targetId: userId, ip: req.ip });
       }
@@ -528,10 +539,19 @@ router.post(
     // l'être par quelqu'un d'autre — elle est retirée avec ses codes de secours.
     const before = await prisma.user.findUnique({
       where: { id: userId },
-      select: { emailVerifiedAt: true, totpEnabled: true, totpSecret: true },
+      select: {
+        emailVerifiedAt: true,
+        totpEnabled: true,
+        totpSecret: true,
+        profile: { select: { stripeAccountId: true } },
+      },
     });
     const unverified = !before?.emailVerifiedAt;
     const mfaReset = unverified && Boolean(before?.totpEnabled || before?.totpSecret);
+    // Lot W : de même pour le compte de versement Stripe branché avant cette preuve — sinon
+    // l'inconnu qui a ouvert le compte avec cette adresse recevait les revenus de sa titulaire.
+    // Elle en rebranche un depuis son espace hôte ; un virement déjà parti n'est pas rattrapé.
+    const payoutAccountReset = unverified && Boolean(before?.profile?.stripeAccountId);
     await prisma.$transaction([
       prisma.user.update({
         where: { id: userId },
@@ -545,6 +565,9 @@ router.post(
         },
       }),
       ...(mfaReset ? [prisma.mfaRecoveryCode.deleteMany({ where: { userId } })] : []),
+      ...(payoutAccountReset
+        ? [prisma.profile.update({ where: { id: userId }, data: { stripeAccountId: null, payoutsEnabled: false } })]
+        : []),
     ]);
     await consumePasswordResetTokens(userId);
     // Invalidate every existing session — a reset should log out other devices.
@@ -554,7 +577,9 @@ router.post(
       action: 'auth.password_reset_completed',
       targetType: 'auth',
       targetId: userId,
-      ...(unverified ? { metadata: { email_verified: true, mfa_reset: mfaReset } } : {}),
+      ...(unverified
+        ? { metadata: { email_verified: true, mfa_reset: mfaReset, payout_account_reset: payoutAccountReset } }
+        : {}),
       ip: req.ip,
     });
     res.json({ message: 'Mot de passe réinitialisé. Vous pouvez maintenant vous connecter.' });

@@ -337,6 +337,18 @@ Tests : `server/test/lot-u-interface.test.ts`, `src/lib/apiRefresh.test.ts`, `sr
 
 Tests : `server/test/lot-v-exploitation.test.ts`, `server/test/docs-sync.test.ts`.
 
+## Lot W — Sécurité et RGPD, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| W-1 | Abonnements push gardés après la perte de contrôle du compte : déconnexion, changement et réinitialisation du mot de passe les laissaient ; un voleur de session recevait encore le lieu et l'heure de dépôt des vélos | ✅ `revokeAllForUser` supprime les abonnements push (changement/réinitialisation du mot de passe, suspension, réutilisation d'un jeton) ; seul un changement de 2FA les garde (`keepPushSubscriptions`) ; `/auth/logout` accepte `push_endpoint` et le front désinscrit l'appareil (`signOut`) ; l'appareil qui change son mot de passe réinscrit le sien (`resyncPushSubscription`) |
+| W-2 | Prise de compte préalable : un inconnu inscrit avec l'email d'un tiers y branchait son compte de versement Stripe ; la reprise par « mot de passe oublié » ne retirait que la 2FA | ✅ `reset-password` sur un compte jamais vérifié vide aussi `stripe_account_id` et `payouts_enabled` (audit `payout_account_reset`) ; un virement déjà parti n'est pas rattrapé |
+| W-3 | Motifs de capacité et de blocage jamais effacés ni exportés ; le flux iCal d'un site repris publiait encore le motif d'un blocage saisi par l'ancien hôte | ✅ Export : `capacity_changes`, `capacity_blocks` ; effacement : motifs vidés (`changed_by` / `created_by` = la personne), le blocage reste |
+| W-4 | SIRET, TVA et email de facturation de l'organisation servis à tous les membres, `staff` compris | ✅ `serializeOrganizationForMember` : `null` hors owner/billing (`/organizations/me`, `/:id`, acceptation d'invitation, console opérateur) |
+| W-5 | Restes du lot S : une déconnexion concurrente à un rafraîchissement révoquait tous les appareils ; l'export restituait l'IP des tentatives de connexion de tiers ; une adresse inconnue ne se verrouillait pas sur une attaque lente | ✅ Prise du jeton perdue : famille révoquée seulement si le jeton a tourné (`replacedById`), et la déconnexion révoque aussi les successeurs ; IP masquée sur `auth.login_failed` / `auth.account_locked` à l'export ; adresse inconnue comptée sans fenêtre depuis sa dernière marque `auth.account_locked` (`countUnknownEmailFailure`), effacée avec l'adresse |
+
+Tests : `server/test/lot-w-securite-rgpd.test.ts`, `src/hooks/useAuth.test.tsx`, `src/hooks/usePushNotifications.test.tsx`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -397,3 +409,4 @@ Tests : `server/test/lot-v-exploitation.test.ts`, `server/test/docs-sync.test.ts
 56. **Un euro ne se perçoit qu'une fois et ne se perd pas en route** : une pénalité est compensée **ou** payée, jamais les deux, et un paiement abandonné la rend compensable ; un remboursement ne ferme pas un dépôt en cours ; une reprise sans remboursement est rendue ; chaque somme remboursée sort du compte où elle était acquise ; un lot à 0 € se clôt ; le rapprochement couvre toute vente encaissée (pass compris) sans confondre contestation et remboursement.
 57. **Un écran ne promet que ce qui est vrai côté serveur** : toute requête authentifiée renouvelle sa session ; un 401 ne veut dire que « jeton refusé » ; une action réussie met la session à jour ; une saisie refusée reste dans son champ ; un bouton n'apparaît que si le serveur l'acceptera, un état « activé » que si le serveur l'a enregistré ; un chargement qui échoue le dit, en français.
 58. **Une panne ou une mise à jour ne prend pas le service en otage** : Redis tombé, l'API répond (limiteur ouvert, sondes jamais limitées) ; une IP partagée ne déconnecte personne ; une seule origine publique ; une version déployée est un tag, se construit à côté et se défait ; un cron fait exactement ce que fait le planificateur, avec un jeton de tâche, jamais celui d'une personne.
+59. **Reprendre son compte coupe tout ce que l'autre y avait branché** : sessions, notifications push, second facteur et compte de versement posés avant la preuve de l'adresse ; une donnée de facturation ne sort qu'aux rôles qui facturent ; une donnée saisie par une personne lui est restituée et s'efface avec elle, même sur un site qui ne lui appartient plus ; une adresse inconnue se comporte en tout point comme un compte.

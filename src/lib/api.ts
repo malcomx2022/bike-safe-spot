@@ -371,8 +371,10 @@ export const api = {
     });
   },
   /** Revoke the refresh token (httpOnly cookie) server-side and clear it (best-effort). */
-  logout() {
-    return request<void>('/auth/logout', { method: 'POST', body: {}, auth: false }).catch(
+  logout(pushEndpoint?: string) {
+    // Lot W : l'abonnement push de l'appareil part avec sa session.
+    const body = pushEndpoint ? { push_endpoint: pushEndpoint } : {};
+    return request<void>('/auth/logout', { method: 'POST', body, auth: false }).catch(
       () => undefined,
     );
   },

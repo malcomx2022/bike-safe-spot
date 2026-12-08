@@ -7,7 +7,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { ORG_ROLES, requireOrgRole, type OrgRole } from '../middleware/orgRole.js';
-import { serializeConcierge, serializeOrganization } from '../serializers.js';
+import { serializeConcierge, serializeOrganization, serializeOrganizationForMember } from '../serializers.js';
 import { recordAudit } from '../audit.js';
 import { sendEmail, organizationInvitationEmailHtml } from '../email.js';
 import { env } from '../env.js';
@@ -156,7 +156,7 @@ router.post(
       metadata: { user_id: req.user!.id, role: member.role, invitation_id: invitation.id },
       ip: req.ip,
     });
-    res.status(201).json({ ...serializeOrganization(invitation.org), role: member.role });
+    res.status(201).json(serializeOrganizationForMember(invitation.org, member.role));
   }),
 );
 
@@ -193,7 +193,7 @@ router.get(
       include: { org: true },
       orderBy: { createdAt: 'asc' },
     });
-    res.json(memberships.map((m) => ({ ...serializeOrganization(m.org), role: m.role })));
+    res.json(memberships.map((m) => serializeOrganizationForMember(m.org, m.role)));
   }),
 );
 
@@ -246,7 +246,7 @@ router.get(
   requireOrgRole(),
   asyncHandler(async (_req, res) => {
     const { org, role } = res.locals.membership;
-    res.json({ ...serializeOrganization(org), role });
+    res.json(serializeOrganizationForMember(org, role));
   }),
 );
 

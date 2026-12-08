@@ -20,6 +20,9 @@ Il y a donc deux applications dans ce dépôt :
   Notifications push : `hooks/usePushNotifications.tsx` + `components/PushNotificationsCard.tsx` (Profil) ;
   handler SW dans `public/push-listener.js` (importé dans le SW Workbox via `vite.config.ts`)
   — « activées » seulement si le serveur a l'abonnement (réinscrit à l'ouverture, Lot U).
+  **Lot W** : un abonnement part avec les sessions (`revokeAllForUser` : changement/réinitialisation
+  du mot de passe, suspension, réutilisation ; un changement de 2FA le garde) ; `signOut` envoie
+  `push_endpoint` à `/auth/logout` puis désinscrit le navigateur (`currentPushSubscription`).
 - **`server/`** : API backend Express + Prisma + PostgreSQL, auth JWT maison.
 
 > ⚠️ Il n'y a plus de Supabase. N'ajoute pas `@supabase/supabase-js` ni d'appel
@@ -248,7 +251,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `organization_members.role`, **lus en base à chaque requête**, jamais dans le token ni
   dans l'enum `Role` (`owner` reste l'hôte). Pas de table `Site` : un site est une
   conciergerie (`concierge_services.org_id`). `passes`, `organization_members` et
-  `profiles.stripe_customer_id` sont couverts par `gdpr.ts`. Toute route `/organizations/:id/*`
+  `profiles.stripe_customer_id` sont couverts par `gdpr.ts`. SIRET, TVA et email de facturation
+  ne sont servis qu'aux rôles owner et billing (`serializeOrganizationForMember`, Lot W) — toute
+  nouvelle route qui sert une organisation à un membre passe par elle. Toute route `/organizations/:id/*`
   passe par `requireOrgRole` (`middleware/orgRole.ts`) : non-membre ⇒ 404 (pas d'IDOR), rôle
   insuffisant ou organisation suspendue ⇒ 403 ; seul un owner nomme un owner, personne ne
   change son propre rôle, le dernier owner reste. La console opérateur (`routes/operator.ts`,
@@ -346,6 +351,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   supprimées au journal (`eraseSiteAuditText`), les motifs de sanction d'un site repris et les
   tentatives de connexion sur son adresse ; une organisation dont il est le seul membre est
   suspendue, email de facturation effacé (SIRET/TVA aussi, sauf facture émise).
+  **Lot W** : export et effacement couvrent les motifs de capacité et de blocage **saisis par la
+  personne** (`capacity_audit_log.changed_by`, `capacity_blocks.created_by`), même sur un site repris
+  (le flux iCal publiait le motif d'un blocage) ; l'export ne rend pas l'IP des tentatives de
+  connexion échouées (`auth.login_failed` / `auth.account_locked` : peut-être un tiers).
   **Lot N** : l'effacement retire aussi le **motif** des lignes d'audit qui visent la personne
   (`user.suspend`/`user.reactivate`, `access.revoke`/`access.restore` de ses pass ; pour un hôte,
   sanctions de ses sites et `penalty.waive`) ; refusé (409) au **dernier owner** d'une organisation
@@ -569,6 +578,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   conditionnelle (`revoked_at IS NULL`, transaction) — deux rafraîchissements simultanés ⇒ un seul
   passe, l'autre révoque la famille ; le front n'en lance qu'un à la fois (`refreshTokens`,
   `src/lib/api.ts` : déduplication + verrou Web Locks `bsc-auth-refresh` entre onglets).
+  **Lot W** : une prise perdue ne révoque la famille que si le jeton a **tourné** (`replacedById`) —
+  une déconnexion simultanée n'est qu'un refus ; la déconnexion révoque aussi les successeurs du
+  jeton présenté (rafraîchissement parti juste avant).
 - **Mot de passe oublié** : jeton de reset à usage unique haché (`password_reset_tokens`),
   réponse anti-énumération (`/auth/forgot-password` renvoie toujours 200). Voir
   `server/src/auth/passwordReset.ts`. Le reset révoque toutes les sessions.
@@ -585,9 +597,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   envoyé à l'inscription ; `users.email_verified_at` + `email_verified` exposé. Voir
   `server/src/auth/emailVerification.ts`. Vérification souple (ne bloque pas l'usage), **sauf**
   (Lot S) l'activation de la 2FA (403) et le nom d'une organisation qui invite (masqué). Un
-  `reset-password` vérifie l'adresse et retire une 2FA posée avant cette preuve.
+  `reset-password` vérifie l'adresse et retire une 2FA posée avant cette preuve, ainsi que le
+  compte de versement Stripe (Lot W : `stripe_account_id`, `payouts_enabled`).
 - **Énumération (Lot S)** : une adresse inconnue se verrouille au même seuil qu'un compte
-  (`unknownEmailLocked`, `lockout.ts`) et se vérifie au même coût (`verifyPasswordOrDummy`) ;
+  (`unknownEmailLocked`, `lockout.ts` ; Lot W : sans fenêtre de temps, marque `auth.account_locked`
+  posée par `countUnknownEmailFailure`) et se vérifie au même coût (`verifyPasswordOrDummy`) ;
   `forgot-password` n'attend pas l'email. Le `409` de `signup` sur une adresse prise est un
   risque **assumé** (`docs/THREAT_MODEL.md`).
 - **Double authentification (TOTP)** opt-in (`users.totp_enabled/totp_secret`,
