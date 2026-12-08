@@ -22,6 +22,11 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
   return out;
 }
 
+function subscriptionBody(sub: PushSubscription) {
+  const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
+  return { endpoint: json.endpoint, keys: json.keys };
+}
+
 type PushStatus = 'loading' | 'unsupported' | 'unavailable' | 'blocked' | 'off' | 'on';
 
 /**
@@ -52,7 +57,19 @@ export function usePushNotifications() {
       return;
     }
     const existing = await registration.pushManager.getSubscription();
-    setStatus(existing ? 'on' : 'off');
+    if (!existing) {
+      setStatus('off');
+      return;
+    }
+    // Lot U : l'abonnement du navigateur ne prouve pas que le serveur le connaît (envoi
+    // échoué, autre compte sur l'appareil, abonnement retiré côté serveur). On le réinscrit
+    // pour ce compte (le serveur l'enregistre par `upsert`) ; refusé, l'état reste « off ».
+    try {
+      await api.subscribePush(subscriptionBody(existing));
+      setStatus('on');
+    } catch {
+      setStatus('off');
+    }
   }, []);
 
   useEffect(() => {
@@ -79,8 +96,15 @@ export function usePushNotifications() {
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(key) as BufferSource,
       });
-      const json = sub.toJSON() as { endpoint: string; keys: { p256dh: string; auth: string } };
-      await api.subscribePush({ endpoint: json.endpoint, keys: json.keys });
+      try {
+        await api.subscribePush(subscriptionBody(sub));
+      } catch (err) {
+        // Lot U : sans enregistrement serveur, aucune notification ne partira — on ne laisse
+        // pas un abonnement du navigateur faire croire le contraire.
+        await sub.unsubscribe().catch(() => undefined);
+        setStatus('off');
+        throw err;
+      }
       setStatus('on');
     } finally {
       setBusy(false);

@@ -11,8 +11,12 @@ const getAvailability = vi.fn();
 const config = vi.hoisted(() => ({ current: undefined as Record<string, unknown> | undefined }));
 
 vi.mock('@/hooks/useConfig', () => ({ useConfig: () => config.current }));
+const useReservationsArgs = vi.fn();
 vi.mock('@/hooks/useReservations', () => ({
-  useReservations: () => ({ createReservation: (...a: unknown[]) => createReservation(...a) }),
+  useReservations: (...args: unknown[]) => {
+    useReservationsArgs(...args);
+    return { createReservation: (...a: unknown[]) => createReservation(...a) };
+  },
 }));
 vi.mock('@/hooks/useReviews', () => ({
   useReviews: () => ({ reviews: [], averageRating: 0, totalReviews: 0, loading: false, error: null, refetch: vi.fn() }),
@@ -37,6 +41,12 @@ vi.mock('@/components/StripePaymentDialog', () => ({
 
 // jsdom n'implémente pas EventSource (flux SSE de disponibilité).
 class FakeEventSource {
+  static last: FakeEventSource | null = null;
+  onerror: (() => void) | null = null;
+  onopen: (() => void) | null = null;
+  constructor() {
+    FakeEventSource.last = this;
+  }
   addEventListener() {}
   close() {}
 }
@@ -141,6 +151,39 @@ describe('ConciergeDetail', () => {
       expect.objectContaining({ start_date: '2031-02-01T09:00:00.000Z', end_date: '2031-02-02T09:00:00.000Z' }),
     );
     expect(await screen.findByText('Page paiements')).toBeInTheDocument();
+  });
+
+  it('lot U : sur mesure, la réservation enchaîne sur le paiement, sans charger la liste du cycliste', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    expect(useReservationsArgs).toHaveBeenCalledWith({ load: false });
+    await user.click(screen.getByRole('radio', { name: /Sur mesure/ }));
+    setDate('start-date', '2031-02-01T09:00');
+    setDate('end-date', '2031-02-01T11:00');
+    const submit = screen.getByRole('button', { name: 'Réserver maintenant' });
+    await vi.waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    expect(createReservation).toHaveBeenCalled();
+    // Avant le lot U : la fiche se fermait, sans invitation à payer (annulée au bout de 30 min).
+    expect(await screen.findByText('Page paiements')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('lot U : relit la disponibilité du créneau après une reconnexion du flux', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(screen.getByRole('radio', { name: /Sur mesure/ }));
+    setDate('start-date', '2031-02-01T09:00');
+    setDate('end-date', '2031-02-01T11:00');
+    await vi.waitFor(() => expect(getAvailability).toHaveBeenCalled());
+    const before = getAvailability.mock.calls.length;
+    const es = FakeEventSource.last!;
+    // Une simple ouverture ne relit rien ; une ouverture après coupure, si.
+    es.onopen?.();
+    expect(getAvailability.mock.calls.length).toBe(before);
+    es.onerror?.();
+    es.onopen?.();
+    await vi.waitFor(() => expect(getAvailability.mock.calls.length).toBe(before + 1));
   });
 
   it('sans tarif mensuel, ne propose pas de pass mensuel et laisse les dates libres', () => {

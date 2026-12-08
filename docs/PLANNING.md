@@ -145,17 +145,17 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-07 — point de contrôle (après le lot T)
+## État au 2026-12-07 — point de contrôle (après le lot U)
 
-Plan de correction livré jusqu'au lot T (`PLAN_CORRECTION.md`). Vérifié sur la branche du lot :
+Plan de correction livré jusqu'au lot U (`PLAN_CORRECTION.md`). Vérifié sur la branche du lot :
 
 | Contrôle | Résultat |
 |----------|----------|
 | `npm run typecheck` / `npm run lint` (front) | ✅ |
 | `npm run lint:server` (serveur, lot P) | ✅ |
 | `npx tsc --noEmit` (back) | ✅ |
-| `npm test` (Vitest front) | ✅ 523 tests / 85 fichiers |
-| `npm test` (Vitest back, Postgres) | ✅ 720 tests / 109 fichiers |
+| `npm test` (Vitest front) | ✅ 541 tests / 89 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 723 tests / 110 fichiers |
 | e2e Playwright | ✅ 13 tests / 9 specs |
 | `prisma migrate diff` (migrations = schéma, lot P) | ✅ |
 | Serveur compilé démarré en production, refusé en development (`scripts/smoke-compiled.sh`, lots P et R) | ✅ |

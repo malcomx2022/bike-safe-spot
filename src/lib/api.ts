@@ -195,7 +195,13 @@ interface RequestOptions {
   _retried?: boolean;
 }
 
-async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+/**
+ * Envoie une requête à l'API et rend la réponse brute. Sur 401, renouvelle le jeton d'accès une
+ * fois (cookie de session) et rejoue la requête. Lot U : **toute** requête authentifiée passe par
+ * ici — envoi de photos, exports CSV et reçus PDF compris — sinon elle échoue en « Session
+ * invalide » dès que le jeton d'accès a expiré.
+ */
+async function send(path: string, opts: RequestOptions = {}): Promise<Response> {
   const { method = 'GET', body, auth = true } = opts;
   const headers: Record<string, string> = {};
   // Un FormData (envoi de fichier) fixe lui-même son Content-Type multipart et sa frontière.
@@ -214,35 +220,46 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 
   if (res.status === 401 && auth && !opts._retried) {
     if (await refreshTokens(sentAccess)) {
-      return request<T>(path, { ...opts, _retried: true });
+      return send(path, { ...opts, _retried: true });
     }
     tokenStore.clear();
   }
+  return res;
+}
 
-  if (res.status === 204) return undefined as T;
-
+/** Corps JSON d'une réponse, ou `null` (vide, ou page d'erreur d'un proxy : 413, 502…). */
+async function readJson(res: Response): Promise<{ error?: string } & Record<string, unknown> | null> {
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Message d'une réponse en erreur : celui de l'API, sinon un message par statut, sinon `fallback`. */
+function errorMessage(res: Response, data: { error?: string } | null, fallback: string): string {
+  if (typeof data?.error === 'string') return data.error;
+  if (res.status === 413) return 'Fichier trop volumineux : envoyez des images plus légères ou moins nombreuses.';
+  return fallback;
+}
+
+async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const res = await send(path, opts);
+  if (res.status === 204) return undefined as T;
+  const data = await readJson(res);
   if (!res.ok) {
-    throw new ApiError(res.status, data?.error ?? 'Une erreur est survenue', data);
+    throw new ApiError(res.status, errorMessage(res, data, 'Une erreur est survenue'), data);
   }
   return data as T;
 }
 
 /** GET an authenticated endpoint and return the response body as a Blob (files/exports). */
 async function downloadBlob(path: string, fallbackError: string): Promise<Blob> {
-  const res = await fetch(`${API_URL}${path}`, {
-    headers: tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {},
-  });
+  const res = await send(path);
   if (!res.ok) {
-    const text = await res.text();
-    let message = fallbackError;
-    try {
-      message = JSON.parse(text)?.error ?? message;
-    } catch {
-      /* keep default */
-    }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, errorMessage(res, await readJson(res), fallbackError));
   }
   return res.blob();
 }
@@ -529,17 +546,12 @@ export const api = {
   async uploadImages(files: File[]): Promise<string[]> {
     const form = new FormData();
     for (const file of files) form.append('files', file);
-    const res = await fetch(`${API_URL}/uploads/images`, {
-      method: 'POST',
-      headers: tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {},
-      body: form,
-    });
-    const text = await res.text();
-    const data = text ? JSON.parse(text) : null;
+    const res = await send('/uploads/images', { method: 'POST', body: form });
+    const data = await readJson(res);
     if (!res.ok) {
-      throw new ApiError(res.status, data?.error ?? 'Envoi de l’image impossible');
+      throw new ApiError(res.status, errorMessage(res, data, 'Envoi de l’image impossible'));
     }
-    return (data?.urls ?? []) as string[];
+    return ((data?.urls as string[] | undefined) ?? []) as string[];
   },
 
   // ---- Reservations ----
@@ -692,21 +704,11 @@ export const api = {
     );
   },
   /** Reçu PDF de la réservation, ou de son dépassement (`kind: 'overstay'`, document distinct). */
-  async downloadReceipt(reservationId: string, kind: 'booking' | 'overstay' = 'booking'): Promise<Blob> {
-    const res = await fetch(`${API_URL}/payments/${reservationId}/${kind === 'overstay' ? 'overstay/receipt' : 'receipt'}`, {
-      headers: tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {},
-    });
-    if (!res.ok) {
-      const text = await res.text();
-      let message = 'Téléchargement du reçu impossible';
-      try {
-        message = JSON.parse(text)?.error ?? message;
-      } catch {
-        /* keep default */
-      }
-      throw new ApiError(res.status, message);
-    }
-    return res.blob();
+  downloadReceipt(reservationId: string, kind: 'booking' | 'overstay' = 'booking'): Promise<Blob> {
+    return downloadBlob(
+      `/payments/${reservationId}/${kind === 'overstay' ? 'overstay/receipt' : 'receipt'}`,
+      'Téléchargement du reçu impossible',
+    );
   },
 
   // ---- Validation (check-in / check-out) ----

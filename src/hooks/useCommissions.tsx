@@ -32,6 +32,8 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   const loadSeq = useRef(0);
   const [settings, setSettings] = useState<CommissionSettings | null>(null);
   const [history, setHistory] = useState<CommissionSettings[]>([]);
+  // Lot U : l'historique des taux échouait en silence (liste simplement absente).
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Le taux actif se chargeait dans un `console.error` : en cas d'échec, la page
@@ -80,11 +82,13 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     }
   };
 
+  // Réservé à l'admin : la page ne l'appelle que pour lui.
   const loadHistory = async () => {
+    setHistoryError(null);
     try {
       setHistory((await api.commissionSettingsHistory()) as CommissionSettings[]);
-    } catch {
-      /* admin-only; ignore for non-admin */
+    } catch (err) {
+      setHistoryError(err instanceof ApiError ? err.message : 'Impossible de charger l’historique des taux.');
     }
   };
 
@@ -142,6 +146,7 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     pageSize: COMMISSIONS_PAGE_SIZE,
     settings,
     history,
+    historyError,
     loading,
     error,
     settingsError,

@@ -219,7 +219,7 @@ describe('Lot B — verrouillage des vérifications d’un utilisateur connecté
   it('supprimer son compte : un mauvais mot de passe compte dans le verrouillage', async () => {
     const acc = await signup('cyclist');
     const del = (password: string) => api().delete('/api/profiles/me').set(auth(acc.token)).send({ password });
-    for (let i = 1; i < attempts(); i++) expect((await del('Mauvais123')).status).toBe(401);
+    for (let i = 1; i < attempts(); i++) expect((await del('Mauvais123')).status).toBe(400);
     expect((await del('Mauvais123')).status).toBe(423);
     expect((await del(TEST_PASSWORD)).status).toBe(423);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: acc.userId } })).deletedAt).toBeNull();

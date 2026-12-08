@@ -55,7 +55,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const [startDate, setStartDate] = useState<Date>();
   const [endDate, setEndDate] = useState<Date>();
   const [specialRequests, setSpecialRequests] = useState('');
-  const { createReservation } = useReservations();
+  const { createReservation } = useReservations({ load: false });
   const {
     reviews,
     averageRating,
@@ -140,6 +140,17 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
     const es = new EventSource(api.availabilityStreamUrl(concierge.id));
     const bump = () => setAvailVersion((v) => v + 1);
     es.addEventListener('changed', bump);
+    // Lot U : après une coupure, `EventSource` se reconnecte seul mais les changements émis
+    // entre-temps sont perdus — on relit la disponibilité à la reconnexion (cf. useAvailabilities).
+    let interrupted = false;
+    es.onerror = () => {
+      interrupted = true;
+    };
+    es.onopen = () => {
+      if (!interrupted) return;
+      interrupted = false;
+      bump();
+    };
     return () => es.close();
   }, [concierge.id]);
 
@@ -224,11 +235,9 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
 
     setIsSubmitting(false);
 
-    if (!error) {
-      // Un pass enchaîne sur le paiement ; le QR suit le règlement.
-      if (formula === 'custom') onClose();
-      else navigate('/payments');
-    }
+    // Lot U : toute réservation, sur mesure comprise, enchaîne sur le paiement — fermer la fiche
+    // laissait le cycliste sans invitation à payer, et la réservation était annulée au bout de 30 min.
+    if (!error) navigate('/payments');
   };
 
   const totalPrice = calculatePrice();

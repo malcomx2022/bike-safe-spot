@@ -356,7 +356,9 @@ export default function Payments() {
                         <Button variant="ghost" onClick={() => navigate("/reservations")}>
                           <CalendarCheck className="w-4 h-4 mr-2" /> Réservation
                         </Button>
-                        {!refunded && (
+                        {/* Lot U : partiellement remboursée, il reste un montant acquis — le serveur
+                            délivre le reçu (frais retenus) ; seul un remboursement total n'en a plus. */}
+                        {r.payment_status !== "refunded" && (
                           <Button variant="outline" onClick={() => navigate(`/receipt/${r.id}`)}>
                             <Receipt className="w-4 h-4 mr-2" /> Reçu
                           </Button>

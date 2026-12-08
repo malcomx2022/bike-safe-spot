@@ -28,3 +28,12 @@ export function refundBlockedReason(d: DisputeDTO): string | null {
   }
   return null;
 }
+
+/**
+ * Lot U : le cycliste peut ouvrir un litige sur toute réservation payée, y compris remboursée
+ * en partie ou annulée avec frais retenus — même règle que `POST /disputes`. Le bouton était
+ * masqué dans ces deux cas, alors qu'ils sont précisément ceux qu'on conteste.
+ */
+export function canOpenDispute(r: { payment_status: string }): boolean {
+  return r.payment_status === 'paid' || r.payment_status === 'partially_refunded';
+}

@@ -25,7 +25,7 @@ describe('GDPR export and account deletion', () => {
       .delete('/api/profiles/me')
       .set(auth(acc.token))
       .send({ password: 'not-my-password' });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(400);
   });
 
   it('refuses deletion while a reservation is still running', async () => {

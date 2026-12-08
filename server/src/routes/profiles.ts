@@ -122,11 +122,13 @@ router.delete(
   validateBody(z.object({ password: z.string().min(1, 'Mot de passe requis') })),
   asyncHandler(async (req, res) => {
     const user = await prisma.user.findUnique({ where: { id: req.user!.id } });
-    if (!user) throw new ApiError(401, 'Mot de passe incorrect');
+    if (!user) throw new ApiError(404, 'Utilisateur introuvable');
+    // Lot U : 400 (comme le changement de mot de passe et la 2FA), jamais 401 — le client
+    // prendrait un 401 pour un jeton expiré et rejouerait la requête, comptant deux échecs.
     await assertCurrentPassword(user, req.body.password, {
       context: 'account_delete',
       ip: req.ip,
-      failure: new ApiError(401, 'Mot de passe incorrect'),
+      failure: new ApiError(400, 'Mot de passe incorrect'),
     });
 
     // Pénalité encore due (DECISIONS_JURIDIQUES § 7.2) : la fermeture du compte la rend

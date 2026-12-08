@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReservationDTO } from '@/lib/apiTypes';
 import { ApiError } from '@/lib/api';
@@ -25,9 +26,10 @@ const authValue = vi.hoisted(() => ({
 }));
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => authValue }));
+const validateByPin = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/useValidation', () => ({
   useValidation: () => ({
-    validateByPin: vi.fn(),
+    validateByPin,
     validateByQR: vi.fn(),
     getValidationByReservation: vi.fn(),
     checkOut: vi.fn(),
@@ -122,5 +124,21 @@ describe('OwnerValidation', () => {
       expect(screen.getByText('Serveur indisponible')).toBeInTheDocument();
       expect(screen.queryByText('Aucun vélo actuellement déposé')).not.toBeInTheDocument();
     });
+  });
+
+  it('lot U : un code PIN refusé reste dans le champ, un code accepté le vide', async () => {
+    listReservations.mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderPage();
+    const pin = await screen.findByLabelText('Code PIN (4 chiffres)');
+    validateByPin.mockResolvedValueOnce(null);
+    await user.type(pin, '1234');
+    await user.click(screen.getByRole('button', { name: /Valider le code PIN/ }));
+    expect(validateByPin).toHaveBeenCalledWith('1234');
+    expect(pin).toHaveValue('1234');
+
+    validateByPin.mockResolvedValueOnce({ id: 'v1' });
+    await user.click(screen.getByRole('button', { name: /Valider le code PIN/ }));
+    await waitFor(() => expect(pin).toHaveValue(''));
   });
 });

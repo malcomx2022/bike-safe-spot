@@ -75,7 +75,8 @@ export default function OwnerValidation() {
 
     setValidating(true);
     try {
-      await validateByPin(pinInput);
+      // Lot U : un code refusé (faute de frappe, réseau) reste dans le champ pour être corrigé.
+      if (!(await validateByPin(pinInput))) return;
       setPinInput('');
       await fetchActiveReservations();
     } finally {
@@ -94,7 +95,7 @@ export default function OwnerValidation() {
 
     setValidating(true);
     try {
-      await validateByQR(value);
+      if (!(await validateByQR(value))) return;
       setQrInput('');
       await fetchActiveReservations();
     } finally {

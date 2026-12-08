@@ -89,4 +89,24 @@ describe('Payments', () => {
     expect(screen.queryByRole('button', { name: 'Afficher les paiements plus anciens' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Historique (2)' })).toBeInTheDocument();
   });
+
+  it('lot U : le reçu reste proposé après un remboursement partiel, plus après un total', async () => {
+    const row = (id: string, payment_status: string) => ({
+      id,
+      concierge_id: 'c1',
+      start_date: '2026-11-01T10:00:00.000Z',
+      end_date: '2026-11-01T12:00:00.000Z',
+      status: 'cancelled',
+      payment_status,
+      total_amount: 4,
+      concierge_services: { name: `Site ${id}` },
+    });
+    listReservations.mockImplementation(async (p: { payment: string }) =>
+      p.payment === 'due' ? [] : [row('partiel', 'partially_refunded'), row('total', 'refunded')],
+    );
+    reservationCounts.mockResolvedValue({ total: 2, by_status: { cancelled: 2 }, limit: 500 });
+    renderPage();
+    expect(await screen.findByText('Site partiel')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Reçu' })).toHaveLength(1);
+  });
 });
