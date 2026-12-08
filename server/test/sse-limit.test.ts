@@ -42,14 +42,15 @@ describe('D3 — SSE connection cap (per client)', () => {
     releaseSseSlot(b);
   });
 
-  describe('the availability stream rejects once the cap is reached (429)', () => {
-    const original = env.sseMaxConnectionsPerClient;
+  // Lot V : les flux publics des disponibilités ont leur propre plafond, par IP.
+  describe('the availability stream rejects once the per-IP cap is reached (429)', () => {
+    const original = env.sseMaxConnectionsPerIp;
     afterEach(() => {
-      env.sseMaxConnectionsPerClient = original;
+      env.sseMaxConnectionsPerIp = original;
     });
 
     it('returns 429 when no slot is available', async () => {
-      env.sseMaxConnectionsPerClient = 0; // every new connection is over the cap
+      env.sseMaxConnectionsPerIp = 0; // every new connection is over the cap
       const res = await api().get('/api/concierges/availability/stream');
       expect(res.status).toBe(429);
       expect(res.body.error).toMatch(/connexions simultanées/i);

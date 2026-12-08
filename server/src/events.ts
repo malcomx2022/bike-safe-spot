@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { env, redisEnabled } from './env.js';
 import { logger } from './logger.js';
+import { failFastRedisOptions } from './redisOptions.js';
 
 // In-process pub/sub for pushing real-time changes to SSE subscribers. Each open SSE
 // connection listens on this local bus. For multi-instance deployments a Redis pub/sub
@@ -146,8 +147,10 @@ export async function initAvailabilityBus(): Promise<void> {
   if (!redisEnabled() || publisher) return;
 
   const { default: Redis } = await import('ioredis');
-  publisher = new Redis(env.redisUrl, { lazyConnect: false, maxRetriesPerRequest: null });
-  subscriber = publisher.duplicate();
+  publisher = new Redis(env.redisUrl, { lazyConnect: false, ...failFastRedisOptions() });
+  // L'abonnement garde ses réessais (et pas de délai par commande) : il attend Redis et se
+  // réabonne seul à la reconnexion.
+  subscriber = publisher.duplicate({ maxRetriesPerRequest: null, commandTimeout: undefined });
 
   publisher.on('error', (err) => logger.error('redis.publisher_error', { error: err.message }));
   subscriber.on('error', (err) => logger.error('redis.subscriber_error', { error: err.message }));

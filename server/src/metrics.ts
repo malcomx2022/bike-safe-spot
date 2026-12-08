@@ -50,7 +50,7 @@ export function metricsMiddleware(req: Request, res: Response, next: NextFunctio
 }
 
 /** Comparaison à temps constant (le jeton ne se devine pas caractère par caractère). */
-function sameToken(given: string | undefined, expected: string): boolean {
+export function sameToken(given: string | undefined, expected: string): boolean {
   if (!given) return false;
   const a = createHash('sha256').update(given).digest();
   const b = createHash('sha256').update(expected).digest();

@@ -64,6 +64,7 @@ npm run build && npm start # serveur compilé (dist/src/index.js) : NODE_ENV=pro
 bash scripts/smoke-compiled.sh # après le build : démarrage du compilé en production (CI, lot P)
 bash scripts/backup-db.sh [dossier]     # sauvegarde pg_dump datée (lot R)
 bash scripts/restore-db.sh <fichier>    # restauration dans une base VIDE seulement (lot R)
+bash scripts/deploy-release.sh <tag>    # mise à jour par version figée, --rollback pour revenir (lot V)
 npx tsc --noEmit          # typecheck backend
 npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)
 ```
@@ -154,7 +155,9 @@ server/
   src/
     index.ts            # app Express + montage des routes
     routes/             # auth, profiles, concierges, reservations, payments, validation, reviews,
-                        # commissions, payouts, penalties, disputes, settings, config, employerLeads, organizations, passes, operator, admin, owner (stats), uploads, push
+                        # commissions, payouts, penalties, disputes, settings, config, employerLeads, organizations, passes, operator, admin, owner (stats), uploads, push,
+                        # jobs (cron externe, jeton CRON_TOKEN — lot V)
+    redisOptions.ts     # clients Redis en échec rapide (une tentative, REDIS_COMMAND_TIMEOUT_MS — lot V)
     platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
     passPlans.ts        # formules de pass de référence (ensurePassPlans, rejouable)
     passes.ts           # abonnements de pass (startPass, recordPassPeriod, webhooks invoice.*)
@@ -381,7 +384,12 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   un stockage des preuves public (`assertEvidenceStorage`, tous environnements) bloquent le
   démarrage. Toute nouvelle configuration dangereuse se refuse au démarrage, pas au premier usage.
   `RUN_SCHEDULERS=false` coupe les tâches périodiques d'une instance (multi-instances : une seule
-  les garde). Les tâches périodiques
+  les garde). **Lot V** : chaque tâche est un passage exporté (`runPayoutCycle`, `runReminderCycle`,
+  `runPendingExpiryCycle`, `runRetentionCycle`) que le planificateur **et** la voie cron externe
+  `POST /api/jobs/:job` (jeton `CRON_TOKEN`, jamais un jeton de personne ; vide ⇒ 404 ; faible ⇒
+  démarrage refusé en production, `assertProductionCronToken`) appellent tels quels — jamais une
+  copie du passage dans une route. `PENDING_RESERVATION_TTL_MINUTES=0` n'arrête que l'expiration des
+  réservations, pas la clôture des pass impayés. Les tâches périodiques
   passent par `scheduleJob` (`scheduler.ts`) : premier passage peu après le démarrage (sauf les
   versements), jamais deux passages simultanés, attendues à l'arrêt (`stopSchedulers`) ;
   `REMINDER_INTERVAL_MS` vaut 1 h par défaut (relances, recouvrement, prescription). Tout flux
@@ -636,7 +644,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   schéma est versionné via `server/prisma/migrations/`).
 - Le temps réel Supabase n'existe plus : la disponibilité passe désormais par le bus SSE
   (`events.ts`) — `EventEmitter` en mémoire, adossé à Redis pub/sub (`REDIS_URL`) pour un
-  déploiement multi-instances. Les approbations admin **sont** branchées au SSE
+  déploiement multi-instances. **Lot V** : Redis ne doit jamais bloquer l'API — tout nouveau
+  client prend `failFastRedisOptions()` (sauf l'abonné pub/sub, qui se reconnecte sans fin), toute
+  promesse Redis créée hors requête a son `.catch` (un rejet non suivi arrête le serveur), les
+  limiteurs restent en `passOnStoreError`, et `/api/health` / `/api/ready` restent montées avant le
+  limiteur. Le limiteur d'authentification ne compte que `AUTH_LIMITED_PATHS` (essais de secret) :
+  une nouvelle route d'auth qui éprouve un secret s'y ajoute ; les flux SSE publics sont plafonnés
+  par IP (`SSE_MAX_CONNECTIONS_PER_IP`), celui des approbations par compte. Les approbations admin **sont** branchées au SSE
   (`/concierges/approvals/stream`, ticket éphémère). Ce ticket est à **usage unique** : la
   reconnexion native d'`EventSource` le réutiliserait (401). `useApprovalStream` ferme donc
   le flux sur erreur et le rouvre avec un nouveau ticket (délai croissant), puis appelle

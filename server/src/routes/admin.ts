@@ -1,4 +1,3 @@
-import { creditNoShowRelets } from '../noShow.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Prisma, Role } from '@prisma/client';
@@ -18,19 +17,14 @@ import {
 import { summarizeLedger, accountBalances } from '../ledger.js';
 import { recordAudit } from '../audit.js';
 import { revokeAllForUser } from '../auth/refreshTokens.js';
-import { sendDueReminders } from '../reminders.js';
+import { runPendingExpiryCycle, runReminderCycle } from '../scheduler.js';
 import {
   OVERSTAY_FORMAL_NOTICE_DAYS,
   OVERSTAY_MANUAL_FOLLOW_UP_AMOUNT,
   OVERSTAY_REMINDER_DAYS,
-  sendOverstayReminders,
-  writeOffPrescribedOverstays,
 } from '../overstay.js';
 import { CANCELLATION_WARNING_AT, CANCELLATION_WINDOW_DAYS, RECIDIVISM_DAYS } from '../sanctions.js';
 import { acceptedSanctions } from '../terms.js';
-import { runPenaltyRecovery } from '../penaltyRecovery.js';
-import { expirePendingReservations } from '../reservationExpiry.js';
-import { expirePendingPasses } from '../passes.js';
 import { CSV_EXPORT_MAX_ROWS, exportTooLarge, toCsv } from '../csv.js';
 import { closeUserStreams } from '../events.js';
 import { applyRetention, purgeExpiredTokens } from '../retention.js';
@@ -639,20 +633,10 @@ router.get(
 router.post(
   '/reminders/run',
   asyncHandler(async (_req, res) => {
-    const sent = await sendDueReminders();
-    const overstay = await sendOverstayReminders();
-    const writtenOff = await writeOffPrescribedOverstays();
-    const penalties = await runPenaltyRecovery();
-    const relets = await creditNoShowRelets();
-    res.json({
-      no_show_relets_credited: relets,
-      sent,
-      overstay_reminders: overstay,
-      overstays_written_off: writtenOff,
-      penalties_invoiced: penalties.invoiced,
-      penalties_noticed: penalties.noticed,
-      penalty_payments_released: penalties.payments_released,
-    });
+    // Lot V : le même passage que le planificateur ; une étape en échec n'arrête plus les autres.
+    const { result, failed } = await runReminderCycle();
+    if (failed.length > 0) throw new ApiError(500, `Passage incomplet : ${failed.join(', ')}`);
+    res.json(result);
   }),
 );
 
@@ -750,9 +734,9 @@ router.get(
 router.post(
   '/reservations/expire-pending/run',
   asyncHandler(async (_req, res) => {
-    const expired = await expirePendingReservations();
-    const expiredPasses = await expirePendingPasses();
-    res.json({ expired, expired_passes: expiredPasses });
+    const { result, failed } = await runPendingExpiryCycle();
+    if (failed.length > 0) throw new ApiError(500, `Passage incomplet : ${failed.join(', ')}`);
+    res.json(result);
   }),
 );
 

@@ -347,7 +347,7 @@ router.get(
   '/availability/stream',
   asyncHandler(async (req, res) => {
     const slotKey = `ip:${req.ip}`;
-    if (!acquireSseSlot(slotKey)) {
+    if (!acquireSseSlot(slotKey, env.sseMaxConnectionsPerIp)) {
       throw new ApiError(429, 'Trop de connexions simultanées');
     }
     res.setHeader('Content-Type', 'text/event-stream');
@@ -484,7 +484,7 @@ router.get(
     assertSiteNotClosed(exists);
 
     const slotKey = `ip:${req.ip}`;
-    if (!acquireSseSlot(slotKey)) {
+    if (!acquireSseSlot(slotKey, env.sseMaxConnectionsPerIp)) {
       throw new ApiError(429, 'Trop de connexions simultanées');
     }
     res.setHeader('Content-Type', 'text/event-stream');

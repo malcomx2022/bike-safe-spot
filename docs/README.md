@@ -5,11 +5,11 @@ Index de la documentation du projet.
 | Document | Contenu |
 |----------|---------|
 | [POINT_FONCTIONNEL.md](./POINT_FONCTIONNEL.md) | Point fonctionnel de référence : état par domaine, écarts doc/code, risques |
-| [PLAN_CORRECTION.md](./PLAN_CORRECTION.md) | Correctifs livrés lot par lot (lot 1, puis A à R) et invariants à ne pas régresser |
+| [PLAN_CORRECTION.md](./PLAN_CORRECTION.md) | Correctifs livrés lot par lot (lot 1, puis A à V) et invariants à ne pas régresser |
 | [PLANNING.md](./PLANNING.md) | Feuille de route, jalons, points de contrôle après chaque lot |
 | [DOCUMENTATION_TECHNIQUE.md](./DOCUMENTATION_TECHNIQUE.md) | Architecture, stack, modèle de données, **référence API** (vérifiée par `docs-sync.test.ts`), sécurité |
 | [DOCUMENTATION_FONCTIONNELLE.md](./DOCUMENTATION_FONCTIONNELLE.md) | Rôles, fonctionnalités, parcours, règles métier, écrans |
-| [DEPLOIEMENT.md](./DEPLOIEMENT.md) | Installation locale (Windows), mise en production (VPS Linux), variables, sauvegarde et restauration, checklist |
+| [DEPLOIEMENT.md](./DEPLOIEMENT.md) | Installation locale (Windows), mise en production (VPS Linux), mises à jour par version et retour arrière, cron externe, variables, sauvegarde et restauration, checklist |
 | [THREAT_MODEL.md](./THREAT_MODEL.md) | Modèle de menace STRIDE |
 | [RELECTURE_JURIDIQUE.md](./RELECTURE_JURIDIQUE.md) | Dossier de relecture juridique des CGU et de la politique de confidentialité (versions en vigueur) |
 | [CARTOGRAPHIE_CORRECTIONS_POINT_8.md](./CARTOGRAPHIE_CORRECTIONS_POINT_8.md) | Historique : cartographie des corrections documentaires, juridiques, production et CI du point 8 |

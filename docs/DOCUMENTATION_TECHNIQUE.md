@@ -416,7 +416,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/payouts/connect/status` | owner/admin | État du compte de versement Stripe Connect |
 | POST | `/payouts/connect` | owner/admin | Démarre l'onboarding Stripe Connect (renvoie une `url`, ou `{ mock }`) |
 | GET | `/payouts/:id` | owner(own)/admin | Détail d'un lot + commissions incluses |
-| POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) |
+| POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) → `201 { created, resumed, payouts }` ; avec `auto_process`, reprend d'abord les lots restés en cours (`resumed`, lot V) comme le planificateur |
 | POST | `/payouts/:id/process` | admin | Verse le lot (`pending`/`failed` → `processing` → `paid`/`failed`) ; un lot `processing` depuis plus de 10 min est repris en cherchant d'abord son virement chez Stripe (Lot Q), sinon 409 |
 | POST | `/payouts/:id/retry` | admin | Relance un lot en échec (`failed` → …) |
 | POST | `/payouts/:id/cancel` | admin | Annule un lot (`pending`/`failed`) et libère ses commissions, sous le verrou du lot ; 409 si un virement est en cours ou connu (Lot Q) |
@@ -574,9 +574,9 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&from=&to=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) ; date invalide 400 (Lot N) |
 | GET | `/admin/audit-logs/export.csv?action=&target_type=&from=&to=` | admin | Export CSV du journal, filtres compris ; 413 au-delà de 20 000 lignes (jamais tronqué) ; tracé `audit.export` (Lot N) |
-| POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, access_entries_deleted, audit_logs_cleared, legal_archive_kyc_cleared, legal_archive_deleted, no_show_photos_deleted, orphan_uploads_deleted, policy }` |
+| POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, organization_invitations, access_entries_deleted, audit_logs_cleared, legal_archive_kyc_cleared, legal_archive_deleted, no_show_photos_deleted, orphan_uploads_deleted, policy }` |
 | GET | `/admin/legal-archive/:userId` | admin | Identité légale gardée d'un hôte dont le compte a été effacé (lecture tracée `legal_archive.read`, `no-store`) ; 404 sinon |
-| POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders, overstays_written_off, no_show_relets_credited, penalties_invoiced, penalties_noticed, penalty_payments_released }` (prescription des dépassements, places relouées, facture et mise en demeure des pénalités, paiements de pénalité abandonnés libérés — lot T) |
+| POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders, overstays_written_off, no_show_relets_credited, penalties_invoiced, penalties_noticed, penalty_payments_released }` (prescription des dépassements, places relouées, facture et mise en demeure des pénalités, paiements de pénalité abandonnés libérés — lot T) ; lot V : même passage que le planificateur (`runReminderCycle`), une étape en échec n'arrête plus les suivantes ⇒ 500 qui la nomme |
 | GET | `/admin/sanctions` | admin | Sites à ≥ 2 annulations d'hôte sur 90 j, procédures ouvertes, suspensions (`cancellations`, `owner_accepted_terms`, `suspensions_12_months`) |
 | GET | `/admin/overstays?status=&limit=` | admin | Dépassements par statut (`pending` par défaut, `paid`, `partially_refunded`, `refunded`, `waived`) → `{ count, amount, overstays }` ; impayés du plus ancien au plus récent ; chaque ligne porte `overstay_restricted` et `manual_follow_up` (≥ 50 € après mise en demeure) |
 | POST | `/admin/reservations/expire-pending/run` | admin | Annule les réservations `pending` impayées échues et clôt les demandes de pass jamais payées depuis 23 h (manuel/cron) → `{ expired, expired_passes }` |
@@ -598,6 +598,17 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/push/public-key` | public | Clé publique VAPID (`{ key }` ; vide si push désactivé côté serveur) |
 | POST | `/push/subscribe` | token | Enregistre/rafraîchit l'abonnement de cet appareil (`{ endpoint, keys: { p256dh, auth } }`) |
 | POST | `/push/unsubscribe` | token | Supprime l'abonnement de cet appareil (`{ endpoint }`) |
+
+#### Tâches lancées par un cron externe (`/api/jobs`, lot V)
+
+Jeton de tâche, pas de compte : `Authorization: Bearer <CRON_TOKEN>`. `CRON_TOKEN` vide ⇒ 404
+(voie fermée) ; mauvais jeton ⇒ 401 ; passage de la même tâche déjà en cours sur l'instance ⇒
+409 ; tâche inconnue ⇒ 404 ; une étape en échec ⇒ 500 (`error` nomme l'étape, les compteurs
+suivent). Chaque tâche fait **le passage du planificateur** (`scheduler.ts`).
+
+| Méthode | Route | Accès | Description |
+|---|---|---|---|
+| POST | `/jobs/:job` | jeton `CRON_TOKEN` | `payouts` → `{ created, resumed, processed }` (lots créés, lots restés en cours repris — lot Q —, versés si `PAYOUT_AUTO_PROCESS` ; tracé `payout.run`, `source: 'cron'`) ; `reminders` → même réponse que `/admin/reminders/run` ; `expire-pending` → `{ expired, expired_passes }` ; `retention` → même réponse que `/admin/retention/run` (tracé `retention.run`) |
 
 L'envoi passe par `multer` en **mémoire** (noms UUID, filtre MIME `image/jpeg|png|webp|gif`,
 taille par fichier plafonnée à `UPLOAD_MAX_BYTES`, déf. 5 Mo). Chaque image est ensuite
@@ -873,7 +884,12 @@ périodiques sur l'instance. Sauvegarde et restauration : `scripts/backup-db.sh`
 `scripts/restore-db.sh` (`DEPLOIEMENT.md` § 2.11).
 
 Rate limiting : `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX` (global), `AUTH_RATE_LIMIT_MAX`
-(auth) — désactivé sous `NODE_ENV=test`. Avec `REDIS_URL`, les compteurs sont stockés dans
+(essais de secret seulement : `AUTH_LIMITED_PATHS` — signup, login, forgot/reset-password,
+verify-email, resend-verification, change-password, mfa/* ; jamais refresh, logout, me — lot V)
+— désactivé sous `NODE_ENV=test`. `/api/health` et `/api/ready` sont montées **avant** le
+limiteur (lot V). Redis injoignable : clients en échec rapide (`REDIS_COMMAND_TIMEOUT_MS`, déf.
+1000 ; une seule nouvelle tentative), limiteur en `passOnStoreError` (laisse passer), rejet du
+chargement des scripts Lua pris en charge — l'API répond, le serveur ne s'arrête pas. Avec `REDIS_URL`, les compteurs sont stockés dans
 Redis (`rate-limit-redis`) donc le plafond par IP tient sur toute la flotte ; sans Redis,
 chaque instance compte en mémoire (limite effective = max × nombre d'instances). `TRUST_PROXY`
 (déf. 1) fixe le nombre de sauts de proxy inverse à qui faire confiance pour l'IP client
@@ -938,7 +954,7 @@ déf. `server/uploads` ; monter un volume persistant en prod). Driver `s3` : `S3
 
 Reversements automatiques : `PAYOUT_INTERVAL_MS` (> 0 active le scheduler in-process qui
 regroupe périodiquement les commissions dues ; 0/absent = désactivé, génération manuelle
-via `/payouts/run` ou cron externe) et `PAYOUT_AUTO_PROCESS` (déf. `true` : verse aussi les
+via `/payouts/run` ou cron externe `POST /jobs/payouts`, lot V) et `PAYOUT_AUTO_PROCESS` (déf. `true` : verse aussi les
 lots créés par le scheduler).
 
 Rappels de réservation : `REMINDER_INTERVAL_MS` (déf. 3600000 = 1 h depuis le lot E ; le même
@@ -952,7 +968,8 @@ d'expiration) est le délai de paiement d'une réservation `pending` ; au-delà 
 `cancelled` et sa place est libérée (`reservationExpiry.ts`). L'échéance se déduit de
 `created_at` (pas de colonne) et voyage en `expires_at` dans la réservation sérialisée.
 `PENDING_EXPIRY_INTERVAL_MS` (déf. 60000 ; 0 coupe le planificateur intégré) règle la
-fréquence du passage. Un PaymentIntent ouvert est annulé avant la réservation ; s'il est
+fréquence du passage ; un délai à 0 n'arrête que l'expiration des réservations, la clôture des
+demandes de pass jamais payées continue (lot V). Un PaymentIntent ouvert est annulé avant la réservation ; s'il est
 `succeeded` ou `processing`, ou si Stripe ne répond pas, la réservation est laissée telle
 quelle.
 
@@ -1038,9 +1055,10 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   éphémère à usage unique** (`POST /concierges/approvals/ticket` → `?ticket=…`) plutôt qu'un
   access token en query — évite la divulgation du JWT via logs, historique et `Referer`
   (`streamTickets.ts`).
-- **Plafond de connexions SSE** (`sse.ts`, `SSE_MAX_CONNECTIONS_PER_CLIENT`, déf. 5) : borne
-  le nombre de flux ouverts simultanément par client (par utilisateur pour le flux
-  d'approbations, par IP pour les flux de disponibilité publics). Au-delà, `429`. Empêche un
+- **Plafond de connexions SSE** (`sse.ts`) : borne le nombre de flux ouverts simultanément —
+  `SSE_MAX_CONNECTIONS_PER_CLIENT` (déf. 5) par utilisateur pour le flux d'approbations,
+  `SSE_MAX_CONNECTIONS_PER_IP` (déf. 50, lot V) par IP pour les flux de disponibilité publics
+  (une IP partagée porte des dizaines de cyclistes). Au-delà, `429`. Empêche un
   client d'ouvrir des milliers de connexions longue durée et d'épuiser sockets/mémoire (D).
 - **Secrets JWT** : en production, l'app **refuse de démarrer** si `JWT_ACCESS_SECRET`/
   `JWT_REFRESH_SECRET` sont courts (<32), de type placeholder, ou identiques
@@ -1063,8 +1081,9 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   délai minimal (`EMAIL_RESEND_COOLDOWN_MS`, déf. 60 s) entre deux envois pour un même
   compte — au-delà, la requête ne génère pas de nouvel email (les endpoints renvoient
   toujours une réponse générique, sans révéler le throttling).
-- **Rate limiting** (`express-rate-limit`, par IP) : un plafond global sur `/api` et un
-  plafond plus strict sur `/api/auth` (login/signup). Configurable
+- **Rate limiting** (`express-rate-limit`, par IP) : un plafond global sur `/api` (sondes de
+  santé exclues) et un plafond plus strict sur les essais de secret de `/api/auth` (login,
+  signup, réinitialisation, 2FA… ; ni refresh ni logout — lot V). Configurable
   (`RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX`) ; désactivé sous
   `NODE_ENV=test`. **Distribué via Redis** (`rate-limit-redis`) quand `REDIS_URL` est défini,
   sinon compteurs en mémoire par instance. Le webhook Stripe est exclu du rate limiting.
