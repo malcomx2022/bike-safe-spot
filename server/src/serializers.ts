@@ -24,6 +24,8 @@ export function serializePass(p: {
   startsAt: Date | null;
   endsAt: Date | null;
   createdAt: Date;
+  /** Lot Z : accès coupé sur incident — servi en booléen seulement (le motif reste au personnel). */
+  accessRevokedAt?: Date | null;
   plan: { code: string; name: string; durationDays: number };
   concierge: { id: string; name: string; address: string; city: string } | null;
 }) {
@@ -34,6 +36,7 @@ export function serializePass(p: {
     starts_at: iso(p.startsAt),
     ends_at: iso(p.endsAt),
     created_at: iso(p.createdAt),
+    access_revoked: !!p.accessRevokedAt && p.accessRevokedAt.getTime() <= Date.now(),
     plan: { code: p.plan.code, name: p.plan.name, duration_days: p.plan.durationDays },
     concierge_services: p.concierge,
   };

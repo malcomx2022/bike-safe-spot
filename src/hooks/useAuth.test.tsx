@@ -46,6 +46,32 @@ describe('AuthProvider — reprise de session', () => {
     expect(tokenStore.access).toBe('jeton-test');
   });
 
+  it('lot Z — garde le jeton sur une erreur du serveur (503, 429) et reprend la session ensuite', async () => {
+    me.mockRejectedValueOnce(new ApiError(503, 'Service indisponible')).mockResolvedValue({
+      user: { id: 'u1', email: 'c@example.com', role: 'cyclist' },
+      profile: null,
+    });
+    mount();
+    expect(await screen.findByText('anonyme')).toBeInTheDocument();
+    expect(tokenStore.access).toBe('jeton-test');
+    // Retour du réseau (ou nouvel essai) : la session revient sans nouvelle connexion.
+    window.dispatchEvent(new Event('online'));
+    expect(await screen.findByText('connecté c@example.com')).toBeInTheDocument();
+  });
+
+  it('lot Z — un 429 ne déconnecte pas non plus', async () => {
+    me.mockRejectedValue(new ApiError(429, 'Trop de requêtes'));
+    mount();
+    expect(await screen.findByText('anonyme')).toBeInTheDocument();
+    expect(tokenStore.access).toBe('jeton-test');
+  });
+
+  it('efface le jeton quand le compte est suspendu (403)', async () => {
+    me.mockRejectedValue(new ApiError(403, 'Compte suspendu'));
+    mount();
+    await waitFor(() => expect(tokenStore.access).toBeNull());
+  });
+
   it('efface le jeton quand le serveur refuse la session', async () => {
     me.mockRejectedValue(new ApiError(401, 'Session expirée'));
     mount();

@@ -33,6 +33,7 @@ type Result = { granted: boolean; offline: boolean; message: string; passId?: st
 const when = (iso: string) => format(new Date(iso), "d MMM 'à' HH:mm", { locale: fr });
 const SITE_STAFF = ['owner', 'manager', 'staff'];
 /** Refus définitifs du serveur ; le reste (réseau, session, 429, 5xx) se réessaie plus tard. */
+/** Refus définitifs du serveur ; toute autre erreur laisse la décision au contrôle hors ligne. */
 const FINAL = [400, 403, 404, 409];
 /**
  * Réseau lent ou capté (portail Wi-Fi) : au-delà, l'appareil tranche seul plutôt que de bloquer
@@ -211,11 +212,12 @@ export default function AccessCheck() {
           setResult({ granted: true, offline: false, passId: r.pass_id, message: `Accès accordé${until}.` });
           return;
         } catch (error) {
-          if (error instanceof ApiError) {
+          // Lot Z : seul un refus du serveur (400/403/404/409) est une décision. Une erreur
+          // passagère (5xx, 429, session à rouvrir) ou une coupure ⇒ décision locale, provisoire.
+          if (error instanceof ApiError && FINAL.includes(error.status)) {
             setResult({ granted: false, offline: false, message: error.message });
             return;
           }
-          // Réseau tombé en cours de route : décision locale.
         }
       }
       setResult(await decideOffline(input, site));

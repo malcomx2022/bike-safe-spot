@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
@@ -154,6 +154,19 @@ describe('AccessCheck', () => {
     await scan(qr);
     expect(await screen.findByText('Ce code a déjà servi (rejeu)')).toBeInTheDocument();
     expect(readQueue()).toHaveLength(1);
+  });
+
+  it('lot Z — une erreur passagère du serveur (503, 429) n’est pas un refus : décision hors ligne', async () => {
+    for (const status of [503, 429]) {
+      api.verifyAccess.mockRejectedValueOnce(new ApiError(status, 'Service indisponible'));
+      renderPage();
+      expect(await screen.findByText(/Paquet hors ligne : 1 pass/)).toBeInTheDocument();
+      await scan(await qrNow());
+      expect(await screen.findByText(/Accès accordé hors ligne/)).toBeInTheDocument();
+      expect(screen.queryByText('Entrée refusée')).not.toBeInTheDocument();
+      cleanup();
+      localStorage.clear();
+    }
   });
 
   it('resynchronise la file et liste les entrées refusées après coup', async () => {

@@ -96,8 +96,9 @@ des CGU en vigueur (lot P).
 - **Auth front** : hook `src/hooks/useAuth.tsx` → `{ user, profile, userRole, loading,
   signIn, signUp, signOut, updateSession }`. `user = { id, email, role }`. Une modification faite
   ailleurs (2FA, nom) se reporte par `updateSession` (Lot U), sinon une page rouverte la contredit. Au démarrage, seul un
-  refus de l'API (`ApiError`) efface le jeton : une erreur réseau (application relancée
-  hors ligne) le garde, sinon le cycliste serait déconnecté au retour du réseau.
+  refus de la session (401/403, `sessionRefused` — Lot Z) efface le jeton : une erreur réseau
+  (application relancée hors ligne), un 5xx ou un 429 le gardent et la reprise est retentée
+  (`SESSION_RETRY_DELAYS_MS`, retour du réseau), sinon un redémarrage du serveur déconnectait tout le monde.
 - **Autorisation back** : middlewares `authenticate` + `requireRole(...)`
   (`server/src/middleware/`) — ils remplacent les anciennes policies RLS.
 - **Validation** : `zod` des deux côtés (schémas dans les routes back et les hooks). Messages par
@@ -109,7 +110,7 @@ des CGU en vigueur (lot P).
   ou un « Chargement… » infini (ex. `Payments.tsx`, préférences de `Profile.tsx`) — composant
   `ErrorState` (`components/shared/States.tsx`). Un formulaire de modification dont la donnée n'a
   pas pu être relue n'est pas rendu (Lot H, `OwnerConciergeForm`) : l'enregistrer viderait la fiche.
-  Montants affichés : toujours `formatMoney` (`lib/money.ts`). **Lot O** : une action qui échoue
+  Montants affichés : toujours `formatMoney` (`lib/money.ts`) ; un montant payé après remboursement partiel passe par `paidBreakdown` (`lib/paidAmount.ts`, net = `acquired_amount` — Lot Z). **Lot O** : une action qui échoue
   garde la saisie (le hook renvoie le succès, cf. `useCommissions`) ; un litige se rembourse sur
   `reservations.acquired_amount` servi par `GET /disputes` (`src/lib/disputes.ts`), jamais sur le
   montant initial.
@@ -217,7 +218,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   flags (`passes_enabled`, `hourly_enabled`) et tarifs proposés, lus par `getSettings()`
   (clé absente = défaut). Publics via `GET /api/config` — **n'y mettre aucun secret** ;
   modifiés par `PATCH /api/config` (admin, tracé `settings.update`). `hourly_enabled` off ⇒
-  `POST /reservations` refuse (403) toute réservation au tarif horaire (< 24 h entamées).
+  `POST /reservations` refuse (403) toute réservation au tarif horaire (< 24 h entamées) ;
+  `passes_enabled` off ⇒ `startPass` refuse (403) toute souscription, les pass en cours continuent (Lot Z).
   La commission n'y est **pas** : elle reste dans `commission_settings` (versionnée).
 - **Pass en abonnement (lot B3)** : `POST /api/passes` crée un abonnement Stripe ; chaque
   facture payée (`invoice.paid`) crée **une réservation-période** réglée (`passes.ts`,
@@ -240,7 +242,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   active d'emblée en mock), proposés seulement si le site a un `monthly_rate` ; pass
   **journée** = réservation ordinaire de 24 h ; toute réservation (sur mesure comprise) enchaîne sur
   `/payments` (Lot U). Le cycliste gère ses pass dans « Mes pass »
-  (`/passes`). Le renouvellement automatique doit rester annoncé **avant** le paiement
+  (`/passes`) ; les textes de résiliation viennent de `src/lib/passCancel.ts` (seule une demande
+  jamais payée s'annule tout de suite — Lot Z) et un pass sert `access_revoked` (booléen, sans motif). Le renouvellement automatique doit rester annoncé **avant** le paiement
   (fiche, `/pass`, CGU §5).
 - **Prospects employeurs** (`server/src/routes/employerLeads.ts`, table `employer_leads`) :
   données personnelles de prospection, **jamais exposées publiquement** (le `POST` public
@@ -281,6 +284,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   identifiants en `localStorage` pour présenter le pass sans réseau ; `/controle` (personnel) vérifie hors
   ligne avec le paquet du site, met l'entrée en file et la rejoue avec `occurred_at`. `signOut` efface ces
   secrets (`clearAccessSecrets`). Une décision hors ligne reste provisoire : le serveur tranche.
+  **Lot Z** : `/controle` ne tient pour refus que 400/403/404/409 (une panne ⇒ décision hors ligne) ;
+  `/acces` ne retire une carte que sur 404/409 (une panne garde la carte enregistrée).
   **QR lisible par l'appareil photo (Décision 3, iPhone)** : le QR de `/acces` encode un **lien**
   `buildQrUrl` → `<origine>/controle#qr=<jeton>` (jamais le jeton brut seul) ; l'appareil photo de tout
   téléphone l'ouvre. `/controle` lit le fragment (`location.hash`, à chaque changement), le retire de

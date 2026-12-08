@@ -14,8 +14,13 @@ import { buildQrUrl, fromB64url, opensNow, readCards, saveCards, STEP_MS, totpCo
 const day = (iso: string) => format(new Date(iso), 'd MMMM yyyy', { locale: fr });
 
 /** Recharge les identifiants de chaque pass ouvrant l'accès, et les garde pour le hors ligne. */
+/** Lot Z : seuls ces refus retirent une carte (pass introuvable, accès coupé). */
+const CARD_GONE = [404, 409];
+
 async function refreshCards(userId: string): Promise<AccessCard[]> {
   const passes = (await api.listMyPasses()).filter((p) => opensNow(p));
+  const saved = readCards();
+  const previous = saved?.user_id === userId ? saved.cards : [];
   const cards = await Promise.all(
     passes.map(async (p) => {
       try {
@@ -23,9 +28,10 @@ async function refreshCards(userId: string): Promise<AccessCard[]> {
         const { pass_id, site_id, token, pin_secret, expires_at } = c;
         return { pass_id, site_id, token, pin_secret, expires_at, site_name: p.concierge_services!.name };
       } catch (error) {
-        // 409 : accès coupé sur incident — la carte disparaît de l'appareil.
-        if (error instanceof ApiError) return null;
-        throw error;
+        // 404/409 : pass introuvable ou accès coupé sur incident — la carte disparaît de
+        // l'appareil. Toute autre erreur (5xx, 429, réseau) garde la carte déjà enregistrée.
+        if (error instanceof ApiError && CARD_GONE.includes(error.status)) return null;
+        return previous.find((c) => c.pass_id === p.id) ?? null;
       }
     }),
   );

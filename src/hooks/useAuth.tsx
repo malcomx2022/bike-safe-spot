@@ -33,6 +33,13 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/** Lot Z : délais des nouveaux essais de reprise de session après une erreur passagère. */
+export const SESSION_RETRY_DELAYS_MS = [3_000, 10_000, 30_000, 60_000];
+
+/** Le serveur refuse la session (jeton invalide, compte suspendu) — pas une panne passagère. */
+export const sessionRefused = (error: unknown) =>
+  error instanceof ApiError && (error.status === 401 || error.status === 403);
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -45,21 +52,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
-    api
-      .me()
-      .then(({ user, profile }) => {
-        setUser(user);
-        setProfile(profile);
-      })
-      .catch((error) => {
-        // Seule une session refusée par le serveur (401/403 après tentative de refresh)
-        // efface le jeton. Une panne réseau (application installée ouverte hors ligne) le
-        // garde : l'effacer déconnectait l'utilisateur au retour du réseau.
-        if (error instanceof ApiError) tokenStore.clear();
-        setUser(null);
-        setProfile(null);
-      })
-      .finally(() => setLoading(false));
+    let cancelled = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const restore = () => {
+      clearTimeout(timer);
+      if (cancelled || !tokenStore.access) return;
+      api
+        .me()
+        .then(({ user, profile }) => {
+          if (cancelled) return;
+          setUser(user);
+          setProfile(profile);
+        })
+        .catch((error) => {
+          if (cancelled) return;
+          // Lot Z : seul un refus de la session (401/403 après tentative de refresh) efface le
+          // jeton. Une panne réseau, un 5xx (redémarrage du serveur) ou un 429 le gardent et la
+          // reprise est retentée : les effacer déconnectait tous ceux qui ouvraient l'app.
+          if (sessionRefused(error)) {
+            tokenStore.clear();
+            setUser(null);
+            setProfile(null);
+            return;
+          }
+          const delay = SESSION_RETRY_DELAYS_MS[attempt++];
+          if (delay !== undefined) timer = setTimeout(restore, delay);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    };
+    restore();
+    // Retour du réseau : nouvel essai immédiat.
+    const onOnline = () => restore();
+    window.addEventListener('online', onOnline);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      window.removeEventListener('online', onOnline);
+    };
   }, []);
 
   const signIn = async (email: string, password: string, code?: string) => {

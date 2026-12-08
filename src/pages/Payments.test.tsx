@@ -109,4 +109,20 @@ describe('Payments', () => {
     expect(await screen.findByText('Site partiel')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Reçu' })).toHaveLength(1);
   });
+
+  it('lot Z — une réservation remboursée en partie affiche le net payé, pas le montant initial', async () => {
+    listReservations.mockImplementation(async (p: { payment: string }) =>
+      p.payment === 'due'
+        ? []
+        : [{
+            id: 'partiel', start_date: '2026-11-01T10:00:00.000Z', end_date: '2026-11-01T12:00:00.000Z',
+            status: 'cancelled', payment_status: 'partially_refunded', total_amount: 12, acquired_amount: 3.6,
+            concierge_services: { name: 'Site partiel' },
+          }],
+    );
+    reservationCounts.mockResolvedValue({ total: 1, by_status: { cancelled: 1 }, limit: 500 });
+    renderPage();
+    expect(await screen.findByText(/Payé 3,60\s€ \(réglé 12,00\s€, remboursé 8,40\s€\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/Montant réglé : 12,00/)).not.toBeInTheDocument();
+  });
 });

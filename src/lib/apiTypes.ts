@@ -283,6 +283,8 @@ export interface PassDTO {
   starts_at: string | null;
   ends_at: string | null;
   created_at: string | null;
+  /** Lot Z : accès coupé sur incident (le pass ne sert plus à entrer). */
+  access_revoked?: boolean;
   plan: { code: string; name: string; duration_days: number };
   concierge_services: { id: string; name: string; address: string; city: string } | null;
 }

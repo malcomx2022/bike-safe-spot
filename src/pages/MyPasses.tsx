@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { api, ApiError } from '@/lib/api';
 import type { PassDTO, PassStatus } from '@/lib/apiTypes';
+import { cancelNotice, cancelledNotice } from '@/lib/passCancel';
 import { opensNow } from '@/lib/access';
 import { formatMoney } from '@/lib/money';
 
@@ -128,13 +129,7 @@ export default function MyPasses() {
     try {
       const updated = await api.cancelPass(p.id);
       setPasses((list) => list.map((x) => (x.id === updated.id ? updated : x)));
-      toast({
-        title: 'Pass résilié',
-        description:
-          updated.status === 'cancelled' || !updated.ends_at
-            ? 'Aucun prélèvement ne sera effectué.'
-            : `Il reste valable jusqu’au ${day(updated.ends_at)}.`,
-      });
+      toast({ title: 'Pass résilié', description: cancelledNotice(updated) });
     } catch (error) {
       toast({
         variant: 'destructive',
@@ -208,6 +203,11 @@ export default function MyPasses() {
                         </p>
                       )}
                       {notice && <p className="text-muted-foreground">{notice}</p>}
+                      {p.access_revoked && (
+                        <p className="text-destructive" role="status">
+                          L’accès au site est suspendu pour ce pass. Contactez le site ou le support.
+                        </p>
+                      )}
                       {(p.status === 'pending' || p.status === 'past_due') && (
                         <Button size="sm" className="mr-2" disabled={resuming === p.id} onClick={() => resumePayment(p)}>
                           {p.status === 'pending' ? 'Reprendre le paiement' : 'Régler avec une autre carte'}
@@ -229,9 +229,7 @@ export default function MyPasses() {
                             <AlertDialogHeader>
                               <AlertDialogTitle>Résilier ce pass ?</AlertDialogTitle>
                               <AlertDialogDescription>
-                                {p.status === 'active'
-                                  ? 'Il reste valable jusqu’à la fin de la période payée, puis n’est plus prélevé.'
-                                  : 'Le pass est annulé tout de suite, sans prélèvement.'}
+                                {cancelNotice(p)}
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>

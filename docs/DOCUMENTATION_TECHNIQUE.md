@@ -487,8 +487,8 @@ l'endpoint Stripe. Mode mock (dev/test) : la première période est payée à la
 
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| POST | `/passes` | connecté | `{ plan_code: monthly\|yearly, concierge_id }` ⇒ abonnement `default_incomplete` + `client_secret` de la 1re facture et `publishable_key` (`null` en mock) ; 409 si un pass est déjà ouvert sur ce site, ou si le site est complet sur la première période (un pass `pending` y retient sa place 30 min, comptée par `/availability` et `POST /reservations`) ; 400 si le site n'a pas de `monthly_rate` |
-| GET | `/passes/mine` | connecté | Mes pass (formule, site, statut, période, `auto_renew`) |
+| POST | `/passes` | connecté | `{ plan_code: monthly\|yearly, concierge_id }` ⇒ abonnement `default_incomplete` + `client_secret` de la 1re facture et `publishable_key` (`null` en mock) ; 409 si un pass est déjà ouvert sur ce site, ou si le site est complet sur la première période (un pass `pending` y retient sa place 30 min, comptée par `/availability` et `POST /reservations`) ; 400 si le site n'a pas de `monthly_rate` ; 403 si les pass sont désactivés (`passes_enabled`, lot Z) |
+| GET | `/passes/mine` | connecté | Mes pass (formule, site, statut, période, `auto_renew`, `access_revoked` — accès coupé sur incident, booléen sans motif, lot Z) |
 | POST | `/passes/:id/payment` | titulaire | Rouvre le paiement d'un pass `pending` (abandonné) ou `past_due` (autre carte) : `client_secret` de la facture ouverte, `publishable_key`, `amount` ; 409 si rien à payer, déjà payé ou demande expirée |
 | POST | `/passes/:id/cancel` | titulaire | Fin de période (`cancel_at_period_end`) ; immédiate si jamais payé ; 404 pour un autre compte ; 409 si le paiement d'un pass `pending` vient d'aboutir |
 
