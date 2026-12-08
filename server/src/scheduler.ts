@@ -71,6 +71,78 @@ export async function stopSchedulers(): Promise<void> {
 }
 
 /**
+ * Lot V — un passage de chaque tâche, partagé par le planificateur et la voie « cron externe »
+ * (`POST /api/jobs/:job`, jeton `CRON_TOKEN`) : un cron fait exactement ce que fait le
+ * planificateur, reprise des lots de versement restés en cours comprise.
+ */
+export async function runPayoutCycle(): Promise<{ created: number; resumed: number; processed: number }> {
+  const created = await runPayouts();
+  let resumed = 0;
+  if (env.payoutAutoProcess) {
+    // Lot Q : les lots restés en cours (virement au résultat inconnu, processus tombé) sont
+    // repris ; chaque reprise cherche d'abord le virement chez Stripe.
+    resumed = await resumeStalePayouts();
+  }
+  if (created.length > 0 && env.payoutAutoProcess) {
+    await Promise.all(created.map((p) => processPayout(p.id)));
+  }
+  return { created: created.length, resumed, processed: env.payoutAutoProcess ? created.length : 0 };
+}
+
+/** Une étape d'un passage : une erreur est journalisée et signalée, les suivantes tournent. */
+async function step<T>(name: string, failed: string[], fn: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    logger.error(`${name}_failed`, { error: String(err) });
+    failed.push(name);
+    return fallback;
+  }
+}
+
+export async function runReminderCycle() {
+  const failed: string[] = [];
+  const sent = await step('reminders.run', failed, sendDueReminders, 0);
+  // Relance des dépassements impayés (3 et 10 jours après le check-out).
+  const overstay = await step('overstay.reminders_run', failed, sendOverstayReminders, 0);
+  // Recouvrement (DECISIONS_JURIDIQUES § 7) : prescription des dépassements, facturation et
+  // mise en demeure des pénalités non couvertes. Chaque écriture est une prise atomique.
+  const writtenOff = await step('recovery.write_off', failed, writeOffPrescribedOverstays, 0);
+  const penalties = await step('recovery.penalties', failed, runPenaltyRecovery, {
+    invoiced: 0,
+    noticed: 0,
+    payments_released: 0,
+  });
+  // P1-11 : place relouée après une non-présentation ⇒ frais réduits (§ 2.2).
+  const relets = await step('no_show.relets_run', failed, creditNoShowRelets, 0);
+  return {
+    result: {
+      no_show_relets_credited: relets,
+      sent,
+      overstay_reminders: overstay,
+      overstays_written_off: writtenOff,
+      penalties_invoiced: penalties.invoiced,
+      penalties_noticed: penalties.noticed,
+      penalty_payments_released: penalties.payments_released,
+    },
+    failed,
+  };
+}
+
+export async function runPendingExpiryCycle() {
+  const failed: string[] = [];
+  const expired = await step('reservations.expiry_run', failed, expirePendingReservations, 0);
+  const expiredPasses = await step('pass.expiry_run', failed, expirePendingPasses, 0);
+  return { result: { expired, expired_passes: expiredPasses }, failed };
+}
+
+export async function runRetentionCycle() {
+  const tokens = await purgeExpiredTokens();
+  const retention = await applyRetention();
+  return { ...tokens, ...retention };
+}
+
+/**
  * Versements automatiques, coupés par défaut (PAYOUT_INTERVAL_MS = 0 ; sinon intervalle en ms).
  * Chaque passage crée les lots (`runPayouts`, rattachement gardé par `payoutId IS NULL`), reprend
  * les lots restés en cours (lot Q) puis les verse (`processPayout`, prise atomique et clé
@@ -83,7 +155,7 @@ export function startPayoutScheduler(): void {
     // Lot L : coupé par défaut ; en production, le dire au démarrage (comme les relances).
     if (env.nodeEnv === 'production') {
       logger.warn('payouts.scheduler_disabled', {
-        detail: 'PAYOUT_INTERVAL_MS=0 : aucun versement automatique aux hôtes ; lancer POST /api/payouts/run (admin) ou un cron externe',
+        detail: 'PAYOUT_INTERVAL_MS=0 : aucun versement automatique aux hôtes ; lancer POST /api/payouts/run (admin) ou un cron sur POST /api/jobs/payouts (CRON_TOKEN)',
       });
     }
     return;
@@ -91,19 +163,9 @@ export function startPayoutScheduler(): void {
 
   const tick = async () => {
     try {
-      const created = await runPayouts();
-      if (env.payoutAutoProcess) {
-        // Lot Q : les lots restés en cours (virement au résultat inconnu, processus tombé) sont
-        // repris ; chaque reprise cherche d'abord le virement chez Stripe.
-        const resumed = await resumeStalePayouts();
-        if (resumed > 0) logger.info('payouts.resumed', { batches: resumed });
-      }
-      if (created.length > 0 && env.payoutAutoProcess) {
-        await Promise.all(created.map((p) => processPayout(p.id)));
-      }
-      if (created.length > 0) {
-        logger.info('payouts.scheduled_run', { batches: created.length });
-      }
+      const run = await runPayoutCycle();
+      if (run.resumed > 0) logger.info('payouts.resumed', { batches: run.resumed });
+      if (run.created > 0) logger.info('payouts.scheduled_run', { batches: run.created });
     } catch (err) {
       logger.error('payouts.scheduled_run_failed', { error: String(err) });
     }
@@ -126,46 +188,20 @@ export function startReminderScheduler(): void {
     // Lot E : coupé, ce passage emporte aussi relances, mises en demeure et prescription.
     if (env.nodeEnv === 'production') {
       logger.warn('reminders.scheduler_disabled', {
-        detail: 'REMINDER_INTERVAL_MS=0 : relances de dépassement, recouvrement des pénalités et prescription ne tournent que par POST /api/admin/reminders/run',
+        detail: 'REMINDER_INTERVAL_MS=0 : relances de dépassement, recouvrement des pénalités et prescription ne tournent que par POST /api/admin/reminders/run ou un cron sur POST /api/jobs/reminders (CRON_TOKEN)',
       });
     }
     return;
   }
 
   const tick = async () => {
-    try {
-      const sent = await sendDueReminders();
-      if (sent > 0) {
-        logger.info('reminders.sent', { count: sent });
-      }
-    } catch (err) {
-      logger.error('reminders.scheduled_run_failed', { error: String(err) });
-    }
-    // Relance des dépassements impayés (3 et 10 jours après le check-out).
-    try {
-      const sent = await sendOverstayReminders();
-      if (sent > 0) logger.info('overstay.reminders_sent', { count: sent });
-    } catch (err) {
-      logger.error('overstay.reminders_run_failed', { error: String(err) });
-    }
-    // Recouvrement (DECISIONS_JURIDIQUES § 7) : prescription des dépassements, facturation et
-    // mise en demeure des pénalités non couvertes. Chaque écriture est une prise atomique.
-    try {
-      const writtenOff = await writeOffPrescribedOverstays();
-      const penalties = await runPenaltyRecovery();
-      if (writtenOff + penalties.invoiced + penalties.noticed + penalties.payments_released > 0) {
-        logger.info('recovery.run', { overstays_written_off: writtenOff, ...penalties });
-      }
-    } catch (err) {
-      logger.error('recovery.run_failed', { error: String(err) });
-    }
-    // P1-11 : place relouée après une non-présentation ⇒ frais réduits (§ 2.2).
-    try {
-      const credited = await creditNoShowRelets();
-      if (credited > 0) logger.info('no_show.relets_credited', { count: credited });
-    } catch (err) {
-      logger.error('no_show.relets_run_failed', { error: String(err) });
-    }
+    const { result } = await runReminderCycle();
+    if (result.sent > 0) logger.info('reminders.sent', { count: result.sent });
+    if (result.overstay_reminders > 0) logger.info('overstay.reminders_sent', { count: result.overstay_reminders });
+    const recovered =
+      result.overstays_written_off + result.penalties_invoiced + result.penalties_noticed + result.penalty_payments_released;
+    if (recovered > 0) logger.info('recovery.run', result);
+    if (result.no_show_relets_credited > 0) logger.info('no_show.relets_credited', { count: result.no_show_relets_credited });
   };
 
   scheduleJob('reminders.scheduler', env.reminderIntervalMs, tick, { runAtStart: true });
@@ -177,20 +213,20 @@ export function startReminderScheduler(): void {
  * (PENDING_EXPIRY_INTERVAL_MS, 60 s) ; sans effet si PENDING_RESERVATION_TTL_MINUTES vaut 0.
  * Sans danger sur plusieurs instances : chaque annulation est une prise atomique.
  */
+/**
+ * Lot V : PENDING_RESERVATION_TTL_MINUTES=0 ne coupe que l'expiration des réservations
+ * (`expirePendingReservations` ne fait alors rien) ; la clôture des demandes de pass jamais
+ * payées continue, sinon leurs places resteraient retenues. Seul l'intervalle à 0 arrête la tâche.
+ */
+export function pendingExpirySchedulerEnabled(cfg: { pendingExpiryIntervalMs: number }): boolean {
+  return cfg.pendingExpiryIntervalMs > 0;
+}
+
 export function startPendingExpiryScheduler(): void {
-  if (env.pendingExpiryIntervalMs <= 0 || env.pendingReservationTtlMinutes <= 0) return;
+  if (!pendingExpirySchedulerEnabled(env)) return;
 
   const tick = async () => {
-    try {
-      await expirePendingReservations();
-    } catch (err) {
-      logger.error('reservations.expiry_run_failed', { error: String(err) });
-    }
-    try {
-      await expirePendingPasses();
-    } catch (err) {
-      logger.error('pass.expiry_run_failed', { error: String(err) });
-    }
+    await runPendingExpiryCycle();
   };
 
   scheduleJob('reservations.expiry_scheduler', env.pendingExpiryIntervalMs, tick, { runAtStart: true });
@@ -210,19 +246,18 @@ export function startRetentionScheduler(): void {
 
   const tick = async () => {
     try {
-      const tokens = await purgeExpiredTokens();
-      const retention = await applyRetention();
+      const run = await runRetentionCycle();
       const total =
-        tokens.refresh_tokens +
-        tokens.password_reset_tokens +
-        tokens.email_verification_tokens +
-        tokens.organization_invitations +
-        retention.access_entries_deleted +
-        retention.audit_logs_cleared +
-        retention.legal_archive_kyc_cleared +
-        retention.legal_archive_deleted +
-        retention.no_show_photos_deleted;
-      if (total > 0) logger.info('retention.run', { ...tokens, ...retention });
+        run.refresh_tokens +
+        run.password_reset_tokens +
+        run.email_verification_tokens +
+        run.organization_invitations +
+        run.access_entries_deleted +
+        run.audit_logs_cleared +
+        run.legal_archive_kyc_cleared +
+        run.legal_archive_deleted +
+        run.no_show_photos_deleted;
+      if (total > 0) logger.info('retention.run', run);
     } catch (err) {
       logger.error('retention.run_failed', { error: String(err) });
     }

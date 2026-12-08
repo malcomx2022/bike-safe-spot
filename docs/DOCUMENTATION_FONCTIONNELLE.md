@@ -98,24 +98,33 @@ par la plateforme (validé côté serveur).
    Un **email de confirmation** est envoyé ; l'utilisateur peut confirmer son adresse via
    le lien (statut visible dans son profil, avec possibilité de **renvoyer** le lien). Tant
    que l'email n'est pas confirmé, une **bannière** non-bloquante le rappelle en haut de l'app.
-3. Depuis son profil, tout utilisateur peut **exporter ses données** (fichier JSON) et
-   **supprimer son compte** : la suppression exige le mot de passe, est refusée tant
-   qu'une réservation est en cours, efface les informations personnelles et conserve les
-   pièces comptables obligatoires sous forme anonymisée (les conciergeries d'un
-   propriétaire supprimé sont désactivées).
+3. Depuis son profil, tout utilisateur peut **exporter ses données** (fichier JSON : profil,
+   réservations, paiements, pass, organisations et leur facturation pour un owner ou billing,
+   sessions ouvertes sans leur jeton, actions du journal d'audit faites par la personne) et
+   **supprimer son compte** : la suppression exige le mot de passe (un mauvais mot de passe
+   compte dans le verrouillage), est refusée tant qu'une réservation, un pass ou un litige
+   est en cours ou que des revenus restent à verser, efface les informations personnelles
+   (textes libres et motifs compris) et conserve les pièces comptables obligatoires sous
+   forme anonymisée (les fiches d'un propriétaire supprimé sont fermées et leurs photos
+   effacées).
 4. L'accès administrateur passe par une page dédiée nécessitant un code.
 5. Après plusieurs échecs de connexion, le compte est **temporairement verrouillé** pour
-   contrer les attaques par force brute.
+   contrer les attaques par force brute. Une adresse sans compte se verrouille au même seuil
+   et répond au même rythme : on ne peut pas deviner qui est inscrit en se connectant.
 5. Depuis son profil, l'utilisateur peut **changer son mot de passe** ; cela déconnecte
    ses autres appareils. La déconnexion révoque la session côté serveur.
    Il peut aussi activer la **double authentification (2FA)** via une application
    d'authentification (QR code) : un **code** est alors demandé à chaque connexion, avec
    des **codes de secours** à usage unique en cas de perte de l'appareil. Activer ou
    désactiver la 2FA demande le mot de passe et déconnecte les autres appareils ; un code
-   ne sert qu'une fois, et des codes faux répétés verrouillent le compte.
+   ne sert qu'une fois, et des codes faux répétés verrouillent le compte. La 2FA ne s'active
+   qu'avec une adresse email **vérifiée** (sinon quelqu'un qui s'inscrirait avec l'adresse
+   d'autrui pourrait verrouiller le compte derrière son propre code).
 6. En cas d'oubli, le lien **« Mot de passe oublié ? »** envoie par email un lien de
    réinitialisation à usage unique (valable 1 h) permettant de définir un nouveau mot
    de passe sans être connecté ; toutes les sessions existantes sont alors révoquées.
+   Réinitialiser prouve aussi la possession de l'adresse : elle est marquée vérifiée, et
+   une 2FA activée avant cette preuve est retirée.
 
 ### 4.2 Réservation (cyclist)
 1. Le cycliste sélectionne une conciergerie approuvée et une **formule** : **pass mensuel**
@@ -227,11 +236,17 @@ par la plateforme (validé côté serveur).
 2. Rôles dans l'organisation : **owner** (tout), **manager** (membres et sites, sans nommer
    d'owner), **staff** et **billing** (consultation). Un membre ne change jamais son propre
    rôle ; une organisation garde toujours au moins un owner.
-3. Un owner ou un manager ajoute un **compte existant** par son email (les invitations de
-   salariés arriveront avec le portail employeur) et rattache les **sites** dont il est
-   lui-même propriétaire.
+3. Un owner ou un manager **invite** une personne par son email (organisation validée,
+   50 invitations ouvertes au plus, valables 14 jours) : personne n'est jamais ajouté
+   directement. La réponse est la même que l'adresse ait un compte ou non. L'invité·e accepte
+   ou refuse depuis son **profil**, avec un compte dont l'adresse **vérifiée** est celle
+   invitée ; tant qu'elle ne l'est pas, le nom de l'organisation reste masqué et les boutons
+   inactifs. Une invitation ne sert qu'une fois. L'owner ou le manager rattache aussi les
+   **sites** dont il est lui-même propriétaire.
 4. Un membre retiré perd l'accès immédiatement ; une organisation dont on n'est pas membre
-   est introuvable.
+   est introuvable. Un membre qui part emporte les sites dont il est l'hôte (ils quittent
+   l'organisation) et la clé PIN de chaque site concerné est renouvelée. Le dernier owner
+   d'une organisation qui a d'autres membres ne peut pas supprimer son compte.
 
 ### 4.13 Console opérateur
 1. Un membre d'une organisation **opérateur** ouvre `/operator` (« Console opérateur » dans le
@@ -416,9 +431,14 @@ vérification.
   décidée hors application. Aucune décision n'est automatique.
 - **Nouvelles CGU** : ces mesures ne s'appliquent qu'à qui a accepté la version des CGU qui
   les prévoit, présentée à la connexion suivante (accepter, ou se déconnecter).
-- **Réservations impayées** : aucune expiration automatique pour l'instant — une réservation
-  `pending` immobilise la place tant qu'elle n'est pas annulée (lot 2).
+- **Réservations impayées** : annulées automatiquement 30 minutes après leur création si
+  elles ne sont pas payées (la place est libérée) ; une demande de pass jamais payée est
+  close après 23 h.
 - **2FA** : disponible, avec anti-rejeu et verrouillage des échecs (P1-16 livré).
-- **RGPD** : export/suppression en place ; l'effacement doit encore couvrir les textes libres
-  et les PII du journal d'audit (lot 2).
+- **RGPD** : export et effacement complets (textes libres, motifs, IP et email du journal
+  d'audit, photos des fiches fermées compris — lots N et S) ; durées de conservation des
+  passages et du journal fixées par le déploiement (décision D5 en attente).
+- **Exploitation** (lots R et V) : sauvegarde et restauration outillées, démarrage refusé
+  sur une configuration dangereuse, mises à jour par version figée avec retour arrière ;
+  l'API reste disponible si Redis tombe.
 - **Login SMS** : différé (R5) ; le SMS ne servira qu'à la vérification du numéro ou aux notifications, jamais comme facteur unique — email + TOTP restent la référence. **Mobile Money** : hors périmètre (post-MVP).

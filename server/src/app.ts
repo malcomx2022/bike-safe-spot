@@ -20,6 +20,7 @@ import validationRoutes from './routes/validation.js';
 import reviewRoutes from './routes/reviews.js';
 import commissionRoutes from './routes/commissions.js';
 import payoutRoutes from './routes/payouts.js';
+import jobRoutes from './routes/jobs.js';
 import penaltyRoutes from './routes/penalties.js';
 import disputeRoutes from './routes/disputes.js';
 import settingsRoutes from './routes/settings.js';
@@ -55,11 +56,7 @@ export function createApp() {
 
   app.use(express.json());
   app.use(cookieParser()); // parses the httpOnly refresh-token cookie
-  app.use('/api', globalLimiter);
-
-  // Serve uploaded images from local disk (self-hosted object storage).
-  app.use('/uploads', express.static(env.uploadDir, { immutable: true, maxAge: '1y' }));
-
+  // Lot V : sondes avant le limiteur — ni comptées, ni bloquées par une panne de son stockage.
   // Liveness (always cheap) and readiness (checks the database).
   app.get('/api/health', (_req, res) =>
     res.json({ status: 'ok', uptime: process.uptime(), timestamp: new Date().toISOString() }),
@@ -75,6 +72,10 @@ export function createApp() {
       }
     }),
   );
+  app.use('/api', globalLimiter);
+
+  // Serve uploaded images from local disk (self-hosted object storage).
+  app.use('/uploads', express.static(env.uploadDir, { immutable: true, maxAge: '1y' }));
 
   app.use('/api/auth', authLimiter, authRoutes);
   app.use('/api/profiles', profileRoutes);
@@ -98,6 +99,7 @@ export function createApp() {
   app.use('/api/owner', ownerRoutes);
   app.use('/api/uploads', uploadRoutes);
   app.use('/api/push', pushRoutes);
+  app.use('/api/jobs', jobRoutes);
 
   app.use((_req, res) => res.status(404).json({ error: 'Route introuvable' }));
   app.use(errorHandler);

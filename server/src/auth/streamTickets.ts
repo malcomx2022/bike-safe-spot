@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import Redis from 'ioredis';
+import { failFastRedisOptions } from '../redisOptions.js';
 import { env, redisEnabled } from '../env.js';
 import { logger } from '../logger.js';
 
@@ -27,7 +28,7 @@ const memory = new Map<string, { viewer: StreamViewer; expiresAt: number }>();
 let redis: Redis | null = null;
 function getRedis(): Redis {
   if (!redis) {
-    redis = new Redis(env.redisUrl, { maxRetriesPerRequest: null });
+    redis = new Redis(env.redisUrl, failFastRedisOptions());
     redis.on('error', (err) => logger.error('redis.stream_ticket_error', { error: err.message }));
   }
   return redis;

@@ -88,6 +88,9 @@ export const env = {
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   // Optional bearer token guarding GET /metrics. Empty = open (scrape from a trusted net).
   metricsToken: process.env.METRICS_TOKEN ?? '',
+  // Lot V : jeton des tâches lancées par un cron externe (POST /api/jobs/:job, en-tête
+  // Authorization: Bearer). Vide = voie fermée (404). Jamais un jeton de personne.
+  cronToken: process.env.CRON_TOKEN ?? '',
   // Lifetime of a single-use SSE connection ticket (default 30s). EventSource can't send an
   // Authorization header, so the client swaps its access token for a short-lived opaque
   // ticket (passed in the stream URL) instead of leaking the full JWT in query strings/logs.
@@ -97,6 +100,10 @@ export const env = {
   // connections are long-lived; a cap stops one client from opening thousands and
   // exhausting the server's sockets/memory (D — DoS). Default 5.
   sseMaxConnectionsPerClient: Number(process.env.SSE_MAX_CONNECTIONS_PER_CLIENT ?? 5),
+  // Lot V : flux publics de disponibilité, comptés par IP. Une IP partagée (bureau d'un
+  // employeur, opérateur mobile) porte de nombreux visiteurs : 5 coupait le direct dès le
+  // 6ᵉ. Défaut 50 ; à régler selon le trafic attendu derrière une même IP.
+  sseMaxConnectionsPerIp: Number(process.env.SSE_MAX_CONNECTIONS_PER_IP ?? 50),
   // Rate limiting (per IP). Disabled automatically under NODE_ENV=test.
   rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 600),
@@ -198,6 +205,9 @@ export const env = {
   // changes out across every API replica so SSE clients on any node see them.
   redisUrl: process.env.REDIS_URL ?? '',
   // Channel name used for the availability pub/sub (must match across replicas).
+  // Lot V : délai maximal d'une commande Redis (limiteur, tickets SSE, publication). Redis
+  // injoignable ⇒ la commande échoue vite au lieu d'attendre la reconnexion sans fin.
+  redisCommandTimeoutMs: Number(process.env.REDIS_COMMAND_TIMEOUT_MS ?? 1000),
   redisAvailabilityChannel: process.env.REDIS_AVAILABILITY_CHANNEL ?? 'bikeconciergerie:availability',
   // OpenTelemetry distributed tracing (opt-in). Empty = disabled. Set to an OTLP/HTTP
   // collector base URL (e.g. http://otel-collector:4318) to export spans.
@@ -374,6 +384,22 @@ export function assertProductionAdminSignup(cfg: {
 }
 
 assertProductionAdminSignup(env);
+
+/**
+ * Lot V : `CRON_TOKEN` ouvre les tâches de fond (versements compris) à qui le présente. En
+ * production, un jeton court ou d'exemple bloque le démarrage ; vide, la voie reste fermée.
+ */
+export function assertProductionCronToken(cfg: { nodeEnv: string; cronToken: string }): void {
+  if (cfg.nodeEnv !== 'production' || !cfg.cronToken) return;
+  if (cfg.cronToken.length < 32 || /^(change-?me|secret|cron|dev|test|placeholder)/i.test(cfg.cronToken)) {
+    throw new Error(
+      'CRON_TOKEN is too weak in production: use a random token of at least 32 characters ' +
+        '(openssl rand -hex 32), or leave it empty to close POST /api/jobs.',
+    );
+  }
+}
+
+assertProductionCronToken(env);
 
 /**
  * Lot R : la configuration des preuves privées (photos des constats de non-présentation) n'était

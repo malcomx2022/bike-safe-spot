@@ -7,7 +7,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializePayout } from '../serializers.js';
-import { runPayouts, processPayout, cancelPayout } from '../payouts.js';
+import { runPayouts, processPayout, cancelPayout, resumeStalePayouts } from '../payouts.js';
 import { recordAudit } from '../audit.js';
 import { exportTooLarge, toCsv } from '../csv.js';
 import { generatePayoutBordereauPdf, type BordereauData } from '../pdf.js';
@@ -256,7 +256,10 @@ router.post(
     });
 
     let payouts = created;
+    let resumed = 0;
     if (req.body.auto_process) {
+      // Lot V : comme le planificateur, reprendre d'abord les lots restés en cours (lot Q).
+      resumed = await resumeStalePayouts();
       payouts = await Promise.all(created.map((p) => processPayout(p.id)));
     }
 
@@ -274,13 +277,14 @@ router.post(
       metadata: {
         created: full.length,
         auto_process: req.body.auto_process ?? false,
+        resumed,
         period_start: req.body.period_start ?? null,
         period_end: req.body.period_end ?? null,
         payout_ids: ids,
       },
       ip: req.ip,
     });
-    res.status(201).json({ created: full.length, payouts: full.map(serializePayout) });
+    res.status(201).json({ created: full.length, resumed, payouts: full.map(serializePayout) });
   }),
 );
 

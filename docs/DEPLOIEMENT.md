@@ -249,22 +249,41 @@ SQL
 
 ### 2.4 Récupérer le code
 
+Lot V : chaque version est un **tag** construit dans son propre dossier ; le lien `current`
+désigne celle qui est servie (Nginx, PM2/systemd). Une mise à jour se construit à côté, sans
+toucher à la version en service, et se défait en remettant le lien (§ 2.10).
+
+```
+/opt/bikeconciergerie/
+  releases/v1.4.0/        une copie du dépôt par version (tag)
+  current -> releases/v1.4.0
+  shared/server.env       configuration de l'API  (lien releases/*/server/.env)
+  shared/web.env          configuration du build front (lien releases/*/.env)
+  shared/uploads/         photos (UPLOAD_DIR)        — hors des versions
+  shared/evidence/        preuves privées (EVIDENCE_DIR, 0700) — hors des versions
+  backups/                sauvegardes prises avant chaque migration
+```
+
 ```bash
 sudo mkdir -p /opt/bikeconciergerie && sudo chown deploy: /opt/bikeconciergerie
 su - deploy
-git clone https://github.com/malcomx2022/bike-safe-spot.git /opt/bikeconciergerie
 cd /opt/bikeconciergerie
+mkdir -p releases shared/uploads shared/evidence backups && chmod 700 shared/evidence
+TAG=v1.4.0                       # une version publiée, jamais `main`
+git clone --depth 1 --branch "$TAG" https://github.com/malcomx2022/bike-safe-spot.git "releases/$TAG"
+ln -sfn "releases/$TAG" current
 ```
 
 ### 2.5 Backend : configuration de production
 
 ```bash
-cd /opt/bikeconciergerie/server
+cd /opt/bikeconciergerie/current/server
 npm ci
-cp .env.example .env
+cp .env.example /opt/bikeconciergerie/shared/server.env && chmod 600 /opt/bikeconciergerie/shared/server.env
+ln -s /opt/bikeconciergerie/shared/server.env .env
 ```
 
-Éditer `server/.env` pour la **production** (points essentiels) :
+Éditer `shared/server.env` (lu comme `server/.env`) pour la **production** (points essentiels) :
 
 ```ini
 DATABASE_URL="postgresql://bikeapp:un-mot-de-passe-fort@localhost:5432/bikeconciergerie?schema=public"
@@ -309,11 +328,13 @@ ADMIN_SIGNUP_CODE="<openssl rand -hex 32, seulement si un jour ADMIN_SIGNUP_ENAB
 # Stockage des photos : 'local' (disque, monter un volume persistant) ou 's3' (S3/MinIO,
 # recommandé si plusieurs instances). Voir .env.example pour les clés S3_*.
 STORAGE_DRIVER="local"
-UPLOAD_DIR="/opt/bikeconciergerie/server/uploads"
+# Lot V : chemins ABSOLUS hors des versions (releases/), sinon les photos resteraient dans
+# l'ancienne version à chaque mise à jour — deploy-release.sh refuse de continuer sinon.
+UPLOAD_DIR="/opt/bikeconciergerie/shared/uploads"
 # Preuves privées (photo d'un constat de non-présentation) : HORS de UPLOAD_DIR (servi en
 # public), volume persistant, droits restreints. Driver s3 : EVIDENCE_S3_BUCKET, bucket PRIVÉ
 # distinct de S3_BUCKET — vérifié au démarrage (lot R) : le serveur refuse de démarrer sinon.
-EVIDENCE_DIR="/opt/bikeconciergerie/server/evidence"
+EVIDENCE_DIR="/opt/bikeconciergerie/shared/evidence"
 EVIDENCE_S3_BUCKET=""
 
 # Paiement : OBLIGATOIRE en production. Sans STRIPE_SECRET_KEY (et sans
@@ -333,8 +354,20 @@ STRIPE_CURRENCY="eur"
 # distribué des QR sans lui, y reporter la valeur actuelle de JWT_ACCESS_SECRET.
 ACCESS_SECRET="<openssl rand -hex 32>"
 
-# Réservations jamais payées : annulées après ce délai, place libérée (0 = jamais).
+# Réservations jamais payées : annulées après ce délai, place libérée (0 = jamais). La clôture
+# des demandes de pass jamais payées (23 h) tourne dans tous les cas (lot V : 0 la coupait).
 PENDING_RESERVATION_TTL_MINUTES=30
+
+# Lot V : tâches lancées par un cron externe (POST /api/jobs/<tâche>, § 2.10). Vide = voie
+# fermée (404). En production, un jeton de moins de 32 caractères bloque le démarrage.
+CRON_TOKEN=""
+
+# Lot V : Redis (si REDIS_URL) — une commande sans réponse échoue après ce délai au lieu de
+# bloquer l'API ; le limiteur laisse alors passer (sondes de santé jamais limitées).
+REDIS_COMMAND_TIMEOUT_MS=1000
+# Flux public des disponibilités : connexions simultanées par IP (un réseau d'entreprise ou un
+# opérateur mobile met des dizaines de cyclistes derrière une même IP).
+SSE_MAX_CONNECTIONS_PER_IP=50
 
 # Générer une clé une fois : `openssl rand -hex 32`
 ```
@@ -360,8 +393,11 @@ npm run seed                     # compte admin, taux de commission, formules de
 unset SEED_ADMIN_PASSWORD
 npm run build                    # compile TypeScript → dist/ (point d'entrée : dist/src/index.js)
 
-# Lancer sous PM2 (NODE_ENV=production est lu dans .env)
-pm2 start dist/src/index.js --name bikeconciergerie-api
+# Lancer sous PM2 (NODE_ENV=production est lu dans .env). Chemins par `current` : un
+# redémarrage reprend la version désignée par le lien. --kill-timeout : l'arrêt propre dure
+# jusqu'à 10 s (flux SSE, requêtes, tâche en cours) ; le défaut de PM2 (1,6 s) le couperait.
+pm2 start /opt/bikeconciergerie/current/server/dist/src/index.js --name bikeconciergerie-api \
+  --cwd /opt/bikeconciergerie/current/server --kill-timeout 15000
 pm2 save
 pm2 startup                      # suivre l'instruction affichée pour le démarrage au boot
 ```
@@ -425,12 +461,13 @@ temporaire à placer dans `server/.env`.
 Le frontend lit `VITE_API_URL` **au moment du build** — il doit pointer vers l'API publique.
 
 ```bash
-cd /opt/bikeconciergerie
+cd /opt/bikeconciergerie/current
 npm ci
-cp .env.example .env
+cp .env.example /opt/bikeconciergerie/shared/web.env
+ln -s /opt/bikeconciergerie/shared/web.env .env
 ```
 
-Éditer `.env` (racine) :
+Éditer `shared/web.env` (lu comme `.env` à la racine) :
 ```ini
 VITE_API_URL="https://exemple.com/api"
 VITE_MAPBOX_TOKEN="pk.votre_token_public_mapbox"   # optionnel mais recommandé (carte + adresses)
@@ -440,18 +477,26 @@ VITE_MAPBOX_TOKEN="pk.votre_token_public_mapbox"   # optionnel mais recommandé 
 npm run build       # produit dist/ (statique, PWA incluse)
 ```
 
-Les fichiers à servir sont dans `/opt/bikeconciergerie/dist`.
+Les fichiers à servir sont dans `/opt/bikeconciergerie/current/dist`.
 
 ### 2.7 Nginx : reverse proxy + statique
 
 Créer `/etc/nginx/sites-available/bikeconciergerie` :
 
 ```nginx
+# Lot V : une seule origine. L'API n'accepte qu'une origine (CORS_ORIGIN) et le cookie de
+# session est lié au domaine : `www.` renvoie donc vers le domaine nu au lieu de servir l'app.
 server {
     listen 80;
-    server_name exemple.com www.exemple.com;
+    server_name www.exemple.com;
+    return 301 https://exemple.com$request_uri;
+}
 
-    root /opt/bikeconciergerie/dist;
+server {
+    listen 80;
+    server_name exemple.com;
+
+    root /opt/bikeconciergerie/current/dist;
     index index.html;
 
     # Anti-clickjacking. `frame-ancestors` n'a d'effet qu'en en-tête HTTP : la CSP
@@ -465,6 +510,11 @@ server {
     location / {
         try_files $uri $uri/ /index.html;
     }
+
+    # index.html et le service worker se relisent à chaque visite : une mise à jour est vue
+    # tout de suite (les fichiers de /assets/ portent leur empreinte et restent en cache).
+    location = /index.html { add_header Cache-Control "no-cache" always; add_header Content-Security-Policy "frame-ancestors 'none'" always; add_header X-Frame-Options "DENY" always; }
+    location = /sw.js      { add_header Cache-Control "no-cache" always; }
 
     # API
     location /api/ {
@@ -496,7 +546,10 @@ server {
         proxy_set_header Host $host;
     }
 
-    client_max_body_size 10m;         # marge au-dessus d'UPLOAD_MAX_BYTES (déf. 5 Mo)
+    # Lot V : un envoi de photos porte jusqu'à 8 images de UPLOAD_MAX_BYTES (5 Mo par défaut)
+    # dans une seule requête : 8 × 5 Mo + marge. 10 Mo refusait (413) dès trois photos de
+    # téléphone. À recalculer si UPLOAD_MAX_BYTES change (8 × UPLOAD_MAX_BYTES + 5 Mo).
+    client_max_body_size 45m;
 }
 ```
 
@@ -512,7 +565,8 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d exemple.com -d www.exemple.com
 ```
 
-Certbot configure le bloc `listen 443 ssl`, la redirection 80→443, et le renouvellement
+Certbot configure le bloc `listen 443 ssl` des deux blocs (le certificat couvre aussi
+`www.`, sinon sa redirection afficherait une alerte), la redirection 80→443, et le renouvellement
 automatique. Vérifier : `sudo certbot renew --dry-run`.
 
 > Après passage en HTTPS, s'assurer que `CORS_ORIGIN` et `APP_URL` (backend) et `VITE_API_URL`
@@ -530,9 +584,9 @@ After=network.target postgresql.service
 [Service]
 Type=simple
 User=deploy
-WorkingDirectory=/opt/bikeconciergerie/server
+WorkingDirectory=/opt/bikeconciergerie/current/server
 # NODE_ENV se règle dans .env : EnvironmentFile= l'emporte sur toute ligne Environment= (lot R).
-EnvironmentFile=/opt/bikeconciergerie/server/.env
+EnvironmentFile=/opt/bikeconciergerie/shared/server.env
 ExecStart=/usr/bin/node dist/src/index.js
 Restart=on-failure
 RestartSec=5
@@ -552,23 +606,40 @@ sudo systemctl status bikeconciergerie
 
 ### 2.10 Mise à jour / redéploiement
 
+Lot V : une mise à jour déploie un **tag** (jamais `git pull` de `main` : la version en service
+doit se retrouver à l'identique), se construit dans un nouveau dossier sans toucher à la version
+servie, puis bascule d'un coup. Le script `server/scripts/deploy-release.sh` fait tout :
+
 ```bash
 cd /opt/bikeconciergerie
-git pull origin main
-
-# Backend
-cd server
-npm ci
-npx prisma migrate deploy       # applique les nouvelles migrations
-npm run seed                    # rejouable : crée ce qui manque (ex. formules de pass)
-npm run build
-pm2 reload bikeconciergerie-api # (ou: sudo systemctl restart bikeconciergerie)
-
-# Frontend
-cd /opt/bikeconciergerie
-npm ci
-npm run build                   # regénère dist/ (Nginx sert automatiquement le nouveau contenu)
+bash current/server/scripts/deploy-release.sh v1.5.0
+# systemd au lieu de PM2 :
+RESTART_CMD="sudo systemctl restart bikeconciergerie" bash current/server/scripts/deploy-release.sh v1.5.0
 ```
+
+1. clone du tag dans `releases/v1.5.0` (refus d'une branche ou d'un dossier existant), liens vers
+   `shared/server.env` et `shared/web.env` ; refus si `UPLOAD_DIR`/`EVIDENCE_DIR` ne sont pas des
+   chemins absolus hors des versions ;
+2. build de l'API et du front **dans ce dossier** ; les fichiers `dist/assets` de la version en
+   service y sont recopiés : un onglet ouvert avant la mise à jour charge encore ses morceaux
+   d'application (un build sur place les supprimait — page blanche à la navigation suivante) ;
+3. sauvegarde (`backup-db.sh` dans `backups/`), `prisma migrate deploy`, `npm run seed` ;
+4. bascule atomique du lien `current`, redémarrage de l'API (arrêt propre, § 2.9) et contrôle de
+   `/api/ready` ; les 5 dernières versions sont gardées (`KEEP_RELEASES`).
+
+Un échec avant la bascule laisse la version en service intacte.
+
+**Retour arrière** (code seulement) :
+
+```bash
+bash current/server/scripts/deploy-release.sh --rollback          # version précédente
+bash current/server/scripts/deploy-release.sh --rollback v1.4.0   # une version encore présente
+```
+
+La base, elle, ne revient pas en arrière : Prisma n'applique que des migrations « vers l'avant ».
+Les migrations du tableau ci-dessous sont additives (l'ancienne version tourne sur la nouvelle
+base), sauf mention « Contrainte sur l'existant ». Si une migration doit être défaite, restaurer
+la sauvegarde prise à l'étape 3 (`restore-db.sh`, dans une base vide, § 2.11) avant de rebasculer.
 
 `migrate deploy` applique tout ce qui manque, dans l'ordre. Sauvegarder la base avant
 (§ 2.11). Les migrations jusqu'à `no_show_photo` sont additives ; à partir de `db_invariants`,
@@ -629,6 +700,32 @@ Tâches planifiées intégrées au processus de l'API :
 | `RETENTION_INTERVAL_MS` | `86400000` (actif, 1 j) | Purges RGPD (jetons, preuves, archives légales, durées D5) ; idempotent |
 | `RUN_SCHEDULERS` | `true` | Lot R : `false` coupe toutes les tâches ci-dessous sur cette instance. En multi-instances, les garder sur **une seule** (chaque écriture est une prise atomique, mais les autres feraient le même travail en double) |
 | `PAYOUT_INTERVAL_MS` | `0` (coupé) | Lots de reversement ; **une seule instance** doit l'activer, ou passer par un cron externe. Avec `PAYOUT_AUTO_PROCESS`, reprend aussi les lots restés « en cours » plus de 10 min (virement au résultat inconnu), en cherchant d'abord leur virement chez Stripe (Lot Q) |
+
+`PENDING_RESERVATION_TTL_MINUTES=0` ne coupe que l'expiration des réservations : la clôture des
+demandes de pass jamais payées continue (lot V ; avant, 0 coupait toute la tâche et ces demandes
+gardaient leur place). Seul `PENDING_EXPIRY_INTERVAL_MS=0` arrête la tâche.
+
+**Cron externe (lot V).** Chaque tâche se lance aussi par `POST /api/jobs/<tâche>` avec
+`Authorization: Bearer <CRON_TOKEN>` — sans jeton d'admin humain. La voie est fermée (404) tant que
+`CRON_TOKEN` est vide ; mauvais jeton ⇒ 401 ; passage déjà en cours sur l'instance ⇒ 409 ; une
+étape en échec ⇒ 500 (le cron le voit). Le passage est **exactement** celui du planificateur :
+
+| Tâche | Fait |
+|---|---|
+| `payouts` | Crée les lots, reprend les lots restés en cours (lot Q), verse si `PAYOUT_AUTO_PROCESS` — tracé `payout.run` |
+| `reminders` | Rappels, relances et mises en demeure, recouvrement des pénalités, prescription, places relouées |
+| `expire-pending` | Réservations et demandes de pass jamais payées |
+| `retention` | Purges de conservation — tracé `retention.run` |
+
+```bash
+# crontab de l'utilisateur deploy (versements chaque jour à 6 h 17, rappels chaque heure)
+17 6 * * * curl -fsS -X POST -H "Authorization: Bearer $(cat /opt/bikeconciergerie/shared/cron.token)" https://exemple.com/api/jobs/payouts >/dev/null
+7 * * * *  curl -fsS -X POST -H "Authorization: Bearer $(cat /opt/bikeconciergerie/shared/cron.token)" https://exemple.com/api/jobs/reminders >/dev/null
+```
+
+Le jeton se garde dans un fichier `0600` (jamais en clair dans la crontab, visible par `ps`
+seulement le temps de l'appel). Laisser le planificateur intégré **ou** le cron sur une tâche,
+pas les deux (sans danger : prises atomiques, mais travail en double).
 
 Chaque tâche active passe une première fois 5 à 60 s après le démarrage (sauf les versements, qui
 attendent leur intervalle) : un redéploiement quotidien ne repousse plus une tâche quotidienne. À
@@ -695,8 +792,11 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
       webhook créé avec les **huit événements** du § 2.5.1, événement de test reçu sans erreur ;
       second endpoint « comptes connectés » (`account.updated`) et `STRIPE_CONNECT_WEBHOOK_SECRET`.
 - [ ] Versements : `PAYOUT_INTERVAL_MS` > 0 sur **une seule** instance, ou cron externe sur
-      `POST /api/payouts/run` ; un avertissement `payouts.scheduler_disabled` est journalisé au
-      démarrage s'il vaut 0.
+      `POST /api/jobs/payouts` avec `CRON_TOKEN` (32 caractères au moins, lot V) ; un
+      avertissement `payouts.scheduler_disabled` est journalisé au démarrage s'il vaut 0.
+- [ ] Nginx : `www.` redirigé vers le domaine nu (une seule origine), `client_max_body_size`
+      ≥ 8 × `UPLOAD_MAX_BYTES` + marge, PM2 `--kill-timeout 15000` (lot V).
+- [ ] Mises à jour par tag avec `deploy-release.sh` ; `UPLOAD_DIR`/`EVIDENCE_DIR` sous `shared/`.
 - [ ] `ACCESS_SECRET` défini (obligatoire : l'app refuse de démarrer sans) avant de distribuer
       des QR d'accès ; le changer ensuite les invalide.
 - [ ] HTTPS actif (Certbot) ; `CORS_ORIGIN`, `APP_URL`, `VITE_API_URL` en `https://` (les deux
