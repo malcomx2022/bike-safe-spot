@@ -88,6 +88,12 @@ jobs:
             --exit-code
       - name: Typecheck
         run: npx tsc --noEmit
+      # Lot AA : scripts d'exploitation relus, et outils PostgreSQL présents pour que le test de
+      # sauvegarde/restauration (lot-aa-exploitation) tourne vraiment au lieu d'être sauté.
+      - name: Scripts d'exploitation
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          pg_dump --version && pg_restore --version && psql --version
       - name: Test
         run: npm test
       # Lot P : le serveur compilé (dist/) démarre en production et s'arrête proprement.
@@ -126,7 +132,9 @@ jobs:
       E2E_BASE_URL: http://localhost:8080
       E2E_API_URL: http://localhost:4000/api
       # Tout le job e2e vient d'une seule IP : la limite d'authentification de production
-      # (30 appels / 15 min, connexions, inscriptions et rafraîchissements) bloquerait la suite.
+      # (30 essais de secret / 15 min — connexions, inscriptions, mots de passe, 2FA :
+      # AUTH_LIMITED_PATHS ; les rafraîchissements n'y comptent plus depuis le lot V)
+      # bloquerait la suite.
       AUTH_RATE_LIMIT_MAX: 1000
     steps:
       - uses: actions/checkout@v7

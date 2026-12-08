@@ -261,14 +261,16 @@ toucher à la version en service, et se défait en remettant le lien (§ 2.10).
   shared/web.env          configuration du build front (lien releases/*/.env)
   shared/uploads/         photos (UPLOAD_DIR)        — hors des versions
   shared/evidence/        preuves privées (EVIDENCE_DIR, 0700) — hors des versions
-  backups/                sauvegardes prises avant chaque migration
+  backups/                sauvegardes prises avant chaque migration (deploy-release.sh)
+  backups/daily/          sauvegardes quotidiennes (cron, § 2.11)
+  shared/logs/            journaux des scripts planifiés (sauvegarde)
 ```
 
 ```bash
 sudo mkdir -p /opt/bikeconciergerie && sudo chown deploy: /opt/bikeconciergerie
 su - deploy
 cd /opt/bikeconciergerie
-mkdir -p releases shared/uploads shared/evidence backups && chmod 700 shared/evidence
+mkdir -p releases shared/uploads shared/evidence shared/logs backups/daily && chmod 700 shared/evidence backups
 TAG=v1.4.0                       # une version publiée, jamais `main`
 git clone --depth 1 --branch "$TAG" https://github.com/malcomx2022/bike-safe-spot.git "releases/$TAG"
 ln -sfn "releases/$TAG" current
@@ -703,6 +705,11 @@ Tâches planifiées intégrées au processus de l'API :
 | `RUN_SCHEDULERS` | `true` | Lot R : `false` coupe toutes les tâches ci-dessous sur cette instance. En multi-instances, les garder sur **une seule** (chaque écriture est une prise atomique, mais les autres feraient le même travail en double) |
 | `PAYOUT_INTERVAL_MS` | `0` (coupé) | Lots de reversement ; **une seule instance** doit l'activer, ou passer par un cron externe. Avec `PAYOUT_AUTO_PROCESS`, reprend aussi les lots restés « en cours » plus de 10 min (virement au résultat inconnu), en cherchant d'abord leur virement chez Stripe (Lot Q) |
 
+Lot AA : chaque intervalle est un nombre entier de millisecondes, `0` (tâche coupée) ou entre
+`1000` et `2147483647` (24,8 jours, limite de `setInterval`) ; toute autre valeur (`1h`, `-1`,
+`500`, une valeur plus grande) **bloque le démarrage** — avant, elle donnait une tâche qui tournait
+en boucle (versements compris).
+
 `PENDING_RESERVATION_TTL_MINUTES=0` ne coupe que l'expiration des réservations : la clôture des
 demandes de pass jamais payées continue (lot V ; avant, 0 coupait toute la tâche et ces demandes
 gardaient leur place). Seul `PENDING_EXPIRY_INTERVAL_MS=0` arrête la tâche.
@@ -710,7 +717,9 @@ gardaient leur place). Seul `PENDING_EXPIRY_INTERVAL_MS=0` arrête la tâche.
 **Cron externe (lot V).** Chaque tâche se lance aussi par `POST /api/jobs/<tâche>` avec
 `Authorization: Bearer <CRON_TOKEN>` — sans jeton d'admin humain. La voie est fermée (404) tant que
 `CRON_TOKEN` est vide ; mauvais jeton ⇒ 401 ; passage déjà en cours sur l'instance ⇒ 409 ; une
-étape en échec ⇒ 500 (le cron le voit). Le passage est **exactement** celui du planificateur :
+étape en échec ⇒ 500 (le cron le voit). Le verrou « passage en cours » est commun au cron, au
+planificateur et aux passages manuels des admins (lot AA) : jamais deux passages d'une même tâche
+en même temps sur l'instance. Le passage est **exactement** celui du planificateur :
 
 | Tâche | Fait |
 |---|---|
@@ -739,23 +748,32 @@ puis s'arrête (10 s au plus).
 - **Sauvegarde base** (lot R) : `server/scripts/backup-db.sh` écrit une archive `pg_dump` au
   format personnalisé, datée, en `0600`, relue avant d'être gardée (jamais de fichier tronqué),
   et supprime celles du dossier plus vieilles que `BACKUP_KEEP_DAYS` (14 par défaut). Cron
-  quotidien, sous l'utilisateur `deploy` :
+  quotidien, sous l'utilisateur `deploy` (lot AA : chemins de la disposition par versions,
+  § 2.10, tous inscriptibles par `deploy` ; `DATABASE_URL` est lu dans `current/server/.env`,
+  c.-à-d. `shared/server.env`, sans l'exécuter — un mot de passe avec `$` ou `&` ne casse rien) :
   ```bash
-  15 3 * * * cd /opt/bikeconciergerie/server && set -a && . ./.env && set +a && bash scripts/backup-db.sh /var/backups/bikeconciergerie >> /var/log/bike-backup.log 2>&1
+  15 3 * * * bash /opt/bikeconciergerie/current/server/scripts/backup-db.sh /opt/bikeconciergerie/backups/daily >> /opt/bikeconciergerie/shared/logs/backup.log 2>&1
   ```
+  Vérifier le premier passage : `ls -l /opt/bikeconciergerie/backups/daily` et
+  `tail /opt/bikeconciergerie/shared/logs/backup.log`. Les sauvegardes d'avant migration
+  (`backups/`, `deploy-release.sh`) ont leur propre dossier : la rotation de l'une ne touche
+  pas l'autre.
 - **Copie hors du serveur** : envoyer chaque sauvegarde vers un autre hébergement (stockage
   objet chiffré). Une sauvegarde restée sur le serveur disparaît avec lui.
 - **Restauration** (lot R) — à **tester régulièrement** sur une base vide, pas seulement le jour
   d'un incident :
   ```bash
   sudo -u postgres createdb -O bikeapp bikeconciergerie_restore
-  cd /opt/bikeconciergerie/server
+  cd /opt/bikeconciergerie/current/server
   DATABASE_URL="postgresql://bikeapp:…@localhost:5432/bikeconciergerie_restore?schema=public" \
-    bash scripts/restore-db.sh /var/backups/bikeconciergerie/bikeconciergerie-<date>.dump
+    bash scripts/restore-db.sh /opt/bikeconciergerie/backups/daily/bikeconciergerie-<date>.dump
   ```
+  `DATABASE_URL` est toujours donné à la main (jamais lu dans `.env`, qui vise la base en
+  service) ; le chemin du fichier peut être relatif (lot AA).
   Le script refuse une base qui contient déjà des tables (il n'écrase jamais une base en service),
   restaure en une seule transaction, puis affiche `prisma migrate status`. Si le code est plus
-  récent que la sauvegarde, `npm run prisma:deploy` applique les migrations manquantes. Pour
+  récent que la sauvegarde, le script le signale et `npm run prisma:deploy` (avec le même
+  `DATABASE_URL`) applique les migrations manquantes. Pour
   basculer : arrêter l'API, pointer `DATABASE_URL` sur la base restaurée, redémarrer, vérifier
   `GET /api/ready`. Les protections de la base (grand-livre et journal d'audit en ajout seul,
   contraintes `CHECK`) font partie de l'archive et sont restaurées avec elle.
@@ -764,13 +782,16 @@ puis s'arrête (10 s au plus).
   et traiter les écarts avant de reprendre les versements (`PAYOUT_INTERVAL_MS`). Les événements
   Stripe déjà reçus ne sont pas renvoyés d'eux-mêmes : les renvoyer depuis le tableau de bord
   Stripe (Développeurs → Événements) ; leur traitement est idempotent.
-- **Photos** (driver local) : sauvegarder `server/uploads/` (ou utiliser S3 versionné).
-- **Preuves privées** (`EVIDENCE_DIR`, photos des constats) : à sauvegarder **à part**, avec la
+- **Photos** (driver local) : sauvegarder `/opt/bikeconciergerie/shared/uploads/` (`UPLOAD_DIR`,
+  hors des versions ; ou utiliser S3 versionné).
+- **Preuves privées** (`EVIDENCE_DIR` = `/opt/bikeconciergerie/shared/evidence`, photos des constats) : à sauvegarder **à part**, avec la
   même durée que la purge (30 jours) — une sauvegarde plus longue garderait ce que l'application efface.
 - **Logs** : `pm2 logs bikeconciergerie-api` (ou `journalctl -u bikeconciergerie -f`).
 - **Santé** : `GET /api/health` (liveness) et `GET /api/ready` (teste la base) — à brancher sur
   un moniteur externe.
-- **Métriques** : `GET /metrics` (Prometheus). Protéger via `METRICS_TOKEN` et/ou ne scraper
+- **Métriques** : `GET /metrics` (Prometheus). Protéger via `METRICS_TOKEN`, envoyé **en en-tête**
+  `Authorization: Bearer` (`authorization.credentials_file` de Prometheus ; lot AA : plus accepté
+  en `?token=`, qui finissait dans les journaux d'accès) et/ou ne scraper
   que depuis un réseau de confiance (l'endpoint est hors `/api`, sans CORS ni rate-limit).
 - **Traces** (optionnel) : renseigner `OTEL_EXPORTER_OTLP_ENDPOINT` vers un collecteur OTLP.
 
@@ -790,7 +811,8 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
 - [ ] `REMINDER_INTERVAL_MS` > 0 (relances, mises en demeure, prescription) ; un avertissement
       `reminders.scheduler_disabled` est journalisé au démarrage s'il vaut 0.
 - [ ] `TRUST_PROXY=1` (un seul reverse proxy) — pour un rate-limit par IP fiable.
-- [ ] Stripe : clés `sk_live_` / `pk_live_`, `STRIPE_WEBHOOK_SECRET` renseigné, endpoint de
+- [ ] Stripe : clés `sk_live_` / `pk_live_` (lot AA : une `sk_test_` bloque le démarrage, sauf
+      `ALLOW_MOCK_PAYMENTS=true` de démo), `STRIPE_WEBHOOK_SECRET` renseigné, endpoint de
       webhook créé avec les **huit événements** du § 2.5.1, événement de test reçu sans erreur ;
       second endpoint « comptes connectés » (`account.updated`) et `STRIPE_CONNECT_WEBHOOK_SECRET`.
 - [ ] Versements : `PAYOUT_INTERVAL_MS` > 0 sur **une seule** instance, ou cron externe sur
@@ -802,7 +824,8 @@ Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
 - [ ] `ACCESS_SECRET` défini (obligatoire : l'app refuse de démarrer sans) avant de distribuer
       des QR d'accès ; le changer ensuite les invalide.
 - [ ] HTTPS actif (Certbot) ; `CORS_ORIGIN`, `APP_URL`, `VITE_API_URL` en `https://` (les deux
-      premiers sont vérifiés au démarrage).
+      premiers sont vérifiés au démarrage ; `CORS_ORIGIN` = origine seule, sans `/` final ni
+      chemin — lot AA).
 - [ ] `REFRESH_COOKIE_SAMESITE` cohérent (`lax` même site / `none` cross-site).
 - [ ] PostgreSQL et Redis en écoute **locale uniquement**, hors pare-feu.
 - [ ] Fichier `.env` **non committé** (déjà dans `.gitignore`) et lisible par le seul user `deploy`.

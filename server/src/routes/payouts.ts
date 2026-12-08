@@ -15,6 +15,7 @@ import { env } from '../env.js';
 import { getStripe } from '../stripe.js';
 import { refreshConnectAccount } from '../connect.js';
 import { randomUUID } from 'node:crypto';
+import { runExclusive } from '../scheduler.js';
 
 const router = Router();
 
@@ -250,18 +251,17 @@ router.post(
     }),
   ),
   asyncHandler(async (req, res) => {
-    const created = await runPayouts({
-      periodStart: req.body.period_start ? new Date(req.body.period_start) : undefined,
-      periodEnd: req.body.period_end ? new Date(req.body.period_end) : undefined,
-    });
-
-    let payouts = created;
-    let resumed = 0;
-    if (req.body.auto_process) {
+    // Lot AA : même verrou que le planificateur et le cron (passage déjà en cours ⇒ 409).
+    const { payouts, resumed } = await runExclusive('payouts', async () => {
+      const created = await runPayouts({
+        periodStart: req.body.period_start ? new Date(req.body.period_start) : undefined,
+        periodEnd: req.body.period_end ? new Date(req.body.period_end) : undefined,
+      });
+      if (!req.body.auto_process) return { payouts: created, resumed: 0 };
       // Lot V : comme le planificateur, reprendre d'abord les lots restés en cours (lot Q).
-      resumed = await resumeStalePayouts();
-      payouts = await Promise.all(created.map((p) => processPayout(p.id)));
-    }
+      const resumedCount = await resumeStalePayouts();
+      return { payouts: await Promise.all(created.map((p) => processPayout(p.id))), resumed: resumedCount };
+    });
 
     const ids = payouts.map((p) => p.id);
     const full = await prisma.payout.findMany({

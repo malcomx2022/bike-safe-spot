@@ -428,7 +428,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/payouts/connect/status` | owner/admin | État du compte de versement Stripe Connect |
 | POST | `/payouts/connect` | owner/admin | Démarre l'onboarding Stripe Connect (renvoie une `url`, ou `{ mock }`) |
 | GET | `/payouts/:id` | owner(own)/admin | Détail d'un lot + commissions incluses |
-| POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) → `201 { created, resumed, payouts }` ; avec `auto_process`, reprend d'abord les lots restés en cours (`resumed`, lot V) comme le planificateur |
+| POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) → `201 { created, resumed, payouts }` ; avec `auto_process`, reprend d'abord les lots restés en cours (`resumed`, lot V) comme le planificateur ; lot AA : un passage déjà en cours de la même tâche (planificateur, cron, admin — verrou commun) ⇒ 409 |
 | POST | `/payouts/:id/process` | admin | Verse le lot (`pending`/`failed` → `processing` → `paid`/`failed`) ; un lot `processing` depuis plus de 10 min est repris en cherchant d'abord son virement chez Stripe (Lot Q), sinon 409 |
 | POST | `/payouts/:id/retry` | admin | Relance un lot en échec (`failed` → …) |
 | POST | `/payouts/:id/cancel` | admin | Annule un lot (`pending`/`failed`) et libère ses commissions, sous le verrou du lot ; 409 si un virement est en cours ou connu (Lot Q) |
@@ -586,12 +586,12 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&from=&to=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) ; date invalide 400 (Lot N) |
 | GET | `/admin/audit-logs/export.csv?action=&target_type=&from=&to=` | admin | Export CSV du journal, filtres compris ; 413 au-delà de 20 000 lignes (jamais tronqué) ; tracé `audit.export` (Lot N) |
-| POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, organization_invitations, access_entries_deleted, audit_logs_cleared, legal_archive_kyc_cleared, legal_archive_deleted, no_show_photos_deleted, orphan_uploads_deleted, policy }` |
+| POST | `/admin/retention/run` | admin | Purge de conservation immédiate (tracée `retention.run`) → `{ refresh_tokens, password_reset_tokens, email_verification_tokens, organization_invitations, access_entries_deleted, audit_logs_cleared, legal_archive_kyc_cleared, legal_archive_deleted, no_show_photos_deleted, orphan_uploads_deleted, policy }` ; lot AA : un passage déjà en cours de la même tâche (planificateur, cron, admin — verrou commun) ⇒ 409 |
 | GET | `/admin/legal-archive/:userId` | admin | Identité légale gardée d'un hôte dont le compte a été effacé (lecture tracée `legal_archive.read`, `no-store`) ; 404 sinon |
-| POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders, overstays_written_off, no_show_relets_credited, app_refunds_recovered, penalties_invoiced, penalties_noticed, penalty_payments_released }` (prescription des dépassements, places relouées, facture et mise en demeure des pénalités, paiements de pénalité abandonnés libérés — lot T) ; lot V : même passage que le planificateur (`runReminderCycle`), une étape en échec n'arrête plus les suivantes ⇒ 500 qui la nomme |
+| POST | `/admin/reminders/run` | admin | Envoie les rappels de réservation dus et les relances de dépassements impayés (manuel/cron) → `{ sent, overstay_reminders, overstays_written_off, no_show_relets_credited, app_refunds_recovered, penalties_invoiced, penalties_noticed, penalty_payments_released }` (prescription des dépassements, places relouées, facture et mise en demeure des pénalités, paiements de pénalité abandonnés libérés — lot T) ; lot V : même passage que le planificateur (`runReminderCycle`), une étape en échec n'arrête plus les suivantes ⇒ 500 qui la nomme ; lot AA : un passage déjà en cours de la même tâche (planificateur, cron, admin — verrou commun) ⇒ 409 |
 | GET | `/admin/sanctions` | admin | Sites à ≥ 2 annulations d'hôte sur 90 j, procédures ouvertes, suspensions (`cancellations`, `owner_accepted_terms`, `suspensions_12_months`) |
 | GET | `/admin/overstays?status=&limit=` | admin | Dépassements par statut (`pending` par défaut, `paid`, `partially_refunded`, `refunded`, `waived`) → `{ count, amount, overstays }` ; impayés du plus ancien au plus récent ; chaque ligne porte `overstay_restricted` et `manual_follow_up` (≥ 50 € après mise en demeure) |
-| POST | `/admin/reservations/expire-pending/run` | admin | Annule les réservations `pending` impayées échues et clôt les demandes de pass jamais payées depuis 23 h (manuel/cron) → `{ expired, expired_passes }` |
+| POST | `/admin/reservations/expire-pending/run` | admin | Annule les réservations `pending` impayées échues et clôt les demandes de pass jamais payées depuis 23 h (manuel/cron) → `{ expired, expired_passes }` ; lot AA : passage déjà en cours ⇒ 409 |
 
 ### Owner
 | Méthode | Route | Auth | Description |
@@ -620,7 +620,7 @@ suivent). Chaque tâche fait **le passage du planificateur** (`scheduler.ts`).
 
 | Méthode | Route | Accès | Description |
 |---|---|---|---|
-| POST | `/jobs/:job` | jeton `CRON_TOKEN` | `payouts` → `{ created, resumed, processed }` (lots créés, lots restés en cours repris — lot Q —, versés si `PAYOUT_AUTO_PROCESS` ; tracé `payout.run`, `source: 'cron'`) ; `reminders` → même réponse que `/admin/reminders/run` ; `expire-pending` → `{ expired, expired_passes }` ; `retention` → même réponse que `/admin/retention/run` (tracé `retention.run`) |
+| POST | `/jobs/:job` | jeton `CRON_TOKEN` | `payouts` → `{ created, resumed, processed }` (lots créés, lots restés en cours repris — lot Q —, versés si `PAYOUT_AUTO_PROCESS` ; tracé `payout.run`, `source: 'cron'`) ; `reminders` → même réponse que `/admin/reminders/run` ; `expire-pending` → `{ expired, expired_passes }` ; `retention` → même réponse que `/admin/retention/run` (tracé `retention.run`) ; lot AA : un passage déjà en cours de la même tâche (planificateur, cron, admin — verrou commun) ⇒ 409 |
 
 L'envoi passe par `multer` en **mémoire** (noms UUID, filtre MIME `image/jpeg|png|webp|gif`,
 taille par fichier plafonnée à `UPLOAD_MAX_BYTES`, déf. 5 Mo). Chaque image est ensuite
@@ -1122,7 +1122,7 @@ Voir `README.md` (racine) et `server/README.md`. En résumé : lancer PostgreSQL
   `http_requests_total` et histogramme `http_request_duration_seconds` labellisés par
   méthode / route (**pattern** `/api/…/:id`, pas l'URL brute) / statut, plus les métriques
   process par défaut (CPU, mémoire, GC, event-loop lag). Optionnellement protégé par
-  `METRICS_TOKEN` (Bearer ou `?token=`) ; hors `/api` (ni CORS ni rate limiter).
+  `METRICS_TOKEN` (en-tête Bearer seulement, lot AA) ; hors `/api` (ni CORS ni rate limiter).
 - **Arrêt gracieux** : `SIGTERM`/`SIGINT` → arrêt du serveur HTTP, `prisma.$disconnect`,
   puis sortie (timeout de secours 10 s).
 - **Code-splitting front** : pages de routes en `React.lazy` (chunks par route ; recharts

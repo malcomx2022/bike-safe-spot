@@ -101,7 +101,8 @@ describe('adminSignupEnabled parsing', () => {
     vi.stubEnv('JWT_ACCESS_SECRET', strongA);
     vi.stubEnv('JWT_REFRESH_SECRET', strongB);
     vi.stubEnv('ACCESS_SECRET', strongC);
-    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_dummy');
+    // Lot AA : une clé de test est refusée en production.
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_live_dummy');
     vi.stubEnv('STRIPE_WEBHOOK_SECRET', 'whsec_dummy');
     vi.stubEnv('RESEND_API_KEY', 're_dummy');
     vi.stubEnv('EMAIL_FROM', 'BikeConciergerie <noreply@example.org>');

@@ -145,7 +145,28 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-08 — point de contrôle (après le lot Z)
+## État au 2026-12-08 — point de contrôle (après le lot AA)
+
+Plan de correction livré jusqu'au lot AA (`PLAN_CORRECTION.md`) : les 31 constats du point global
+du 2026-12-08 sont traités (X, Y, Z, AA). Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 566 tests / 92 fichiers (aucun changement front) |
+| `npm test` (Vitest back, Postgres) | ✅ 795 tests / 116 fichiers |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (aucune migration dans ce lot) | ✅ |
+
+Lot AA : sauvegarde et restauration documentées sur la disposition par versions et testées
+réellement (`pg_dump`/`psql`), intervalles des tâches, clé Stripe live et origine CORS vérifiés
+au démarrage, purge qui ne s'arrête plus sur une preuve, jeton de `/metrics` hors de l'adresse,
+verrou commun des tâches. Reste hors du code : un essai réel de sauvegarde et de restauration sur
+l'hébergement choisi, avec copie hors du serveur.
+
+## État au 2026-12-08 — point de contrôle (après le lot Z, historique)
 
 Plan de correction livré jusqu'au lot Z (`PLAN_CORRECTION.md`). Vérifié sur la branche du lot :
 

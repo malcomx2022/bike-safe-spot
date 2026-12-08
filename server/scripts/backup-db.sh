@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Lot R : sauvegarde de la base (format personnalisé de pg_dump, compressé, restaurable par
-# restore-db.sh). Usage : DATABASE_URL=… bash scripts/backup-db.sh [dossier]   (défaut : ./backups)
+# restore-db.sh). Usage : [DATABASE_URL=…] bash scripts/backup-db.sh [dossier]   (défaut : ./backups)
+#
+# - Lot AA : sans DATABASE_URL, la valeur est lue (sans exécuter le fichier) dans ENV_FILE, par
+#   défaut le `.env` du serveur (lien vers shared/server.env en production) : le cron n'a plus à
+#   « sourcer » ce fichier, dont un mot de passe avec `$` ou `&` cassait la commande. Lancé de
+#   n'importe quel dossier ; un dossier relatif se lit depuis le dossier courant.
 #
 # - Le fichier porte la date et l'heure UTC ; il est créé en 0600 (il contient des données
 #   personnelles et comptables). Écrit d'abord sous un nom temporaire : jamais de sauvegarde
@@ -11,6 +16,12 @@
 #   elles se sauvegardent à part.
 set -euo pipefail
 
+SERVER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -z "${DATABASE_URL:-}" ]; then
+  ENV_FILE="${ENV_FILE:-$SERVER_DIR/.env}"
+  [ -f "$ENV_FILE" ] || { echo "DATABASE_URL est requis (ou un fichier $ENV_FILE qui le définit)" >&2; exit 1; }
+  DATABASE_URL="$(sed -n 's/^DATABASE_URL=//p' "$ENV_FILE" | tail -n 1 | sed 's/^"\(.*\)"$/\1/')"
+fi
 : "${DATABASE_URL:?DATABASE_URL est requis}"
 DIR="${1:-backups}"
 KEEP="${BACKUP_KEEP_DAYS:-14}"

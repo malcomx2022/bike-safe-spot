@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
 import { prisma } from '../src/prisma.js';
+import { runPayouts } from '../src/payouts.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -110,12 +111,16 @@ describe('automatic payouts (batch reversements)', () => {
     const r1 = await bookAndPay(concierge.id, cyclist.token, window(360));
     const r2 = await bookAndPay(concierge.id, cyclist.token, window(361));
 
+    // Lot AA : sur une instance, le verrou commun des tâches refuse le second passage (409) ;
+    // la garde en base reste éprouvée par deux passages simultanés « de deux instances ».
     const [a, b] = await Promise.all([
       api().post('/api/payouts/run').set(auth(admin.token)).send({}),
       api().post('/api/payouts/run').set(auth(admin.token)).send({}),
     ]);
-    expect(a.status).toBe(201);
-    expect(b.status).toBe(201);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    await prisma.commission.updateMany({ where: { reservationId: { in: [r1, r2] } }, data: { payoutId: null } });
+    await prisma.payout.deleteMany({ where: { ownerId: owner.userId } });
+    await Promise.all([runPayouts(), runPayouts()]);
 
     const payouts = await prisma.payout.findMany({ where: { ownerId: owner.userId } });
     // The losing run must delete its empty batch instead of leaving a payout that

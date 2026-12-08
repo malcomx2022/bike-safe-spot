@@ -394,6 +394,21 @@ Tests : `server/test/lot-y-argent.test.ts`, `server/test/payments-stripe.test.ts
 
 Tests : `server/test/lot-z-interface.test.ts`, `src/hooks/useAuth.test.tsx`, `src/pages/AccessCheck.test.tsx`, `src/pages/PassAccess.test.tsx`, `src/pages/MyPasses.test.tsx`, `src/pages/Receipt.test.tsx`, `src/pages/Payments.test.tsx`, `src/lib/passCancel.test.ts`, `src/lib/paidAmount.test.ts`.
 
+## Lot AA — Exploitation, point global du 2026-12-08
+
+| # | Défaut | État |
+|---|---|---|
+| AA-1 (E1) | Sauvegardes et restauration inutilisables telles que documentées : cron dans `server/` au lieu de `current/server/`, écriture dans `/var/backups` et `/var/log` (interdits à `deploy`), photos sauvegardées depuis `server/uploads/` | ✅ `DEPLOIEMENT.md` § 2.11 : cron sur `current/server/scripts/backup-db.sh`, sauvegardes dans `backups/daily/`, journal dans `shared/logs/` (créés au § 2.10), photos et preuves sous `shared/` ; `backup-db.sh` lit `DATABASE_URL` dans `.env` sans l'exécuter (`ENV_FILE`) ; `restore-db.sh` ne finit plus en échec quand des migrations restent à appliquer |
+| AA-2 (E2) | Intervalles des tâches non validés : une valeur illisible donnait NaN, une valeur au-delà de 2 147 483 647 ms était ramenée à 1 ms (versements en boucle) | ✅ `intervalMs` (`env.ts`) : 0 ou un entier entre 1 s et 24,8 jours, sinon démarrage refusé (tous environnements) |
+| AA-3 (E3) | Une clé Stripe de test acceptée en production | ✅ `assertProductionPayments` exige `sk_live_`/`rk_live_`, sauf `ALLOW_MOCK_PAYMENTS=true` (démo) |
+| AA-4 (E4) | Un `CORS_ORIGIN` avec « / » final ou chemin accepté : tout le front était refusé | ✅ `assertProductionUrls` exige une origine seule (`url.origin`) |
+| AA-5 (E5) | Une preuve qui ne se supprime pas arrêtait la purge avant les images orphelines, à chaque passage ; le total journalisé oubliait les images | ✅ `purgeNoShowPhotos` saute le fichier en échec (journalisé, réessayé au passage suivant) ; `retentionTotal` compte toutes les suppressions ; `POST /admin/retention/run` passe par `runRetentionCycle` |
+| AA-6 (E6) | `restore-db.sh` cassait un chemin de fichier relatif | ✅ Chemin rendu absolu avant le `cd` |
+| AA-7 (E7) | Jeton de `/metrics` accepté en `?token=` (journaux d'accès) | ✅ En-tête `Authorization: Bearer` seulement |
+| AA-8 (E8) | Le cron externe et le planificateur avaient chacun leur verrou : deux passages d'une même tâche en même temps | ✅ Verrou commun (`tryAcquireJob` / `runExclusive`, `scheduler.ts`) : planificateur, `POST /api/jobs/:job` et passages manuels des admins (`/admin/reminders|retention|reservations/expire-pending/run`, `/payouts/run` ⇒ 409) |
+
+Tests : `server/test/lot-aa-exploitation.test.ts` (sauvegarde et restauration réelles avec `pg_dump`/`psql`, chemins relatifs).
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -458,3 +473,4 @@ Tests : `server/test/lot-z-interface.test.ts`, `src/hooks/useAuth.test.tsx`, `sr
 60. **Une preuve ne vaut que pour qui la présente, et un texte public passe par la modération** : un lien reçu par email n'agit que sur le compte connecté qui l'a demandé ; une garde de comptage se vérifie sous le verrou de l'action qu'elle protège, en ne comptant que des comptes actifs ; un texte affiché au public vient d'une liste ou d'un champ modéré ; aucune action d'un tiers ne fait partir d'emails sans plafond par destinataire ; aucun secret ne quitte le serveur dans une trace.
 61. **Un même argent ne bouge qu'une fois, et un échec ne reste pas muet** : un remboursement émis mais non écrit se retrouve par sa clé avant d'être rattrapé ; un paiement abouti se règle avant d'en ouvrir un autre ; un paiement sans vente à régler est rendu ; une clé d'idempotence change après un refus certain, jamais après un résultat inconnu ; un appel Stripe tient dans la transaction qui l'attend ; un remboursement refusé par la banque alerte ; une date de fin ne recule pas sur un événement en retard.
 62. **Une panne n'est pas un refus, et l'écran ne promet que ce que le serveur fait** : seul un refus explicite du serveur efface une session, retire un accès enregistré ou refuse une entrée — une erreur passagère garde l'état et laisse la décision au mode hors ligne ; un texte annonce l'effet réel de l'action (résiliation, montant net payé) ; un réglage plateforme publié est appliqué par le serveur.
+63. **Ce que la doc d'exploitation fait lancer tourne vraiment, et une configuration fausse s'arrête au démarrage** : commandes de sauvegarde et de restauration testées telles que documentées (chemins de la disposition par versions, inscriptibles par `deploy`) ; intervalles, clé Stripe et origine CORS vérifiés au démarrage ; une tâche n'a qu'un verrou, quelle que soit la voie qui la lance ; un secret ne passe jamais dans une adresse.
