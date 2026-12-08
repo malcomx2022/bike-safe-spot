@@ -134,6 +134,12 @@ export default function Payments() {
         });
       }
     } catch (error) {
+      // Lot Y : 409 = déjà payé (réglé par le serveur) ou plus payable — relire la liste.
+      if (error instanceof ApiError && error.status === 409) {
+        toast({ title: "Paiement", description: error.message });
+        load();
+        return;
+      }
       const message = error instanceof ApiError ? error.message : "Une erreur est survenue";
       toast({ variant: "destructive", title: "Paiement échoué", description: message });
     } finally {

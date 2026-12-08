@@ -56,26 +56,53 @@ async function notifyPenalty(p: PenaltyWithOwner, kind: 'invoice' | 'formal_noti
 }
 
 /**
- * Facture une pénalité encore due et hors lot (prise atomique : une seule facture). Retourne
- * vrai si cet appel l'a facturée.
+ * Facture une pénalité encore due (prise atomique : une seule facture). Retourne vrai si cet
+ * appel l'a facturée.
+ *
+ * Lot Y : une pénalité rattachée à un lot qui ne part pas (hôte sans compte de versement prêt,
+ * lot `failed`, versements automatiques coupés : lot `pending`) échappait au recouvrement — la
+ * facture exigeait `payout_id` nul et rien ne la détachait. Elle est détachée sous verrou (lot
+ * recalculé, comme pour le paiement direct) puis facturée ; un lot `processing` ou versé la
+ * garde (la compensation est en cours ou faite).
  */
 export async function invoicePenalty(id: string, now: Date = new Date(), trigger = 'uncovered'): Promise<boolean> {
   const dueAt = new Date(now.getTime() + PENALTY_PAYMENT_DAYS * DAY_MS);
-  const claim = await prisma.hostPenalty.updateMany({
-    where: { id, status: 'pending', invoicedAt: null, payoutId: null },
-    data: { invoicedAt: now, dueAt },
+  const claimed = await prisma.$transaction(async (tx) => {
+    await lockPenaltyRows(tx, id);
+    const p = await tx.hostPenalty.findUnique({ where: { id }, include: { payout: { select: { status: true } } } });
+    if (!p || p.status !== 'pending' || p.invoicedAt) return null;
+    let detachedFrom: string | null = null;
+    if (p.payoutId) {
+      if (!p.payout || !STUCK_PAYOUT_STATUSES.includes(p.payout.status)) return null;
+      detachedFrom = p.payoutId;
+      await tx.hostPenalty.update({ where: { id }, data: { payoutId: null, offsetAmount: 0 } });
+    }
+    await tx.hostPenalty.update({ where: { id }, data: { invoicedAt: now, dueAt } });
+    // Le lot quitté se recalcule ensuite ; il peut la rattacher à nouveau (une pénalité facturée
+    // reste compensable) : la facture et la mise en demeure, elles, sont posées.
+    if (detachedFrom) await recomputePayout(tx, detachedFrom);
+    return { detachedFrom };
   });
-  if (claim.count === 0) return false;
+  if (!claimed) return false;
   const p = await prisma.hostPenalty.findUniqueOrThrow({ where: { id }, include: ownerInclude });
   await recordAudit({
     action: 'penalty.invoice',
     targetType: 'host_penalty',
     targetId: id,
-    metadata: { amount: Number(penaltyRemaining(p)), due_at: dueAt.toISOString(), owner_id: p.ownerId, trigger },
+    metadata: {
+      amount: Number(penaltyRemaining(p)),
+      due_at: dueAt.toISOString(),
+      owner_id: p.ownerId,
+      trigger,
+      ...(claimed.detachedFrom ? { detached_from_payout: claimed.detachedFrom } : {}),
+    },
   });
   await notifyPenalty(p, 'invoice');
   return true;
 }
+
+/** Lot Y : lots qui ne partent pas d'eux-mêmes — une pénalité qui y attend est facturée. */
+const STUCK_PAYOUT_STATUSES = ['pending', 'failed'];
 
 /** Facturation des restes dus non couverts depuis 60 jours, puis mise en demeure des échues. */
 /** Lot T : un paiement direct ouvert depuis plus longtemps est tenu pour abandonné. */
@@ -150,7 +177,8 @@ export async function runPenaltyRecovery(
     where: {
       status: 'pending',
       invoicedAt: null,
-      payoutId: null,
+      // Lot Y : hors lot, ou dans un lot qui ne part pas (en attente ou en échec).
+      OR: [{ payoutId: null }, { payout: { status: { in: STUCK_PAYOUT_STATUSES } } }],
       createdAt: { lte: cutoff },
       offsets: { none: { createdAt: { gt: cutoff } } },
     },

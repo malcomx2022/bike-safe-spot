@@ -152,6 +152,10 @@ export function transferOutcomeUnknown(err: unknown): boolean {
 export const UNKNOWN_TRANSFER_REASON =
   'Résultat du virement Stripe inconnu (coupure ou erreur de Stripe) : le lot reste en cours et sera vérifié avant tout nouvel essai';
 
+/** Clé d'idempotence du virement d'un lot, par essai (Lot Y) ; le premier garde `payout_<id>`. */
+export const payoutIdempotencyKey = (payoutId: string, attempt: number) =>
+  attempt <= 1 ? `payout_${payoutId}` : `payout_${payoutId}_${attempt}`;
+
 async function disburse(payout: {
   id: string;
   amount: number;
@@ -159,6 +163,8 @@ async function disburse(payout: {
   reference: string;
   /** Reprise d'un lot resté « processing » : chercher d'abord un virement déjà fait. */
   resume: boolean;
+  /** Essai dont la clé d'idempotence est en usage (Lot Y, `transferKeyAttempt`). */
+  keyAttempt: number;
 }): Promise<{ ok: boolean; reason?: string; transferId?: string; unknown?: boolean }> {
   const stripe = getStripe();
   if (!stripe) return { ok: true }; // mock mode — no real transfer
@@ -209,7 +215,12 @@ async function disburse(payout: {
         transfer_group: transferGroup(payout.id),
         metadata: { payout_id: payout.id, reference: payout.reference },
       },
-      { idempotencyKey: `payout_${payout.id}` },
+      // Lot Y : une clé par essai neuf. Stripe rejoue pendant 24 h la réponse d'une clé déjà
+      // vue — un refus certain (solde insuffisant, compte à compléter) se répétait à chaque
+      // nouvel essai, et un lot recalculé (autre montant) était refusé pour paramètres
+      // différents. La reprise d'un essai au résultat inconnu garde sa clé, après avoir
+      // cherché le virement par son groupe (`resume`, ci-dessus).
+      { idempotencyKey: payoutIdempotencyKey(payout.id, payout.keyAttempt) },
     );
     return { ok: true, transferId: transfer.id };
   } catch (err) {
@@ -260,9 +271,13 @@ export async function processPayout(id: string): Promise<any> {
     }
 
     // Compare-and-set: only one caller can move the row out of its current state.
+    // Lot Y : un essai neuf (lot en attente ou en échec certain) prend sa propre clé ; la reprise
+    // d'un lot resté en cours garde celle de l'essai au résultat inconnu.
+    // Un lot d'avant le Lot Y n'a pas de clé mémorisée : la sienne était `payout_<id>` (essai 1).
+    const keyAttempt = staleProcessing ? (payout.transferKeyAttempt ?? 1) : payout.attempts + 1;
     const claimed = await tx.payout.updateMany({
       where: { id, status: payout.status, updatedAt: payout.updatedAt },
-      data: { status: 'processing', attempts: { increment: 1 }, failureReason: null },
+      data: { status: 'processing', attempts: { increment: 1 }, transferKeyAttempt: keyAttempt, failureReason: null },
     });
     if (claimed.count === 0) {
       return { invalid: true as const, status: 'processing' as const };
@@ -285,6 +300,7 @@ export async function processPayout(id: string): Promise<any> {
       proceed: true as const,
       resume: staleProcessing,
       attempts: payout.attempts + 1,
+      keyAttempt,
       amount: Number(payout.amount),
       penalties: Number(payout.penaltyAmount),
       ownerId: payout.ownerId,
@@ -306,6 +322,7 @@ export async function processPayout(id: string): Promise<any> {
       ownerId: prep.ownerId,
       reference: prep.reference,
       resume: prep.resume,
+      keyAttempt: prep.keyAttempt,
     });
     if (!result.ok) {
       // Lot Q : un virement peut-être fait laisse le lot « processing » (remboursements et

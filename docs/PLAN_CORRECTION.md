@@ -365,6 +365,21 @@ Hors périmètre : un compte déjà vérifié par l'ancien lien public avant ce 
 
 Tests : `server/test/lot-x-securite-rgpd.test.ts`, `server/test/email-verification.test.ts`, `src/pages/PasswordFlow.test.tsx`, `src/lib/amenities.test.ts`.
 
+## Lot Y — Argent, point global du 2026-12-08
+
+| # | Défaut | État |
+|---|---|---|
+| Y-1 | Double remboursement : un remboursement émis puis non écrit (transaction expirée — le SDK Stripe attendait jusqu'à 80 s × 3 essais dans une transaction de 60 s) était rattrapé par le webhook comme un remboursement simple ; l'état changeait, donc la clé d'idempotence, et le nouvel essai de l'annulation en émettait un second | ✅ Client Stripe à 20 s et un nouvel essai (`STRIPE_TIMEOUT_MS`, `stripe.ts`) ; `syncExternalRefunds` laisse un remboursement de l'application non écrit `APP_REFUND_GRACE_MS` (30 min) au nouvel essai, qui le retrouve par sa clé et l'écrit avec son sens ; passé ce délai, `recoverUnwrittenAppRefunds` (tâche des rappels, 7 jours, `app_refunds_recovered`) l'écrit, trace `payment.app_refund_recovered` et alerte |
+| Y-2 | Une pénalité rattachée à un lot qui ne part pas (hôte sans compte prêt, lot `failed`, versements manuels) n'était jamais facturée ni mise en demeure | ✅ `invoicePenalty` la détache sous verrou d'un lot `pending`/`failed` (lot recalculé, audit `detached_from_payout`) puis la facture ; un lot `processing` ou versé la garde |
+| Y-3 | Un remboursement refusé ensuite par la banque (`refund.failed`) restait écrit sans que personne le sache | ✅ Webhook `refund.failed` / `refund.updated` / `charge.refund.updated` au statut `failed` ⇒ `onRefundFailed` : trace `payment.refund_failed` une fois par remboursement, alerte ; aucune contre-passation automatique |
+| Y-4 | Un paiement de dépassement abouti après l'abandon ou la prescription était gardé sans vente | ✅ `refundOrphanOverstayPayment` le rend en entier (`kind: 'orphan'`, clé `orphan_<pi>`), trace `payment.orphan_refund` (`sale: 'overstay'`) une fois, alerte |
+| Y-5 | `/intent` (réservation et dépassement) créait un nouveau PaymentIntent quand l'ancien avait abouti sans webhook encore reçu : double paiement | ✅ PaymentIntent abouti ⇒ réglé sur place (`settleReservation` / `settleOverstay`) et 409 ; la page Paiements relit la liste |
+| Y-6 | Clé de virement `payout_<id>` fixe : Stripe rejoue 24 h la réponse d'une clé — un refus certain se répétait à chaque nouvel essai, un lot recalculé était refusé (paramètres différents) | ✅ `payouts.transfer_key_attempt` (migration `lot_y_payout_transfer_key`) : nouvel essai après un échec certain ⇒ `payout_<id>_<n>` ; reprise d'un essai au résultat inconnu ⇒ même clé, après recherche par `transfer_group` |
+| Y-7 | Une facture de pass livrée en retard (période antérieure) ramenait `ends_at` en arrière | ✅ `recordPassPeriod` relit le pass sous verrou et ne recule jamais `ends_at` |
+| Y-8 | Un remboursement total (admin, litige, webhook) posait `cancelled` sur une réservation `completed` | ✅ `recordRefund` n'annule qu'une réservation `pending`/`confirmed` (ou une annulation explicite) ; `in_progress`/`completed` gardent leur statut, paiement `refunded` |
+
+Tests : `server/test/lot-y-argent.test.ts`, `server/test/payments-stripe.test.ts`, `server/test/lot-v-exploitation.test.ts`, `src/lib/auditActions.test.ts`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -427,3 +442,4 @@ Tests : `server/test/lot-x-securite-rgpd.test.ts`, `server/test/email-verificati
 58. **Une panne ou une mise à jour ne prend pas le service en otage** : Redis tombé, l'API répond (limiteur ouvert, sondes jamais limitées) ; une IP partagée ne déconnecte personne ; une seule origine publique ; une version déployée est un tag, se construit à côté et se défait ; un cron fait exactement ce que fait le planificateur, avec un jeton de tâche, jamais celui d'une personne.
 59. **Reprendre son compte coupe tout ce que l'autre y avait branché** : sessions, notifications push, second facteur et compte de versement posés avant la preuve de l'adresse ; une donnée de facturation ne sort qu'aux rôles qui facturent ; une donnée saisie par une personne lui est restituée et s'efface avec elle, même sur un site qui ne lui appartient plus ; une adresse inconnue se comporte en tout point comme un compte.
 60. **Une preuve ne vaut que pour qui la présente, et un texte public passe par la modération** : un lien reçu par email n'agit que sur le compte connecté qui l'a demandé ; une garde de comptage se vérifie sous le verrou de l'action qu'elle protège, en ne comptant que des comptes actifs ; un texte affiché au public vient d'une liste ou d'un champ modéré ; aucune action d'un tiers ne fait partir d'emails sans plafond par destinataire ; aucun secret ne quitte le serveur dans une trace.
+61. **Un même argent ne bouge qu'une fois, et un échec ne reste pas muet** : un remboursement émis mais non écrit se retrouve par sa clé avant d'être rattrapé ; un paiement abouti se règle avant d'en ouvrir un autre ; un paiement sans vente à régler est rendu ; une clé d'idempotence change après un refus certain, jamais après un résultat inconnu ; un appel Stripe tient dans la transaction qui l'attend ; un remboursement refusé par la banque alerte ; une date de fin ne recule pas sur un événement en retard.

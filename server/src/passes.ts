@@ -209,13 +209,18 @@ export async function recordPassPeriod(p: {
         terms,
         description: 'Paiement pass (période)',
       });
+      // Lot Y : le pass est relu sous verrou — deux factures livrées ensemble ne s'écrasent pas.
+      await tx.$queryRaw`SELECT id FROM passes WHERE id = ${pass.id}::uuid FOR UPDATE`;
+      const cur = await tx.pass.findUniqueOrThrow({ where: { id: pass.id } });
       await tx.pass.update({
         where: { id: pass.id },
         data: {
           // Un événement en retard ne ressuscite pas un pass résilié.
-          status: ['cancelled', 'expired'].includes(pass.status) ? pass.status : 'active',
-          startsAt: pass.startsAt ?? p.periodStart,
-          endsAt: p.periodEnd,
+          status: ['cancelled', 'expired'].includes(cur.status) ? cur.status : 'active',
+          startsAt: cur.startsAt ?? p.periodStart,
+          // Lot Y : une facture plus ancienne livrée en retard (Stripe rejoue jusqu'à 3 jours)
+          // ne ramène pas la fin du pass en arrière quand la période suivante est déjà payée.
+          endsAt: cur.endsAt && cur.endsAt > p.periodEnd ? cur.endsAt : p.periodEnd,
         },
       });
       return r;

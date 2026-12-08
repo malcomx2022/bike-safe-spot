@@ -131,6 +131,21 @@ function assertPayoutSettled(c: { payout?: { status: string } | null } | null) {
   if (c?.payout?.status === 'processing') throw new Error('payout_processing: événement Stripe à rejouer après le versement');
 }
 
+/**
+ * Lot Y : délai avant de rattraper un remboursement de l'application jamais écrit. Pendant ce
+ * délai, un nouvel essai de l'application (même état ⇒ même clé d'idempotence) retrouve ce
+ * remboursement et l'écrit avec son sens (annulation, litige). Rattrapé plus tôt comme un
+ * simple remboursement, il changeait l'état, donc la clé : le nouvel essai en émettait un
+ * second. Passé ce délai, le balayage `recoverUnwrittenAppRefunds` l'écrit.
+ */
+export const APP_REFUND_GRACE_MS = 30 * 60_000;
+/** Fenêtre du balayage des remboursements de l'application non écrits. */
+export const APP_REFUND_SWEEP_DAYS = 7;
+
+/** Un remboursement sans date (anciennes données) compte comme ancien. */
+const pastGrace = (r: { created?: number | null }, now: number) =>
+  !r.created || r.created * 1000 <= now - APP_REFUND_GRACE_MS;
+
 /** Marque des remboursements de paiements orphelins (rendus sans vente écrite). */
 const ORPHAN_REFUND_KIND = 'orphan';
 
@@ -201,7 +216,9 @@ export async function syncExternalRefunds(paymentIntentId: string): Promise<numb
   const isApp = (r: (typeof live)[number]) => r.metadata?.source === APP_REFUND_METADATA.source;
   const external = euros(live.filter((r) => !isApp(r)));
   // Un paiement orphelin est rendu sans aucune vente écrite : jamais rattrapé ici.
-  const appRefunds = live.filter((r) => isApp(r) && r.metadata?.kind !== ORPHAN_REFUND_KIND);
+  // Lot Y : un remboursement de l'application trop récent n'est pas encore « perdu ».
+  const now = Date.now();
+  const appRefunds = live.filter((r) => isApp(r) && r.metadata?.kind !== ORPHAN_REFUND_KIND && pastGrace(r, now));
   const reference = refFor(sale, `STRIPE-${paymentIntentId}`);
 
   const missing = async (db: LedgerDb, sl: Sale) => {
@@ -258,6 +275,58 @@ export async function syncExternalRefunds(paymentIntentId: string): Promise<numb
     ]);
   }
   return written;
+}
+
+/**
+ * Lot Y : balayage des remboursements émis par l'application et jamais écrits au grand-livre
+ * (écriture échouée après l'appel Stripe, sans nouvel essai). Le webhook qui les annonce les
+ * laisse au délai de grâce (`APP_REFUND_GRACE_MS`) ; ce passage, dans la tâche des rappels,
+ * les écrit ensuite par `syncExternalRefunds`, trace `payment.app_refund_recovered` et alerte
+ * les admins. Fenêtre : `APP_REFUND_SWEEP_DAYS` jours. Retourne le nombre de paiements rattrapés.
+ */
+export async function recoverUnwrittenAppRefunds(now = new Date()): Promise<number> {
+  const stripe = getStripe();
+  if (!stripe) return 0;
+  const since = Math.floor(now.getTime() / 1000) - APP_REFUND_SWEEP_DAYS * 86_400;
+  const intents = new Set<string>();
+  let startingAfter: string | undefined;
+  for (let page = 0; page < 20; page++) {
+    const list = await stripe.refunds.list({
+      created: { gte: since },
+      limit: 100,
+      ...(startingAfter ? { starting_after: startingAfter } : {}),
+    });
+    for (const r of list.data) {
+      if (r.metadata?.source !== APP_REFUND_METADATA.source || r.metadata?.kind === ORPHAN_REFUND_KIND) continue;
+      if ((r.status !== 'succeeded' && r.status !== 'pending') || !pastGrace(r, now.getTime())) continue;
+      const pi = typeof r.payment_intent === 'string' ? r.payment_intent : r.payment_intent?.id;
+      if (!pi || intents.has(pi)) continue;
+      const written = await prisma.ledgerEntry.count({ where: { account: 'refund', reference: { endsWith: `/${r.id}` } } });
+      if (written === 0) intents.add(pi);
+    }
+    if (!list.has_more || list.data.length === 0) break;
+    startingAfter = list.data[list.data.length - 1].id;
+  }
+  let recovered = 0;
+  for (const pi of intents) {
+    const amount = await syncExternalRefunds(pi).catch((err) => {
+      logger.error('stripe.app_refund_recovery_failed', { payment_intent: pi, error: String(err) });
+      return 0;
+    });
+    if (amount <= 0) continue;
+    recovered++;
+    await recordAudit({
+      actorId: null,
+      action: 'payment.app_refund_recovered',
+      targetType: 'platform',
+      metadata: { amount, payment_intent: pi },
+    });
+    await alertAdmins("Remboursement de l'application rattrapé", [
+      `Un remboursement de ${amount} € émis par l'application pour le paiement ${pi} n'avait pas été écrit.`,
+      "Il vient d'être écrit comme un remboursement simple : vérifier s'il s'agissait d'une annulation ou d'un litige.",
+    ]);
+  }
+  return recovered;
 }
 
 export interface ChargebackLike {
@@ -448,6 +517,90 @@ export async function refundOrphanPayment(intent: { id: string; amount_received?
   await alertAdmins('Paiement reçu sur une réservation annulée : remboursé', [
     `Un paiement de ${amount} € a abouti sur la réservation ${reservation.id}, annulée avant son règlement.`,
     'Il a été remboursé en entier au cycliste ; aucune écriture comptable n’était à faire.',
+  ]);
+  return true;
+}
+
+/**
+ * Lot Y : un paiement de dépassement abouti alors que le dépassement n'est plus dû (abandonné
+ * par l'hôte ou prescrit — `overstay_status = waived`) n'a aucune vente à régler. Il est rendu
+ * en entier, comme `refundOrphanPayment` (marque `kind: 'orphan'`, jamais rattrapé), tracé
+ * `payment.orphan_refund` (`sale: 'overstay'`) et signalé aux admins. Un dépassement réglé par
+ * ce même paiement n'est jamais visé. Retourne true si le paiement a été rendu.
+ */
+export async function refundOrphanOverstayPayment(
+  intent: { id: string; amount_received?: number | null },
+  reservationId: string,
+) {
+  const stripe = getStripe();
+  if (!stripe || !intent.amount_received) return false;
+  const reservation = await prisma.reservation.findUnique({
+    where: { id: reservationId },
+    select: { id: true, overstayStatus: true, overstayCommission: { select: { id: true } } },
+  });
+  if (!reservation || reservation.overstayStatus !== 'waived' || reservation.overstayCommission) return false;
+  await stripe.refunds.create(
+    { payment_intent: intent.id, amount: intent.amount_received, metadata: { ...APP_REFUND_METADATA, kind: ORPHAN_REFUND_KIND } },
+    { idempotencyKey: `orphan_${intent.id}` },
+  );
+  const amount = round2(intent.amount_received / 100);
+  const already = await prisma.auditLog.count({
+    where: { action: 'payment.orphan_refund', targetId: reservation.id, metadata: { path: ['payment_intent'], equals: intent.id } },
+  });
+  if (already > 0) return true;
+  await recordAudit({
+    actorId: null,
+    action: 'payment.orphan_refund',
+    targetType: 'reservation',
+    targetId: reservation.id,
+    metadata: { payment_intent: intent.id, amount, sale: 'overstay' },
+  });
+  await alertAdmins('Paiement reçu sur un dépassement abandonné : remboursé', [
+    `Un paiement de ${amount} € a abouti sur le dépassement de la réservation ${reservation.id}, abandonné ou prescrit.`,
+    'Il a été remboursé en entier au cycliste ; aucune écriture comptable n’était à faire.',
+  ]);
+  return true;
+}
+
+/**
+ * Lot Y : un remboursement que Stripe n'a pas pu mener à bien (`refund.failed`, ou
+ * `charge.refund.updated` au statut `failed` — carte fermée, compte clos) a pourtant été écrit
+ * au grand-livre : le cycliste n'a rien reçu. Aucune contre-passation automatique (le geste à
+ * faire dépend du cas) : trace `payment.refund_failed` une seule fois par remboursement et
+ * alerte les admins. Retourne true à la première prise en compte.
+ */
+export async function onRefundFailed(refund: {
+  id: string;
+  amount: number;
+  status?: string | null;
+  failure_reason?: string | null;
+  payment_intent?: string | { id: string } | null;
+  metadata?: Record<string, string> | null;
+}): Promise<boolean> {
+  if (refund.status !== 'failed') return false;
+  const already = await prisma.auditLog.count({
+    where: { action: 'payment.refund_failed', metadata: { path: ['refund_id'], equals: refund.id } },
+  });
+  if (already > 0) return false;
+  const pi = typeof refund.payment_intent === 'string' ? refund.payment_intent : (refund.payment_intent?.id ?? null);
+  const sale = pi ? await findSale(pi) : null;
+  const amount = round2(refund.amount / 100);
+  await recordAudit({
+    actorId: null,
+    action: 'payment.refund_failed',
+    targetType: 'reservation',
+    targetId: sale?.reservation.id ?? null,
+    metadata: {
+      refund_id: refund.id,
+      payment_intent: pi,
+      amount,
+      failure_reason: refund.failure_reason ?? null,
+      from_app: refund.metadata?.source === APP_REFUND_METADATA.source,
+    },
+  });
+  await alertAdmins('Remboursement refusé par la banque', [
+    `Le remboursement ${refund.id} de ${amount} € ${sale ? `(réservation ${sale.reservation.id})` : `(paiement ${pi ?? 'inconnu'})`} a échoué chez Stripe${refund.failure_reason ? ` : ${refund.failure_reason}` : ''}.`,
+    "Il figure au grand-livre mais le cycliste n'a rien reçu : le rembourser autrement ou contre-passer l'écriture.",
   ]);
   return true;
 }

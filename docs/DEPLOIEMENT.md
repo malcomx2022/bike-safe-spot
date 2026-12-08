@@ -430,6 +430,7 @@ Dans Stripe (*Développeurs → Webhooks → Ajouter un endpoint*) :
 | `charge.refunded` | Répercute un remboursement fait dans Stripe (statut, commission, grand-livre) |
 | `charge.dispute.created` | Contestation bancaire : gèle le reversement et alerte |
 | `charge.dispute.closed` | Dégèle, ou rembourse si la contestation est perdue |
+| `refund.failed` | Remboursement refusé par la banque après son écriture : alerte les admins, une fois (lot Y) |
 | `account.updated` | Met à jour l'état du compte Connect d'un propriétaire (reversements possibles ou non) |
 
 - Copier le **secret de signature** (`whsec_…`) dans `STRIPE_WEBHOOK_SECRET`, puis redémarrer l'API.
@@ -672,6 +673,7 @@ produisent exactement `schema.prisma` (`prisma migrate diff`, lot P).
 | `lot_n_uploads_emails` | Images envoyées inscrites (table `uploaded_images`, quota par compte, purge des orphelines) ; emails des comptes passés en minuscules (sauf doublon à la casse près) | Les images envoyées avant cette migration ne sont pas inscrites : jamais purgées comme orphelines. Un doublon d'email à la casse près reste tel quel ; la connexion retrouve le plus ancien compte |
 | `lot_s_audit_actor_index` | Index `audit_logs(actor_id, created_at)` : l'export RGPD lit le journal d'une personne (lot S) | Aucune : création d'index seule (sur un gros journal, prévoir quelques secondes de verrou en écriture) |
 | `lot_t_penalty_payment_started` | `host_penalties.payment_started_at` : date d'ouverture du paiement direct d'une pénalité, libéré après 24 h s'il est abandonné (lot T) | Aucune : colonne nullable. Une pénalité déjà marquée en paiement sans date est relue chez Stripe au premier passage du recouvrement |
+| `lot_y_payout_transfer_key` | `payouts.transfer_key_attempt` : essai dont la clé d'idempotence du virement est en usage — nouvelle clé après un refus certain, même clé pour la reprise d'un essai au résultat inconnu (lot Y) | Aucune : colonne nullable. Un lot resté en cours sans valeur est repris avec l'ancienne clé `payout_<id>` |
 
 **Avant de migrer** une base antérieure à `db_invariants` ou `disputes_one_open`, vérifier que ces
 requêtes ne renvoient rien (sinon corriger les lignes, puis relancer `migrate deploy`) :

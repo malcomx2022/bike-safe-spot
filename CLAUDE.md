@@ -230,6 +230,7 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `past_due` se règle par `POST /passes/:id/payment` (facture ouverte de l'abonnement ; c'est
   toujours `invoice.paid` qui active). Une demande jamais payée est close après 23 h
   (`expirePendingPasses`) ; ni cette clôture ni l'annulation ne touchent un abonnement payé.
+  Une facture livrée en retard ne recule jamais `ends_at` (Lot Y, pass relu sous verrou).
   **Facture orpheline (Lot F)** : un `invoice.paid` reçu pour un pass `cancelled`/`expired`, sur une
   période au-delà de `ends_at`, n'écrit ni période ni vente : `refundOrphanPassInvoice`
   (`stripeSync.ts`) rend le paiement (clé `pass_orphan_<facture>`), trace `pass.orphan_refund` une
@@ -323,7 +324,13 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   commission → pénalité (`lockPayoutRow`, `lockSaleRows`, `lockPenaltyRows`), sinon interblocage.
   La référence au grand-livre porte l'id Stripe (`RES-xxxxxxxx/re_…`, `appRefundReference`) : un
   remboursement de l'application émis mais jamais écrit est rattrapé par `syncExternalRefunds` ;
-  un remboursement d'orphelin porte `kind: 'orphan'` et n'est jamais rattrapé.
+  un remboursement d'orphelin porte `kind: 'orphan'` et n'est jamais rattrapé. **Lot Y** : ce
+  rattrapage attend `APP_REFUND_GRACE_MS` (30 min) — le nouvel essai de l'application retrouve
+  son remboursement par la même clé et l'écrit avec son sens —, puis `recoverUnwrittenAppRefunds`
+  (tâche des rappels) l'écrit et alerte ; le client Stripe a un délai de 20 s et un nouvel essai
+  (`STRIPE_TIMEOUT_MS`, `stripe.ts`) pour tenir dans les transactions de 60 s. Un remboursement
+  refusé par la banque (`refund.failed`) alerte une fois (`onRefundFailed`), sans contre-passation.
+  Un remboursement total n'annule qu'une réservation `pending`/`confirmed`.
   Avec Stripe, une réservation payée sans PaymentIntent n'est jamais remboursée au seul
   grand-livre (409). **Période de pass** (`pass_id`) : ni annulation, ni annulation par l'hôte,
   ni remboursement admin, ni litige avec remboursement (409, `assertNotPassPeriod`) — le pass se
@@ -424,7 +431,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Versements** : `processPayout` est **idempotent** — claim atomique
   (`pending|failed → processing`), clé d'idempotence Stripe `payout_<id>`, `stripe_transfer_id`
   persisté avant la finalisation ; un lot dont le montant ne correspond plus à ses commissions est
-  recalculé avant le virement (`payoutMatchesCommissions`, Lot M) ; un lot à 0 € se finalise sans virement (Lot T). `runPayouts` rattache les commissions avec une garde
+  recalculé avant le virement (`payoutMatchesCommissions`, Lot M) ; un lot à 0 € se finalise sans virement (Lot T) ; la clé change après un refus certain
+  (`payout_<id>_<n>`, `transfer_key_attempt`, Lot Y), jamais pour la reprise d'un essai au résultat inconnu. `runPayouts` rattache les commissions avec une garde
   `payoutId IS NULL` et supprime un lot vide. Ne jamais écrire un versement sans passer par
   ces deux fonctions. Une commission ne passe `paid` **que** par `processPayout` : pas de route
   de marquage manuel (retirée, P1-13). **Lot Q** : `cancelPayout` verrouille le lot et refuse (409)
@@ -506,7 +514,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `salesOfSites` (`settlement.ts`). Le vélo est rendu même impayé (pas de rétention). Abandon :
   `POST /reservations/:id/overstay/waive` (hôte ou admin, motif, tracé `overstay.waive`,
   paiement ouvert annulé avant). Impayé : relances à J+3 et J+10 (`sendOverstayReminders`,
-  tâche des rappels ; claim atomique sur `overstay_reminders`), jamais de blocage. Remboursement
+  tâche des rappels ; claim atomique sur `overstay_reminders`), jamais de blocage. **Lot Y** : un
+  paiement de dépassement abouti après l'abandon ou la prescription est rendu en entier
+  (`refundOrphanOverstayPayment`) ; `/intent` (réservation ou dépassement) dont le PaymentIntent a
+  déjà abouti règle sur place et répond 409, jamais un second paiement. Remboursement
   (admin) : `POST /payments/:id/overstay/refund` → `refundOverstay` → `recordRefund({ sale:
   'overstay' })` — ne change que `overstay_status` (`partially_refunded` / `refunded`). Les
   remboursements d'un dépassement ont une référence `OVS-…` : toujours passer par
@@ -526,7 +537,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   fermeture du compte (`DELETE /profiles/me` ⇒ 409), payable en ligne
   (`/penalties/:id/payment/*`, PaymentIntent `metadata.kind = 'penalty'`) ; seul
   `settlePenaltyPayment` la solde, au **montant encaissé** (`amountReceived` : moins que le dû ⇒
-  rien n'est soldé, plus ⇒ excédent tracé ; Lot M) ; le PaymentIntent est ouvert et marqué sous le
+  rien n'est soldé, plus ⇒ excédent tracé ; Lot M) ; une pénalité restée dans un lot
+  `pending`/`failed` en est détachée pour être facturée (`invoicePenalty`, Lot Y) ; le PaymentIntent est ouvert et marqué sous le
   verrou qui la sort de son lot (`preparePenaltyPayment`) ; **Lot T** : le lot quitté n'est recalculé
   qu'après ce marquage (sinon il la rattachait : compensée **et** payée), et un paiement ouvert depuis
   24 h sans aboutir est relu chez Stripe puis annulé et libéré (`releaseAbandonedPenaltyPayments`,
