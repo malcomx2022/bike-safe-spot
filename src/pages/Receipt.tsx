@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ArrowLeft, Printer, Download, AlertCircle, CreditCard } from "lucide-react";
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
+import { paidBreakdown } from '@/lib/paidAmount';
 import { formatMoney } from "@/lib/money";
 import type { ReservationDTO } from '@/lib/apiTypes';
 
@@ -132,6 +133,7 @@ export default function Receipt() {
   }
 
   const data = state.reservation;
+  const paid = paidBreakdown(data);
 
   return shell(
     <>
@@ -188,11 +190,18 @@ export default function Receipt() {
               <span>Réservation {String(data.id).slice(0, 8).toUpperCase()}</span>
               <span>{formatMoney(data.total_amount)}</span>
             </div>
+            {/* Lot Z : partiellement remboursée, le total payé est le net, jamais le montant initial. */}
+            {paid.partial && (
+              <div className="flex justify-between text-muted-foreground">
+                <span>Remboursé</span>
+                <span>−{formatMoney(paid.refunded)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-lg font-bold border-t pt-3 mt-3">
-              <span>Total payé</span>
-              <span>{formatMoney(data.total_amount)}</span>
+              <span>{paid.partial ? 'Total payé (après remboursement)' : 'Total payé'}</span>
+              <span>{formatMoney(paid.net)}</span>
             </div>
-            {data.payment_status === 'partially_refunded' && (
+            {data.payment_status === 'partially_refunded' && !paid.partial && (
               <p className="text-sm text-muted-foreground">
                 Partiellement remboursé : le montant rendu et le net payé figurent sur le reçu PDF.
               </p>

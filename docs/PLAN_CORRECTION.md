@@ -380,6 +380,20 @@ Tests : `server/test/lot-x-securite-rgpd.test.ts`, `server/test/email-verificati
 
 Tests : `server/test/lot-y-argent.test.ts`, `server/test/payments-stripe.test.ts`, `server/test/lot-v-exploitation.test.ts`, `src/lib/auditActions.test.ts`.
 
+## Lot Z — Interface, point global du 2026-12-08
+
+| # | Défaut | État |
+|---|---|---|
+| Z-1 (F1) | Toute erreur de l'API au démarrage (500, 502, 429) effaçait la session : un redémarrage du serveur déconnectait tous ceux qui ouvraient l'app | ✅ `useAuth` : seul un refus de la session (401/403, `sessionRefused`) efface le jeton ; une erreur passagère le garde et la reprise est retentée (`SESSION_RETRY_DELAYS_MS`, et au retour du réseau) |
+| Z-2 (F2) | `/controle` affichait une erreur 502/503/429 comme un refus d'accès, sans décision hors ligne | ✅ Seuls 400/403/404/409 (`FINAL`) sont un refus ; toute autre erreur passe au contrôle hors ligne, provisoire |
+| Z-3 (F3) | `/acces` retirait la carte d'un pass à la moindre erreur | ✅ Retirée sur 404/409 seulement (`CARD_GONE`) ; une panne garde la carte enregistrée |
+| Z-4 (F4) | Résilier un pass impayé annonçait une annulation immédiate sans prélèvement (il s'arrête en fin de période) | ✅ `cancelNotice` / `cancelledNotice` (`src/lib/passCancel.ts`) reprennent `cancelPass` : seule une demande jamais payée s'annule tout de suite ; un impayé peut encore être prélevé jusqu'à la fin de la période |
+| Z-5 (F5) | Une réservation remboursée en partie affichait le montant initial comme « total payé » (reçu, historique) | ✅ `paidBreakdown` (`src/lib/paidAmount.ts`) : net = `acquired_amount`, remboursé détaillé |
+| Z-6 (F6) | « Afficher mon accès » restait proposé pour un pass dont l'accès était coupé | ✅ Le pass sert `access_revoked` (booléen, sans motif) ; `opensNow` l'exclut et « Mes pass » le signale |
+| Z-7 (R1) | Le réglage `passes_enabled` n'était vérifié par aucune route | ✅ `startPass` refuse la souscription (403) ; les pass en cours continuent (renouvellement, paiement repris) |
+
+Tests : `server/test/lot-z-interface.test.ts`, `src/hooks/useAuth.test.tsx`, `src/pages/AccessCheck.test.tsx`, `src/pages/PassAccess.test.tsx`, `src/pages/MyPasses.test.tsx`, `src/pages/Receipt.test.tsx`, `src/pages/Payments.test.tsx`, `src/lib/passCancel.test.ts`, `src/lib/paidAmount.test.ts`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -443,3 +457,4 @@ Tests : `server/test/lot-y-argent.test.ts`, `server/test/payments-stripe.test.ts
 59. **Reprendre son compte coupe tout ce que l'autre y avait branché** : sessions, notifications push, second facteur et compte de versement posés avant la preuve de l'adresse ; une donnée de facturation ne sort qu'aux rôles qui facturent ; une donnée saisie par une personne lui est restituée et s'efface avec elle, même sur un site qui ne lui appartient plus ; une adresse inconnue se comporte en tout point comme un compte.
 60. **Une preuve ne vaut que pour qui la présente, et un texte public passe par la modération** : un lien reçu par email n'agit que sur le compte connecté qui l'a demandé ; une garde de comptage se vérifie sous le verrou de l'action qu'elle protège, en ne comptant que des comptes actifs ; un texte affiché au public vient d'une liste ou d'un champ modéré ; aucune action d'un tiers ne fait partir d'emails sans plafond par destinataire ; aucun secret ne quitte le serveur dans une trace.
 61. **Un même argent ne bouge qu'une fois, et un échec ne reste pas muet** : un remboursement émis mais non écrit se retrouve par sa clé avant d'être rattrapé ; un paiement abouti se règle avant d'en ouvrir un autre ; un paiement sans vente à régler est rendu ; une clé d'idempotence change après un refus certain, jamais après un résultat inconnu ; un appel Stripe tient dans la transaction qui l'attend ; un remboursement refusé par la banque alerte ; une date de fin ne recule pas sur un événement en retard.
+62. **Une panne n'est pas un refus, et l'écran ne promet que ce que le serveur fait** : seul un refus explicite du serveur efface une session, retire un accès enregistré ou refuse une entrée — une erreur passagère garde l'état et laisse la décision au mode hors ligne ; un texte annonce l'effet réel de l'action (résiliation, montant net payé) ; un réglage plateforme publié est appliqué par le serveur.

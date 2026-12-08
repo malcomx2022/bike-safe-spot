@@ -18,6 +18,8 @@ const enc = new TextEncoder();
 /** Le pass ouvre-t-il le site maintenant ? Règle du serveur (`entitled`) : payé, période en cours. */
 export const opensNow = (p: PassDTO, now = Date.now()) =>
   (p.status === 'active' || p.status === 'past_due') &&
+  // Lot Z : un accès coupé sur incident n'ouvre plus le site (`entitled`, serveur).
+  !p.access_revoked &&
   !!p.starts_at &&
   !!p.ends_at &&
   Date.parse(p.starts_at) <= now &&

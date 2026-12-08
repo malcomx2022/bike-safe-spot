@@ -111,6 +111,26 @@ describe('PassAccess', () => {
     expect(readCards()?.cards).toEqual([]);
   });
 
+  it('lot Z — garde la carte enregistrée quand le serveur est en panne (500, 429)', async () => {
+    for (const status of [500, 429]) {
+      localStorage.clear();
+      saveCards('u1', [{ ...credential, site_name: 'Abri Part-Dieu' }]);
+      getPassCredential.mockRejectedValue(new ApiError(status, 'Service indisponible'));
+      const { unmount } = renderPage();
+      expect(await screen.findByText('Abri Part-Dieu')).toBeInTheDocument();
+      expect(readCards()?.cards).toMatchObject([{ pass_id: 'p1', token: credential.token }]);
+      unmount();
+    }
+  });
+
+  it('lot Z — retire la carte d’un pass introuvable (404)', async () => {
+    saveCards('u1', [{ ...credential, site_name: 'Abri Part-Dieu' }]);
+    getPassCredential.mockRejectedValue(new ApiError(404, 'Pass introuvable'));
+    renderPage();
+    expect(await screen.findByText('Aucun pass ne vous donne accès en ce moment.')).toBeInTheDocument();
+    expect(readCards()?.cards).toEqual([]);
+  });
+
   it('ne montre pas les accès enregistrés par un autre compte', async () => {
     saveCards('u2', [{ ...credential, site_name: 'Abri Part-Dieu' }]);
     listMyPasses.mockRejectedValue(new TypeError('Failed to fetch'));

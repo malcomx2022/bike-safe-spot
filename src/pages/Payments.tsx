@@ -12,6 +12,7 @@ import { format } from "date-fns";
 import { fr } from "date-fns/locale";
 import { StripePaymentDialog } from "@/components/StripePaymentDialog";
 import { formatMoney } from "@/lib/money";
+import { paidBreakdown } from "@/lib/paidAmount";
 import { isSettledPayment, paymentStatusLabel } from "@/lib/reservationStatus";
 import type { ReservationDTO } from '@/lib/apiTypes';
 import { useStaleGuard } from "@/hooks/useStaleGuard";
@@ -354,7 +355,13 @@ export default function Payments() {
                             <Badge className="bg-bike-green">Payé</Badge>
                           )}
                           <span className="text-sm text-muted-foreground">
-                            Montant réglé : {formatMoney(r.total_amount)}
+                            {/* Lot Z : partiellement remboursée ⇒ le net payé, pas le montant initial. */}
+                            {(() => {
+                              const paid = paidBreakdown(r);
+                              return paid.partial
+                                ? `Payé ${formatMoney(paid.net)} (réglé ${formatMoney(paid.initial)}, remboursé ${formatMoney(paid.refunded)})`
+                                : `Montant réglé : ${formatMoney(r.total_amount)}`;
+                            })()}
                           </span>
                         </div>
                       </div>

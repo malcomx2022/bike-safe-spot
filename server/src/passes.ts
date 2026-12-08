@@ -14,6 +14,7 @@ import { assertNoOverstayRestriction } from './overstay.js';
 import { assertSiteBookable, assertSiteNotClosed } from './sanctions.js';
 import { SUBSCRIPTION_MONTHS } from './pricing.js';
 import { refundOrphanPassInvoice } from './stripeSync.js';
+import { getSettings } from './platformSettings.js';
 
 /**
  * Lot B3 — pass vendus en abonnement Stripe.
@@ -82,6 +83,9 @@ async function ensureProduct(stripe: Stripe, plan: PassPlan): Promise<string> {
  * - Mock (dev/test seulement, interdit en production) : première période payée tout de suite.
  */
 export async function startPass(userId: string, input: { planCode: string; conciergeId: string }) {
+  // Lot Z : le réglage plateforme `passes_enabled` n'était vérifié par aucune route. Seule la
+  // souscription est refusée : les pass en cours (renouvellements, paiements repris) continuent.
+  if (!(await getSettings()).passes_enabled) throw new ApiError(403, 'Les pass sont désactivés');
   const plan = await prisma.passPlan.findUnique({ where: { code: input.planCode } });
   if (!plan || !plan.isActive) throw new ApiError(404, 'Formule introuvable');
   const site = await prisma.conciergeService.findUnique({ where: { id: input.conciergeId } });

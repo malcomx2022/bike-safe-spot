@@ -136,7 +136,7 @@ par la plateforme (validé côté serveur).
    **« Mes pass »** (`/passes`) — ils restent valables jusqu'à la fin de la période payée.
    Le pass journée ne demande que la date de début et enchaîne sur le paiement (`/payments`).
    L'accueil met le pass en avant (« Prendre un pass » → `/pass`, comparatif des formules et
-   FAQ). Flags admin : sans `passes_enabled`, seul le sur-mesure reste ; sans
+   FAQ). Flags admin : sans `passes_enabled`, seul le sur-mesure reste (le serveur refuse toute nouvelle souscription, les pass en cours continuent) ; sans
    `hourly_enabled`, le sur-mesure exige au moins 24 h.
 2. Le **prix est calculé par le serveur** selon les tarifs et la durée.
 3. La réservation est créée au statut **pending** ; un **QR/PIN** est généré. Le

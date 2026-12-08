@@ -141,4 +141,24 @@ describe('MyPasses', () => {
     expect(screen.queryByRole('button', { name: 'Reprendre le paiement' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Régler avec une autre carte' })).not.toBeInTheDocument();
   });
+
+  it('lot Z — résilier un pass impayé n’annonce ni annulation immédiate ni absence de prélèvement', async () => {
+    listMyPasses.mockResolvedValue([pass({ status: 'past_due' })]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Résilier' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(/s’arrête le 1 décembre 2026/);
+    expect(dialog).not.toHaveTextContent(/tout de suite/);
+    expect(dialog).not.toHaveTextContent(/sans prélèvement/);
+  });
+
+  it('lot Z — un pass dont l’accès est coupé ne propose plus « Afficher mon accès »', async () => {
+    const future = { starts_at: new Date(Date.now() - 86_400_000).toISOString(), ends_at: new Date(Date.now() + 20 * 86_400_000).toISOString() };
+    listMyPasses.mockResolvedValue([pass({ ...future, id: 'p1' }), pass({ ...future, id: 'p2', access_revoked: true })]);
+    renderPage();
+    expect(await screen.findAllByText('Pass mensuel')).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Afficher mon accès' })).toHaveLength(1);
+    expect(screen.getByText(/L’accès au site est suspendu/)).toBeInTheDocument();
+  });
 });
