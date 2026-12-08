@@ -10,10 +10,12 @@ const authState = {
   userRole: 'cyclist',
   loading: false,
   signOut: vi.fn(),
+  updateSession: vi.fn(),
 };
 
 const mfaEnable = vi.fn();
 const getNotificationPrefs = vi.fn();
+const updateMyProfile = vi.fn();
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => authState }));
 vi.mock('@/hooks/usePushNotifications', () => ({
@@ -29,7 +31,7 @@ vi.mock('@/lib/api', async () => {
       listMyInvitations: async () => ({ email_verified: true, invitations: [] }),
       updateNotificationPrefs: vi.fn(),
       getProfile: async () => authState.profile,
-      updateMyProfile: vi.fn(),
+      updateMyProfile: (...a: unknown[]) => updateMyProfile(...a),
       mfaSetup: async () => ({ secret: 'SECRET123', otpauth_url: 'otpauth://totp/test' }),
       mfaEnable: (...args: unknown[]) => mfaEnable(...args),
       mfaDisable: vi.fn(),
@@ -100,6 +102,21 @@ describe('Profile', () => {
     await user.click(screen.getByRole('button', { name: "J'ai noté mes codes" }));
     expect(await screen.findByText('Activée')).toBeInTheDocument();
     expect(screen.queryByText('AAAA-1111')).not.toBeInTheDocument();
+    // Lot U : la session sait que la 2FA est active (une page rouverte ne repropose pas « Activer »).
+    expect(authState.updateSession).toHaveBeenCalledWith({ user: { mfa_enabled: true } });
+  });
+
+  it('lot U : le nom enregistré remplace celui de la session', async () => {
+    const saved = { ...authState.profile, full_name: 'Jeanne Neuve' };
+    updateMyProfile.mockResolvedValueOnce(saved);
+    const user = userEvent.setup();
+    renderProfile();
+    const name = await screen.findByLabelText('Nom complet');
+    await user.clear(name);
+    await user.type(name, 'Jeanne Neuve');
+    await user.click(screen.getByRole('button', { name: /Enregistrer/ }));
+    expect(updateMyProfile).toHaveBeenCalledWith({ full_name: 'Jeanne Neuve', phone: '' });
+    expect(authState.updateSession).toHaveBeenCalledWith({ profile: saved });
   });
 
   it('lot S : la 2FA attend une adresse email vérifiée', async () => {

@@ -6,9 +6,16 @@ import { ApiError } from '@/lib/api';
 import Employers from './Employers';
 
 const createEmployerLead = vi.fn();
-const config = vi.hoisted(() => ({ current: undefined as Record<string, unknown> | undefined }));
+const config = vi.hoisted(() => ({
+  current: undefined as Record<string, unknown> | undefined,
+  isError: false,
+  refetch: vi.fn(),
+}));
 
-vi.mock('@/hooks/useConfig', () => ({ useConfig: () => config.current }));
+vi.mock('@/hooks/useConfig', () => ({
+  useConfig: () => config.current,
+  useConfigQuery: () => ({ data: config.current, isError: config.isError, refetch: config.refetch }),
+}));
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: null, userRole: null, loading: false, signOut: vi.fn() }),
 }));
@@ -102,5 +109,18 @@ describe('Employers', () => {
     const honeypot = document.getElementById('website')!;
     expect(honeypot).toHaveAttribute('tabindex', '-1');
     expect(honeypot.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('lot U : tarifs illisibles, l’estimation le dit et propose de réessayer', async () => {
+    config.current = undefined;
+    config.isError = true;
+    try {
+      renderPage();
+      expect(screen.getByText('Estimation indisponible')).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Réessayer' }));
+      expect(config.refetch).toHaveBeenCalled();
+    } finally {
+      config.isError = false;
+    }
   });
 });

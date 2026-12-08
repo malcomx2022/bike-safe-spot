@@ -48,7 +48,7 @@ const NOTIF_LABELS: { key: keyof NotificationPrefs; label: string; hint: string;
 ];
 
 export default function Profile() {
-  const { user, profile, userRole, loading: authLoading, signOut } = useAuth();
+  const { user, profile, userRole, loading: authLoading, signOut, updateSession } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -164,11 +164,12 @@ export default function Profile() {
     setMfaBusy(true);
     try {
       const { recovery_codes } = await api.mfaEnable(mfaCode.trim(), mfaPassword);
-      // `mfaEnabled` n'est pas positionné ici : le rendu le teste avant
-      // `recoveryCodes`, et l'activer masquerait les codes de secours, que
-      // l'API ne redonne jamais. Il l'est une fois l'utilisateur ayant
-      // confirmé les avoir notés (« J'ai noté mes codes »).
+      // Le rendu teste `recoveryCodes` avant `mfaEnabled` : les codes de secours, que l'API
+      // ne redonne jamais, restent affichés jusqu'à « J'ai noté mes codes ». La session est mise
+      // à jour tout de suite (lot U) : une page quittée puis rouverte ne repropose plus « Activer ».
       setRecoveryCodes(recovery_codes);
+      setMfaEnabled(true);
+      updateSession({ user: { mfa_enabled: true } });
       setMfaSetup(null);
       setMfaCode("");
       setMfaPassword("");
@@ -220,7 +221,6 @@ export default function Profile() {
 
   const acknowledgeRecoveryCodes = () => {
     setRecoveryCodes(null);
-    setMfaEnabled(true);
   };
 
   const disableMfa = async () => {
@@ -228,6 +228,7 @@ export default function Profile() {
     try {
       await api.mfaDisable(disableCode.trim(), mfaPassword);
       setMfaEnabled(false);
+      updateSession({ user: { mfa_enabled: false } });
       setDisableCode("");
       setMfaPassword("");
       toast({ title: "2FA désactivée", description: "Vos autres appareils ont été déconnectés." });
@@ -288,7 +289,8 @@ export default function Profile() {
     }
     setSaving(true);
     try {
-      await api.updateMyProfile({ full_name: fullName.trim(), phone });
+      const updated = await api.updateMyProfile({ full_name: fullName.trim(), phone });
+      updateSession({ profile: updated });
       toast({ title: "Profil mis à jour" });
     } catch (error) {
       const message = error instanceof ApiError ? error.message : "Une erreur est survenue";

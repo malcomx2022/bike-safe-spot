@@ -1,3 +1,4 @@
+import { canOpenDispute } from '@/lib/disputes';
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
@@ -309,7 +310,7 @@ export default function Reservations() {
               </AlertDialog>
             )}
 
-            {isPaid && reservation.status !== 'cancelled' && (
+            {canOpenDispute(reservation) && (
               <Button
                 variant="ghost"
                 size="sm"

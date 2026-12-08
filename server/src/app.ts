@@ -1,3 +1,4 @@
+import './zodLocale.js';
 import './types.js';
 import express from 'express';
 import cors from 'cors';

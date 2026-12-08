@@ -25,6 +25,7 @@ import { fr } from 'date-fns/locale';
 import { formatMoney } from '@/lib/money';
 import { commissionStatus } from '@/lib/commissionStatus';
 import ListPager from '@/components/ListPager';
+import { ErrorState } from '@/components/shared/States';
 import type { CommissionDTO } from '@/lib/apiTypes';
 
 export default function AdminCommissions() {
@@ -40,6 +41,7 @@ export default function AdminCommissions() {
     settings,
     settingsError,
     history,
+    historyError,
     loading,
     error,
     updateSettings,
@@ -262,7 +264,15 @@ export default function AdminCommissions() {
               </p>
             </div>
 
-            {history.length > 0 && (
+            {historyError && (
+              <ErrorState
+                title="Historique des taux indisponible"
+                message={historyError}
+                onRetry={loadHistory}
+                className="py-6"
+              />
+            )}
+            {!historyError && history.length > 0 && (
               <div className="pt-2">
                 <p className="text-sm font-medium mb-2">Historique des taux</p>
                 <ul className="space-y-1 text-sm text-muted-foreground">
@@ -369,7 +379,9 @@ export default function AdminCommissions() {
                             </Button>
                             {/* Ce bouton rembourse la réservation : il n'a pas sa place sur la
                                 ligne de son dépassement, vente distincte. */}
-                            {commission.kind !== 'overstay' && (
+                            {/* Lot U : une période de pass ne se rembourse pas (409 du serveur) —
+                                le pass se résilie. */}
+                            {commission.kind !== 'overstay' && !commission.reservations?.pass_id && (
                               <Button
                                 variant="destructive"
                                 size="sm"
@@ -404,10 +416,12 @@ export default function AdminCommissions() {
           <DialogHeader>
             <DialogTitle>Rembourser la réservation</DialogTitle>
             <DialogDescription>
-              L'intégralité de la réservation —{' '}
-              {formatMoney(refunding?.reservations?.total_amount ?? 0)} — sera remboursée au
-              cycliste, la réservation annulée et la commission de{' '}
-              {formatMoney(refunding?.platform_amount ?? 0)} inversée.
+              {/* Lot U : ce qui reste acquis (montants de la commission, réduits par un
+                  remboursement partiel), jamais le montant initial de la réservation. */}
+              Ce qui reste payé sur la réservation —{' '}
+              {formatMoney(refunding ? refunding.platform_amount + refunding.owner_payout_amount : 0)} — sera
+              remboursé au cycliste et la commission de {formatMoney(refunding?.platform_amount ?? 0)} inversée.
+              Une réservation à venir est annulée ; un dépôt en cours le reste.
             </DialogDescription>
             <p className="flex items-start gap-2 text-sm text-destructive">
               <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />

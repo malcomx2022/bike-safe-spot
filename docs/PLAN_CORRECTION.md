@@ -304,6 +304,25 @@ Tests : `server/test/lot-s-securite-rgpd.test.ts`, `src/pages/Profile.test.tsx`,
 
 Tests : `server/test/lot-t-argent.test.ts`, `src/components/StripeReconciliationCard.test.tsx`.
 
+## Lot U — Interface, revue du 2026-12-07
+
+| # | Défaut | État |
+|---|---|---|
+| U-1 | Envoi de photos, exports CSV et reçus PDF hors du renouvellement du jeton : « Session invalide » après 15 min ; une page d'erreur du proxy (413) cassait la lecture JSON | ✅ `send` (`src/lib/api.ts`) porte l'en-tête, le cookie et le renouvellement de **toute** requête authentifiée ; `readJson` tolère une réponse non JSON, 413 ⇒ « Fichier trop volumineux » |
+| U-2 | Mauvais mot de passe à la suppression du compte compté deux fois (401 pris pour un jeton expiré, requête rejouée) : verrouillé dès la 3ᵉ faute | ✅ `DELETE /profiles/me` répond **400** (comme le changement de mot de passe et la 2FA) ; 401 reste réservé au jeton |
+| U-3 | Le Profil ne mettait pas la session à jour : « Activer » la 2FA réapparaissait, un ancien nom pouvait être réenregistré | ✅ `updateSession` (`useAuth`) : 2FA dès l'activation (codes de secours gardés à l'écran), désactivation, profil enregistré |
+| U-4 | Réservation « Sur mesure » : la fiche se fermait sur « enregistrée avec succès », sans invitation à payer (annulée au bout de 30 min) | ✅ Toute réservation enchaîne sur `/payments` ; le message annonce le délai de 30 min |
+| U-5 | Petits écarts : reçu caché pour une réservation partiellement remboursée ; historique des taux en échec silencieux ; chaque fiche chargeait les réservations du cycliste | ✅ Reçu sauf remboursement total ; `ErrorState` + « Réessayer » ; `useReservations({ load: false })` dans la fiche |
+| U-6 | Remboursement admin : la boîte annonçait le montant initial et « réservation annulée » ; « Rembourser » proposé sur une période de pass (409) | ✅ Reste acquis (montants de la commission) ; dépôt en cours non annulé (lot T) ; bouton absent sur une période de pass |
+| U-7 | Validation de l'hôte : le code PIN ou QR saisi était effacé même refusé | ✅ Effacé seulement après une validation acceptée |
+| U-8 | Textes en anglais : messages zod par défaut (front **et** API), bouton « Close » des dialogues | ✅ Locale française de zod au démarrage (`src/lib/zodLocale.ts`, `server/src/zodLocale.ts`) ; « Fermer » |
+| U-9 | Bouton « Signaler un litige » masqué après un remboursement partiel ou une annulation avec frais, cas acceptés par le serveur | ✅ `canOpenDispute` (`src/lib/disputes.ts`) : même règle que `POST /disputes` |
+| U-10 | Carte push « activées » d'après le seul navigateur, même sans enregistrement serveur | ✅ Abonnement existant réinscrit à l'ouverture (`upsert`), sinon « off » ; à l'activation, refus serveur ⇒ abonnement du navigateur retiré |
+| U-11 | Estimation Employeurs en attente infinie si les tarifs ne se chargent pas | ✅ `useConfigQuery` : erreur et « Réessayer » |
+| U-12 | Fiche d'un site : disponibilité non relue après une reconnexion du flux SSE | ✅ Relue à la réouverture après coupure (comme `useAvailabilities`) |
+
+Tests : `server/test/lot-u-interface.test.ts`, `src/lib/apiRefresh.test.ts`, `src/lib/zodLocale.test.ts`, `src/lib/disputes.test.ts`, `src/hooks/usePushNotifications.test.tsx`, et les tests des pages Profil, Paiements, Commissions admin, Validation, Employeurs et de la fiche.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -362,3 +381,4 @@ Tests : `server/test/lot-t-argent.test.ts`, `src/components/StripeReconciliation
 54. **Une mauvaise configuration se voit au démarrage, pas en service** : le serveur compilé ne tourne qu'en production (sauf opt-in explicite), refuse un code admin faible quand l'inscription admin est ouverte et un stockage des preuves public ; une sauvegarde se restaure dans une base vide, jamais par-dessus une base en service ; un ordre de fermeture de session atteint toutes les instances.
 55. **Un compte ne prend que ce qui est à lui, et rien ne trahit son existence** : une fiche ne publie que des photos envoyées par son hôte ; un cookie de rafraîchissement ne tourne qu'une fois ; une adresse inconnue se verrouille et se vérifie au même coût qu'un compte ; la 2FA attend une adresse prouvée ; l'export rend tout ce qui est gardé sur la personne, l'effacement retire tout texte qui la désigne.
 56. **Un euro ne se perçoit qu'une fois et ne se perd pas en route** : une pénalité est compensée **ou** payée, jamais les deux, et un paiement abandonné la rend compensable ; un remboursement ne ferme pas un dépôt en cours ; une reprise sans remboursement est rendue ; chaque somme remboursée sort du compte où elle était acquise ; un lot à 0 € se clôt ; le rapprochement couvre toute vente encaissée (pass compris) sans confondre contestation et remboursement.
+57. **Un écran ne promet que ce qui est vrai côté serveur** : toute requête authentifiée renouvelle sa session ; un 401 ne veut dire que « jeton refusé » ; une action réussie met la session à jour ; une saisie refusée reste dans son champ ; un bouton n'apparaît que si le serveur l'acceptera, un état « activé » que si le serveur l'a enregistré ; un chargement qui échoue le dit, en français.

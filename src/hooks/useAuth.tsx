@@ -1,4 +1,4 @@
-import { useState, useEffect, createContext, useContext, ReactNode } from 'react';
+import { useState, useEffect, useCallback, createContext, useContext, ReactNode } from 'react';
 import { api, tokenStore, ApiError, type AuthUser, type Profile } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { clearAccessSecrets } from '@/lib/access';
@@ -21,6 +21,12 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   /** Accepte la version en vigueur des CGU et met à jour `user`. */
   acceptTerms: (version: string) => Promise<void>;
+  /**
+   * Lot U : reporte dans la session une modification faite ailleurs (2FA, nom, téléphone).
+   * Sans elle, une page quittée puis rouverte relisait l'ancien état (« Activer » la 2FA
+   * réapparaissait, un ancien nom pouvait être réenregistré).
+   */
+  updateSession: (patch: { user?: Partial<AuthUser>; profile?: Profile }) => void;
   userRole: Role | null;
 }
 
@@ -116,9 +122,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser((u) => (u ? { ...u, ...state } : u));
   };
 
+  const updateSession = useCallback((patch: { user?: Partial<AuthUser>; profile?: Profile }) => {
+    if (patch.user) setUser((u) => (u ? { ...u, ...patch.user } : u));
+    if (patch.profile) setProfile(patch.profile);
+  }, []);
+
   return (
     <AuthContext.Provider
-      value={{ user, profile, loading, signIn, signUp, signOut, acceptTerms, userRole: user?.role ?? null }}
+      value={{ user, profile, loading, signIn, signUp, signOut, acceptTerms, updateSession, userRole: user?.role ?? null }}
     >
       {children}
     </AuthContext.Provider>

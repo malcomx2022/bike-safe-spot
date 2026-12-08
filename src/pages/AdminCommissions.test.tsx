@@ -107,6 +107,18 @@ describe('AdminCommissions', () => {
     });
   });
 
+  it('lot U : l’historique des taux qui échoue le dit et se recharge', async () => {
+    commissionSettingsHistory.mockRejectedValueOnce(new Error('réseau'));
+    commissionSettingsHistory.mockResolvedValueOnce([
+      { id: 's1', commission_rate: 0.15, fixed_fee: 0, description: 'Taux initial', is_active: true, created_at: '2031-01-01T00:00:00.000Z' },
+    ]);
+    renderPage();
+    expect(await screen.findByText('Historique des taux indisponible')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('Historique des taux')).toBeInTheDocument();
+    expect(screen.queryByText('Historique des taux indisponible')).not.toBeInTheDocument();
+  });
+
   it('refuse un taux hors bornes en le disant', async () => {
     renderPage();
     await screen.findByLabelText('Nouveau taux (%)');
@@ -147,6 +159,21 @@ describe('AdminCommissions', () => {
       '1c1726cf-0000-4000-8000-000000000001',
       'Incident constaté',
     );
+  });
+
+  it('lot U : annonce le reste payé, pas le montant initial, et ne rembourse pas une période de pass', async () => {
+    // Remboursement partiel antérieur : 10 € payés, 6 € encore acquis (1,20 + 4,80).
+    serve([
+      commission({ platform_amount: 1.2, owner_payout_amount: 4.8 }),
+      commission({ id: 'c2', reservations: { total_amount: 25, pass_id: 'p1', concierge_services: { name: 'Pass B' } } as CommissionDTO['reservations'] }),
+    ]);
+    renderPage();
+    const buttons = await screen.findAllByRole('button', { name: 'Rembourser' });
+    expect(buttons).toHaveLength(1);
+    await userEvent.click(buttons[0]);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/Ce qui reste payé sur la réservation — 6,00\s€/);
+    expect(dialog).not.toHaveTextContent(/10,00\s€/);
   });
 
   it('garde la saisie du taux quand le serveur refuse la nouvelle version (Lot O)', async () => {

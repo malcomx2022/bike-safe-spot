@@ -18,7 +18,8 @@ Il y a donc deux applications dans ce dépôt :
   Invite d'installation « Installer l'app » : `hooks/usePwaInstall.tsx` + `components/InstallAppPrompt.tsx`
   (prompt natif Chromium / instructions iOS ; montée dans `App.tsx`).
   Notifications push : `hooks/usePushNotifications.tsx` + `components/PushNotificationsCard.tsx` (Profil) ;
-  handler SW dans `public/push-listener.js` (importé dans le SW Workbox via `vite.config.ts`).
+  handler SW dans `public/push-listener.js` (importé dans le SW Workbox via `vite.config.ts`)
+  — « activées » seulement si le serveur a l'abonnement (réinscrit à l'ouverture, Lot U).
 - **`server/`** : API backend Express + Prisma + PostgreSQL, auth JWT maison.
 
 > ⚠️ Il n'y a plus de Supabase. N'ajoute pas `@supabase/supabase-js` ni d'appel
@@ -84,14 +85,20 @@ des CGU en vigueur (lot P).
   ce contrat sans mettre à jour les deux côtés.
 - **Client API front** : `src/lib/api.ts`. Un seul point d'entrée typé, gère le
   stockage des tokens (localStorage), l'entête `Authorization`, et le refresh
-  automatique sur 401. Ajoute toute nouvelle route ici.
+  automatique sur 401. Ajoute toute nouvelle route ici. **Lot U** : toute requête authentifiée
+  passe par `send` (fichiers, exports CSV et reçus PDF compris — jamais de `fetch` direct) ; une
+  réponse non JSON (page d'un proxy) est tolérée. Le serveur ne répond **401** que pour un jeton
+  refusé : un mauvais mot de passe vaut 400, sinon le client renouvelle et rejoue.
 - **Auth front** : hook `src/hooks/useAuth.tsx` → `{ user, profile, userRole, loading,
-  signIn, signUp, signOut }`. `user = { id, email, role }`. Au démarrage, seul un
+  signIn, signUp, signOut, updateSession }`. `user = { id, email, role }`. Une modification faite
+  ailleurs (2FA, nom) se reporte par `updateSession` (Lot U), sinon une page rouverte la contredit. Au démarrage, seul un
   refus de l'API (`ApiError`) efface le jeton : une erreur réseau (application relancée
   hors ligne) le garde, sinon le cycliste serait déconnecté au retour du réseau.
 - **Autorisation back** : middlewares `authenticate` + `requireRole(...)`
   (`server/src/middleware/`) — ils remplacent les anciennes policies RLS.
-- **Validation** : `zod` des deux côtés (schémas dans les routes back et les hooks).
+- **Validation** : `zod` des deux côtés (schémas dans les routes back et les hooks). Messages par
+  défaut en français (`z.config(z.locales.fr())` : `src/lib/zodLocale.ts`, `server/src/zodLocale.ts`,
+  Lot U).
 - **Erreurs API** : le back renvoie `{ error: string }` avec un statut HTTP ; le
   client lève `ApiError` (dans `src/lib/api.ts`). Utilise `err.message` pour l'UI.
   Un chargement qui échoue affiche une erreur et « Réessayer », jamais un état vide
@@ -224,7 +231,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
 - **Formules dans la fiche** (`ConciergeDetail.tsx`) : pass **mensuel** et **annuel** =
   abonnements (`api.subscribePass` ⇒ 1re facture réglée par `StripePaymentDialog`, ou
   active d'emblée en mock), proposés seulement si le site a un `monthly_rate` ; pass
-  **journée** = réservation ordinaire de 24 h. Le cycliste gère ses pass dans « Mes pass »
+  **journée** = réservation ordinaire de 24 h ; toute réservation (sur mesure comprise) enchaîne sur
+  `/payments` (Lot U). Le cycliste gère ses pass dans « Mes pass »
   (`/passes`). Le renouvellement automatique doit rester annoncé **avant** le paiement
   (fiche, `/pass`, CGU §5).
 - **Prospects employeurs** (`server/src/routes/employerLeads.ts`, table `employer_leads`) :

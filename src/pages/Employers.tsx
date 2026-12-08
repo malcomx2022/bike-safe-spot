@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useConfig } from "@/hooks/useConfig";
+import { useConfigQuery } from "@/hooks/useConfig";
+import { ErrorState } from "@/components/shared/States";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 
@@ -34,7 +35,8 @@ const benefits = [
 const toCount = (value: string) => Math.max(0, Math.floor(Number(value) || 0));
 
 export default function Employers() {
-  const config = useConfig();
+  const configQuery = useConfigQuery();
+  const config = configQuery.data;
   const [employees, setEmployees] = useState(100);
   const [cyclists, setCyclists] = useState(10);
   const [subsidy, setSubsidy] = useState(50);
@@ -159,6 +161,14 @@ export default function Employers() {
                     </dd>
                   </div>
                 </dl>
+              ) : configQuery.isError ? (
+                // Lot U : un échec laissait « s'affiche dès que les tarifs sont chargés » pour toujours.
+                <ErrorState
+                  title="Estimation indisponible"
+                  message="Les tarifs n'ont pas pu être chargés."
+                  onRetry={() => void configQuery.refetch()}
+                  className="py-6"
+                />
               ) : (
                 <p className="text-sm text-muted-foreground">L'estimation s'affiche dès que les tarifs sont chargés.</p>
               )}
