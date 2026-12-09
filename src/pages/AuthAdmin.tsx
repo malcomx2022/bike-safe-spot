@@ -29,7 +29,7 @@ const adminSignupSchema = z.object({
   confirmPassword: z.string(),
   adminCode: z.string().min(8, 'Code admin requis'),
   acceptTerms: z.literal(true, {
-    error: 'Vous devez accepter les CGU et la politique de confidentialité',
+    error: 'Vous devez certifier avoir 18 ans ou plus et accepter les CGU et la politique de confidentialité',
   }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Les mots de passe ne correspondent pas",
@@ -261,7 +261,7 @@ const AuthAdmin = () => {
                       onCheckedChange={(checked) => setAcceptTerms(checked === true)}
                     />
                     <Label htmlFor="admin-terms" className="text-sm font-normal leading-snug">
-                      J&apos;accepte les{' '}
+                      Je certifie avoir 18 ans ou plus et j&apos;accepte les{' '}
                       <Link to="/cgu" target="_blank" className="underline">
                         conditions générales d&apos;utilisation
                       </Link>{' '}

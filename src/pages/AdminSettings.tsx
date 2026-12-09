@@ -35,6 +35,14 @@ const RATES = [
   { key: 'host_cancel_penalty_max', label: 'Annulation par l’hôte : pénalité maximale (€)', min: 0, max: 1000, step: 0.01 },
 ] as const;
 
+// Lot AK (D7) : médiateur de la consommation (Code de la consommation L612-1), affiché au pied de
+// page, sur la page des litiges et dans l'email de décision d'un litige.
+const MEDIATOR = [
+  { key: 'mediator_name', label: 'Nom du médiateur', placeholder: 'Nom tel qu’inscrit sur la liste de la CECMC' },
+  { key: 'mediator_url', label: 'Site du médiateur (https)', placeholder: 'https://…' },
+  { key: 'mediator_address', label: 'Adresse postale du médiateur', placeholder: 'Facultatif' },
+] as const;
+
 export default function AdminSettings() {
   const { user, userRole, loading: authLoading } = useAuth();
   const { toast } = useToast();
@@ -157,6 +165,32 @@ export default function AdminSettings() {
                       max={max}
                       value={form[key]}
                       onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) })}
+                    />
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Médiateur de la consommation</CardTitle>
+                <CardDescription>
+                  Obligatoire avant la mise en ligne : un médiateur référencé par la CECMC, auquel la
+                  plateforme adhère. Affiché au pied de page, sur la page des litiges et dans les
+                  décisions de litige.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {MEDIATOR.map(({ key, label, placeholder }) => (
+                  <div key={key} className="space-y-2">
+                    <Label htmlFor={key}>{label}</Label>
+                    <Input
+                      id={key}
+                      type={key === 'mediator_url' ? 'url' : 'text'}
+                      maxLength={key === 'mediator_name' ? 200 : 300}
+                      placeholder={placeholder}
+                      value={form[key]}
+                      onChange={(e) => setForm({ ...form, [key]: e.target.value })}
                     />
                   </div>
                 ))}

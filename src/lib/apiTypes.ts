@@ -251,6 +251,10 @@ export interface PlatformSettingsDTO {
   host_cancel_penalty_rate: number;
   host_cancel_penalty_min: number;
   host_cancel_penalty_max: number;
+  /** Lot AK (D7) : médiateur de la consommation ; chaînes vides tant qu'il n'est pas choisi. */
+  mediator_name: string;
+  mediator_url: string;
+  mediator_address: string;
 }
 
 /** `GET /penalties` (Lot H) : une page, et le reste dû de tout le périmètre. */

@@ -236,9 +236,14 @@ export const env = {
   // Purge quotidienne (retention.ts) : jetons expirés, et durées de conservation ci-dessous.
   // 0 coupe le planificateur intégré (passage manuel : POST /api/admin/retention/run).
   retentionIntervalMs: intervalMs('RETENTION_INTERVAL_MS', process.env.RETENTION_INTERVAL_MS, 86_400_000),
-  // Durées de conservation (RELECTURE_JURIDIQUE § 3, D5), en jours ; 0/vide = pas de purge.
-  accessEntryRetentionDays: num('ACCESS_ENTRY_RETENTION_DAYS', 0),
-  auditPersonalDataRetentionDays: num('AUDIT_PERSONAL_DATA_RETENTION_DAYS', 0),
+  // Durées de conservation (RELECTURE_JURIDIQUE § 3), en jours ; 0 = pas de purge.
+  // Lot AK (décision D5) : passages 90 jours (référentiel CNIL du contrôle d'accès), IP et email
+  // du journal d'audit 365 jours (décret 2021-1362, données d'identification d'un hébergeur).
+  accessEntryRetentionDays: num('ACCESS_ENTRY_RETENTION_DAYS', 90),
+  auditPersonalDataRetentionDays: num('AUDIT_PERSONAL_DATA_RETENTION_DAYS', 365),
+  // Lot AK (D5) : un compte sans connexion depuis ce nombre de jours est effacé (anonymisé), après
+  // un email d'avertissement 30 jours avant (`inactivity.ts`). 0 coupe ; sinon un an au moins.
+  inactiveAccountRetentionDays: num('INACTIVE_ACCOUNT_RETENTION_DAYS', 1095, { max: 3650 }),
   // P1-11 : délai de paiement d'une réservation `pending`, en minutes ; au-delà elle est
   // annulée et sa place libérée. 0 désactive l'expiration.
   pendingReservationTtlMinutes: num('PENDING_RESERVATION_TTL_MINUTES', 30),
@@ -523,6 +528,15 @@ export function assertConfigFormats(cfg: {
 }
 
 assertConfigFormats(env);
+
+/** Lot AK (D5) : sous un an, l'effacement viserait des comptes simplement saisonniers. */
+export function assertInactiveAccountRetention(days: number): void {
+  if (days !== 0 && days < 365) {
+    throw new Error('INACTIVE_ACCOUNT_RETENTION_DAYS must be 0 (disabled) or at least 365 days.');
+  }
+}
+
+assertInactiveAccountRetention(env.inactiveAccountRetentionDays);
 
 /**
  * Lot AJ (E5) : `METRICS_TOKEN` ouvre `/metrics` (routes, volumes, erreurs) à qui le présente. En

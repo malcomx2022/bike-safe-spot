@@ -76,7 +76,7 @@ describe('AuthAdmin', () => {
     await screen.findByRole('checkbox');
     await fillForm(user, { terms: false });
 
-    expect(await screen.findByText(/Vous devez accepter les CGU/)).toBeInTheDocument();
+    expect(await screen.findByText(/Vous devez certifier avoir 18 ans ou plus/)).toBeInTheDocument();
     expect(signUp).not.toHaveBeenCalled();
   });
 

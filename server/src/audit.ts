@@ -9,6 +9,7 @@ export type AuditAction =
   | 'user.role_change'
   | 'user.suspend'
   | 'user.delete'
+  | 'user.inactive_erase'
   | 'gdpr.stripe_customer_erase_failed'
   | 'user.reactivate'
   | 'dispute.resolve'

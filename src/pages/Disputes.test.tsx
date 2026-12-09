@@ -25,6 +25,13 @@ const createDispute = vi.fn();
 const authState = { user: { id: 'c1', email: 'c@example.com', role: 'cyclist' }, userRole: 'cyclist', loading: false, signOut: vi.fn() };
 
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => authState }));
+// Lot AK (D7) : réglages publics (médiateur) ; vides par défaut, renseignés dans un test.
+const configState: { mediator_name: string; mediator_url: string; mediator_address: string } = {
+  mediator_name: '',
+  mediator_url: '',
+  mediator_address: '',
+};
+vi.mock('@/hooks/useConfig', () => ({ useConfig: () => configState }));
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
@@ -81,6 +88,31 @@ describe('Disputes', () => {
   beforeEach(() => {
     authState.userRole = 'cyclist';
     createDispute.mockClear();
+    Object.assign(configState, { mediator_name: '', mediator_url: '', mediator_address: '' });
+  });
+
+  it('indique au cycliste le médiateur de la consommation, une fois renseigné (Lot AK, D7)', async () => {
+    listDisputes.mockResolvedValue(pageOf([]));
+    listReservations.mockResolvedValue([]);
+    const { unmount } = renderPage();
+    expect(await screen.findByText('Aucun litige.')).toBeInTheDocument();
+    expect(screen.queryByText(/médiateur de la consommation/)).not.toBeInTheDocument();
+    unmount();
+
+    Object.assign(configState, { mediator_name: 'Médiateur Exemple', mediator_url: 'https://mediateur.example' });
+    renderPage();
+    expect(await screen.findByText(/médiateur de la consommation/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Médiateur Exemple' })).toHaveAttribute('href', 'https://mediateur.example');
+  });
+
+  it('ne montre pas le médiateur à l’hôte (le recours vise la plateforme)', async () => {
+    authState.userRole = 'owner';
+    Object.assign(configState, { mediator_name: 'Médiateur Exemple', mediator_url: 'https://mediateur.example' });
+    listDisputes.mockResolvedValue(pageOf([]));
+    listReservations.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText(/Les litiges ouverts par vos clients/)).toBeInTheDocument();
+    expect(screen.queryByText(/médiateur de la consommation/)).not.toBeInTheDocument();
   });
 
   it('offers the disputable reservations instead of asking for a UUID', async () => {

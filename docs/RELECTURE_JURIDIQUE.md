@@ -1,6 +1,6 @@
 # Dossier de relecture juridique — CGU & politique de confidentialité
 
-Dernière mise à jour : 2026-08-19
+Dernière mise à jour : 2026-12-09 (décisions D1 à D8, lot AK)
 
 Ce document prépare l'intervention d'un conseil juridique sur les deux textes
 publiés par l'application :
@@ -44,6 +44,22 @@ Aucune ne demande d'arbitrage : ce sont des données factuelles manquantes.
 | D6 | **Âge minimum** | Terms § 3 | Le texte réserve l'inscription aux majeurs, mais **rien ne le vérifie techniquement**. Soit on ajoute un contrôle, soit on assume la déclaration. |
 | D7 | **Médiation de la consommation** | absent | Obligatoire dans plusieurs juridictions pour un service aux consommateurs : nom et coordonnées du médiateur à insérer. |
 | D8 | **Sous-traitants nommés** | Privacy § 4 | Le texte désigne les prestataires par leur rôle (« prestataire de paiement », « prestataire d'envoi d'emails »). Faut-il les nommer et indiquer les transferts hors UE ? Stripe et Resend impliquent des transferts à documenter. |
+
+### 2 bis. Décisions prises par l'éditeur (2026-12-09)
+
+Arbitrages de l'éditeur, à **valider par l'avocat** avant publication des textes (lot AN). Le
+détail et les sources sont dans `docs/business/DECISIONS_JURIDIQUES.md` § 12.
+
+| # | Décision | Où c'est porté |
+|---|----------|----------------|
+| D1 | La garde matérielle relève de l'hôte. Assurance **exigée de l'hôte** : responsabilité civile couvrant les biens confiés d'au moins **5 000 € par vélo** et **50 000 € par sinistre** (vol collectif), RC exploitation d'au moins **1 000 000 €** en dommages corporels ; attestation annuelle déposée par l'hôte. La plateforme souscrit sa propre RC professionnelle d'intermédiaire. **Aucun plafond n'est opposé au cycliste** consommateur (clause limitative présumée abusive, art. R212-1 6° C. conso.) : les montants sont un minimum d'assurance de l'hôte, pas une limite d'indemnisation | Attestation : lot AL. Texte : CGU § 9 (lot AN) |
+| D2 | Droit français. Entre professionnels (hôtes, organisations) : tribunaux de **Lyon**. Le consommateur garde le tribunal de son domicile (art. R631-3 C. conso.) et la protection de la loi de sa résidence habituelle (Rome I, art. 6) | CGU § 12 (lot AN) |
+| D3 | La plateforme est un **intermédiaire** (place de marché). Statut professionnel/particulier de chaque hôte déclaré et affiché (L111-7 C. conso.), données DAC7 collectées, critères de classement publiés, signalement de contenus (DSA), préavis de 15 jours pour toute modification des conditions faites aux hôtes (P2B) | Lot AL |
+| D4 | Le stationnement à date déterminée est exclu du droit de rétractation (art. L221-28 12°) : exclusion énoncée. Les **pass en abonnement** gardent 14 jours, avec demande d'exécution immédiate et paiement au prorata en cas de rétractation ; bouton de rétractation ; rappel avant reconduction d'un pass annuel (L215-1) | Lot AM |
+| D5 | Passages sur les sites : **90 jours**. IP et email du journal d'audit : **1 an**. Compte inactif : effacé après **3 ans** sans connexion, averti 30 jours avant. Pièces comptables : 10 ans (L123-22 C. com.) | Code : lot AK (défauts dans `env.ts`, `inactivity.ts`) |
+| D6 | Inscription réservée aux **18 ans ou plus**, sur **déclaration** (case « Je certifie avoir 18 ans ou plus »), sans pièce d'identité (minimisation) ; un compte signalé mineur est clos | Code : lot AK. Texte : CGU § 3 (lot AN) |
+| D7 | Adhésion à un **médiateur de la consommation** référencé par la CECMC (choix sur devis : voir § 12 des décisions). Nom, site et adresse sont un réglage admin, affichés en pied de page, sur la page Litiges et dans l'email de décision d'un litige. Plus de lien vers la plateforme européenne RLL (fermée le 20 juillet 2025) | Code : lot AK. Texte : CGU § 12 (lot AN) |
+| D8 | Sous-traitants nommés dans la politique de confidentialité : **IONOS** (hébergement, UE), **Stripe** (paiement ; transferts encadrés par le Data Privacy Framework et des clauses contractuelles types), **Resend** (emails ; DPF + CCT), **Mapbox** (carte ; DPF + CCT), services de notification push des navigateurs (Google, Apple, Mozilla) | Privacy § 4 (lot AN) |
 
 ---
 
@@ -126,22 +142,21 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 | Réservation jamais payée | annulée après 30 min (`PENDING_RESERVATION_TTL_MINUTES`) ; la ligne annulée est conservée |
 | Demande de pass jamais payée | close après 23 h ; la ligne est conservée |
 | Prospect employeur | purgé après 3 ans sans contact |
-| Passages sur les sites (`access_entries`) | `ACCESS_ENTRY_RETENTION_DAYS` si fixé (8 jours minimum), sinon jusqu'à la suppression du compte |
+| Passages sur les sites (`access_entries`) | 90 jours (`ACCESS_ENTRY_RETENTION_DAYS`, 8 jours minimum ; D5) |
+| Compte sans connexion | averti par email après 2 ans et 11 mois, effacé (anonymisé) après 3 ans sans connexion (`INACTIVE_ACCOUNT_RETENTION_DAYS`, D5) ; refusé sous réservation, pass, litige, revenus à verser ou dette — relu au passage suivant |
 | Avis | jusqu'à la suppression du compte |
 | Demandes particulières, motif et décision des litiges | jusqu'à la suppression du compte |
 | Compte après suppression | anonymisé immédiatement, ligne conservée |
 | Réservations, pass, commissions, reversements, écritures comptables | conservés sans limite technique (dates et montants) |
-| Journal d'audit | lignes conservées sans limite ; IP et email retirés à la suppression du compte concerné, ou après `AUDIT_PERSONAL_DATA_RETENTION_DAYS` si fixé |
+| Journal d'audit | lignes conservées sans limite ; IP et email retirés à la suppression du compte concerné, ou après 1 an (`AUDIT_PERSONAL_DATA_RETENTION_DAYS`, D5) |
 | Fiche de conciergerie d'un compte supprimé | fermée et anonymisée immédiatement (photos supprimées), ligne conservée ; transférée si un autre owner de l'organisation existe |
 | Identité légale d'un hôte supprimé (`erased_account_archives`) | téléphone et compte Stripe : 6 mois (DSA) ; nom et email : 10 ans (comptabilité) ; accès admin tracé |
 
-**Écart à traiter** : le mécanisme de purge existe (`server/src/retention.ts`, passage
-quotidien), mais les durées des passages et des données personnelles du journal d'audit sont
-**vides par défaut** : rien n'est purgé tant que le juriste ne les a pas fixées (D5). Il suffira
-alors de renseigner `ACCESS_ENTRY_RETENTION_DAYS` et `AUDIT_PERSONAL_DATA_RETENTION_DAYS` dans
-le déploiement. Écritures comptables, réservations et lignes d'audit restent sans limite
-(obligation comptable, journal en ajout seul). Les mentions `[durée]` de la politique de
-confidentialité restent à compléter en conséquence.
+**Durées fixées (D5, lot AK)** : la purge quotidienne (`server/src/retention.ts`,
+`server/src/inactivity.ts`) applique désormais les durées ci-dessus par défaut. Écritures
+comptables, réservations et lignes d'audit restent sans limite (obligation comptable, journal en
+ajout seul). Les mentions `[durée]` de la politique de confidentialité sont à remplacer par ces
+valeurs (lot AN).
 
 ---
 

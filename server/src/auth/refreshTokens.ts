@@ -3,6 +3,7 @@ import { prisma } from '../prisma.js';
 import { closeUserStreams } from '../events.js';
 import { ApiError } from '../http.js';
 import { signRefreshToken, verifyRefreshToken } from './tokens.js';
+import { markActive } from '../inactivity.js';
 
 /** SHA-256 of the raw token — only the hash is persisted, never the token itself. */
 function hashToken(token: string): string {
@@ -23,6 +24,8 @@ export async function issueRefreshToken(userId: string, ip?: string | null): Pro
       createdByIp: ip ?? null,
     },
   });
+  // Lot AK (D5) : une session ouverte garde le compte actif (et retire un avertissement).
+  await markActive(userId);
   return token;
 }
 
@@ -91,6 +94,7 @@ export async function rotateRefreshToken(
     if (after?.replacedById) await revokeAllForUser(userId);
     throw new ApiError(401, 'Session révoquée, veuillez vous reconnecter');
   }
+  await markActive(userId);
   return { userId, token: newToken };
 }
 

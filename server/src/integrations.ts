@@ -17,6 +17,7 @@ import {
   tracingEnabled,
 } from './env.js';
 import { getStripe } from './stripe.js';
+import { DEFAULT_SETTINGS, mediatorConfigured, type PlatformSettings } from './platformSettings.js';
 import { sendEmail } from './email.js';
 import { isAllowedPushEndpoint, sendPushToUser } from './push.js';
 import { probeImageStorage, usingS3 } from './storage.js';
@@ -173,7 +174,9 @@ function passes(check: () => void): boolean {
  * « requis » rejouent les gardes de démarrage (`assertProduction*`, `env.ts`) comme si
  * NODE_ENV valait production : en préproduction, la page dit ce qui bloquerait la mise en ligne.
  */
-export function productionReadiness(): ReadinessItem[] {
+export function productionReadiness(
+  settings: Pick<PlatformSettings, 'mediator_name' | 'mediator_url'> = DEFAULT_SETTINGS,
+): ReadinessItem[] {
   const prod = 'production';
   // En développement, l'inscription admin est ouverte par défaut ; en production, seulement
   // si ADMIN_SIGNUP_ENABLED=true (même règle que `env.ts`).
@@ -280,10 +283,17 @@ export function productionReadiness(): ReadinessItem[] {
     },
     {
       id: 'retention',
-      label: 'Durées de conservation fixées (décision D5)',
+      label: 'Durées de conservation actives (décision D5)',
       required: false,
-      ok: env.accessEntryRetentionDays > 0 && env.auditPersonalDataRetentionDays > 0,
-      hint: 'ACCESS_ENTRY_RETENTION_DAYS et AUDIT_PERSONAL_DATA_RETENTION_DAYS, une fois la décision prise.',
+      ok: env.accessEntryRetentionDays > 0 && env.auditPersonalDataRetentionDays > 0 && env.inactiveAccountRetentionDays > 0,
+      hint: 'ACCESS_ENTRY_RETENTION_DAYS (90), AUDIT_PERSONAL_DATA_RETENTION_DAYS (365) et INACTIVE_ACCOUNT_RETENTION_DAYS (1095) : laisser les défauts, ne pas mettre 0.',
+    },
+    {
+      id: 'mediator',
+      label: 'Médiateur de la consommation renseigné',
+      required: true,
+      ok: mediatorConfigured(settings),
+      hint: 'Réglages de la plateforme : nom et site https du médiateur auquel la plateforme adhère (Code de la consommation L612-1).',
     },
     {
       id: 'metrics',

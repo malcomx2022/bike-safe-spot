@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS: Record<
   'user.suspend': { label: 'Compte suspendu', variant: 'destructive', group: 'Comptes' },
   'user.reactivate': { label: 'Compte réactivé', variant: 'default', group: 'Comptes' },
   'user.delete': { label: 'Compte supprimé', variant: 'destructive', group: 'Comptes' },
+  'user.inactive_erase': { label: 'Compte inactif supprimé (3 ans)', variant: 'destructive', group: 'Comptes' },
   'gdpr.stripe_customer_erase_failed': {
     label: 'Client Stripe à supprimer (effacement)',
     variant: 'destructive',

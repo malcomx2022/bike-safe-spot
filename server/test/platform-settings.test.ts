@@ -25,6 +25,10 @@ describe('GET /api/config', () => {
       host_cancel_penalty_rate: 0.15,
       host_cancel_penalty_min: 10,
       host_cancel_penalty_max: 50,
+      // Lot AK (D7) : médiateur de la consommation, vide tant que l'admin ne l'a pas réglé.
+      mediator_name: '',
+      mediator_url: '',
+      mediator_address: '',
     });
   });
 });

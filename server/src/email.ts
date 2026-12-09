@@ -558,3 +558,44 @@ export function organizationInvitationEmailHtml(params: {
          Si vous ne connaissez pas cette organisation, ignorez simplement ce message.</p>
     </div>`;
 }
+
+/**
+ * Lot AK (D5) : avertissement envoyé 30 jours avant l'effacement d'un compte resté sans
+ * connexion. Une connexion suffit à le garder ; sinon il est anonymisé (comptabilité conservée).
+ */
+export function inactivityNoticeEmailHtml(params: {
+  customerName: string;
+  loginUrl: string;
+  eraseOn: string;
+  inactiveYears: number;
+}): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Votre compte va être supprimé</p>
+      <p>Bonjour ${escapeHtml(params.customerName || '')},</p>
+      <p>Vous ne vous êtes pas connecté·e à BikeConciergerie depuis ${params.inactiveYears} ans. Pour ne pas
+        garder vos données plus longtemps que nécessaire, votre compte sera supprimé le
+        <strong>${escapeHtml(params.eraseOn)}</strong>.</p>
+      <p>Pour le garder, il suffit de vous connecter avant cette date.</p>
+      <p style="margin:24px 0">
+        <a href="${params.loginUrl}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block">
+          Me connecter
+        </a>
+      </p>
+      <p style="color:#6b7280;font-size:12px">La suppression retire votre nom, votre email et vos préférences ; les pièces
+        comptables (réservations, paiements) sont conservées sans vous identifier, comme la loi l'exige.</p>
+    </div>`;
+}
+
+/**
+ * Lot AK (D7) : rappel du médiateur de la consommation dans la décision d'un litige (Code de la
+ * consommation L616-1). Vide si le médiateur n'est pas encore renseigné dans les réglages.
+ */
+export function mediatorNoticeHtml(mediator: { name: string; url: string; address: string }): string {
+  if (!mediator.name || !mediator.url) return '';
+  const address = mediator.address ? `, ${escapeHtml(mediator.address)}` : '';
+  return `<p style="color:#6b7280;font-size:12px">Si cette réponse ne vous satisfait pas, vous pouvez saisir gratuitement
+    le médiateur de la consommation dans un délai d'un an : ${escapeHtml(mediator.name)}
+    (<a href="${escapeHtml(mediator.url)}">${escapeHtml(mediator.url)}</a>${address}).</p>`;
+}

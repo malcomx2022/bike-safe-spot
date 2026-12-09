@@ -1,3 +1,4 @@
+import { processInactiveAccounts } from './inactivity.js';
 import { creditNoShowRelets } from './noShow.js';
 import { env } from './env.js';
 import { logger } from './logger.js';
@@ -186,7 +187,9 @@ export function retentionTotal(run: Record<string, unknown>): number {
 export async function runRetentionCycle() {
   const tokens = await purgeExpiredTokens();
   const retention = await applyRetention();
-  return { ...tokens, ...retention };
+  // Lot AK (D5) : comptes inactifs depuis 3 ans, avertis 30 jours avant.
+  const inactivity = await processInactiveAccounts();
+  return { ...tokens, ...retention, ...inactivity };
 }
 
 /**

@@ -524,6 +524,20 @@ Tests : `server/test/lot-ai-interface.test.ts`, `PayoutBatches.test.tsx`, `HostP
 | AJ-6 (E6, E7) | Compteurs de tests périmés dans `POINT_FONCTIONNEL.md` ; `DOCUMENTATION_TECHNIQUE.md` disait `ACCESS_SECRET` optionnel | ✅ Compteurs à jour ; `ACCESS_SECRET` obligatoire en production (lot L) |
 
 Tests : `server/test/lot-aj-exploitation.test.ts`. Aucune migration.
+
+## Lot AK — Conformité : décisions D5, D6, D7 (et D1 à D8 consignées), 2026-12-09
+
+| # | Défaut | État |
+|---|---|---|
+| AK-1 (D5) | Les durées de conservation des passages et des IP/emails du journal d'audit étaient vides par défaut : rien n'était purgé par ancienneté | ✅ Défauts `ACCESS_ENTRY_RETENTION_DAYS=90` et `AUDIT_PERSONAL_DATA_RETENTION_DAYS=365` (`env.ts`) ; 0 coupe ; l'élément `retention` de la liste de mise en ligne les exige |
+| AK-2 (D5) | Un compte jamais revenu gardait ses données sans limite | ✅ `inactivity.ts` : `last_active_at` noté à la connexion, à l'inscription et au rafraîchissement (`markActive`, une écriture par heure) ; avertissement par email 30 jours avant (`inactivity_notice_at`, posé seulement si l'email est parti) ; effacement par `anonymizeUser` après `INACTIVE_ACCOUNT_RETENTION_DAYS` (1095) et 30 jours d'avertissement — mêmes refus que la suppression demandée, pénalité d'hôte due ⇒ gardé, jamais un admin ; tracé `user.inactive_erase` ; tâche de conservation ; valeur 1-364 refusée au démarrage |
+| AK-3 (D6) | Les CGU réservaient l'inscription aux majeurs sans que l'inscription le demande | ✅ Case « Je certifie avoir 18 ans ou plus et j'accepte… » (inscription et inscription admin), message du serveur sur `acceptTerms` |
+| AK-4 (D7) | Aucun médiateur de la consommation n'était indiqué (L612-1, L616-1 C. conso.) | ✅ Réglages `mediator_name`, `mediator_url` (https), `mediator_address` (Admin → Réglages, publics par `GET /api/config`) ; `MediatorNotice` en pied de page et sur la page Litiges du cycliste ; rappel dans l'email de décision d'un litige (résolu, et désormais rejeté — le cycliste n'était pas prévenu d'un rejet) ; élément requis `mediator` de la liste de mise en ligne |
+| AK-5 | Décisions D1 à D8 non consignées | ✅ `RELECTURE_JURIDIQUE.md` § 2 bis et § 3, `business/DECISIONS_JURIDIQUES.md` § 12 ; D1 (attestation), D3 → lot AL ; D4 → lot AM ; textes → lot AN |
+
+Tests : `server/test/lot-ak-conformite.test.ts`, `src/pages/Disputes.test.tsx`, `Auth.test.tsx`,
+`AuthAdmin.test.tsx`. Migration `20261211100000_lot_ak_conformite` (`users.last_active_at`,
+`users.inactivity_notice_at`).
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -598,3 +612,4 @@ Tests : `server/test/lot-aj-exploitation.test.ts`. Aucune migration.
 70. **Un verrou se pose avant le secret, et un effacement va jusque chez les prestataires** : toute vérification d'un mot de passe ou d'un code réserve d'abord sa tentative en base (au plus le seuil d'essais vérifiés, même simultanés) ; un compteur saturé devient un verrou qui expire ; les données d'une personne effacée sont retirées aussi des services externes qui les gardaient (client Stripe), ou l'échec est tracé et signalé ; une action qui appelle un service externe a un plafond ; un secret se compare à temps constant.
 71. **Un écran ne dit « fait » que si le serveur l'a fait, et « dû » que si c'est versable** : un message de succès se décide sur la réponse (lot créé, virement `paid`, pénalité `settled`), jamais sur la seule absence d'erreur ; une action que le serveur refuse n'est pas proposée ; une fiche fermée n'est plus à modérer ; un montant « à verser » ne compte que ce qui entre au prochain lot, et une part gelée est dite comme telle.
 72. **Une configuration invalide ne démarre pas, et la liste de mise en ligne dit tout ce que la production refuserait** : durées, SameSite, pilote de stockage et jetons vérifiés au démarrage ; tout appel à un service externe (S3 compris) a un délai ; les scripts lisent le fichier d'environnement sans l'exécuter, par un seul lecteur (`env-file.sh`).
+73. **Une donnée personnelle a une durée, et un consommateur sait à qui s'adresser** : passages, IP/emails d'audit et comptes inactifs ont une durée par défaut (90 j, 1 an, 3 ans) ; un compte inactif n'est effacé qu'après un avertissement parti depuis 30 jours, par `anonymizeUser` et ses refus, jamais un admin ; le médiateur est un réglage public, rappelé à chaque décision de litige, exigé avant la mise en ligne ; aucun plafond d'indemnisation n'est opposé au cycliste.

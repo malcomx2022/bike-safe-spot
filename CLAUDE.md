@@ -227,6 +227,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `POST /reservations` refuse (403) toute réservation au tarif horaire (< 24 h entamées) ;
   `passes_enabled` off ⇒ `startPass` refuse (403) toute souscription, les pass en cours continuent (Lot Z).
   La commission n'y est **pas** : elle reste dans `commission_settings` (versionnée).
+  **Lot AK (D7)** : médiateur de la consommation = `mediator_name`/`mediator_url` (https)/`mediator_address`,
+  affiché par `MediatorNotice` (pied de page, Litiges du cycliste) et rappelé par `mediatorNoticeHtml` dans
+  l'email de décision d'un litige (résolu ou rejeté) ; vide ⇒ rien d'affiché et la liste de mise en ligne le
+  signale (`mediator`, requis). Aucun lien vers la plateforme RLL (fermée en 2025). Décisions D1–D8 :
+  `docs/business/DECISIONS_JURIDIQUES.md` § 12 — aucun plafond d'indemnisation opposé au cycliste (D1).
 - **Pass en abonnement (lot B3)** : `POST /api/passes` crée un abonnement Stripe ; chaque
   facture payée (`invoice.paid`) crée **une réservation-période** réglée (`passes.ts`,
   `reservations.stripe_invoice_id` unique ⇒ jamais deux fois). Toute vente encaissée —
@@ -375,7 +380,7 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `ADMIN_SIGNUP_CODE` (variable serveur, comparé à temps constant — `sameToken`, Lot AH) **et** est **désactivé en production** par défaut
   (`ADMIN_SIGNUP_ENABLED`, opt-in). Provisionner les admins hors-bande (seed).
 - **Consentement RGPD** : `/auth/signup` exige `acceptTerms: true` (case non pré-cochée côté
-  UI). Le serveur horodate lui-même le consentement (`users.terms_accepted_at`) et y associe
+  UI ; Lot AK, D6 : la même case certifie « 18 ans ou plus », déclaratif, sans pièce d'identité). Le serveur horodate lui-même le consentement (`users.terms_accepted_at`) et y associe
   sa constante `TERMS_VERSION` (`server/src/routes/auth.ts`) — le client ne choisit jamais la
   version. Bumper `TERMS_VERSION` à chaque modification de `src/pages/Terms.tsx` /
   `src/pages/Privacy.tsx`.
@@ -423,8 +428,12 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   **Conservation** (`retention.ts`, planificateur quotidien + `POST /admin/retention/run`, tracé
   `retention.run`) : jetons expirés depuis 30 jours supprimés ; passages sur les sites
   (`ACCESS_ENTRY_RETENTION_DAYS`, plancher 8 j = resynchronisation hors ligne + 1) et IP/email du
-  journal d'audit (`AUDIT_PERSONAL_DATA_RETENTION_DAYS`) purgés au-delà de la durée fixée — 0/vide
-  par défaut, en attente de la décision D5. Une nouvelle donnée à durée limitée s'y ajoute.
+  journal d'audit (`AUDIT_PERSONAL_DATA_RETENTION_DAYS`) purgés au-delà de la durée fixée — **Lot AK
+  (D5)** : 90 j et 365 j par défaut (0 coupe). Comptes inactifs (`inactivity.ts`) : `last_active_at`
+  noté par `markActive` (connexion, inscription, rafraîchissement) ; avertissement par email 30 j avant
+  `INACTIVE_ACCOUNT_RETENTION_DAYS` (1095 ; 0 ou ≥ 365), posé seulement si l'email est parti ; puis
+  `anonymizeUser` (mêmes refus ; pénalité due ⇒ gardé ; jamais un admin), tracé `user.inactive_erase`.
+  Une nouvelle donnée à durée limitée s'y ajoute.
 - **Emails** : toute donnée utilisateur interpolée dans le HTML d'un email doit passer par
   `escapeHtml` (`server/src/email.ts`) — anti-injection HTML/phishing. `sendEmail` renvoie `true`
   seulement si l'email est parti (Lot E) : une écriture qui ne vaut que par l'email (date d'une
