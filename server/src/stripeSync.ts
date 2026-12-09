@@ -19,6 +19,7 @@ import { overstaySale } from './overstay.js';
 import { recordAudit } from './audit.js';
 import { logger } from './logger.js';
 import { alertAdmins } from './adminAlerts.js';
+import { ApiError } from './http.js';
 import { emitAvailabilityChanged } from './events.js';
 
 /**
@@ -53,8 +54,11 @@ async function refundedInLedger(db: LedgerDb, reservationId: string, sale: SaleK
   return round2(Number(agg._sum.amount ?? 0));
 }
 
-/** Reprise de la part hôte quand l'argent est déjà parti : un refus ne bloque rien (le
- *  remboursement a eu lieu), il est signalé pour traitement manuel. */
+/** Reprise de la part hôte quand l'argent est déjà parti : un refus **certain** ne bloque rien
+ *  (le remboursement a eu lieu), il est signalé pour traitement manuel. Lot AG : un résultat
+ *  inconnu (Stripe ne répond pas, 502) n'est jamais écrit « refusé » — l'erreur remonte, la
+ *  transaction est annulée et l'écriture refaite au prochain passage (Stripe relivre le
+ *  webhook ; le rattrapage repasse), qui retrouve la reprise si elle a été faite. */
 async function tryClawback(
   reservation: Parameters<typeof clawbackOwnerShare>[0],
   amount: number,
@@ -62,6 +66,7 @@ async function tryClawback(
   try {
     return { id: await clawbackOwnerShare(reservation, amount, 'prorata'), failed: false };
   } catch (err) {
+    if (err instanceof ApiError && err.status >= 500) throw err;
     logger.error('stripe.clawback_failed', {
       reservation_id: reservation.id,
       error: err instanceof Error ? err.message : String(err),

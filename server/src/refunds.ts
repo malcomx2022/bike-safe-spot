@@ -8,6 +8,7 @@ import { recordAudit } from './audit.js';
 import { logger } from './logger.js';
 import { recomputePayout } from './penalties.js';
 import { stripeOutcomeUnknown } from './stripeErrors.js';
+import { alertAdmins } from './adminAlerts.js';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const cents = (n: number) => Math.round(n * 100);
@@ -140,6 +141,27 @@ export async function clawbackOwnerShare(
   } catch {
     throw new ApiError(502, "Stripe ne répond pas : la part de l'hôte n'a pas pu être vérifiée, aucun remboursement émis");
   }
+  // Lot AG : une reprise déjà rendue à l'hôte dont le marquage a échoué (virement de retour
+  // fait, `updateReversal` tombé) n'est jamais réutilisée : la plateforme rembourserait le
+  // cycliste sans rien avoir repris. Le virement de retour se retrouve par son groupe.
+  if (leftovers.length > 0) {
+    const unmarked: typeof leftovers = [];
+    for (const r of leftovers) {
+      let back: string | null;
+      try {
+        back = await clawbackReturnTransfer(r.id);
+      } catch {
+        throw new ApiError(502, "Stripe ne répond pas : la part de l'hôte n'a pas pu être vérifiée, aucun remboursement émis");
+      }
+      if (back) {
+        await markClawbackReturned(transferId, r.id, back);
+        returned++;
+      } else {
+        unmarked.push(r);
+      }
+    }
+    leftovers = unmarked;
+  }
   const reusable = leftovers.find((r) => r.amount === cents(ownerCut));
   if (reusable) return reusable.id;
   for (const r of leftovers) {
@@ -161,23 +183,93 @@ export async function clawbackOwnerShare(
       { idempotencyKey: `clawback_${c.id}_${acquired}_${cents(ownerCut)}${returned > 0 ? `_r${returned}` : ''}` },
     );
     return reversal.id;
-  } catch {
-    throw new ApiError(
-      409,
-      "Stripe refuse de reprendre la part déjà versée à l'hôte (solde insuffisant ?) : aucun remboursement émis, traitement manuel requis",
-    );
+  } catch (err) {
+    if (!stripeOutcomeUnknown(err)) {
+      throw new ApiError(
+        409,
+        "Stripe refuse de reprendre la part déjà versée à l'hôte (solde insuffisant ?) : aucun remboursement émis, traitement manuel requis",
+      );
+    }
+    // Lot AG : résultat inconnu (coupure, 5xx, 409, 429) — la reprise a pu être faite. Elle est
+    // relue par ses métadonnées : trouvée, elle sert ; sinon 502 « réessayez », jamais « refusée »
+    // (un admin aurait repris la part à la main une seconde fois). Un nouvel essai du même état
+    // retombe sur la même clé, ou retrouve la reprise par `listReversals`.
+    let found: { id: string } | undefined;
+    try {
+      const again = await stripe.transfers.listReversals(transferId, { limit: 100 });
+      found = again.data.find(
+        (r) =>
+          r.metadata?.commissionId === c.id &&
+          r.metadata?.acquired === acquired &&
+          !r.metadata?.returned &&
+          r.amount === cents(ownerCut),
+      );
+    } catch {
+      found = undefined;
+    }
+    if (found) return found.id;
+    logger.warn('payment.clawback_outcome_unknown', {
+      reservation_id: reservation.id,
+      commission_id: c.id,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    await alertAdmins("Reprise de la part de l'hôte : résultat inconnu", [
+      `Stripe n'a pas répondu à la reprise de ${round2(ownerCut).toFixed(2)} € sur le virement ${transferId} (réservation ${reservation.id}).`,
+      "Aucun remboursement n'a été émis. Un nouvel essai retrouvera la reprise si elle a été faite : ne la reprenez pas à la main.",
+    ]);
+    throw new ApiError(502, CLAWBACK_OUTCOME_UNKNOWN_MESSAGE);
+  }
+}
+
+/** Lot AG : message d'une reprise de la part hôte dont le résultat est inconnu (réessayer). */
+export const CLAWBACK_OUTCOME_UNKNOWN_MESSAGE =
+  "Stripe ne répond pas : la reprise de la part de l'hôte n'a pas pu être confirmée, aucun remboursement émis. Réessayez dans quelques minutes";
+
+/** Groupe Stripe du virement qui rend une reprise à l'hôte (une reprise ⇒ un groupe). */
+const clawbackReturnGroup = (reversalId: string) => `clawback_return_${reversalId}`;
+
+/**
+ * Lot AG : virement de retour déjà fait pour cette reprise, ou null. Cherché par son groupe :
+ * la clé d'idempotence du virement ne vaut que 24 h, et le marquage de la reprise peut avoir
+ * échoué après le virement. Lève une erreur si Stripe ne répond pas.
+ */
+export async function clawbackReturnTransfer(reversalId: string): Promise<string | null> {
+  const stripe = getStripe();
+  if (!stripe) return null;
+  const list = await stripe.transfers.list({ transfer_group: clawbackReturnGroup(reversalId), limit: 1 });
+  return list?.data?.[0]?.id ?? null;
+}
+
+/** Marque la reprise rendue ; un échec est seulement journalisé (le groupe fait foi). */
+async function markClawbackReturned(transferId: string, reversalId: string, returnTransferId: string) {
+  try {
+    await getStripe()!.transfers.updateReversal(transferId, reversalId, { metadata: { returned: returnTransferId } });
+  } catch (err) {
+    logger.warn('payment.clawback_mark_failed', {
+      reversal: reversalId,
+      transfer: returnTransferId,
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 
 /**
  * Lot Q : rend à l'hôte une reprise de sa part qui n'a été suivie d'aucun remboursement
  * (remboursement Stripe refusé après la reprise, ou reprise orpheline d'un essai interrompu).
- * Un virement vers son compte connecté, idempotent par reprise, marqué sur la reprise.
+ * Un virement vers son compte connecté, idempotent par reprise (clé, et groupe
+ * `clawback_return_<reprise>` relu avant tout virement — Lot AG), marqué sur la reprise.
  * Lève une erreur si Stripe refuse : l'appelant alerte, traitement manuel.
  */
 export async function returnClawback(reversal: { transferId: string; id: string; amount: number; ownerId: string }): Promise<string> {
   const stripe = getStripe();
   if (!stripe) throw new Error('Stripe non configuré');
+  // Lot AG : un retour déjà fait (marquage tombé, ou clé d'idempotence expirée après 24 h) n'est
+  // jamais refait — l'hôte serait payé deux fois.
+  const already = await clawbackReturnTransfer(reversal.id);
+  if (already) {
+    await markClawbackReturned(reversal.transferId, reversal.id, already);
+    return already;
+  }
   const profile = await prisma.profile.findUnique({ where: { id: reversal.ownerId }, select: { stripeAccountId: true } });
   if (!profile?.stripeAccountId) throw new Error("Compte de versement de l'hôte introuvable");
   const transfer = await stripe.transfers.create(
@@ -185,12 +277,14 @@ export async function returnClawback(reversal: { transferId: string; id: string;
       amount: reversal.amount,
       currency: env.stripeCurrency,
       destination: profile.stripeAccountId,
+      transfer_group: clawbackReturnGroup(reversal.id),
       metadata: { kind: 'clawback_return', reversal_id: reversal.id },
     },
     { idempotencyKey: `clawback_return_${reversal.id}` },
   );
-  // Marque la reprise : plus jamais rendue une seconde fois (au-delà des 24 h de la clé).
-  await stripe.transfers.updateReversal(reversal.transferId, reversal.id, { metadata: { returned: transfer.id } });
+  // Marque la reprise : plus jamais réutilisée ni rendue une seconde fois. L'argent est rendu
+  // même si le marquage échoue : le groupe du virement le dit (`clawbackReturnTransfer`).
+  await markClawbackReturned(reversal.transferId, reversal.id, transfer.id);
   return transfer.id;
 }
 

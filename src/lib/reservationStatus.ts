@@ -51,3 +51,17 @@ export function reservationGroup(status: string): ReservationGroup {
  * à modifier des deux côtés.
  */
 export const RESERVATION_START_TOLERANCE_MINUTES = 15;
+
+/**
+ * Lot AG (décision M1) : une réservation payée ne s'annule plus par le cycliste au-delà de
+ * `RESERVATION_START_TOLERANCE_MINUTES` après son heure de début — une absence est traitée comme
+ * une non-présentation. Reprend `cyclistCancelClosed` (server/src/routes/reservations.ts) : à
+ * modifier des deux côtés. Une réservation impayée reste annulable (rien n'est remboursé).
+ */
+export function cyclistCancelClosed(
+  reservation: { start_date: string; payment_status: string },
+  now: Date = new Date(),
+): boolean {
+  if (!allowsDeposit(reservation.payment_status)) return false;
+  return now.getTime() > new Date(reservation.start_date).getTime() + RESERVATION_START_TOLERANCE_MINUTES * 60_000;
+}

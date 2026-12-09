@@ -146,7 +146,7 @@ describe('late cancellation (P1-9 / P1-10)', () => {
   });
 
   it('takes a refunded commission out of its unpaid batch; the next batch pays what is left', async () => {
-    const { admin, owner, cyclist, reservationId } = await lateBooking(0.5);
+    const { admin, owner, reservationId } = await lateBooking(0.5);
     const run = async () => {
       await endServices(owner.userId);
       return api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: false });
@@ -157,7 +157,8 @@ describe('late cancellation (P1-9 / P1-10)', () => {
     const first = mine((await run()).body);
     expect(first?.amount).toBeCloseTo(3.4, 5);
 
-    await api().post(`/api/reservations/${reservationId}/cancel`).set(auth(cyclist.token));
+    // Lot AG : le créneau est passé (`endServices`) — seul un admin peut encore l'annuler.
+    await api().post(`/api/reservations/${reservationId}/cancel`).set(auth(admin.token));
 
     // Le montant du lot était figé : sans détachement, il aurait versé 3,40 € au lieu de 1,70 €.
     const payouts = await api().get('/api/payouts').query({ scope: 'admin', limit: 100 }).set(auth(admin.token));

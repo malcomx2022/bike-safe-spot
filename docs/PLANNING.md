@@ -145,7 +145,32 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-10 — point de contrôle (après le lot AC)
+## État au 2026-12-10 — point de contrôle (après le lot AG)
+
+Nouveau point global (2026-12-10, après les lots AB à AF et la page admin Intégrations) :
+20 constats, découpés en lots AG (argent), AH (sécurité et RGPD), AI (interface), AJ
+(exploitation et documentation). Lot AG livré (`PLAN_CORRECTION.md`) : M1 à M3. Vérifié sur la
+branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 597 tests / 98 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 864 tests / 123 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (aucune migration) | ✅ |
+
+Lot AG : une réservation payée ne s'annule plus par le cycliste au-delà de 15 minutes après son
+début (décision M1 : une absence est une non-présentation) ; une reprise de la part hôte au
+résultat inconnu est relue chez Stripe ou réessayée, jamais écrite « refusée » ; une reprise
+rendue à l'hôte n'est ni réutilisée ni rendue deux fois. Restent : lots AH, AI, AJ ; hors code,
+D1 à D8 et la relecture juridique de `Terms.tsx` (pénalité, versement après la prestation,
+annulation après le début).
+
+## État au 2026-12-10 — point de contrôle (après le lot AC, historique)
 
 Lot AC livré (`PLAN_CORRECTION.md`) : M3 à M6 du point global du 2026-12-09 (décision M3 : l'hôte
 est payé une fois la prestation rendue, sauf les périodes de pass). Vérifié sur la branche du lot :

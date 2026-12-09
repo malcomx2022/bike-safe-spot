@@ -367,7 +367,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/reservations/counts` | token | Mêmes filtres que la liste (Lot H) : `{ total, by_status, limit }` calculés en base — un total ou des onglets se lisent ici, jamais sur la liste plafonnée |
 | GET | `/reservations/:id` | cycliste/owner/admin | Détail (imbrique concierge + profil) |
 | POST | `/reservations` | cyclist/admin | Création (prix calculé serveur) ; refusée (400) si le début est passé de plus de `RESERVATION_START_TOLERANCE_MINUTES` (15 min) |
-| POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`) |
+| POST | `/reservations/:id/cancel` | cycliste(own)/admin | Annulation ; remboursement selon la politique (renvoie `refund_amount`, `cancellation_fee`). Lot AG : réservation payée commencée depuis plus de 15 min ⇒ 409 pour le cycliste (un admin peut encore annuler) |
 | POST | `/reservations/:id/owner-cancel` | hôte du site/admin | Annulation par l'hôte (`reason`) ; remboursement intégral |
 | GET | `/reservations/:id/contact-attempts` | hôte du site/admin | Tentatives de contact tracées avant un constat de non-présentation |
 | POST | `/reservations/:id/contact-attempts` | hôte du site/admin | Trace une tentative (`channel` : `email` — envoyé par la plateforme —, `sms`, `phone` ; `note` facultative) ; dès l'heure de début, 5 au plus |
@@ -698,6 +698,13 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   la tranche passé `APP_REFUND_GRACE_MS` : `used` si un remboursement écrit porte son id, gardée
   tant qu'un remboursement de l'application n'est pas écrit, sinon rendue à l'hôte. Une reprise
   déjà rendue ne rejoue plus sa clé : la suivante prend `…_r<n>`.
+  **Lot AG** : la reprise elle-même est classée de même — refus certain ⇒ 409 ; résultat inconnu ⇒
+  relue par `listReversals` (trouvée, elle sert), sinon 502 « réessayez »
+  (`CLAWBACK_OUTCOME_UNKNOWN_MESSAGE`) et alerte des admins, jamais « refusée ». Côté webhook,
+  `tryClawback` laisse remonter ce 5xx : rien n'est écrit, Stripe relivre. Le virement de retour
+  porte le groupe `clawback_return_<reprise>` ; `clawbackReturnTransfer` le cherche avant tout
+  retour (`returnClawback`) et avant toute réutilisation : une reprise rendue dont le marquage a
+  échoué n'est ni réutilisée, ni rendue deux fois (au-delà des 24 h de la clé).
 - **Synchronisation Stripe** (`stripeSync.ts`, P1-7b) : les remboursements émis par
   l'application portent `metadata.source = bikeconciergerie` (`APP_REFUND_METADATA`).
   `charge.refunded` ⇒ `syncExternalRefunds` écrit, via `recordRefund` (règle `prorata`,

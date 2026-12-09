@@ -265,6 +265,20 @@ router.get(
 /** Retard accepté sur l'heure de début à la création (minutes). */
 export const RESERVATION_START_TOLERANCE_MINUTES = 15;
 
+/**
+ * Lot AG (décision M1) : passé ce même délai après l'heure de début, une réservation **payée**
+ * ne s'annule plus par le cycliste — une absence suit le chemin de la non-présentation (frais
+ * plafonnés, contacts tracés, constat de l'hôte). Sinon l'annulation, au taux de la politique
+ * (0 % par défaut), remboursait tout au cycliste absent, même après la fin du créneau. Reprise
+ * par `cyclistCanCancel` (src/lib/reservationStatus.ts) : à modifier des deux côtés.
+ */
+export function cyclistCancelClosed(startDate: Date, now: Date = new Date()): boolean {
+  return now.getTime() > startDate.getTime() + RESERVATION_START_TOLERANCE_MINUTES * 60_000;
+}
+
+export const CYCLIST_CANCEL_CLOSED_MESSAGE =
+  'Le créneau a commencé : cette réservation ne peut plus être annulée. Une absence est traitée comme une non-présentation.';
+
 // POST /api/reservations — cyclist creates a reservation (price computed server-side)
 router.post(
   '/',
@@ -445,6 +459,13 @@ router.post(
       return res.json({ ...serializeReservation(updated), refund_amount: 0, cancellation_fee: 0 });
     }
 
+    // Lot AG : réservation payée, créneau commencé depuis plus de 15 min ⇒ plus d'annulation par
+    // le cycliste (un admin garde la main). Revérifié dans `plan`, sur l'état frais.
+    const cyclistOnly = !isAdmin;
+    if (cyclistOnly && cyclistCancelClosed(reservation.startDate)) {
+      throw new ApiError(409, CYCLIST_CANCEL_CLOSED_MESSAGE);
+    }
+
     // Paid reservation: apply the policy to what is still acquired. Free (full refund)
     // before the cutoff, otherwise the owner's cancellation fee rate is retained.
     // P1-9/P1-10 : une seule règle de 0 à 100 % de frais. Les frais retenus se partagent
@@ -462,6 +483,7 @@ router.post(
         if (['in_progress', 'completed', 'cancelled'].includes(r.status) || !['paid', 'partially_refunded'].includes(r.paymentStatus)) {
           throw new ApiError(409, 'Cette réservation vient de changer : rechargez-la');
         }
+        if (cyclistOnly && cyclistCancelClosed(r.startDate)) throw new ApiError(409, CYCLIST_CANCEL_CLOSED_MESSAGE);
         // Politique acceptée en réservant (lot F), jamais celle de la fiche aujourd'hui.
         const feeRate = cancellationFeeRateAt(r);
         return { refund: Math.round(acquiredAmount(r) * (1 - feeRate) * 100) / 100, rule: 'prorata' };
