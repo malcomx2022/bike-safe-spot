@@ -1,16 +1,19 @@
 import type { Prisma } from '@prisma/client';
-import { prisma } from './prisma.js';
 import { env } from './env.js';
 import { recordLedger } from './ledger.js';
+import { inForceCommission } from './hostTerms.js';
 
 export interface CommissionTerms {
   rate: number;
   fixedFee: number;
 }
 
-/** Taux de commission actif (version courante de `commission_settings`). */
+/**
+ * Taux de commission en vigueur (version de `commission_settings` dont la prise d'effet est
+ * passée — Lot AL : une hausse programmée ne s'applique qu'à sa date, après le préavis).
+ */
 export async function commissionTerms(): Promise<CommissionTerms> {
-  const settings = await prisma.commissionSetting.findFirst({ where: { isActive: true } });
+  const settings = await inForceCommission();
   return {
     rate: settings ? Number(settings.commissionRate) : env.defaultCommissionRate,
     fixedFee: settings ? Number(settings.fixedFee) : 0,

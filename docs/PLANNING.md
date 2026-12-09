@@ -145,7 +145,31 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-11 — point de contrôle (après le lot AK)
+## État au 2026-12-12 — point de contrôle (après le lot AL)
+
+Lot AL livré (`PLAN_CORRECTION.md`) : décisions D1 (attestation d'assurance de l'hôte, vérifiée par
+un admin) et D3 (statut professionnel/particulier affiché, données et export DAC7, critères de
+classement publiés sur `/classement`, signalement de fiches et d'avis, préavis de 15 jours avant une
+hausse des conditions des hôtes). Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 619 tests / 100 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 929 tests / 128 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (migration `lot_al_intermediaire`) | ✅ |
+| Serveur compilé en production (`smoke-compiled.sh`) | ✅ |
+
+Reste avant la mise en ligne : **AM** — rétractation des pass en abonnement (D4) ; **AN** — CGU et
+politique de confidentialité réécrites (D1 à D8), `TERMS_VERSION`, relecture de l'avocat. Hors
+code : adhérer au médiateur (D7) ; faire compléter statut et attestation aux hôtes existants avant
+de modérer (en production, l'approbation l'exige).
+
+## État au 2026-12-11 — point de contrôle (après le lot AK, historique)
 
 Lot AK livré (`PLAN_CORRECTION.md`) : décisions D5 (durées de conservation par défaut, purge des
 comptes inactifs après 3 ans avec avertissement), D6 (majorité déclarée à l'inscription), D7

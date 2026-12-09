@@ -21,6 +21,8 @@ import reviewRoutes from './routes/reviews.js';
 import commissionRoutes from './routes/commissions.js';
 import payoutRoutes from './routes/payouts.js';
 import jobRoutes from './routes/jobs.js';
+import complianceRoutes from './routes/compliance.js';
+import reportRoutes from './routes/reports.js';
 import penaltyRoutes from './routes/penalties.js';
 import disputeRoutes from './routes/disputes.js';
 import settingsRoutes from './routes/settings.js';
@@ -100,6 +102,8 @@ export function createApp() {
   app.use('/api/uploads', uploadRoutes);
   app.use('/api/push', pushRoutes);
   app.use('/api/jobs', jobRoutes);
+  app.use('/api/compliance', complianceRoutes);
+  app.use('/api/reports', reportRoutes);
 
   app.use((_req, res) => res.status(404).json({ error: 'Route introuvable' }));
   app.use(errorHandler);

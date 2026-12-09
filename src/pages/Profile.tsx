@@ -22,6 +22,8 @@ import { api, ApiError, tokenStore, type NotificationPrefs } from "@/lib/api";
 import PushNotificationsCard from "@/components/PushNotificationsCard";
 import { resyncPushSubscription } from "@/hooks/usePushNotifications";
 import OrganizationInvitationsCard from "@/components/OrganizationInvitationsCard";
+import HostInfoCard from "@/components/HostInfoCard";
+import InsuranceCard from "@/components/InsuranceCard";
 import { passwordSchema, PASSWORD_HINT } from "@/lib/password";
 import { useAuth } from "@/hooks/useAuth";
 import { roleLabel, receivesOwnerNotifications } from "@/lib/roles";
@@ -404,6 +406,14 @@ export default function Profile() {
         </Card>
 
         <OrganizationInvitationsCard />
+
+        {/* Lot AL (D1, D3) : exigés pour que les fiches de l'hôte soient approuvées. */}
+        {userRole === "owner" && (
+          <>
+            <HostInfoCard />
+            <InsuranceCard />
+          </>
+        )}
 
         <Card>
           <CardHeader>

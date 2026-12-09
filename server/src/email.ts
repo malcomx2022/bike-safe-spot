@@ -599,3 +599,84 @@ export function mediatorNoticeHtml(mediator: { name: string; url: string; addres
     le médiateur de la consommation dans un délai d'un an : ${escapeHtml(mediator.name)}
     (<a href="${escapeHtml(mediator.url)}">${escapeHtml(mediator.url)}</a>${address}).</p>`;
 }
+
+const box = (title: string, body: string) => `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">${title}</p>
+      ${body}
+    </div>`;
+
+/** Lot AL (D3, P2B art. 3) : annonce d'une modification des conditions faites aux hôtes. */
+export function hostTermsNoticeEmailHtml(params: {
+  customerName: string;
+  change: string;
+  effectiveOn: string;
+  noticeDays: number;
+  dashboardUrl: string;
+}): string {
+  return box(
+    'Évolution de vos conditions',
+    `<p>Bonjour ${escapeHtml(params.customerName || '')},</p>
+      <p>Les conditions de la plateforme évoluent : ${escapeHtml(params.change)}.</p>
+      <p>Ce changement prendra effet le <strong>${escapeHtml(params.effectiveOn)}</strong>, au moins
+        ${params.noticeDays} jours après cette annonce. Les réservations déjà payées gardent leurs conditions.</p>
+      <p>Si vous ne les acceptez pas, vous pouvez fermer vos fiches avant cette date, sans frais.</p>
+      <p style="margin:24px 0"><a href="${params.dashboardUrl}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block">Mon espace hôte</a></p>`,
+  );
+}
+
+/** Lot AL (D1) : échéance de l'attestation d'assurance de l'hôte (bientôt, ou passée). */
+export function insuranceExpiryEmailHtml(params: { customerName: string; validUntil: string; expired: boolean; profileUrl: string }): string {
+  const lead = params.expired
+    ? `Votre attestation d'assurance a expiré le <strong>${escapeHtml(params.validUntil)}</strong>.`
+    : `Votre attestation d'assurance arrive à échéance le <strong>${escapeHtml(params.validUntil)}</strong>.`;
+  return box(
+    "Attestation d'assurance",
+    `<p>Bonjour ${escapeHtml(params.customerName || '')},</p>
+      <p>${lead} Déposez la nouvelle attestation dans votre profil : elle est exigée pour accueillir des vélos.</p>
+      <p style="margin:24px 0"><a href="${params.profileUrl}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block">Déposer mon attestation</a></p>`,
+  );
+}
+
+/** Lot AL (D1) : décision d'un admin sur une attestation (le motif d'un refus est échappé). */
+export function insuranceDecisionEmailHtml(params: { customerName: string; accepted: boolean; reason: string; profileUrl: string }): string {
+  const body = params.accepted
+    ? '<p>Votre attestation d\'assurance a été vérifiée et acceptée.</p>'
+    : `<p>Votre attestation d'assurance n'a pas pu être acceptée : ${escapeHtml(params.reason)}</p>
+       <p>Déposez une attestation conforme depuis votre profil.</p>`;
+  return box(
+    "Attestation d'assurance",
+    `<p>Bonjour ${escapeHtml(params.customerName || '')},</p>${body}
+      <p style="margin:24px 0"><a href="${params.profileUrl}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block">Mon profil</a></p>`,
+  );
+}
+
+/**
+ * Lot AL (DSA art. 16) : accusé de réception d'un signalement. Texte fixe : rien de ce que le
+ * signalant a saisi n'y figure (un formulaire public ne doit pas servir de relais d'emails).
+ */
+export function reportReceivedEmailHtml(): string {
+  return box(
+    'Signalement reçu',
+    `<p>Bonjour,</p>
+      <p>Nous avons bien reçu votre signalement. Il sera examiné par notre équipe, qui vous informera de sa décision.</p>`,
+  );
+}
+
+/** Lot AL (DSA art. 16-17) : décision motivée, au signalant ou à l'auteur du contenu visé. */
+export function reportDecisionEmailHtml(params: { audience: 'reporter' | 'author'; actioned: boolean; decision: string; target: string }): string {
+  const outcome = params.actioned
+    ? params.audience === 'reporter'
+      ? 'Après examen, nous avons pris des mesures sur le contenu signalé.'
+      : `Après un signalement, nous avons pris des mesures sur votre contenu (${escapeHtml(params.target)}).`
+    : 'Après examen, le contenu signalé ne nous paraît contraire ni à la loi ni à nos conditions : il reste en ligne.';
+  return box(
+    params.audience === 'reporter' ? 'Décision sur votre signalement' : 'Décision sur votre contenu',
+    `<p>Bonjour,</p>
+      <p>${outcome}</p>
+      <p>Motifs : ${escapeHtml(params.decision)}</p>
+      <p style="color:#6b7280;font-size:12px">Vous pouvez contester cette décision en répondant à cet email ; elle sera
+        réexaminée par une autre personne de l'équipe.</p>`,
+  );
+}

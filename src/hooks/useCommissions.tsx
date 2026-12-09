@@ -17,6 +17,11 @@ export interface CommissionSettings {
   description: string | null;
   is_active: boolean;
   created_at?: string;
+  /** Lot AL (P2B) : date de prise d'effet ; une hausse attend 15 jours. */
+  effective_from?: string;
+  status?: 'in_force' | 'scheduled' | 'cancelled' | 'superseded';
+  /** `GET /commission-settings` : hausse programmée à venir, ou `null`. */
+  scheduled?: CommissionSettings | null;
 }
 
 /** Commissions par page (lot C : liste paginée et totalisée côté serveur). */
@@ -99,12 +104,20 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
   // (un refus du serveur effaçait taux, frais et justification à retaper).
   const updateSettings = async (newRate: number, fixedFee: number, description: string): Promise<boolean> => {
     try {
-      await api.createCommissionSettings({
+      const created = await api.createCommissionSettings({
         commission_rate: newRate,
         fixed_fee: fixedFee,
         description,
       });
-      toast({ title: 'Succès', description: 'Nouvelle version de commission enregistrée' });
+      // Lot AL (P2B) : une hausse est programmée et annoncée aux hôtes, pas appliquée.
+      if (created.status === 'scheduled' && created.effective_from) {
+        toast({
+          title: 'Hausse programmée',
+          description: `Elle prendra effet le ${new Date(created.effective_from).toLocaleDateString('fr-FR')} ; ${created.hosts_notified ?? 0} hôte(s) prévenu(s) par email.`,
+        });
+      } else {
+        toast({ title: 'Succès', description: 'Nouvelle version de commission enregistrée' });
+      }
       fetchSettings();
       loadHistory();
       return true;
@@ -113,6 +126,25 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
         variant: 'destructive',
         title: 'Erreur',
         description: error instanceof ApiError ? error.message : 'Impossible de mettre à jour la commission',
+      });
+      return false;
+    }
+  };
+
+  /** Lot AL : retire une hausse programmée avant sa prise d'effet. */
+  const cancelScheduled = async (id: string): Promise<boolean> => {
+    try {
+      const res = await api.cancelCommissionSettings(id);
+      if (res.status !== 'cancelled') return false;
+      toast({ title: 'Hausse retirée', description: 'Le taux actuel reste en vigueur.' });
+      fetchSettings();
+      loadHistory();
+      return true;
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Erreur',
+        description: error instanceof ApiError ? error.message : 'Impossible de retirer cette hausse',
       });
       return false;
     }
@@ -151,6 +183,7 @@ export function useCommissions(scope: 'owner' | 'admin' = 'owner') {
     error,
     settingsError,
     updateSettings,
+    cancelScheduled,
     refund,
     loadHistory,
     refetch: fetchCommissions,

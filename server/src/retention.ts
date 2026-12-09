@@ -201,3 +201,19 @@ export async function purgeOrphanUploads(now: Date = new Date()): Promise<number
   }
   return deleted;
 }
+
+/** Lot AL (DSA) : durée de conservation du texte d'un signalement tranché et de l'adresse du signalant. */
+export const DECIDED_REPORT_RETENTION_DAYS = 365;
+
+/**
+ * Un signalement tranché depuis un an garde sa catégorie, sa cible et sa décision (rapport de
+ * transparence) ; son texte et l'adresse du signalant sont effacés.
+ */
+export async function purgeDecidedReports(now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - DECIDED_REPORT_RETENTION_DAYS * 86_400_000);
+  const purged = await prisma.contentReport.updateMany({
+    where: { status: { not: 'open' }, decidedAt: { lt: cutoff }, OR: [{ description: { not: '' } }, { reporterEmail: { not: null } }] },
+    data: { description: '', reporterEmail: null },
+  });
+  return purged.count;
+}

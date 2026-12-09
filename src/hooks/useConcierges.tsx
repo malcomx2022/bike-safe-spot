@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
+import type { HostStatus } from '@/lib/apiTypes';
 
 export interface Concierge {
   id: string;
@@ -24,6 +25,8 @@ export interface Concierge {
   /** Note moyenne (null sans avis) et nombre d'avis, servis par la liste publique. */
   average_rating?: number | null;
   review_count?: number;
+  /** Lot AL (D3) : qualité de l'hôte, seule donnée de l'hôte servie au public. */
+  host_status?: HostStatus | null;
 }
 
 // Requête partagée via react-query : plusieurs composants de la page d'accueil

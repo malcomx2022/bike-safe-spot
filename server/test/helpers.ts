@@ -75,13 +75,25 @@ export function window(dayOffset: number, startHour = 10, hours = 2) {
  */
 export async function pinCommissionRate(rate = 0.15, fixedFee = 0) {
   const admin = await signup('admin', { adminCode: ADMIN_CODE });
-  const res = await api()
-    .post('/api/commission-settings')
-    .set(auth(admin.token))
-    .send({ commission_rate: rate, fixed_fee: fixedFee, description: 'Taux épinglé par les tests' });
-  if (res.status !== 201) {
-    throw new Error(`Impossible d'épingler le taux de commission (${res.status})`);
-  }
+  // Lot AL : une hausse passe par l'API avec 15 jours de préavis aux hôtes. Les tests épinglent
+  // donc le taux en base : version en vigueur dès maintenant, versions programmées annulées.
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.commissionSetting.updateMany({
+      where: { cancelledAt: null, effectiveFrom: { gt: now } },
+      data: { cancelledAt: now, isActive: false },
+    }),
+    prisma.commissionSetting.updateMany({ where: { isActive: true }, data: { isActive: false } }),
+    prisma.commissionSetting.create({
+      data: {
+        commissionRate: rate,
+        fixedFee,
+        description: 'Taux épinglé par les tests',
+        isActive: true,
+        effectiveFrom: now,
+      },
+    }),
+  ]);
   return admin;
 }
 

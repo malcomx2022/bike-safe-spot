@@ -29,6 +29,8 @@ describe('GET /api/config', () => {
       mediator_name: '',
       mediator_url: '',
       mediator_address: '',
+      // Lot AL (P2B) : une hausse du barème est annoncée 15 jours avant ; aucune ici.
+      host_cancel_penalty_scheduled: null,
     });
   });
 });

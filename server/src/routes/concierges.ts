@@ -36,6 +36,7 @@ import {
 } from '../events.js';
 import { primaryRole } from '../auth/roles.js';
 import { recordAudit } from '../audit.js';
+import { assertHostCompliant } from '../hostCompliance.js';
 import { closeSite, eraseSiteAuditText } from '../gdpr.js';
 import { imageKey } from '../storage.js';
 import { buildCalendar, calendarToken, verifyCalendarToken } from '../ical.js';
@@ -193,6 +194,11 @@ function sameValue(next: unknown, current: unknown): boolean {
 }
 
 /** Une fiche fermée (compte de l'hôte effacé) ne se modifie plus : 410 pour tous, admin compris. */
+/** Lot AL (D3) : qualité de l'hôte, lue avec la fiche (jamais d'autre donnée du profil). */
+const HOST_STATUS_INCLUDE = { owner: { select: { profile: { select: { hostStatus: true } } } } } as const;
+const hostStatusOf = (c: { owner: { profile: { hostStatus: string | null } | null } }) =>
+  (c.owner.profile?.hostStatus as 'professional' | 'individual' | null | undefined) ?? null;
+
 async function loadOpenSite(id: string) {
   const concierge = await prisma.conciergeService.findUnique({ where: { id } });
   if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
@@ -228,6 +234,8 @@ router.get(
       orderBy: { createdAt: 'desc' },
       // Lot G (G5) : réponse publique bornée (la carte charge tout le réseau d'un coup).
       take: PUBLIC_SITES_MAX,
+      // Lot AL (D3) : la qualité de l'hôte (professionnel ou particulier), seule donnée de l'hôte servie.
+      include: HOST_STATUS_INCLUDE,
     });
     // Note moyenne et nombre d'avis de chaque site, en une requête pour toute la liste
     // (pas de N+1). Seuls des agrégats sortent : aucune donnée du cycliste.
@@ -243,6 +251,7 @@ router.get(
         const r = byId.get(c.id);
         return {
           ...serializeConcierge(c),
+          host_status: hostStatusOf(c),
           average_rating: r?._avg.rating != null ? Math.round(r._avg.rating * 10) / 10 : null,
           review_count: r?._count._all ?? 0,
         };
@@ -454,7 +463,7 @@ router.get(
   '/:id',
   optionalAuth,
   asyncHandler(async (req, res) => {
-    const concierge = await prisma.conciergeService.findUnique({ where: { id: req.params.id } });
+    const concierge = await prisma.conciergeService.findUnique({ where: { id: req.params.id }, include: HOST_STATUS_INCLUDE });
     if (!concierge) throw new ApiError(404, 'Conciergerie introuvable');
     if (concierge.deletedAt && req.user?.role !== 'admin') {
       // Fiche fermée : rien de son ancien contenu, et rien à garder en cache.
@@ -467,7 +476,11 @@ router.get(
     if (!isPublic && !isOwnerOrAdmin) {
       throw new ApiError(403, 'Accès refusé');
     }
-    res.json(isOwnerOrAdmin ? serializeConciergeForHost(concierge) : serializeConcierge(concierge));
+    const { owner: _owner, ...site } = concierge;
+    res.json({
+      ...(isOwnerOrAdmin ? serializeConciergeForHost(site) : serializeConcierge(site)),
+      host_status: hostStatusOf(concierge),
+    });
   }),
 );
 
@@ -868,7 +881,9 @@ router.post(
   authenticate,
   requireRole('admin'),
   asyncHandler(async (req, res) => {
-    await loadOpenSite(req.params.id);
+    const site = await loadOpenSite(req.params.id);
+    // Lot AL (D1, D3) : hôte déclaré (qualité, DAC7) et assuré, sinon 409 avec ce qui manque.
+    await assertHostCompliant(site.ownerId);
     const concierge = await prisma.conciergeService.update({
       where: { id: req.params.id },
       data: {

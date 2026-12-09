@@ -80,6 +80,8 @@ model User {
   accessChecks       AccessEntry[]            @relation("AccessVerifiedBy")
   legalArchive       ErasedAccountArchive?
   uploadedImages     UploadedImage[]          @relation("ImageUploader")
+  insuranceCertificates InsuranceCertificate[] @relation("InsuranceOwner")
+  contentReports     ContentReport[]          @relation("ContentReporter")
 
   @@index([lastActiveAt])
   @@map("users")
@@ -225,6 +227,17 @@ model Profile {
   payoutsEnabled   Boolean  @default(false) @map("payouts_enabled")
   // Client Stripe du cycliste pour les abonnements de pass (B3). Null jusqu'au premier pass.
   stripeCustomerId String?  @unique @map("stripe_customer_id")
+  /// Lot AL (D3) : qualité de l'hôte (`professional` | `individual`), affichée au cycliste
+  /// (L111-7 C. conso.) et données de déclaration DAC7 (art. 1649 ter A CGI). Jamais publiques,
+  /// sauf la qualité.
+  hostStatus       String?   @map("host_status")
+  legalName        String?   @map("legal_name")
+  siret            String?
+  vatNumber        String?   @map("vat_number")
+  birthDate        DateTime? @map("birth_date") @db.Date
+  taxAddress       String?   @map("tax_address")
+  taxId            String?   @map("tax_id")
+  hostInfoUpdatedAt DateTime? @map("host_info_updated_at")
   createdAt        DateTime @default(now()) @map("created_at")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
@@ -439,9 +452,13 @@ model CommissionSetting {
   fixedFee       Decimal  @default(0) @map("fixed_fee") @db.Decimal
   description    String?
   isActive       Boolean  @default(true) @map("is_active")
+  /// Lot AL (D3, P2B art. 3) : une hausse prend effet 15 jours au moins après l'annonce aux hôtes.
+  effectiveFrom  DateTime @default(now()) @map("effective_from")
+  cancelledAt    DateTime? @map("cancelled_at")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
+  @@index([effectiveFrom])
   @@map("commission_settings")
 }
 
@@ -924,6 +941,8 @@ model ErasedAccountArchive {
   /// Identité de la contrepartie des versements et factures : supprimée à `accountingRetainUntil`.
   email                 String
   fullName              String?   @map("full_name")
+  /// Lot AL (DAC7) : qualité et données fiscales déclarées, gardées 10 ans comme l'identité comptable.
+  taxData               Json?     @map("tax_data")
   erasedAt              DateTime  @map("erased_at")
   kycRetainUntil        DateTime  @map("kyc_retain_until")
   accountingRetainUntil DateTime  @map("accounting_retain_until")
@@ -1005,4 +1024,54 @@ model AcknowledgedTransfer {
   acknowledgedAt DateTime @default(now()) @map("acknowledged_at")
 
   @@map("acknowledged_transfers")
+}
+
+/// Lot AL (D1) : attestation d'assurance de l'hôte (RC biens confiés et exploitation). Le fichier
+/// est rangé en privé (`evidence.ts`), jamais servi par URL ; un admin l'accepte ou la refuse.
+model InsuranceCertificate {
+  id                String    @id @default(uuid()) @db.Uuid
+  ownerId           String    @map("owner_id") @db.Uuid
+  insurer           String
+  policyNumber      String    @map("policy_number")
+  validUntil        DateTime  @map("valid_until") @db.Date
+  fileKey           String?   @map("file_key")
+  status            String    @default("pending") // pending | accepted | rejected
+  reviewedById      String?   @map("reviewed_by") @db.Uuid
+  reviewedAt        DateTime? @map("reviewed_at")
+  rejectionReason   String?   @map("rejection_reason")
+  /// Rappels d'échéance envoyés (30 jours avant, puis à l'échéance) : une fois chacun.
+  expirySoonNoticeAt DateTime? @map("expiry_soon_notice_at")
+  expiredNoticeAt   DateTime? @map("expired_notice_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  owner User @relation("InsuranceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, status])
+  @@index([status, createdAt])
+  @@index([validUntil])
+  @@map("insurance_certificates")
+}
+
+/// Lot AL (D3, DSA art. 16-17) : signalement d'un contenu (fiche, avis) et décision motivée.
+model ContentReport {
+  id            String    @id @default(uuid()) @db.Uuid
+  targetType    String    @map("target_type") // concierge | review
+  targetId      String    @map("target_id") @db.Uuid
+  category      String
+  description   String
+  reporterId    String?   @map("reporter_id") @db.Uuid
+  reporterEmail String?   @map("reporter_email")
+  status        String    @default("open") // open | actioned | dismissed
+  decision      String?
+  decidedById   String?   @map("decided_by") @db.Uuid
+  decidedAt     DateTime? @map("decided_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  reporter User? @relation("ContentReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([reporterId])
+  @@index([targetType, targetId])
+  @@map("content_reports")
 }

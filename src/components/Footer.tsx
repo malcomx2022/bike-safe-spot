@@ -29,6 +29,11 @@ const Footer = () => (
                 Politique de confidentialité
               </Link>
             </li>
+            <li>
+              <Link to="/classement" className="text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
+                Critères de classement
+              </Link>
+            </li>
           </ul>
         </nav>
       </div>

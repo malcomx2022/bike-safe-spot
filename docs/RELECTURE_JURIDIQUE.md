@@ -1,6 +1,6 @@
 # Dossier de relecture juridique — CGU & politique de confidentialité
 
-Dernière mise à jour : 2026-12-09 (décisions D1 à D8, lot AK)
+Dernière mise à jour : 2026-12-09 (décisions D1 à D8, lots AK et AL)
 
 Ce document prépare l'intervention d'un conseil juridique sur les deux textes
 publiés par l'application :
@@ -52,9 +52,9 @@ détail et les sources sont dans `docs/business/DECISIONS_JURIDIQUES.md` § 12.
 
 | # | Décision | Où c'est porté |
 |---|----------|----------------|
-| D1 | La garde matérielle relève de l'hôte. Assurance **exigée de l'hôte** : responsabilité civile couvrant les biens confiés d'au moins **5 000 € par vélo** et **50 000 € par sinistre** (vol collectif), RC exploitation d'au moins **1 000 000 €** en dommages corporels ; attestation annuelle déposée par l'hôte. La plateforme souscrit sa propre RC professionnelle d'intermédiaire. **Aucun plafond n'est opposé au cycliste** consommateur (clause limitative présumée abusive, art. R212-1 6° C. conso.) : les montants sont un minimum d'assurance de l'hôte, pas une limite d'indemnisation | Attestation : lot AL. Texte : CGU § 9 (lot AN) |
+| D1 | La garde matérielle relève de l'hôte. Assurance **exigée de l'hôte** : responsabilité civile couvrant les biens confiés d'au moins **5 000 € par vélo** et **50 000 € par sinistre** (vol collectif), RC exploitation d'au moins **1 000 000 €** en dommages corporels ; attestation annuelle déposée par l'hôte. La plateforme souscrit sa propre RC professionnelle d'intermédiaire. **Aucun plafond n'est opposé au cycliste** consommateur (clause limitative présumée abusive, art. R212-1 6° C. conso.) : les montants sont un minimum d'assurance de l'hôte, pas une limite d'indemnisation | Code : lot AL (dépôt et vérification de l'attestation, exigée à l'approbation d'une fiche ; rappels à J-30). Texte : CGU § 9 (lot AN) |
 | D2 | Droit français. Entre professionnels (hôtes, organisations) : tribunaux de **Lyon**. Le consommateur garde le tribunal de son domicile (art. R631-3 C. conso.) et la protection de la loi de sa résidence habituelle (Rome I, art. 6) | CGU § 12 (lot AN) |
-| D3 | La plateforme est un **intermédiaire** (place de marché). Statut professionnel/particulier de chaque hôte déclaré et affiché (L111-7 C. conso.), données DAC7 collectées, critères de classement publiés, signalement de contenus (DSA), préavis de 15 jours pour toute modification des conditions faites aux hôtes (P2B) | Lot AL |
+| D3 | La plateforme est un **intermédiaire** (place de marché). Statut professionnel/particulier de chaque hôte déclaré et affiché (L111-7 C. conso.), données DAC7 collectées, critères de classement publiés, signalement de contenus (DSA), préavis de 15 jours pour toute modification des conditions faites aux hôtes (P2B) | Code : lot AL (`host_status` et badge, `GET /compliance/dac7`, page `/classement`, `POST /reports`, hausses de commission et de pénalité programmées à 15 jours). Texte : CGU (statut de l'hôte, classement, signalement, conditions des hôtes) au lot AN |
 | D4 | Le stationnement à date déterminée est exclu du droit de rétractation (art. L221-28 12°) : exclusion énoncée. Les **pass en abonnement** gardent 14 jours, avec demande d'exécution immédiate et paiement au prorata en cas de rétractation ; bouton de rétractation ; rappel avant reconduction d'un pass annuel (L215-1) | Lot AM |
 | D5 | Passages sur les sites : **90 jours**. IP et email du journal d'audit : **1 an**. Compte inactif : effacé après **3 ans** sans connexion, averti 30 jours avant. Pièces comptables : 10 ans (L123-22 C. com.) | Code : lot AK (défauts dans `env.ts`, `inactivity.ts`) |
 | D6 | Inscription réservée aux **18 ans ou plus**, sur **déclaration** (case « Je certifie avoir 18 ans ou plus »), sans pièce d'identité (minimisation) ; un compte signalé mineur est clos | Code : lot AK. Texte : CGU § 3 (lot AN) |

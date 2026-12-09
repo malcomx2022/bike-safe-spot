@@ -554,8 +554,9 @@ dette reste due et se recouvre par les voies ordinaires.
   l'essentiel du parc, 50 000 € une dizaine de vélos. La plateforme souscrit sa propre RC
   professionnelle d'intermédiaire. **Aucun plafond n'est opposé au cycliste consommateur** : une
   clause qui limiterait son droit à réparation est présumée abusive (art. R212-1 6° C. conso.) ;
-  les montants sont un minimum exigé de l'hôte, jamais une limite d'indemnisation. Code : dépôt de
-  l'attestation au lot AL.
+  les montants sont un minimum exigé de l'hôte, jamais une limite d'indemnisation. Code (lot AL) :
+  attestation déposée par l'hôte (fichier privé), vérifiée par un admin, exigée à l'approbation d'une
+  fiche en production, rappels 30 jours avant l'échéance et à l'échéance.
 - **D2 — Droit applicable** : droit français. Litiges entre professionnels : tribunaux de **Lyon**.
   Le consommateur garde le tribunal de son domicile (art. R631-3 C. conso.) et la protection de la
   loi de son pays de résidence (Rome I, art. 6 ; Bruxelles I bis, art. 18).
@@ -564,6 +565,12 @@ dette reste due et se recouvre par les voies ordinaires.
   déclaration DAC7 (directive 2021/514, art. 1649 ter A CGI), critères de classement publiés
   (règlement P2B 2019/1150, art. 5 ; L111-7 II), signalement de contenus illicites (DSA, art. 16),
   préavis de 15 jours aux hôtes avant toute modification de leurs conditions (P2B, art. 3).
+  Livré au lot AL : seule la qualité de l'hôte est publique (badge et mention sur la fiche) ;
+  l'export DAC7 est annuel, par trimestre, tracé ; le classement par défaut est l'ordre des fiches
+  les plus récentes, sans placement payant (`/classement`) ; un signalement reçoit une décision
+  motivée ; une hausse de commission ou du barème de pénalité n'entre en vigueur que 15 jours après
+  l'email aux hôtes, une baisse tout de suite. Reste à l'avocat : les mentions du contrat des hôtes
+  (CGU, lot AN).
 - **D4 — Rétractation** : le stationnement à date déterminée en est exclu (art. L221-28 12°
   C. conso.) et l'exclusion est énoncée avant la réservation. Les **pass en abonnement** gardent
   14 jours : case de demande d'exécution immédiate, paiement au prorata en cas de rétractation
