@@ -348,6 +348,8 @@ export function serializeCommissionSettings(s: any) {
     fixed_fee: num(s.fixedFee),
     description: s.description ?? null,
     is_active: s.isActive,
+    effective_from: iso(s.effectiveFrom ?? s.createdAt),
+    cancelled_at: s.cancelledAt ? iso(s.cancelledAt) : null,
     created_at: iso(s.createdAt),
   };
 }

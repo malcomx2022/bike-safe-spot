@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, ADMIN_CODE, createApprovedConcierge, window } from './helpers.js';
+import { api, signup, auth, ADMIN_CODE, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
 
 const adminAccount = () => signup('admin', { adminCode: ADMIN_CODE });
 
@@ -12,10 +12,8 @@ describe('commission rate changes', () => {
   it('records the previous and new rate in the audit log', async () => {
     const admin = await adminAccount();
 
-    await api()
-      .post('/api/commission-settings')
-      .set(auth(admin.token))
-      .send({ commission_rate: 0.11, fixed_fee: 0.5, description: 'Palier initial du test' });
+    // Palier connu en vigueur (épinglé en base : une hausse par l'API attend 15 jours).
+    await pinCommissionRate(0.11, 0.5);
 
     const created = await api()
       .post('/api/commission-settings')
@@ -31,6 +29,11 @@ describe('commission rate changes', () => {
     expect(entry!.metadata.from).toEqual({ rate: 0.11, fixed_fee: 0.5 });
     expect(entry!.metadata.to).toEqual({ rate: 0.18, fixed_fee: 1 });
     expect(entry!.metadata.description).toBe('Hausse au titre du test');
+    // Lot AL (P2B) : une hausse est programmée, jamais immédiate.
+    expect(entry!.metadata.scheduled).toBe(true);
+    expect(created.body.is_active).toBe(false);
+    expect(created.body.status).toBe('scheduled');
+    await pinCommissionRate();
   });
 
   it('refuses a version without a justification', async () => {

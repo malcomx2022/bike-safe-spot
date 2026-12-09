@@ -127,7 +127,23 @@ account (gmv|platform_commission|owner_payable|owner_paid|refund|cancellation_fe
 amount (signé), owner_id?, reservation_id?, payout_id?, reference, description, created_at`
 
 **commission_settings** — versions du barème de commission (une seule `is_active`)
-`id, commission_rate (0..1), fixed_fee, description, is_active, created_at, updated_at`
+`id, commission_rate (0..1), fixed_fee, description, is_active, effective_from, cancelled_at, created_at, updated_at`
+— lot AL : la version en vigueur est la plus récente non annulée dont `effective_from` est passé
+(`inForceCommission`, `hostTerms.ts`) ; une hausse attend 15 jours (`promoteDueHostTerms`, tâche des rappels).
+
+**insurance_certificates** — lot AL (D1) : attestations d'assurance des hôtes
+`id, owner_id, insurer, policy_number, valid_until, file_key (privé), status (pending|accepted|rejected),
+reviewed_by_id?, reviewed_at?, rejection_reason?, expiry_soon_notice_at?, expired_notice_at?, created_at, updated_at`
+— avertissements à J-30 et à l'échéance (`sendInsuranceExpiryNotices`) ; effacées avec le compte.
+
+**content_reports** — lot AL (DSA art. 16) : signalements de fiches et d'avis
+`id, target_type (concierge|review), target_id, category, description, reporter_id?, reporter_email?,
+status (open|actioned|dismissed), decision?, decided_by_id?, decided_at?, created_at` — description et
+adresse vidées un an après la décision (`purgeDecidedReports`).
+
+**profiles** (lot AL) : `host_status (professional|individual)`, `legal_name`, `siret`, `vat_number`,
+`birth_date`, `tax_address`, `tax_id`, `host_info_updated_at` — servis à l'hôte et à l'admin ; le public ne
+voit que `host_status` sur une fiche. Archivés (`erased_account_archives.tax_data`) à l'effacement.
 
 **platform_settings** — réglages plateforme clé/valeur (flags, tarifs proposés)
 `key (PK), value (JSON), updated_at` — clé absente = défaut de `src/platformSettings.ts`
@@ -318,6 +334,8 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 | GET | `/concierges/:id/calendar-url` | owner(sien)/admin | URL d'abonnement iCal (jeton HMAC dérivé de `JWT_ACCESS_SECRET`) |
 | POST | `/concierges/:id/calendar-url/regenerate` | owner(sien)/admin | Renouvelle le secret du flux iCal : toutes les URL déjà partagées cessent de fonctionner ; renvoie la nouvelle URL ; audit `concierge.calendar_secret.rotate` |
 | GET | `/concierges/:id/calendar.ics?token=` | jeton | Flux iCalendar des créneaux réservés et bloqués. Public par nécessité (les agendas ne posent pas d'en-tête) : **aucune donnée personnelle** n'y figure |
+| GET/PUT | `/profiles/me/host-info` | owner/admin | Lot AL (D3, DAC7) : statut d'hôte `professional` (raison sociale, SIRET valide, TVA facultative, adresse) ou `individual` (date de naissance — majeur —, adresse fiscale, NIF ; nom complet exigé) ; `complete` dit s'il est complet ; tracé `host_info.update` |
+| GET/POST | `/profiles/me/insurance` | owner/admin | Lot AL (D1) : attestations d'assurance de l'hôte (`current_id` = acceptée en cours de validité) ; dépôt multipart `file` (PDF, JPEG ou PNG, 5 Mo), `insurer`, `policy_number`, `valid_until` (future), `attestation=true` ; 3 en attente au plus (409) ; tracé `insurance.submit` |
 | GET | `/profiles/me/export` | authentifié | Export RGPD (art. 15/20) : compte, profil, réservations, avis, litiges, conciergeries, commissions, reversements, sessions (sans jeton), journal d'audit de la personne, coordonnées de facturation de ses organisations (owner/billing) — lot S ; changements de capacité et blocages saisis (`capacity_changes`, `capacity_blocks`, motif compris) ; IP des tentatives de connexion échouées non restituée — lot W ; aucun secret. Le secret du flux iCal des conciergeries n'y figure pas |
 | DELETE | `/profiles/me` | authentifié | Suppression RGPD (art. 17) : exige le mot de passe (faux ⇒ 400, jamais 401 — lot U), refuse (409) si une réservation est en cours, **anonymise** le compte (`deleted_at`) et révoque les sessions Refuse aussi (409) sous pass ou litige en cours ; efface les demandes particulières, le motif et la décision des litiges, et retire IP et email des lignes d'audit de la personne (P1-15). Hôte : ses fiches sont fermées et anonymisées (photos supprimées du stockage, `concierge_services.deleted_at`, 410 sur les routes publiques) ou transférées à un autre owner de leur organisation ; refus (409) si un cycliste a un pass en cours sur une fiche à fermer ; identité légale gardée dans `erased_account_archives` |
 | PATCH | `/admin/users/:id/status` | admin | Suspend (`is_active: false`) ou réactive un compte ; la suspension révoque les sessions et bloque login/refresh/access token (403). `reason` optionnelle, tracée à l'audit |
@@ -448,13 +466,34 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | POST | `/payouts/:id/cancel` | admin | Annule un lot (`pending`/`failed`) et libère ses commissions, sous le verrou du lot ; 409 si un virement est en cours ou connu (Lot Q), y compris un virement que seul Stripe connaît (`transfer_group`, lot AB ; 502 si Stripe ne répond pas) |
 | GET | `/commission-settings` | public | Version active (taux + frais fixe) |
 | GET | `/commission-settings/history` | admin | Historique des versions |
-| POST | `/commission-settings` | admin | Crée une nouvelle version active (versioning) |
+| POST | `/commission-settings` | admin | Crée une nouvelle version (versioning). Lot AL (P2B art. 3) : une **hausse** du taux ou du forfait est programmée au plus tôt 15 jours plus tard (`effective_from` facultatif, plus proche ⇒ 400), annoncée par email aux hôtes (`hosts_notified`) ; une baisse ou un maintien s'applique tout de suite. Réponse : `status` (`in_force\|scheduled\|cancelled\|superseded`), `effective_from`. `GET /commission-settings` ajoute `scheduled` (hausse à venir ou `null`) |
+| POST | `/commission-settings/:id/cancel` | admin | Lot AL : annule une version programmée avant sa prise d'effet (409 sinon) ; tracé `commission.schedule_cancel` |
 
 ### Réglages plateforme
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
 | GET | `/config` | public | Réglages effectifs : flags, tarifs proposés, offre employeur (aucun secret) |
-| PATCH | `/config` | admin | Modifie un ou plusieurs réglages (clé inconnue, valeur hors bornes ou corps vide ⇒ 400) ; tracé `settings.update` (`from`/`to`) |
+| PATCH | `/config` | admin | Modifie un ou plusieurs réglages (clé inconnue, valeur hors bornes ou corps vide ⇒ 400) ; tracé `settings.update` (`from`/`to`). Lot AL : une hausse du barème de pénalité de l'hôte est programmée à 15 jours (`host_cancel_penalty_scheduled`, servi par `GET /config`) et annoncée aux hôtes |
+| DELETE | `/config/host-penalty-schedule` | admin | Lot AL : retire la hausse programmée du barème de pénalité (409 s'il n'y en a pas) ; tracé `host_penalty.schedule_cancel` |
+
+### Conformité d'intermédiaire (lot AL, décisions D1 et D3)
+Réservé à l'admin (`/compliance`). Attestations rangées en **privé** (`evidence.ts`), jamais d'URL.
+
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| GET | `/compliance/insurance?status=&limit=&offset=` | admin | Attestations d'assurance (`pending` par défaut), paginées, avec `counts`, l'hôte (email, nom) et son statut |
+| GET | `/compliance/insurance/:id/file` | admin | Fichier de l'attestation en flux (`private, no-store`, PDF en pièce jointe) ; tracé `insurance.read` |
+| POST | `/compliance/insurance/:id/accept` | admin | Accepte (passage conditionnel : déjà tranchée ⇒ 409) ; tracé `insurance.accept`, hôte prévenu |
+| POST | `/compliance/insurance/:id/reject` | admin | Refuse avec un motif (`reason`, 5 à 500 car.) ; tracé `insurance.reject`, hôte prévenu |
+| GET | `/compliance/dac7?year=` | admin | Export CSV DAC7 : par hôte, identité et données fiscales, adresses des sites, montants nets versés, commissions et nombre de prestations par trimestre (ventes remboursées exclues ; hôte effacé lu dans l'archive légale) ; 413 au-delà du plafond ; tracé `dac7.export` |
+
+### Signalements de contenus (lot AL, DSA art. 16)
+| Méthode | Route | Auth | Description |
+|---------|-------|------|-------------|
+| POST | `/reports` | public (jeton facultatif) | Signale une fiche ou un avis (`target_type`, `target_id`, `category`, `description` 10 à 2 000 car., `email` exigé sans compte) ; cible inconnue ou fiche fermée ⇒ 404, signalement ouvert identique ⇒ 409, 10 par adresse et par 24 h ⇒ 429 ; accusé de réception (texte fixe) et alerte aux admins → `201 { id, status }` |
+| GET | `/reports/mine` | authentifié | Signalements de la personne et leur décision |
+| GET | `/reports?status=&limit=&offset=` | admin | File des signalements (`open` par défaut), paginée, avec `counts` et un résumé de la cible ; jamais l'adresse du signalant |
+| POST | `/reports/:id/decide` | admin | `outcome` (`actioned\|dismissed`) et `decision` motivée (10 car. min) ; déjà tranché ⇒ 409 ; tracé `report.decide` ; signalant et, si retenu, auteur du contenu prévenus |
 
 ### Prospects employeurs
 | Méthode | Route | Auth | Description |
@@ -1038,6 +1077,12 @@ activité retire l'avertissement ; après la durée et 30 jours d'avertissement,
 effacé par `anonymizeUser` (mêmes refus que `DELETE /profiles/me` ; une pénalité d'hôte due garde
 le compte), tracé `user.inactive_erase` sans acteur. Jamais un admin. Résultat du passage :
 `inactive_accounts_notified|erased|kept`.
+Conformité des hôtes (lot AL, D1/D3) : `HOST_COMPLIANCE_REQUIRED` (vide = `true` en production,
+`false` ailleurs ; `false` en production ⇒ démarrage refusé, `assertProductionHostCompliance`, et élément
+`host_compliance` de la liste « prêt pour la mise en ligne »). Activé, `POST /concierges/:id/approve` répond
+409 tant que l'hôte n'a ni statut complet (`host-info`) ni attestation d'assurance acceptée en cours de
+validité (`assertHostCompliant`, `hostCompliance.ts`). Purge annuelle des signalements tranchés : texte et
+adresse vidés 365 jours après la décision (`reports_purged`).
 L'identité légale des hôtes effacés (`erased_account_archives`) suit des durées fixées par la
 loi, posées sur chaque ligne à l'effacement : téléphone et compte Stripe retirés après 6 mois,
 ligne supprimée après 10 ans.

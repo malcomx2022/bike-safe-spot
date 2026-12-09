@@ -35,6 +35,16 @@ export const AUDIT_ACTIONS: Record<
   'concierge.sanction_notice': { label: 'Procédure ouverte (annulations répétées)', variant: 'secondary', group: 'Modération' },
   'concierge.suspend': { label: 'Conciergerie suspendue', variant: 'destructive', group: 'Modération' },
   'concierge.unsuspend': { label: 'Suspension levée', variant: 'default', group: 'Modération' },
+  // Lot AL : conformité de l'hôte (D1, D3) et signalements (DSA)
+  'insurance.accept': { label: 'Attestation d’assurance acceptée', variant: 'default', group: 'Modération' },
+  'insurance.reject': { label: 'Attestation d’assurance refusée', variant: 'destructive', group: 'Modération' },
+  'insurance.read': { label: 'Attestation d’assurance consultée', variant: 'outline', group: 'Modération' },
+  'report.decide': { label: 'Signalement tranché', variant: 'secondary', group: 'Modération' },
+  'dac7.export': { label: 'Export DAC7', variant: 'outline', group: 'Argent' },
+  'host_penalty.schedule_cancel': { label: 'Hausse du barème de pénalité retirée', variant: 'secondary', group: 'Argent' },
+  'commission.schedule_cancel': { label: 'Hausse de commission retirée', variant: 'secondary', group: 'Argent' },
+  'host_info.update': { label: 'Statut d’hôte déclaré', variant: 'outline', group: 'Conciergeries' },
+  'insurance.submit': { label: 'Attestation d’assurance déposée', variant: 'outline', group: 'Conciergeries' },
 
   // Comptes (admin)
   'user.role_change': { label: 'Changement de rôle', variant: 'secondary', group: 'Comptes' },
@@ -180,6 +190,8 @@ export const AUDIT_TARGET_TYPES: Record<string, string> = {
   auth: 'Authentification',
   review: 'Avis',
   audit_log: "Journal d'audit",
+  insurance_certificate: "Attestation d'assurance",
+  content_report: 'Signalement',
 };
 
 /** Clés de métadonnées traduites ; les autres s'affichent telles quelles. */

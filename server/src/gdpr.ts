@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { serializeHostInfo, serializeInsurance, eraseInsuranceCertificates } from './hostCompliance.js';
 import { prisma } from './prisma.js';
 import { hashPassword } from './auth/password.js';
 import { revokeAllForUser } from './auth/refreshTokens.js';
@@ -261,6 +263,15 @@ export async function exportUserData(userId: string) {
       org: { select: { name: true, type: true } },
     },
   });
+  // Lot AL : attestations d'assurance (sans le fichier) et signalements faits par la personne.
+  const [insuranceCertificates, contentReports] = await Promise.all([
+    prisma.insuranceCertificate.findMany({ where: { ownerId: userId }, orderBy: { createdAt: 'desc' } }),
+    prisma.contentReport.findMany({
+      where: { reporterId: userId },
+      orderBy: { createdAt: 'desc' },
+      select: { targetType: true, category: true, description: true, status: true, decision: true, createdAt: true, decidedAt: true },
+    }),
+  ]);
   // Lot N : images envoyées par la personne (référence publique et date).
   const uploadedImages = await prisma.uploadedImage.findMany({
     where: { uploaderId: userId },
@@ -380,6 +391,9 @@ export async function exportUserData(userId: string) {
       ? invitations
       : invitations.map((i) => ({ ...i, org: { name: null, type: i.org.type } })),
     uploaded_images: uploadedImages,
+    host_info: serializeHostInfo(profile),
+    insurance_certificates: insuranceCertificates.map((c) => serializeInsurance(c)),
+    content_reports: contentReports,
     passes,
     access_entries: accessEntries,
   };
@@ -678,6 +692,7 @@ export async function anonymizeUser(userId: string): Promise<void> {
               userId,
               email: hostRecords.email,
               fullName: profile?.fullName ?? null,
+              taxData: profile?.hostStatus ? (serializeHostInfo(profile) as Prisma.InputJsonValue) : Prisma.DbNull,
               phone: profile?.phone ?? null,
               stripeAccountId: profile?.stripeAccountId ?? null,
               erasedAt: now,
@@ -722,7 +737,21 @@ export async function anonymizeUser(userId: string): Promise<void> {
         stripeAccountId: null,
         stripeCustomerId: null,
         payoutsEnabled: false,
+        // Lot AL : qualité et données fiscales (archivées ci-dessus pour un hôte, DAC7).
+        hostStatus: null,
+        legalName: null,
+        siret: null,
+        vatNumber: null,
+        birthDate: null,
+        taxAddress: null,
+        taxId: null,
+        hostInfoUpdatedAt: null,
       },
+    }),
+    // Lot AL : signalements faits par la personne — texte et lien retirés, la décision reste.
+    prisma.contentReport.updateMany({
+      where: { OR: [{ reporterId: userId }, { reporterEmail: (hostRecords?.email ?? '').toLowerCase() }] },
+      data: { reporterId: null, reporterEmail: null, description: '' },
     }),
     prisma.user.update({
       where: { id: userId },
@@ -777,4 +806,8 @@ export async function anonymizeUser(userId: string): Promise<void> {
       logger.error('gdpr.no_show_photo_delete_failed', { error: String(err) }),
     );
   }
+  // Lot AL (D1) : attestations d'assurance — fichiers privés et lignes.
+  await eraseInsuranceCertificates(userId).catch((err) =>
+    logger.error('gdpr.insurance_erase_failed', { error: String(err) }),
+  );
 }

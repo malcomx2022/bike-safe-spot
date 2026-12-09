@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { api, ApiError } from '@/lib/api';
 import type { PlatformSettingsDTO } from '@/lib/apiTypes';
+import { formatMoney } from '@/lib/money';
 
 const FLAGS = [
   {
@@ -91,7 +92,16 @@ export default function AdminSettings() {
       const next = await api.updateConfig(changes);
       setSaved(next);
       setForm(next);
-      toast({ title: 'Réglages enregistrés' });
+      // Lot AL (P2B) : une hausse du barème de pénalité attend 15 jours ; le dire.
+      const penaltyRaised = ['host_cancel_penalty_rate', 'host_cancel_penalty_min', 'host_cancel_penalty_max'].some(
+        (k) => k in changes,
+      ) && next.host_cancel_penalty_scheduled;
+      toast({
+        title: 'Réglages enregistrés',
+        description: penaltyRaised
+          ? `La hausse du barème de pénalité prendra effet le ${new Date(next.host_cancel_penalty_scheduled!.effective_from).toLocaleDateString('fr-FR')}, après l’avoir annoncée aux hôtes.`
+          : undefined,
+      });
     } catch (error) {
       toast({
         variant: 'destructive',
@@ -100,6 +110,17 @@ export default function AdminSettings() {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const cancelPenaltySchedule = async () => {
+    try {
+      const next = await api.cancelHostPenaltySchedule();
+      setSaved(next);
+      setForm(next);
+      if (!next.host_cancel_penalty_scheduled) toast({ title: 'Hausse du barème retirée' });
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'Erreur', description: error instanceof ApiError ? error.message : 'Réessayez.' });
     }
   };
 
@@ -170,6 +191,27 @@ export default function AdminSettings() {
                 ))}
               </CardContent>
             </Card>
+
+            {/* Lot AL (P2B art. 3) : une hausse du barème de pénalité est annoncée aux hôtes 15 jours avant. */}
+            {saved?.host_cancel_penalty_scheduled ? (
+              <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-bike-orange/30 bg-bike-orange/5 p-3 text-sm">
+                <span>
+                  Barème de pénalité programmé à partir du{' '}
+                  {new Date(saved.host_cancel_penalty_scheduled.effective_from).toLocaleDateString('fr-FR')} :{' '}
+                  {Math.round(saved.host_cancel_penalty_scheduled.host_cancel_penalty_rate * 10000) / 100} %, entre{' '}
+                  {formatMoney(saved.host_cancel_penalty_scheduled.host_cancel_penalty_min)} et{' '}
+                  {formatMoney(saved.host_cancel_penalty_scheduled.host_cancel_penalty_max)}.
+                </span>
+                <Button size="sm" variant="outline" onClick={cancelPenaltySchedule}>
+                  Retirer cette hausse
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Une hausse du barème de pénalité est annoncée aux hôtes et ne prend effet que 15 jours plus tard ;
+                une baisse s’applique tout de suite.
+              </p>
+            )}
 
             <Card>
               <CardHeader>

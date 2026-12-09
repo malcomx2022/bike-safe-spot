@@ -289,6 +289,13 @@ export function productionReadiness(
       hint: 'ACCESS_ENTRY_RETENTION_DAYS (90), AUDIT_PERSONAL_DATA_RETENTION_DAYS (365) et INACTIVE_ACCOUNT_RETENTION_DAYS (1095) : laisser les défauts, ne pas mettre 0.',
     },
     {
+      id: 'host_compliance',
+      label: "Hôtes identifiés et assurés avant l'approbation (D1, D3)",
+      required: true,
+      ok: env.hostComplianceRequired,
+      hint: "HOST_COMPLIANCE_REQUIRED (vrai par défaut en production) : statut d'hôte, données DAC7 et attestation d'assurance exigés à l'approbation d'une fiche.",
+    },
+    {
       id: 'mediator',
       label: 'Médiateur de la consommation renseigné',
       required: true,

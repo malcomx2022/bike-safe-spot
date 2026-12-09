@@ -32,6 +32,7 @@ import {
   EllipsisHorizontalIcon,
   ChevronDownIcon,
   ServerStackIcon,
+  ScaleIcon,
 } from "@heroicons/react/24/outline";
 
 interface NavigationProps {
@@ -86,6 +87,7 @@ const secondaryItems: Record<NavRole, NavItem[]> = {
     { icon: ClipboardDocumentListIcon, label: "Audit", id: "audit", path: "/admin/audit" },
     { icon: BriefcaseIcon, label: "Prospects", id: "leads", path: "/admin/leads" },
     { icon: BuildingOffice2Icon, label: "Organisations", id: "organizations", path: "/admin/organizations" },
+    { icon: ScaleIcon, label: "Conformité", id: "compliance", path: "/admin/conformite" },
     { icon: AdjustmentsHorizontalIcon, label: "Réglages", id: "settings", path: "/admin/settings" },
     { icon: ServerStackIcon, label: "Intégrations", id: "integrations", path: "/admin/integrations" },
   ],

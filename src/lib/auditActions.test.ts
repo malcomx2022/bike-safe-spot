@@ -23,7 +23,7 @@ function serverDeclaredActions(): string[] {
     source.indexOf('export type AuditAction ='),
     source.indexOf('export interface AuditInput'),
   );
-  return [...union.matchAll(/'([a-z_]+\.[a-z_.]+)'/g)].map((m) => m[1]);
+  return [...union.matchAll(/'([a-z0-9_]+\.[a-z0-9_.]+)'/g)].map((m) => m[1]);
 }
 
 function serverDeclaredTargetTypes(): string[] {

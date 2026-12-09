@@ -45,6 +45,7 @@ export default function AdminCommissions() {
     loading,
     error,
     updateSettings,
+    cancelScheduled,
     refund,
     loadHistory,
     refetch,
@@ -213,10 +214,26 @@ export default function AdminCommissions() {
               {settingsError
                 ? `Taux actuel indisponible : ${settingsError}`
                 : `Taux actuel : ${currentRate != null ? currentRate.toFixed(1) : '—'} % + frais fixe ${formatMoney(currentFee)} par réservation.`}{' '} Un changement ne s'applique qu'aux
-              réservations à venir : les commissions déjà émises gardent leur taux.
+              réservations à venir : les commissions déjà émises gardent leur taux. Une hausse est
+              annoncée aux hôtes et ne prend effet que 15 jours plus tard ; une baisse s'applique tout de suite.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {settings?.scheduled && (
+              <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-bike-orange/30 bg-bike-orange/5 p-3 text-sm">
+                <span>
+                  Hausse programmée : {(settings.scheduled.commission_rate * 100).toFixed(1)} % +{' '}
+                  {formatMoney(settings.scheduled.fixed_fee)}
+                  {settings.scheduled.effective_from
+                    ? ` à partir du ${format(new Date(settings.scheduled.effective_from), 'd MMM yyyy', { locale: fr })}`
+                    : ''}
+                  .
+                </span>
+                <Button size="sm" variant="outline" onClick={() => cancelScheduled(settings.scheduled!.id)}>
+                  Retirer cette hausse
+                </Button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-4 items-end">
               <div className="flex-1 min-w-[140px]">
                 <Label htmlFor="rate">Nouveau taux (%)</Label>
@@ -279,10 +296,12 @@ export default function AdminCommissions() {
                   {history.map((h) => (
                     <li key={h.id} className="flex items-start gap-2">
                       {h.is_active && <Badge className="h-5 shrink-0">actif</Badge>}
+                      {h.status === 'scheduled' && <Badge variant="secondary" className="h-5 shrink-0">programmée</Badge>}
+                      {h.status === 'cancelled' && <Badge variant="outline" className="h-5 shrink-0">retirée</Badge>}
                       <span>
                         {(h.commission_rate * 100).toFixed(1)} % + {formatMoney(h.fixed_fee)}
-                        {h.created_at
-                          ? ` — ${format(new Date(h.created_at), 'd MMM yyyy', { locale: fr })}`
+                        {h.effective_from ?? h.created_at
+                          ? ` — ${format(new Date((h.effective_from ?? h.created_at)!), 'd MMM yyyy', { locale: fr })}`
                           : ''}
                         {h.description ? ` · ${h.description}` : ''}
                       </span>

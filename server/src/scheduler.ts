@@ -1,4 +1,6 @@
 import { processInactiveAccounts } from './inactivity.js';
+import { promoteDueHostTerms } from './hostTerms.js';
+import { sendInsuranceExpiryNotices } from './hostCompliance.js';
 import { creditNoShowRelets } from './noShow.js';
 import { env } from './env.js';
 import { logger } from './logger.js';
@@ -9,7 +11,7 @@ import { sendOverstayReminders, writeOffPrescribedOverstays } from './overstay.j
 import { runPenaltyRecovery } from './penaltyRecovery.js';
 import { expirePendingReservations } from './reservationExpiry.js';
 import { expirePendingPasses } from './passes.js';
-import { applyRetention, purgeExpiredTokens } from './retention.js';
+import { applyRetention, purgeExpiredTokens, purgeDecidedReports } from './retention.js';
 import { recoverUnwrittenAppRefunds, resolvePendingClawbacks } from './stripeSync.js';
 
 /**
@@ -156,8 +158,13 @@ export async function runReminderCycle() {
   // Lot AB : reprises de la part hôte gardées après un remboursement au résultat inconnu,
   // tranchées après ce rattrapage (un remboursement qui a eu lieu vient d'être écrit).
   const clawbacks = await step('stripe.pending_clawbacks', failed, () => resolvePendingClawbacks(), { used: 0, returned: 0, waiting: 0 });
+  // Lot AL : conditions des hôtes programmées et échues ; échéances des attestations d'assurance.
+  const hostTerms = await step('host_terms.promote', failed, () => promoteDueHostTerms(), { host_terms_promoted: 0 });
+  const insurance = await step('insurance.expiry_notices', failed, () => sendInsuranceExpiryNotices(), { insurance_notices_sent: 0 });
   return {
     result: {
+      ...hostTerms,
+      ...insurance,
       app_refunds_recovered: appRefunds,
       pending_clawbacks_returned: clawbacks.returned,
       no_show_relets_credited: relets,
@@ -189,7 +196,9 @@ export async function runRetentionCycle() {
   const retention = await applyRetention();
   // Lot AK (D5) : comptes inactifs depuis 3 ans, avertis 30 jours avant.
   const inactivity = await processInactiveAccounts();
-  return { ...tokens, ...retention, ...inactivity };
+  // Lot AL : un signalement tranché depuis un an perd son texte et l'adresse du signalant.
+  const reports = { reports_purged: await purgeDecidedReports() };
+  return { ...tokens, ...retention, ...inactivity, ...reports };
 }
 
 /**

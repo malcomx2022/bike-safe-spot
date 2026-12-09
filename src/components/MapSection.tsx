@@ -25,6 +25,7 @@ import { useGeocode, geocodingEnabled } from "@/hooks/useGeocode";
 import { formatDistance, type LatLng } from "@/lib/geo";
 import { filterAndSortConcierges, paginate, type DiscoverySort } from "@/lib/discovery";
 import RatingDisplay from "./RatingDisplay";
+import HostStatusBadge from "@/components/HostStatusBadge";
 import ConciergeDetail from "./ConciergeDetail";
 import { MapPin, Shield, Navigation as NavIcon, SlidersHorizontal, Search, CalendarClock, X } from "lucide-react";
 
@@ -477,6 +478,7 @@ const MapSection = () => {
                         <Badge variant="outline" className="bg-bike-blue/10 text-bike-blue border-bike-blue/20">
                           {concierge.city}
                         </Badge>
+                        <HostStatusBadge status={concierge.host_status} />
                         {distance != null && (
                           <Badge variant="outline" className="bg-bike-orange/10 text-bike-orange border-bike-orange/20">
                             <NavIcon className="w-3 h-3 mr-1" />

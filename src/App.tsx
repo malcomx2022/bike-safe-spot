@@ -45,6 +45,8 @@ const Pass = lazy(() => import("./pages/Pass"));
 const Employers = lazy(() => import("./pages/Employers"));
 const AdminLeads = lazy(() => import("./pages/AdminLeads"));
 const AdminOrganizations = lazy(() => import("./pages/AdminOrganizations"));
+const AdminCompliance = lazy(() => import("./pages/AdminCompliance"));
+const RankingCriteria = lazy(() => import("./pages/RankingCriteria"));
 const OperatorHome = lazy(() => import("./pages/operator/OperatorHome"));
 const OperatorSite = lazy(() => import("./pages/operator/OperatorSite"));
 const MyPasses = lazy(() => import("./pages/MyPasses"));
@@ -85,6 +87,7 @@ const App = () => (
             <Route path="/employeurs" element={<Employers />} />
             <Route path="/cgu" element={<Terms />} />
             <Route path="/confidentialite" element={<Privacy />} />
+            <Route path="/classement" element={<RankingCriteria />} />
             <Route path="/reservations" element={<ProtectedRoute><Reservations /></ProtectedRoute>} />
             <Route path="/reservation/:id/qr" element={<ProtectedRoute><ReservationQRCode /></ProtectedRoute>} />
             <Route path="/reservation/:reservationId/review" element={<ProtectedRoute><ReviewPage /></ProtectedRoute>} />
@@ -101,6 +104,7 @@ const App = () => (
             <Route path="/admin/integrations" element={<ProtectedRoute roles={["admin"]}><AdminIntegrations /></ProtectedRoute>} />
             <Route path="/admin/leads" element={<ProtectedRoute roles={["admin"]}><AdminLeads /></ProtectedRoute>} />
             <Route path="/admin/organizations" element={<ProtectedRoute roles={["admin"]}><AdminOrganizations /></ProtectedRoute>} />
+            <Route path="/admin/conformite" element={<ProtectedRoute roles={["admin"]}><AdminCompliance /></ProtectedRoute>} />
             <Route path="/operator" element={<ProtectedRoute><OperatorHome /></ProtectedRoute>} />
             <Route path="/operator/:orgId/sites/:siteId" element={<ProtectedRoute><OperatorSite /></ProtectedRoute>} />
             <Route path="/passes" element={<ProtectedRoute><MyPasses /></ProtectedRoute>} />

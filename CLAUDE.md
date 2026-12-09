@@ -164,7 +164,10 @@ server/
     routes/             # auth, profiles, concierges, reservations, payments, validation, reviews,
                         # commissions, payouts, penalties, disputes, settings, config, employerLeads, organizations, passes, operator, admin, owner (stats), uploads, push,
                         # jobs (cron externe, jeton CRON_TOKEN — lot V)
+                        # compliance (assurances, DAC7) et reports (signalements DSA) — lot AL
     redisOptions.ts     # clients Redis en échec rapide (une tentative, REDIS_COMMAND_TIMEOUT_MS — lot V)
+    hostTerms.ts        # préavis de 15 jours aux hôtes : version de commission en vigueur, barème programmé (lot AL)
+    hostCompliance.ts   # statut d'hôte, données DAC7, attestations d'assurance, garde d'approbation (lot AL)
     platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
     passPlans.ts        # formules de pass de référence (ensurePassPlans, rejouable)
     passes.ts           # abonnements de pass (startPass, recordPassPeriod, webhooks invoice.*)
@@ -232,6 +235,14 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   l'email de décision d'un litige (résolu ou rejeté) ; vide ⇒ rien d'affiché et la liste de mise en ligne le
   signale (`mediator`, requis). Aucun lien vers la plateforme RLL (fermée en 2025). Décisions D1–D8 :
   `docs/business/DECISIONS_JURIDIQUES.md` § 12 — aucun plafond d'indemnisation opposé au cycliste (D1).
+  **Lot AL (P2B art. 3)** : une **hausse** des conditions faites aux hôtes — taux ou forfait de commission
+  (`POST /commission-settings`), barème de pénalité (`PATCH /config`) — n'entre en vigueur que 15 jours
+  après l'email aux hôtes (`hostTerms.ts` : `noticeDeadline`, `notifyHostsOfTermsChange`) ; programmée
+  (`commission_settings.effective_from`, clé `host_cancel_penalty_scheduled`), retirable avant
+  (`/commission-settings/:id/cancel`, `DELETE /config/host-penalty-schedule`) ; une baisse est immédiate.
+  Le taux d'une vente se lit **toujours** par `inForceCommission` (version non annulée la plus récente dont
+  `effective_from` est passé ; `commissionTerms`), jamais par `is_active` seul ; `promoteDueHostTerms`
+  (tâche des rappels) range le drapeau. Les tests épinglent le taux en base (`pinCommissionRate`).
 - **Pass en abonnement (lot B3)** : `POST /api/passes` crée un abonnement Stripe ; chaque
   facture payée (`invoice.paid`) crée **une réservation-période** réglée (`passes.ts`,
   `reservations.stripe_invoice_id` unique ⇒ jamais deux fois). Toute vente encaissée —
@@ -402,6 +413,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   personne** (`capacity_audit_log.changed_by`, `capacity_blocks.created_by`), même sur un site repris
   (le flux iCal publiait le motif d'un blocage) ; l'export ne rend pas l'IP des tentatives de
   connexion échouées (`auth.login_failed` / `auth.account_locked` : peut-être un tiers).
+  **Lot AL** : export de `host_info`, `insurance_certificates`, `content_reports` ; à l'effacement, la
+  déclaration d'un ancien hôte va dans `erased_account_archives.tax_data`, ses attestations et leurs
+  fichiers sont supprimés, ses signalements détachés.
   **Lot AD** : l'export rend les décisions prises **sur** la personne (`decisions_about_me` : suspension, rôle,
   coupure de ses pass, modération et sanctions de ses sites, remise de ses pénalités, rôle ou retrait dans une
   organisation ; motif et rôles seulement, jamais l'auteur).
@@ -511,6 +525,23 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   de pass et un dépassement sont versés dès leur paiement. Les tests de versement passent les
   créneaux dans le passé (`endServices`, `test/helpers.ts`). Une contestation gagnée ne dégèle que
   sous verrou, depuis `on_hold`.
+- **Conformité de l'hôte et signalements (Lot AL, D1/D3)** : `hostCompliance.ts`. L'hôte déclare sa qualité
+  (`profiles.host_status` : `professional` — raison sociale, SIRET à clé de Luhn, TVA — ou `individual` — date
+  de naissance majeure, NIF, nom du profil —, adresse ; `PUT /profiles/me/host-info`) : **seule la qualité**
+  est publique (`host_status` de la liste et de la fiche, `HostStatusBadge` avec la mention sur le droit de la
+  consommation, `src/lib/hostStatus.ts`). Attestation d'assurance (`insurance_certificates`) en stockage
+  **privé** (`putEvidence`, PDF vérifié par sa signature, image ré-encodée), jamais d'URL ; vérifiée par un admin
+  (`/compliance/insurance/:id/accept|reject`, passage conditionnel) ; rappels J-30 et échéance
+  (`sendInsuranceExpiryNotices`, date posée seulement si l'email est parti). `HOST_COMPLIANCE_REQUIRED` (vrai
+  par défaut et obligatoire en production) : `POST /concierges/:id/approve` ⇒ 409 sans statut complet ni
+  attestation acceptée en cours de validité (`assertHostCompliant`). Montants minimaux `INSURANCE_MINIMUMS`
+  copiés dans `src/lib/insurance.ts` (`lotALSync.test.ts`). Export DAC7 `GET /compliance/dac7?year=`
+  (tracé ; hôte effacé lu dans `erased_account_archives.tax_data`). Signalements DSA (`content_reports`,
+  `routes/reports.ts`) : avec ou sans compte (adresse exigée sans compte), accusé à texte fixe, file admin
+  `/admin/conformite` **sans l'adresse du signalant**, décision motivée notifiée (signalant ; auteur si mesure
+  prise), texte et adresse purgés un an après la décision (`purgeDecidedReports`). Motifs `REPORT_CATEGORIES`
+  copiés dans `src/lib/contentReports.ts`. Critères de classement publiés : `/classement`
+  (`RankingCriteria.tsx`) — à tenir alignés sur l'ordre de `GET /concierges` et `src/lib/discovery.ts`.
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
   personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis. **Lot AD** : liste et
   statistiques d'une fiche fermée ⇒ 410, site inconnu ⇒ 404 ; pas de nouvel avis sur une fiche fermée. **Lot N** : ni

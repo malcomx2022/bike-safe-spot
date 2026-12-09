@@ -23,6 +23,8 @@ import { billedHours as billedHoursOf, computeTotal, subscriptionPrice as passPe
 import { useReviews } from '@/hooks/useReviews';
 import RatingDisplay from '@/components/RatingDisplay';
 import ReviewsList from '@/components/ReviewsList';
+import HostStatusBadge from '@/components/HostStatusBadge';
+import ReportContentButton from '@/components/ReportContentButton';
 
 interface ConciergeDetailProps {
   concierge: Concierge;
@@ -305,6 +307,11 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             {/* Une panne mettait la note à 0 et le compteur à zéro : la
                 réputation réelle disparaissait sans un mot. */}
             {!reviewsError && <RatingDisplay rating={averageRating} totalReviews={totalReviews} />}
+            {/* Lot AL (D3) : qualité de l'hôte et ses conséquences, avant la réservation. */}
+            <HostStatusBadge status={concierge.host_status} withNote />
+            <div>
+              <ReportContentButton targetType="concierge" targetId={concierge.id} label="Signaler cette fiche" />
+            </div>
           </div>
         </CardHeader>
 
@@ -590,7 +597,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             </div>
           ) : (
             <>
-              <ReviewsList reviews={reviews} />
+              <ReviewsList reviews={reviews} reportable />
               {totalReviews > reviews.length && (
                 <p className="mt-3 text-center text-sm text-muted-foreground">
                   Les {reviews.length} avis les plus récents sur {totalReviews}.

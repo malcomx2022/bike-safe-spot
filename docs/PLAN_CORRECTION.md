@@ -538,6 +538,23 @@ Tests : `server/test/lot-aj-exploitation.test.ts`. Aucune migration.
 Tests : `server/test/lot-ak-conformite.test.ts`, `src/pages/Disputes.test.tsx`, `Auth.test.tsx`,
 `AuthAdmin.test.tsx`. Migration `20261211100000_lot_ak_conformite` (`users.last_active_at`,
 `users.inactivity_notice_at`).
+## Lot AL — Obligations d'intermédiaire : décisions D1 et D3, 2026-12-09
+
+| # | Défaut | État |
+|---|---|---|
+| AL-1 (D3) | Le cycliste ne savait pas si l'hôte agissait en professionnel ou en particulier (L111-7 II, D111-8 C. conso.) | ✅ `profiles.host_status` déclaré par l'hôte (`PUT /profiles/me/host-info`, carte « Statut d'hôte » du Profil) ; badge sur la liste et la fiche, avec la mention « le droit de la consommation ne s'applique pas » face à un particulier ; seule la qualité est publique |
+| AL-2 (D3, DAC7) | Aucune donnée pour la déclaration annuelle des revenus des hôtes | ✅ Raison sociale, SIRET (clé de Luhn), TVA, adresse (professionnel) ; date de naissance (majeur), NIF, adresse (particulier) ; export CSV `GET /compliance/dac7?year=` (par trimestre, ventes remboursées exclues, hôte effacé lu dans l'archive `tax_data`), tracé `dac7.export` |
+| AL-3 (D1) | Aucune preuve d'assurance de l'hôte | ✅ `insurance_certificates` : dépôt PDF/JPEG/PNG en stockage privé (`evidence.ts`, signature PDF contrôlée, image ré-encodée), vérification admin (passage conditionnel), emails de décision, rappels à J-30 et à l'échéance (une fois chacun) ; montants minimaux annoncés (5 000 €/vélo, 50 000 €/sinistre, RC 1 M€), jamais un plafond opposé au cycliste |
+| AL-4 (D1, D3) | Une fiche s'approuvait sans hôte identifié ni assuré | ✅ `assertHostCompliant` à l'approbation (409 avec ce qui manque) sous `HOST_COMPLIANCE_REQUIRED` — vrai par défaut et obligatoire en production (`assertProductionHostCompliance`, élément `host_compliance` de la liste de mise en ligne) |
+| AL-5 (DSA art. 16-17) | Aucun moyen de signaler une fiche ou un avis | ✅ `content_reports` : `POST /reports` (avec ou sans compte ; adresse exigée sans compte ; doublon 409 ; 10/adresse/24 h ; accusé à texte fixe), file admin `/admin/conformite` sans l'adresse du signalant, décision motivée notifiée au signalant et à l'auteur si une mesure est prise, `GET /reports/mine` ; texte et adresse vidés un an après la décision |
+| AL-6 (P2B art. 5, L111-7 II) | Critères de classement non publiés | ✅ Page `/classement` (lien de pied de page) : ordre par défaut = fiches les plus récentes, tris choisis, aucun placement payant |
+| AL-7 (P2B art. 3) | Une hausse de commission ou de pénalité s'appliquait sans préavis aux hôtes | ✅ Hausse programmée au plus tôt 15 jours après l'annonce par email aux hôtes (`commission_settings.effective_from`, clé `host_cancel_penalty_scheduled`), retirable avant échéance ; la version en vigueur est lue par date (`inForceCommission`, `getSettings`) ; une baisse est immédiate ; `promoteDueHostTerms` (tâche des rappels) range ce qui est échu |
+| AL-8 (RGPD) | Nouvelles données personnelles | ✅ Export (`host_info`, `insurance_certificates`, `content_reports`) et effacement (déclaration archivée dans `erased_account_archives.tax_data` pour un ancien hôte, attestations et fichiers supprimés, signalements détachés) |
+
+Tests : `server/test/lot-al-intermediaire.test.ts` (22), `src/components/lotAL.test.tsx`,
+`src/lib/lotALSync.test.ts` ; tests de commission adaptés (`pinCommissionRate` écrit la version en
+base). Migration `20261212100000_lot_al_intermediaire`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -613,3 +630,4 @@ Tests : `server/test/lot-ak-conformite.test.ts`, `src/pages/Disputes.test.tsx`, 
 71. **Un écran ne dit « fait » que si le serveur l'a fait, et « dû » que si c'est versable** : un message de succès se décide sur la réponse (lot créé, virement `paid`, pénalité `settled`), jamais sur la seule absence d'erreur ; une action que le serveur refuse n'est pas proposée ; une fiche fermée n'est plus à modérer ; un montant « à verser » ne compte que ce qui entre au prochain lot, et une part gelée est dite comme telle.
 72. **Une configuration invalide ne démarre pas, et la liste de mise en ligne dit tout ce que la production refuserait** : durées, SameSite, pilote de stockage et jetons vérifiés au démarrage ; tout appel à un service externe (S3 compris) a un délai ; les scripts lisent le fichier d'environnement sans l'exécuter, par un seul lecteur (`env-file.sh`).
 73. **Une donnée personnelle a une durée, et un consommateur sait à qui s'adresser** : passages, IP/emails d'audit et comptes inactifs ont une durée par défaut (90 j, 1 an, 3 ans) ; un compte inactif n'est effacé qu'après un avertissement parti depuis 30 jours, par `anonymizeUser` et ses refus, jamais un admin ; le médiateur est un réglage public, rappelé à chaque décision de litige, exigé avant la mise en ligne ; aucun plafond d'indemnisation n'est opposé au cycliste.
+74. **L'hôte est identifié, assuré et prévenu ; le contenu se signale** : une fiche ne s'approuve en production qu'avec un statut d'hôte complet et une attestation d'assurance acceptée en cours de validité ; le public ne voit de l'hôte que sa qualité ; une attestation n'a jamais d'URL ; une hausse des conditions faites aux hôtes (commission, pénalité) n'entre en vigueur qu'après 15 jours de préavis annoncé, une baisse tout de suite, et toute lecture du taux passe par la version en vigueur à la date (`inForceCommission`) ; un signalement est tranché par une décision motivée notifiée, jamais avec l'adresse du signalant servie à l'admin.

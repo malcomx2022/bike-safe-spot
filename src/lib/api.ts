@@ -22,6 +22,15 @@ import type {
   ContactChannel,
   CommissionSettingsDTO,
   PlatformSettingsDTO,
+  HostInfoDTO,
+  HostInfoInput,
+  InsuranceCertificateDTO,
+  InsuranceQueueDTO,
+  ContentReportDTO,
+  ContentReportsPageDTO,
+  ReportTargetType,
+  ReportCategory,
+  ReportStatus,
   EmployerLeadDTO,
   AdminOrganizationDTO,
   MyOrganizationDTO,
@@ -939,6 +948,68 @@ export const api = {
   },
   commissionSettingsHistory() {
     return request<CommissionSettingsDTO[]>('/commission-settings/history');
+  },
+  /** Lot AL : retire une hausse programmée avant sa prise d'effet. */
+  cancelCommissionSettings(id: string) {
+    return request<CommissionSettingsDTO>(`/commission-settings/${id}/cancel`, { method: 'POST' });
+  },
+  /** Lot AL : retire la hausse programmée du barème de pénalité de l'hôte. */
+  cancelHostPenaltySchedule() {
+    return request<PlatformSettingsDTO>('/config/host-penalty-schedule', { method: 'DELETE' });
+  },
+
+  // ---- Lot AL : conformité de l'hôte (D1, D3) et signalements (DSA) ----
+  getHostInfo() {
+    return request<HostInfoDTO>('/profiles/me/host-info');
+  },
+  updateHostInfo(input: HostInfoInput) {
+    return request<HostInfoDTO>('/profiles/me/host-info', { method: 'PUT', body: input });
+  },
+  listMyInsurance() {
+    return request<{ certificates: InsuranceCertificateDTO[]; current_id: string | null }>('/profiles/me/insurance');
+  },
+  /** Dépôt de l'attestation (multipart) ; vérifiée ensuite par un admin. */
+  async submitInsurance(input: { file: File; insurer: string; policy_number: string; valid_until: string }) {
+    const form = new FormData();
+    form.append('insurer', input.insurer);
+    form.append('policy_number', input.policy_number);
+    form.append('valid_until', input.valid_until);
+    form.append('attestation', 'true');
+    form.append('file', input.file);
+    const res = await send('/profiles/me/insurance', { method: 'POST', body: form });
+    const data = await readJson(res);
+    if (!res.ok) throw new ApiError(res.status, errorMessage(res, data, 'Envoi de l’attestation impossible'));
+    return data as unknown as InsuranceCertificateDTO;
+  },
+  listInsuranceQueue(params: { status: InsuranceCertificateDTO['status']; limit?: number; offset?: number }) {
+    const q = new URLSearchParams({ status: params.status, limit: String(params.limit ?? 50), offset: String(params.offset ?? 0) });
+    return request<InsuranceQueueDTO>(`/compliance/insurance?${q.toString()}`);
+  },
+  insuranceFile(id: string) {
+    return downloadBlob(`/compliance/insurance/${id}/file`, 'Attestation indisponible');
+  },
+  acceptInsurance(id: string) {
+    return request<InsuranceCertificateDTO>(`/compliance/insurance/${id}/accept`, { method: 'POST', body: {} });
+  },
+  rejectInsurance(id: string, reason: string) {
+    return request<InsuranceCertificateDTO>(`/compliance/insurance/${id}/reject`, { method: 'POST', body: { reason } });
+  },
+  exportDac7(year: number) {
+    return downloadBlob(`/compliance/dac7?year=${year}`, 'Export DAC7 impossible');
+  },
+  /** Signalement public : avec un compte, ou avec une adresse pour recevoir la décision. */
+  reportContent(input: { target_type: ReportTargetType; target_id: string; category: ReportCategory; description: string; email?: string }) {
+    return request<{ id: string; status: ReportStatus }>('/reports', { method: 'POST', body: input });
+  },
+  listMyReports() {
+    return request<{ reports: ContentReportDTO[] }>('/reports/mine');
+  },
+  listContentReports(params: { status: ReportStatus; limit?: number; offset?: number }) {
+    const q = new URLSearchParams({ status: params.status, limit: String(params.limit ?? 50), offset: String(params.offset ?? 0) });
+    return request<ContentReportsPageDTO>(`/reports?${q.toString()}`);
+  },
+  decideContentReport(id: string, input: { outcome: 'actioned' | 'dismissed'; decision: string }) {
+    return request<ContentReportDTO>(`/reports/${id}/decide`, { method: 'POST', body: input });
   },
   /** Réglages plateforme publics : flags et tarifs proposés. */
   getConfig() {

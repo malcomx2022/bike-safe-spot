@@ -22,8 +22,8 @@ export const EVIDENCE_RETENTION_DAYS = 30;
 /** Formats acceptés : une photo d'emplacement, rien d'autre (ni GIF, ni WebP, ni SVG). */
 export const EVIDENCE_MIME = new Set(['image/jpeg', 'image/png']);
 
-const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png' };
-const KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png)$/;
+const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'application/pdf': '.pdf' };
+const KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|pdf)$/;
 
 /**
  * Décode et ré-encode la photo (`reencodeImage`) : toutes les métadonnées tombent — EXIF,
@@ -106,7 +106,8 @@ function checkedKey(key: string): string {
   return key;
 }
 
-export const evidenceContentType = (key: string) => (key.endsWith('.png') ? 'image/png' : 'image/jpeg');
+export const evidenceContentType = (key: string) =>
+  key.endsWith('.png') ? 'image/png' : key.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg';
 
 /** Ouvre une preuve en lecture (flux), ou 404 si elle n'existe plus. */
 export async function openEvidence(key: string): Promise<Readable> {

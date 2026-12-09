@@ -244,6 +244,11 @@ export const env = {
   // Lot AK (D5) : un compte sans connexion depuis ce nombre de jours est effacé (anonymisé), après
   // un email d'avertissement 30 jours avant (`inactivity.ts`). 0 coupe ; sinon un an au moins.
   inactiveAccountRetentionDays: num('INACTIVE_ACCOUNT_RETENTION_DAYS', 1095, { max: 3650 }),
+  // Lot AL (D1, D3) : une fiche n'est approuvée que si son hôte a déclaré son statut (et ses
+  // données DAC7) et déposé une attestation d'assurance acceptée et valide. Actif par défaut en
+  // production (le couper y est refusé au démarrage) ; coupé ailleurs sauf HOST_COMPLIANCE_REQUIRED=true.
+  hostComplianceRequired:
+    (process.env.HOST_COMPLIANCE_REQUIRED || (nodeEnv === 'production' ? 'true' : 'false')) === 'true',
   // P1-11 : délai de paiement d'une réservation `pending`, en minutes ; au-delà elle est
   // annulée et sa place libérée. 0 désactive l'expiration.
   pendingReservationTtlMinutes: num('PENDING_RESERVATION_TTL_MINUTES', 30),
@@ -537,6 +542,15 @@ export function assertInactiveAccountRetention(days: number): void {
 }
 
 assertInactiveAccountRetention(env.inactiveAccountRetentionDays);
+
+/** Lot AL : en production, une fiche ne s'approuve jamais sans hôte identifié et assuré. */
+export function assertProductionHostCompliance(cfg: { nodeEnv: string; hostComplianceRequired: boolean }): void {
+  if (cfg.nodeEnv === 'production' && !cfg.hostComplianceRequired) {
+    throw new Error('HOST_COMPLIANCE_REQUIRED=false is refused in production (host status, DAC7 data and insurance are mandatory).');
+  }
+}
+
+assertProductionHostCompliance(env);
 
 /**
  * Lot AJ (E5) : `METRICS_TOKEN` ouvre `/metrics` (routes, volumes, erreurs) à qui le présente. En

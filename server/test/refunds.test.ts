@@ -16,12 +16,8 @@ describe('commission versioning & fixed fee', () => {
   it('creates a new active version and applies rate + fixed fee to new commissions', async () => {
     const { concierge, owner, admin } = await createApprovedConcierge(2);
 
-    const version = await api()
-      .post('/api/commission-settings')
-      .set(auth(admin.token))
-      .send({ commission_rate: 0.2, fixed_fee: 1, description: 'v-test' });
-    expect(version.status).toBe(201);
-    expect(version.body.is_active).toBe(true);
+    // Lot AL : une hausse prise par l'API attend 15 jours de préavis ; on l'épingle en base.
+    await pinCommissionRate(0.2, 1);
 
     const active = await api().get('/api/commission-settings');
     expect(active.body.commission_rate).toBe(0.2);

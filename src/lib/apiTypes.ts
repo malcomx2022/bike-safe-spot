@@ -16,6 +16,8 @@ export interface ConciergeDTO {
   id: string;
   /** Hôte et admin seulement (lot G) : absent de la fiche publique. */
   owner_id?: string;
+  /** Lot AL (D3) : qualité de l'hôte (liste et détail publics) ; `null` tant qu'il ne l'a pas déclarée. */
+  host_status?: HostStatus | null;
   name: string;
   description: string | null;
   address: string;
@@ -236,7 +238,97 @@ export interface CommissionSettingsDTO {
   fixed_fee: number;
   description: string | null;
   is_active: boolean;
+  /** Lot AL (P2B) : une hausse prend effet 15 jours au moins après son annonce aux hôtes. */
+  effective_from?: string;
+  cancelled_at?: string | null;
+  status?: 'in_force' | 'scheduled' | 'cancelled' | 'superseded';
+  /** `GET /commission-settings` : hausse programmée à venir, ou `null`. */
+  scheduled?: CommissionSettingsDTO | null;
+  /** `POST /commission-settings` : hôtes prévenus par email d'une hausse. */
+  hosts_notified?: number;
   created_at: string;
+}
+
+/** Lot AL : hausse programmée du barème de pénalité de l'hôte. */
+export interface ScheduledHostPenaltyDTO {
+  host_cancel_penalty_rate: number;
+  host_cancel_penalty_min: number;
+  host_cancel_penalty_max: number;
+  effective_from: string;
+}
+
+/** Lot AL (D3) : qualité de l'hôte ; seule donnée de l'hôte servie au public. */
+export type HostStatus = 'professional' | 'individual';
+
+/** Lot AL : déclaration de l'hôte (DAC7), jamais publique. */
+export interface HostInfoDTO {
+  host_status: HostStatus | null;
+  legal_name: string | null;
+  siret: string | null;
+  vat_number: string | null;
+  birth_date: string | null;
+  tax_address: string | null;
+  tax_id: string | null;
+  updated_at: string | null;
+  complete: boolean;
+}
+
+export type HostInfoInput =
+  | { host_status: 'professional'; legal_name: string; siret: string; vat_number?: string; tax_address: string }
+  | { host_status: 'individual'; birth_date: string; tax_address: string; tax_id: string };
+
+/** Lot AL (D1) : attestation d'assurance de l'hôte (le fichier n'a jamais d'URL). */
+export interface InsuranceCertificateDTO {
+  id: string;
+  insurer: string;
+  policy_number: string;
+  valid_until: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  rejection_reason: string | null;
+  reviewed_at: string | null;
+  has_file: boolean;
+  created_at: string;
+  /** File admin seulement. */
+  owner_id?: string;
+  owner_email?: string;
+  owner_name?: string | null;
+  host_info?: HostInfoDTO;
+}
+
+export interface InsuranceQueueDTO {
+  certificates: InsuranceCertificateDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: Partial<Record<InsuranceCertificateDTO['status'], number>>;
+}
+
+/** Lot AL (DSA art. 16) : signalement d'une fiche ou d'un avis. */
+export type ReportTargetType = 'concierge' | 'review';
+export type ReportCategory = 'illegal' | 'fraud' | 'misleading' | 'offensive' | 'personal_data' | 'other';
+export type ReportStatus = 'open' | 'actioned' | 'dismissed';
+
+export interface ContentReportDTO {
+  id: string;
+  target_type: ReportTargetType;
+  target_id: string;
+  category: ReportCategory;
+  description: string;
+  status: ReportStatus;
+  decision: string | null;
+  decided_at: string | null;
+  created_at: string;
+  /** File admin : signalé depuis un compte (jamais l'adresse) et résumé de la cible. */
+  from_account?: boolean;
+  target?: { name?: string; closed?: boolean; comment?: string | null; rating?: number; concierge_id?: string } | null;
+}
+
+export interface ContentReportsPageDTO {
+  reports: ContentReportDTO[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: Partial<Record<ReportStatus, number>>;
 }
 
 /** Réglages plateforme publics (GET /api/config). */
@@ -255,6 +347,8 @@ export interface PlatformSettingsDTO {
   mediator_name: string;
   mediator_url: string;
   mediator_address: string;
+  /** Lot AL (P2B) : hausse du barème annoncée aux hôtes, à venir ; `null` sinon. */
+  host_cancel_penalty_scheduled?: ScheduledHostPenaltyDTO | null;
 }
 
 /** `GET /penalties` (Lot H) : une page, et le reste dû de tout le périmètre. */

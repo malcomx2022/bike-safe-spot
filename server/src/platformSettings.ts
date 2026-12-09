@@ -68,11 +68,43 @@ export function mediatorConfigured(s: Pick<PlatformSettings, 'mediator_name' | '
  * ne respecte plus le schéma (bornes resserrées depuis) retombe sur le défaut au lieu
  * de casser la configuration entière.
  */
-export async function getSettings(): Promise<PlatformSettings> {
+export async function getSettings(now: Date = new Date()): Promise<PlatformSettings> {
   const settings = { ...DEFAULT_SETTINGS };
+  let scheduled: ScheduledPenalty | null = null;
   for (const { key, value } of await prisma.platformSetting.findMany()) {
+    if (key === SCHEDULED_PENALTY_KEY) {
+      const parsed = scheduledPenaltySchema.safeParse(value);
+      if (parsed.success) scheduled = parsed.data;
+      continue;
+    }
     const parsed = settingsSchema.shape[key as keyof PlatformSettings]?.safeParse(value);
     if (parsed?.success) Object.assign(settings, { [key]: parsed.data });
   }
+  // Lot AL : un barème de pénalité programmé s'applique dès sa date, avant même que la tâche
+  // des rappels ne le range (`promoteDueHostTerms`).
+  if (scheduled && new Date(scheduled.effective_from) <= now) {
+    for (const k of PENALTY_KEYS) settings[k] = scheduled[k];
+  }
   return settings;
+}
+
+/**
+ * Lot AL (P2B art. 3) : hausse du barème de pénalité de l'hôte annoncée et programmée
+ * (clé `host_cancel_penalty_scheduled`, hors des réglages modifiables directement).
+ */
+export const SCHEDULED_PENALTY_KEY = 'host_cancel_penalty_scheduled';
+export const PENALTY_KEYS = ['host_cancel_penalty_rate', 'host_cancel_penalty_min', 'host_cancel_penalty_max'] as const;
+export const scheduledPenaltySchema = z.object({
+  host_cancel_penalty_rate: settingsSchema.shape.host_cancel_penalty_rate,
+  host_cancel_penalty_min: settingsSchema.shape.host_cancel_penalty_min,
+  host_cancel_penalty_max: settingsSchema.shape.host_cancel_penalty_max,
+  effective_from: z.string().datetime(),
+});
+export type ScheduledPenalty = z.infer<typeof scheduledPenaltySchema>;
+
+/** La hausse programmée (échue ou non : échue, `getSettings` l'applique déjà), ou null. */
+export async function getScheduledPenalty(): Promise<ScheduledPenalty | null> {
+  const row = await prisma.platformSetting.findUnique({ where: { key: SCHEDULED_PENALTY_KEY } });
+  const parsed = row ? scheduledPenaltySchema.safeParse(row.value) : null;
+  return parsed?.success ? parsed.data : null;
 }

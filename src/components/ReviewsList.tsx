@@ -5,14 +5,17 @@ import { Star, Trash2, Edit } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
+import ReportContentButton from '@/components/ReportContentButton';
 
 interface ReviewsListProps {
   reviews: Review[];
   onEdit?: (review: Review) => void;
   onDelete?: (reviewId: string) => void;
+  /** Lot AL (DSA) : propose « Signaler cet avis » sur les avis des autres. */
+  reportable?: boolean;
 }
 
-export default function ReviewsList({ reviews, onEdit, onDelete }: ReviewsListProps) {
+export default function ReviewsList({ reviews, onEdit, onDelete, reportable = false }: ReviewsListProps) {
   if (reviews.length === 0) {
     return (
       <div className="text-center py-8 text-muted-foreground">
@@ -81,6 +84,11 @@ export default function ReviewsList({ reviews, onEdit, onDelete }: ReviewsListPr
             </div>
             {review.comment && (
               <p className="text-sm text-muted-foreground mt-2">{review.comment}</p>
+            )}
+            {reportable && !review.is_mine && (
+              <div className="mt-2">
+                <ReportContentButton targetType="review" targetId={review.id} label="Signaler cet avis" />
+              </div>
             )}
           </CardContent>
         </Card>
