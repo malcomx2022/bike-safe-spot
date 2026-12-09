@@ -89,6 +89,31 @@ export function intervalMs(name: string, raw: string | undefined, fallback: numb
   return value;
 }
 
+/**
+ * Lot AE (E3) : variable numérique lue au démarrage. `Number("15m")` donnait NaN sans erreur :
+ * `AUTH_LOCK_DURATION_MS="15m"` faisait échouer (500) chaque verrouillage, qui ne se posait plus ;
+ * une durée de conservation mal écrite coupait la purge sans rien dire. Refusée au démarrage,
+ * dans tous les environnements : nombre fini, entier sauf mention, dans les bornes.
+ */
+export function numberEnv(
+  name: string,
+  raw: string | undefined,
+  fallback: number,
+  { min = 0, max = Number.MAX_SAFE_INTEGER, integer = true }: { min?: number; max?: number; integer?: boolean } = {},
+): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw.trim());
+  if (!Number.isFinite(value) || (integer && !Number.isInteger(value)) || value < min || value > max) {
+    throw new Error(
+      `${name} must be ${integer ? 'an integer' : 'a number'} between ${min} and ${max} (got "${raw}").`,
+    );
+  }
+  return value;
+}
+
+const num = (name: string, fallback: number, bounds?: Parameters<typeof numberEnv>[3]) =>
+  numberEnv(name, process.env[name], fallback, bounds);
+
 export const env = {
   databaseUrl: required('DATABASE_URL'),
   jwtAccessSecret: required('JWT_ACCESS_SECRET'),
@@ -97,7 +122,7 @@ export const env = {
   accessSecret: process.env.ACCESS_SECRET ?? '',
   jwtAccessTtl: process.env.JWT_ACCESS_TTL ?? '15m',
   jwtRefreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
-  port: Number(process.env.PORT ?? 4000),
+  port: num('PORT', 4000, { min: 1, max: 65_535 }),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:8080',
   nodeEnv,
   // Express `trust proxy` setting — how many reverse-proxy hops to trust for the client
@@ -114,32 +139,32 @@ export const env = {
   // Lifetime of a single-use SSE connection ticket (default 30s). EventSource can't send an
   // Authorization header, so the client swaps its access token for a short-lived opaque
   // ticket (passed in the stream URL) instead of leaking the full JWT in query strings/logs.
-  streamTicketTtlMs: Number(process.env.STREAM_TICKET_TTL_MS ?? 30 * 1000),
+  streamTicketTtlMs: num('STREAM_TICKET_TTL_MS', 30 * 1000, { min: 1000 }),
   // Max simultaneous SSE stream connections a single client may hold (per user for the
   // authenticated approvals stream, per IP for the public availability streams). SSE
   // connections are long-lived; a cap stops one client from opening thousands and
   // exhausting the server's sockets/memory (D — DoS). Default 5.
-  sseMaxConnectionsPerClient: Number(process.env.SSE_MAX_CONNECTIONS_PER_CLIENT ?? 5),
+  sseMaxConnectionsPerClient: num('SSE_MAX_CONNECTIONS_PER_CLIENT', 5, { min: 1 }),
   // Lot V : flux publics de disponibilité, comptés par IP. Une IP partagée (bureau d'un
   // employeur, opérateur mobile) porte de nombreux visiteurs : 5 coupait le direct dès le
   // 6ᵉ. Défaut 50 ; à régler selon le trafic attendu derrière une même IP.
-  sseMaxConnectionsPerIp: Number(process.env.SSE_MAX_CONNECTIONS_PER_IP ?? 50),
+  sseMaxConnectionsPerIp: num('SSE_MAX_CONNECTIONS_PER_IP', 50, { min: 1 }),
   // Rate limiting (per IP). Disabled automatically under NODE_ENV=test.
-  rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 15 * 60 * 1000),
-  rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 600),
-  authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 30),
+  rateLimitWindowMs: num('RATE_LIMIT_WINDOW_MS', 15 * 60 * 1000, { min: 1000 }),
+  rateLimitMax: num('RATE_LIMIT_MAX', 600, { min: 1 }),
+  authRateLimitMax: num('AUTH_RATE_LIMIT_MAX', 30, { min: 1 }),
   // Account lockout: after this many consecutive failed logins, the account is
   // temporarily locked for the duration below (per-account, complements IP rate limiting).
-  authMaxFailedAttempts: Number(process.env.AUTH_MAX_FAILED_ATTEMPTS ?? 5),
-  authLockDurationMs: Number(process.env.AUTH_LOCK_DURATION_MS ?? 15 * 60 * 1000),
+  authMaxFailedAttempts: num('AUTH_MAX_FAILED_ATTEMPTS', 5, { min: 1 }),
+  authLockDurationMs: num('AUTH_LOCK_DURATION_MS', 15 * 60 * 1000, { min: 1000 }),
   // Validity window of an emailed password-reset link (default 1 hour).
-  passwordResetTtlMs: Number(process.env.PASSWORD_RESET_TTL_MS ?? 60 * 60 * 1000),
+  passwordResetTtlMs: num('PASSWORD_RESET_TTL_MS', 60 * 60 * 1000, { min: 60_000 }),
   // Validity window of an emailed email-verification link (default 24 hours).
-  emailVerificationTtlMs: Number(process.env.EMAIL_VERIFICATION_TTL_MS ?? 24 * 60 * 60 * 1000),
+  emailVerificationTtlMs: num('EMAIL_VERIFICATION_TTL_MS', 24 * 60 * 60 * 1000, { min: 60_000 }),
   // Minimum delay between two password-reset / email-verification emails for the same
   // account (default 60s). Throttles mailbox flooding via repeated forgot-password /
   // resend-verification requests (D — DoS / email bombing).
-  emailResendCooldownMs: Number(process.env.EMAIL_RESEND_COOLDOWN_MS ?? 60 * 1000),
+  emailResendCooldownMs: num('EMAIL_RESEND_COOLDOWN_MS', 60 * 1000),
   adminSignupCode: process.env.ADMIN_SIGNUP_CODE ?? '',
   // Public admin self-registration is DISABLED by default in production (admins should be
   // provisioned out-of-band). Non-production defaults to enabled for dev/test convenience.
@@ -148,7 +173,7 @@ export const env = {
   // comme non renseigné et retomber sur le défaut par environnement, pas désactiver le dev.
   adminSignupEnabled:
     (process.env.ADMIN_SIGNUP_ENABLED || (nodeEnv !== 'production' ? 'true' : 'false')) === 'true',
-  defaultCommissionRate: Number(process.env.DEFAULT_COMMISSION_RATE ?? 0.15),
+  defaultCommissionRate: num('DEFAULT_COMMISSION_RATE', 0.15, { max: 1, integer: false }),
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',
   stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? '',
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
@@ -180,7 +205,7 @@ export const env = {
   // Driver s3 : bucket **privé** distinct de S3_BUCKET (aucune URL publique), mêmes identifiants.
   evidenceS3Bucket: process.env.EVIDENCE_S3_BUCKET ?? '',
   // Max upload size per image, in bytes (default 5 MB).
-  uploadMaxBytes: Number(process.env.UPLOAD_MAX_BYTES ?? 5 * 1024 * 1024),
+  uploadMaxBytes: num('UPLOAD_MAX_BYTES', 5 * 1024 * 1024, { min: 1 }),
   // Image storage driver: 'local' (disk, served on /uploads) or 's3' (S3/MinIO).
   storageDriver: (process.env.STORAGE_DRIVER ?? 'local') as 'local' | 's3',
   s3Bucket: process.env.S3_BUCKET ?? '',
@@ -207,16 +232,16 @@ export const env = {
   // facturation et la mise en demeure des pénalités, la prescription et les places relouées.
   reminderIntervalMs: intervalMs('REMINDER_INTERVAL_MS', process.env.REMINDER_INTERVAL_MS, 3_600_000),
   // How many hours before start a reservation reminder is sent.
-  reminderLeadHours: Number(process.env.REMINDER_LEAD_HOURS ?? 24),
+  reminderLeadHours: num('REMINDER_LEAD_HOURS', 24, { min: 1 }),
   // Purge quotidienne (retention.ts) : jetons expirés, et durées de conservation ci-dessous.
   // 0 coupe le planificateur intégré (passage manuel : POST /api/admin/retention/run).
   retentionIntervalMs: intervalMs('RETENTION_INTERVAL_MS', process.env.RETENTION_INTERVAL_MS, 86_400_000),
   // Durées de conservation (RELECTURE_JURIDIQUE § 3, D5), en jours ; 0/vide = pas de purge.
-  accessEntryRetentionDays: Number(process.env.ACCESS_ENTRY_RETENTION_DAYS || 0),
-  auditPersonalDataRetentionDays: Number(process.env.AUDIT_PERSONAL_DATA_RETENTION_DAYS || 0),
+  accessEntryRetentionDays: num('ACCESS_ENTRY_RETENTION_DAYS', 0),
+  auditPersonalDataRetentionDays: num('AUDIT_PERSONAL_DATA_RETENTION_DAYS', 0),
   // P1-11 : délai de paiement d'une réservation `pending`, en minutes ; au-delà elle est
   // annulée et sa place libérée. 0 désactive l'expiration.
-  pendingReservationTtlMinutes: Number(process.env.PENDING_RESERVATION_TTL_MINUTES ?? 30),
+  pendingReservationTtlMinutes: num('PENDING_RESERVATION_TTL_MINUTES', 30),
   // Fréquence du passage qui annule les réservations échues. 0 désactive le planificateur
   // intégré (passage manuel par POST /api/admin/reservations/expire-pending/run, ou cron externe).
   pendingExpiryIntervalMs: intervalMs('PENDING_EXPIRY_INTERVAL_MS', process.env.PENDING_EXPIRY_INTERVAL_MS, 60_000),
@@ -227,7 +252,7 @@ export const env = {
   // Channel name used for the availability pub/sub (must match across replicas).
   // Lot V : délai maximal d'une commande Redis (limiteur, tickets SSE, publication). Redis
   // injoignable ⇒ la commande échoue vite au lieu d'attendre la reconnexion sans fin.
-  redisCommandTimeoutMs: Number(process.env.REDIS_COMMAND_TIMEOUT_MS ?? 1000),
+  redisCommandTimeoutMs: num('REDIS_COMMAND_TIMEOUT_MS', 1000, { min: 1 }),
   redisAvailabilityChannel: process.env.REDIS_AVAILABILITY_CHANNEL ?? 'bikeconciergerie:availability',
   // OpenTelemetry distributed tracing (opt-in). Empty = disabled. Set to an OTLP/HTTP
   // collector base URL (e.g. http://otel-collector:4318) to export spans.
@@ -434,6 +459,22 @@ export function assertProductionCronToken(cfg: { nodeEnv: string; cronToken: str
 }
 
 assertProductionCronToken(env);
+
+/**
+ * Lot AE (E3) : `TRUST_PROXY=true` fait confiance à toute la chaîne `X-Forwarded-For`, que le
+ * client écrit lui-même : `req.ip` devient choisi par lui, et les limiteurs (connexion, SSE par
+ * IP) se contournent en changeant d'en-tête. En production, un nombre de proxys ou leurs adresses.
+ */
+export function assertProductionTrustProxy(cfg: { nodeEnv: string; trustProxy: boolean | number | string }): void {
+  if (cfg.nodeEnv === 'production' && cfg.trustProxy === true) {
+    throw new Error(
+      'TRUST_PROXY=true is refused in production: any client could choose its own IP (X-Forwarded-For) ' +
+        'and bypass the rate limits. Set the number of reverse proxies (e.g. 1) or their addresses.',
+    );
+  }
+}
+
+assertProductionTrustProxy(env);
 
 /**
  * Lot R : la configuration des preuves privées (photos des constats de non-présentation) n'était

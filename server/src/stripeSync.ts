@@ -131,6 +131,20 @@ export const APP_REFUND_SWEEP_DAYS = 7;
 const pastGrace = (r: { created?: number | null }, now: number) =>
   !r.created || r.created * 1000 <= now - APP_REFUND_GRACE_MS;
 
+/**
+ * Lot AE (E2) : un remboursement de l'application est-il déjà au grand-livre ? Cherché par son id
+ * Stripe, suffixe de la référence (`RES-xxxxxxxx/re_…`) — par l'index d'expression
+ * `ledger_entries_refund_stripe_id_idx`, plutôt qu'un `LIKE '%/re_…'` qui parcourait tous les
+ * remboursements à chaque passage.
+ */
+export async function ledgerRefundWritten(db: Pick<Prisma.TransactionClient, '$queryRaw'>, stripeRefundId: string): Promise<boolean> {
+  const rows = await db.$queryRaw<{ n: number }[]>`
+    SELECT 1 AS n FROM ledger_entries
+    WHERE account = 'refund' AND split_part(reference, '/', 2) = ${stripeRefundId}
+    LIMIT 1`;
+  return rows.length > 0;
+}
+
 /** Marque des remboursements de paiements orphelins (rendus sans vente écrite). */
 const ORPHAN_REFUND_KIND = 'orphan';
 
@@ -286,8 +300,7 @@ export async function recoverUnwrittenAppRefunds(now = new Date()): Promise<numb
       if ((r.status !== 'succeeded' && r.status !== 'pending') || !pastGrace(r, now.getTime())) continue;
       const pi = typeof r.payment_intent === 'string' ? r.payment_intent : r.payment_intent?.id;
       if (!pi || intents.has(pi)) continue;
-      const written = await prisma.ledgerEntry.count({ where: { account: 'refund', reference: { endsWith: `/${r.id}` } } });
-      if (written === 0) intents.add(pi);
+      if (!(await ledgerRefundWritten(prisma, r.id))) intents.add(pi);
     }
     if (!list.has_more || list.data.length === 0) break;
     startingAfter = list.data[list.data.length - 1].id;
@@ -367,8 +380,7 @@ export async function resolvePendingClawbacks(now = new Date()): Promise<{ used:
             for (const r of refunds.data) {
               if (r.metadata?.source !== APP_REFUND_METADATA.source || r.metadata?.kind === ORPHAN_REFUND_KIND) continue;
               if (r.status !== 'succeeded' && r.status !== 'pending') continue;
-              const written = await tx.ledgerEntry.count({ where: { account: 'refund', reference: { endsWith: `/${r.id}` } } });
-              if (written === 0) return 'waiting';
+              if (!(await ledgerRefundWritten(tx, r.id))) return 'waiting';
             }
           }
 

@@ -145,7 +145,30 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-10 — point de contrôle (après le lot AD)
+## État au 2026-12-10 — point de contrôle (après le lot AE)
+
+Lot AE livré (`PLAN_CORRECTION.md`) : E2 à E9 du point global du 2026-12-09. Vérifié sur la
+branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 570 tests / 93 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 835 tests / 120 fichiers |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `scripts/smoke-compiled.sh` (`/api/ready`, refus de `TRUST_PROXY=true`) | ✅ |
+| `prisma migrate diff` (migration `lot_ae_exploitation`) | ✅ |
+
+Lot AE : index des recherches fréquentes ; variables numériques et `TRUST_PROXY` validées au
+démarrage ; délais sur Resend et Web Push ; erreurs de base journalisées (503/409 si passagères) ;
+expiration qui ne relit plus sans fin les réservations laissées de côté ; déploiement verrouillé
+avec retour automatique ; sauvegarde qui garde `sslmode` et cache le mot de passe ; CI qui vérifie
+`/api/ready` et refuse un build sans `VITE_API_URL`. Restent : lots AC (argent, décision M3
+attendue), AF (interface).
+
+## État au 2026-12-10 — point de contrôle (après le lot AD, historique)
 
 Lot AD livré (`PLAN_CORRECTION.md`) : S1 à S5 du point global du 2026-12-09. Vérifié sur la
 branche du lot :

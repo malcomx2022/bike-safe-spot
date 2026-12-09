@@ -19,6 +19,10 @@
 # charge encore ses morceaux d'application au lieu d'une page blanche. La bascule est un
 # renommage atomique du lien `current`, puis un redémarrage de l'API (arrêt propre, 10 s).
 #
+# Lot AE (E7) : un seul déploiement à la fois (verrou `flock` sur APP_ROOT/.deploy.lock) ; si
+# l'API ne répond pas (/api/ready) après la bascule, retour automatique à la version précédente
+# (le code, pas la base) ; un seed qui échoue après les migrations le dit (la base a changé).
+#
 # Variables : APP_ROOT, REPO_URL (défaut : origin de la version courante), RESTART_CMD (défaut
 # `pm2 reload bikeconciergerie-api`), KEEP_RELEASES (défaut 5), SKIP_BACKUP=1 (déconseillé).
 set -euo pipefail
@@ -31,6 +35,12 @@ SHARED="$APP_ROOT/shared"
 CURRENT="$APP_ROOT/current"
 
 die() { echo "ÉCHEC : $*" >&2; exit 1; }
+
+# Lot AE (E7) : deux déploiements simultanés construisaient, migraient et basculaient en même
+# temps (lien `current` et .previous-release de l'un écrasés par l'autre). Le second s'arrête.
+mkdir -p "$APP_ROOT"
+exec 9>"$APP_ROOT/.deploy.lock"
+flock -n 9 || die "un autre déploiement est en cours ($APP_ROOT/.deploy.lock)"
 
 env_value() { # lit une variable de shared/server.env sans exécuter le fichier
   sed -n "s/^$1=//p" "$SHARED/server.env" | tail -n 1 | sed 's/^"\(.*\)"$/\1/'
@@ -50,20 +60,30 @@ check_shared() {
   fi
 }
 
-switch_to() { # bascule atomique du lien current, puis redémarrage et contrôle
+activate() { # bascule atomique du lien current, puis redémarrage ; 0 si /api/ready répond
   ln -sfn "$1" "$APP_ROOT/current.next"
   mv -Tf "$APP_ROOT/current.next" "$CURRENT"
   echo "→ current -> $1"
-  $RESTART_CMD
+  $RESTART_CMD || return 1
   port="$(env_value PORT)"
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 "${READY_TIMEOUT_S:-30}"); do
     if curl -sf "http://127.0.0.1:${port:-4000}/api/ready" >/dev/null; then
       echo "OK : l'API répond (/api/ready)."
       return 0
     fi
     sleep 1
   done
-  die "l'API ne répond pas après la bascule. Retour arrière : bash $0 --rollback"
+  return 1
+}
+
+switch_to() { # $1 = version à servir, $2 = version à rétablir si elle ne répond pas
+  activate "$1" && return 0
+  if [ -n "${2:-}" ] && [ -d "$2" ]; then
+    echo "L'API ne répond pas : retour automatique à $(basename "$2") (la base reste migrée)." >&2
+    activate "$2" && die "$(basename "$1") ne démarre pas ; $(basename "$2") est de nouveau en service."
+    die "ni $(basename "$1") ni $(basename "$2") ne répondent : intervention manuelle requise"
+  fi
+  die "l'API ne répond pas après la bascule. Retour arrière : bash $0 --rollback <tag>"
 }
 
 if [ "${1:-}" = "--rollback" ]; then
@@ -112,12 +132,15 @@ echo "3) Sauvegarde puis migrations"
 if [ "${SKIP_BACKUP:-}" != "1" ]; then
   DATABASE_URL="$(env_value DATABASE_URL)" bash "$DIR/server/scripts/backup-db.sh" "$APP_ROOT/backups"
 fi
-(cd "$DIR/server" && npx prisma migrate deploy && npm run seed)
+(cd "$DIR/server" && npx prisma migrate deploy)
+# Lot AE (E7) : passé ce point, la base est migrée — « version servie inchangée » ne dit plus tout.
+trap 'echo "Échec du seed APRÈS les migrations : la version servie est inchangée mais la base est migrée (migrations additives : l’ancienne version la lit). Corrigez puis relancez le seed : cd $DIR/server && npm run seed" >&2' ERR
+(cd "$DIR/server" && npm run seed)
 
 [ -L "$CURRENT" ] && readlink -f "$CURRENT" > "$DIR/.previous-release"
 trap - ERR
 echo "4) Bascule"
-switch_to "$DIR"
+switch_to "$DIR" "$(cat "$DIR/.previous-release" 2>/dev/null || true)"
 
 # Ménage : on garde les KEEP dernières versions, jamais la courante ni la précédente.
 keep_prev="$(cat "$DIR/.previous-release" 2>/dev/null || true)"

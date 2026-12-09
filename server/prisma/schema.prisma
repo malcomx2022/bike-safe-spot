@@ -345,6 +345,8 @@ model Reservation {
   /// partially_refunded / refunded = encaissé puis remboursé (en partie / en totalité).
   overstayStatus          String?   @map("overstay_status")
   overstayPaymentIntentId String?   @map("overstay_payment_intent_id")
+  // Lot AE (E6) : expiration sautée (paiement en cours, Stripe injoignable) — relue après cette date.
+  expiryRetryAt           DateTime? @map("expiry_retry_at")
   overstayPaidAt          DateTime? @map("overstay_paid_at")
   /// Moment où le dépassement est devenu dû (check-out) : point de départ des relances.
   overstayDueAt           DateTime? @map("overstay_due_at")
@@ -376,6 +378,11 @@ model Reservation {
   @@index([passId])
   // Occupation et disponibilité filtrent par site puis par dates (console opérateur, C1).
   @@index([conciergeId, startDate])
+  // Lot AE (E2) : listes du cycliste, expiration des impayées, webhook par PaymentIntent.
+  @@index([cyclistId, createdAt])
+  @@index([status, paymentStatus, createdAt])
+  @@index([paymentIntentId])
+  @@index([overstayPaymentIntentId])
   @@map("reservations")
 }
 
@@ -487,6 +494,8 @@ model LedgerEntry {
   @@index([account])
   @@index([entryType])
   @@index([occurredAt])
+  // Lot AE (E2) : écritures d'une réservation (reçus, réconciliation, remboursements).
+  @@index([reservationId])
   @@map("ledger_entries")
 }
 
@@ -513,6 +522,10 @@ model Commission {
   owner       User        @relation("OwnerCommissions", fields: [ownerId], references: [id])
   payout      Payout?     @relation(fields: [payoutId], references: [id], onDelete: SetNull)
 
+  // Lot AE (E2) : écrans de l'hôte, lots de versement, files par statut.
+  @@index([ownerId, createdAt])
+  @@index([payoutId])
+  @@index([status, createdAt])
   @@map("commissions")
 }
 

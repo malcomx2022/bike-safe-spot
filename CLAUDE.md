@@ -432,7 +432,15 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   copie du passage dans une route. **Lot AA** : un seul verrou par tâche (`tryAcquireJob` / `runExclusive`,
   `scheduler.ts`) pour le planificateur, le cron et les passages manuels admin (409) ; intervalles validés au
   démarrage (`intervalMs` : 0 ou 1 s à 24,8 j) ; clé Stripe `sk_live_` exigée en production (test ⇒
-  `ALLOW_MOCK_PAYMENTS`) ; `CORS_ORIGIN` = origine seule. `PENDING_RESERVATION_TTL_MINUTES=0` n'arrête que l'expiration des
+  `ALLOW_MOCK_PAYMENTS`) ; `CORS_ORIGIN` = origine seule. **Lot AE** : toute variable numérique passe par `numberEnv`
+  (`env.ts` : entier, bornes, refus au démarrage — jamais un `Number(process.env…)` nu) ;
+  `TRUST_PROXY=true` refusé en production (`assertProductionTrustProxy`) ; tout appel à un service
+  externe a un délai (`EMAIL_TIMEOUT_MS`, `PUSH_TIMEOUT_MS`) ; une erreur Prisma hors P2002/P2025 est
+  journalisée (`db_error`), P2024/P2028 ⇒ 503, P2034 ⇒ 409 (`TRANSIENT_DB_ERRORS`) ; une réservation
+  que l'expiration laisse de côté attend `expiry_retry_at` (10 min) ; une recherche par suffixe ou
+  en minuscules utilise son index d'expression (`ledgerRefundWritten`, `lower(email)`) ; un build front
+  sans `VITE_API_URL` est refusé ; `deploy-release.sh` est verrouillé et se rétablit si `/api/ready`
+  échoue ; sauvegarde/restauration passent par `scripts/pg-url.sh` (mot de passe en `PGPASSWORD`). `PENDING_RESERVATION_TTL_MINUTES=0` n'arrête que l'expiration des
   réservations, pas la clôture des pass impayés. Les tâches périodiques
   passent par `scheduleJob` (`scheduler.ts`) : premier passage peu après le démarrage (sauf les
   versements), jamais deux passages simultanés, attendues à l'arrêt (`stopSchedulers`) ;

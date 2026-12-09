@@ -26,8 +26,11 @@ fi
 : "${DATABASE_URL:?DATABASE_URL est requis}"
 DIR="${1:-backups}"
 KEEP="${BACKUP_KEEP_DAYS:-14}"
-# pg_dump ne connaît pas le paramètre ?schema= de Prisma.
-URL="${DATABASE_URL%%\?*}"
+# Lot AE (E8) : paramètres de Prisma retirés, sslmode/host= gardés, mot de passe dans PGPASSWORD.
+# shellcheck source=pg-url.sh
+. "$(dirname "$0")/pg-url.sh"
+pg_url_for_libpq "$DATABASE_URL" >/dev/null # exporte PGPASSWORD (le sous-shell de $(…) ne le ferait pas)
+URL="$(pg_url_for_libpq "$DATABASE_URL")"
 
 umask 077
 mkdir -p "$DIR"

@@ -43,6 +43,9 @@ export const sentPush: Array<{ userId: string; payload: PushPayload }> = [];
 
 // Lazily-loaded web-push module + one-time VAPID configuration, so the dependency is
 // only initialised when push is actually enabled.
+/** Lot AE (E4) : délai maximal d'un envoi Web Push. */
+export const PUSH_TIMEOUT_MS = 10_000;
+
 let webpushReady: Promise<typeof import('web-push')> | null = null;
 async function getWebPush() {
   if (!webpushReady) {
@@ -82,6 +85,8 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
         await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           body,
+          // Lot AE (E4) : un service de notification muet ne bloque pas la tâche des rappels.
+          { timeout: PUSH_TIMEOUT_MS },
         );
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode;
