@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { hostPenaltyAmount } from '../src/penalties.js';
 import { DEFAULT_SETTINGS } from '../src/platformSettings.js';
@@ -26,6 +26,7 @@ const ownerCancel = (token: string, id: string) =>
 
 /** Lance les lots et retourne celui de l'hôte, avec la somme des parts hôte qu'il regroupe. */
 async function batchFor(site: Site) {
+  await endServices(site.owner.userId);
   const run = await api().post('/api/payouts/run').set(auth(site.admin.token)).send({});
   const payout = run.body.payouts.find((p: { owner_id: string }) => p.owner_id === site.owner.userId);
   const gross = await prisma.commission.aggregate({ where: { payoutId: payout.id }, _sum: { ownerPayoutAmount: true } });

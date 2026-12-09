@@ -17,7 +17,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
 }));
 vi.mock('../src/stripe.js', () => ({ getStripe: () => (stripeState.enabled ? stub : null) }));
 
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { runPayouts, processPayout } from '../src/payouts.js';
 import { resolvePendingClawbacks } from '../src/stripeSync.js';
@@ -60,6 +60,7 @@ async function pendingPayout() {
     where: { id: site.owner.userId },
     data: { stripeAccountId: `acct_ab_${site.owner.userId.slice(0, 8)}`, payoutsEnabled: true },
   });
+  await endServices(site.owner.userId);
   await runPayouts();
   const payoutId = (await commissionOf(b.id)).payoutId!;
   return { site, b, payoutId };
@@ -272,6 +273,7 @@ describe('lot AB — virements inconnus de la base (restauration, E1)', () => {
     });
 
     await expect(runPayouts()).rejects.toMatchObject({ status: 409 });
+    await endServices(site.owner.userId);
     const res = await api().post('/api/payouts/run').set(auth(site.admin.token)).send({});
     expect(res.status).toBe(409);
     expect(await commissionOf(b.id)).toMatchObject({ payoutId: null });
@@ -294,6 +296,7 @@ describe('lot AB — virements inconnus de la base (restauration, E1)', () => {
     expect(ack.status).toBe(200);
     expect(await prisma.auditLog.count({ where: { action: 'payout.transfer_acknowledge', actorId: site.admin.userId } })).toBe(1);
 
+    await endServices(site.owner.userId);
     const created = await runPayouts();
     expect(created.length).toBeGreaterThan(0);
     expect((await commissionOf(b.id)).payoutId).not.toBeNull();

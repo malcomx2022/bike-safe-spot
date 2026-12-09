@@ -16,7 +16,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
 }));
 vi.mock('../src/stripe.js', () => ({ getStripe: () => (stripeState.enabled ? stub : null) }));
 
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { env } from '../src/env.js';
 import { connectAccountReady } from '../src/connect.js';
@@ -178,6 +178,7 @@ describe('lot L — virement avec un cache périmé', () => {
     await api().post(`/api/payments/${r.body.id}/confirm`).set(auth(cyclist.token));
     const accountId = `acct_l_${site.owner.userId.slice(0, 8)}`;
     await prisma.profile.update({ where: { id: site.owner.userId }, data: { stripeAccountId: accountId, payoutsEnabled: false } });
+    await endServices(site.owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(site.admin.token)).send({});
     const payout = run.body.payouts.find((p: { owner_id: string }) => p.owner_id === site.owner.userId);
     stripeState.enabled = true;

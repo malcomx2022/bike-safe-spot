@@ -14,7 +14,7 @@ vi.mock('../src/stripe.js', async (original) => ({
     stripeState.enabled ? { transfers: { createReversal, listReversals }, refunds: { create: refundsCreate } } : null,
 }));
 
-import { api, signup, auth, createApprovedConcierge, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { APP_REFUND_METADATA } from '../src/refunds.js';
 
@@ -30,6 +30,7 @@ async function paidOutBooking() {
     end_date: new Date(startMs + 2 * 3_600_000).toISOString(),
   });
   await api().post(`/api/payments/${r.body.id}/confirm`).set(auth(cyclist.token));
+  await endServices(owner.userId);
   const run = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
   const payout = run.body.payouts.find((p: { owner_id: string }) => p.owner_id === owner.userId);
   await api().post(`/api/payouts/${payout.id}/process`).set(auth(admin.token));

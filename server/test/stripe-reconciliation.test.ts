@@ -39,7 +39,7 @@ vi.mock('../src/stripe.js', async (original) => ({
       : null,
 }));
 
-import { api, signup, auth, createApprovedConcierge, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 
 type Discrepancy = { kind: string; target_id: string; stripe_id: string; expected: number; actual: number | null };
@@ -122,6 +122,7 @@ describe('rapprochement avec Stripe', () => {
   it('compare le transfert d’un versement au net du lot', async () => {
     await paidBooking('pi_payout');
     intents.set('pi_payout', { amount_received: 400, status: 'succeeded' });
+    await endServices(ctx.owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(ctx.admin.token)).send({});
     const payout = run.body.payouts.find((p: { owner_id: string }) => p.owner_id === ctx.owner.userId);
     await api().post(`/api/payouts/${payout.id}/process`).set(auth(ctx.admin.token));

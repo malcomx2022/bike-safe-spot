@@ -68,6 +68,7 @@ export const AUDIT_ACTIONS: Record<
   'penalty.formal_notice': { label: 'Mise en demeure (pénalité)', variant: 'destructive', group: 'Argent' },
   'penalty.pay': { label: "Pénalité réglée par l'hôte", variant: 'default', group: 'Argent' },
   'penalty.payment_released': { label: 'Paiement de pénalité abandonné libéré', variant: 'secondary', group: 'Argent' },
+  'penalty.orphan_refund': { label: 'Paiement de pénalité non dû rendu', variant: 'destructive', group: 'Argent' },
   'overstay.refund': { label: 'Dépassement remboursé', variant: 'destructive', group: 'Argent' },
   'payment.external_refund': { label: 'Remboursement fait dans Stripe', variant: 'destructive', group: 'Argent' },
   'payment.orphan_refund': { label: 'Paiement remboursé (réservation annulée ou dépassement abandonné)', variant: 'destructive', group: 'Argent' },

@@ -484,6 +484,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   reconnaît après rapprochement (`/payouts/unknown-transfers`, `UnknownTransfersCard`). Une reprise de la part hôte suivie d'un remboursement refusé est
   rendue (`returnClawback`) ; une reprise se décide toujours sous verrou, après la garde « déjà
   écrite » (contestations comprises) ; `acquiredAmount` vaut 0 sur une commission `refunded`.
+  **Lot AC (décision M3)** : `runPayouts` ne rattache une commission qu'une fois la prestation rendue
+  (`serviceRenderedWhere` : fin du créneau passée, réservation `completed`/`cancelled`) ; une période
+  de pass et un dépassement sont versés dès leur paiement. Les tests de versement passent les
+  créneaux dans le passé (`endServices`, `test/helpers.ts`). Une contestation gagnée ne dégèle que
+  sous verrou, depuis `on_hold`.
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
   personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis. **Lot AD** : liste et
   statistiques d'une fiche fermée ⇒ 410, site inconnu ⇒ 404 ; pas de nouvel avis sur une fiche fermée. **Lot N** : ni
@@ -511,7 +516,7 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   table `no_show_contacts` — `note` couverte par `gdpr.ts` ; canal `email` envoyé par la
   plateforme). **Place relouée** : `creditNoShowRelets` (après paiement, tâche des rappels)
   rend au cycliste absent ce qu'une réservation payée **après** le constat rapporte sur le
-  créneau abandonné, si le site était complet (`peakPaidOccupancy`), plafonné aux frais ; une
+  créneau abandonné (Lot AC : une période de pass seulement si le pass est souscrit après le constat), si le site était complet (`peakPaidOccupancy`), plafonné aux frais ; une
   ligne `no_show_relets` par réservation qui reloue (unique), non-présentation prise
   (`relet_claimed_at`), remboursement par `recordRefund({ fromCancellationFee: true })`.
   **Photo du constat (Décision 2)** : `/no-show` accepte en multipart une photo **facultative**
@@ -582,7 +587,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   fermeture du compte (`DELETE /profiles/me` ⇒ 409), payable en ligne
   (`/penalties/:id/payment/*`, PaymentIntent `metadata.kind = 'penalty'`) ; seul
   `settlePenaltyPayment` la solde, au **montant encaissé** (`amountReceived` : moins que le dû ⇒
-  rien n'est soldé, plus ⇒ excédent tracé ; Lot M) ; une pénalité restée dans un lot
+  rien n'est soldé, plus ⇒ excédent tracé ; Lot M) ; **Lot AC** : un paiement abouti passe par
+  `onPenaltyPaymentSucceeded` — pénalité remise, soldée autrement, inconnue, ou paiement
+  insuffisant ⇒ rendu en entier (`refundOrphanPenaltyPayment`, `penalty.orphan_refund`, admins alertés) ; une pénalité restée dans un lot
   `pending`/`failed` en est détachée pour être facturée (`invoicePenalty`, Lot Y) ; le PaymentIntent est ouvert et marqué sous le
   verrou qui la sort de son lot (`preparePenaltyPayment`) ; **Lot T** : le lot quitté n'est recalculé
   qu'après ce marquage (sinon il la rattachait : compensée **et** payée), et un paiement ouvert depuis

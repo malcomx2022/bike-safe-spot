@@ -298,6 +298,10 @@ export default function OwnerCommissions() {
             );
           })}
         </div>
+        <p className="text-sm text-muted-foreground mb-6">
+          Une réservation vous est versée une fois la prestation rendue (fin du créneau, sortie ou
+          annulation) ; une période de pass, dès son paiement.
+        </p>
 
         <Card className="mb-6">
           <CardContent className="flex flex-wrap items-end gap-4 p-4">

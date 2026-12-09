@@ -33,6 +33,27 @@ function generateReference(): string {
   return `PO-${randomUUID().slice(0, 8).toUpperCase()}`;
 }
 
+/**
+ * Lot AC (M3, décision du 2026-12-10) : une commission n'entre dans un lot qu'une fois la
+ * prestation rendue — fin du créneau passée, ou réservation terminée (sortie anticipée) ou
+ * annulée (ses frais sont acquis). Avant, une réservation pour dans deux mois était versée la
+ * semaine suivante : une annulation ultérieure devait reprendre l'argent à l'hôte, et si son
+ * compte Stripe l'avait déjà viré à sa banque, le cycliste ne pouvait plus être remboursé.
+ * Exceptions : une période de pass (facture d'un abonnement, ni annulable ni remboursable par
+ * l'application) et un dépassement (constaté au check-out, donc après le service) sont versés
+ * dès leur paiement.
+ */
+export function serviceRenderedWhere(now: Date): Prisma.CommissionWhereInput {
+  return {
+    OR: [
+      { overstayReservationId: { not: null } },
+      { reservation: { passId: { not: null } } },
+      { reservation: { endDate: { lte: now } } },
+      { reservation: { status: { in: ['completed', 'cancelled'] } } },
+    ],
+  };
+}
+
 export interface RunOptions {
   /** Only batch commissions created on/before this date (defaults to now). */
   periodEnd?: Date;
@@ -137,6 +158,8 @@ export async function runPayouts(opts: RunOptions = {}): Promise<any[]> {
     where: {
       status: 'pending',
       payoutId: null,
+      // Lot AC (M3) : l'hôte n'est payé qu'une fois la prestation rendue.
+      ...serviceRenderedWhere(new Date()),
       // A zero-amount commission would create a payout worth 0 that can never be
       // settled usefully; skip it rather than batch it forever.
       ownerPayoutAmount: { gt: 0 },

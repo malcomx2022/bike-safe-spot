@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { api, signup, auth, ADMIN_CODE, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, ADMIN_CODE, pinCommissionRate, endServices } from './helpers.js';
 import { splitRefund } from '../src/refunds.js';
 
 // P1-9 / P1-10 : une seule règle d'annulation, frais partagés au prorata.
@@ -147,7 +147,10 @@ describe('late cancellation (P1-9 / P1-10)', () => {
 
   it('takes a refunded commission out of its unpaid batch; the next batch pays what is left', async () => {
     const { admin, owner, cyclist, reservationId } = await lateBooking(0.5);
-    const run = () => api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: false });
+    const run = async () => {
+      await endServices(owner.userId);
+      return api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: false });
+    };
     const mine = (body: { payouts: { id: string; owner_id: string; amount: number }[] }) =>
       body.payouts.find((p) => p.owner_id === owner.userId);
 

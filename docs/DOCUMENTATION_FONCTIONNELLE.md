@@ -174,6 +174,10 @@ par la plateforme (validé côté serveur).
    propriétaire en **lots** (un lot = un versement, avec référence, montant et nombre de
    commissions). La génération est répétable (aucune commission n'est regroupée deux fois)
    et peut aussi être **périodique** (planificateur configurable ou cron externe).
+   **Une commission n'entre dans un lot qu'une fois la prestation rendue** (Lot AC) : fin du
+   créneau passée, réservation terminée ou annulée. Une période de pass et un dépassement sont
+   versés dès leur paiement. Ainsi, une annulation avant la prestation n'a jamais à reprendre
+   l'argent de l'hôte.
 2. Chaque lot suit un cycle de vie : **en attente → en cours → versé**, ou **échec**
    (avec motif) si une commission n'est plus due entre-temps (remboursement).
 3. Un lot en échec peut être **relancé** ; un lot en attente ou en échec peut être

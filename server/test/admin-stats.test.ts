@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, endServices } from './helpers.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -67,9 +67,11 @@ describe('admin stats (dashboard)', () => {
   });
 
   it('counts the payouts still waiting to be processed', async () => {
-    const { concierge, admin } = await createApprovedConcierge(5);
+    const { concierge, admin, owner } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(603));
+    // Lot AC : seule une prestation rendue entre dans un lot.
+    await endServices(owner.userId);
 
     const before = await stats(admin.token);
     // Sans auto_process, le versement reste à traiter.

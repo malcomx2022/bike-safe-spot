@@ -17,7 +17,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
 }));
 vi.mock('../src/stripe.js', () => ({ getStripe: () => (stripeState.enabled ? stub : null) }));
 
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { runPayouts, processPayout, cancelPayout, resumeStalePayouts, transferOutcomeUnknown } from '../src/payouts.js';
 import { closeChargeback } from '../src/stripeSync.js';
@@ -57,6 +57,7 @@ async function pendingPayout() {
   const site = await createApprovedConcierge(5);
   const b = await paidBooking(site);
   await connectOwner(site);
+  await endServices(site.owner.userId);
   await runPayouts();
   const payoutId = (await commissionOf(b.id)).payoutId!;
   return { site, b, payoutId };
@@ -109,6 +110,7 @@ describe('lot Q — annulation d’un lot et virement', () => {
     expect(await commissionOf(b.id)).toMatchObject({ status: 'paid', payoutId });
 
     // Avant : les commissions détachées repartaient dans un nouveau lot, versé une seconde fois.
+    await endServices(site.owner.userId);
     expect(await runPayouts()).toEqual([]);
     expect(stub.transfers.create).toHaveBeenCalledTimes(1);
   });

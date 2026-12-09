@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 
 /**
@@ -73,6 +73,7 @@ describe('concurrent access (Q-1)', () => {
       .set(auth(cyclist.token))
       .send({ concierge_id: concierge.id, ...window(503) });
     await api().post(`/api/payments/${created.body.id}/confirm`).set(auth(cyclist.token));
+    await endServices(owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
     const payout = run.body.payouts.find((p: { owner_id: string }) => p.owner_id === owner.userId);
 

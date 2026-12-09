@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, endServices } from './helpers.js';
 
 async function paidReservation(conciergeId: string, cyclistToken: string, dayOffset: number) {
   const created = await api()
@@ -41,7 +41,10 @@ describe('commission settlement only through payout batches (P1-13)', () => {
     const cyclist = await signup('cyclist');
     const reservationId = await paidReservation(concierge.id, cyclist.token, 912);
 
-    const run = () => api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: false });
+    const run = async () => {
+      await endServices(owner.userId);
+      return api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: false });
+    };
     // Other owners may still have pending commissions on a shared test database:
     // select this owner's batch instead of assuming it is the first one.
     const mine = (body: { payouts: { owner_id: string }[] }) =>

@@ -23,7 +23,7 @@ vi.mock('../src/stripe.js', async (importOriginal) => {
   return { ...real, getStripe: () => (stripeState.enabled ? stub : null) };
 });
 
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { STRIPE_TIMEOUT_MS, STRIPE_MAX_NETWORK_RETRIES } from '../src/stripe.js';
 import {
@@ -134,6 +134,7 @@ describe('lot Y — M2 : une pénalité dans un lot bloqué est facturée', () =
     expect((await api().post(`/api/reservations/${b.id}/owner-cancel`).set(auth(site.owner.token)).send({ reason: 'Fermeture' })).status).toBe(200);
     await paidBooking(site);
     await paidBooking(site);
+    await endServices(site.owner.userId);
     const lot = (await runPayouts()).find((l) => l.ownerId === site.owner.userId)!;
     const p = await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: b.id } });
     expect(p.payoutId).toBe(lot.id);
@@ -155,6 +156,7 @@ describe('lot Y — M2 : une pénalité dans un lot bloqué est facturée', () =
     await api().post(`/api/reservations/${b.id}/owner-cancel`).set(auth(site.owner.token)).send({ reason: 'Fermeture' });
     await paidBooking(site);
     await paidBooking(site);
+    await endServices(site.owner.userId);
     const lot = (await runPayouts()).find((l) => l.ownerId === site.owner.userId)!;
     await prisma.payout.update({ where: { id: lot.id }, data: { status: 'processing' } });
     const p = await prisma.hostPenalty.findUniqueOrThrow({ where: { reservationId: b.id } });

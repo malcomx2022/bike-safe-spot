@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { api, signup, auth, createApprovedConcierge, window, ADMIN_CODE } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, ADMIN_CODE, endServices } from './helpers.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -98,6 +98,7 @@ describe('lot C — listes admin paginées côté serveur', () => {
     const { concierge, owner, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(410));
+    await endServices(owner.userId);
     await api().post('/api/payouts/run').set(auth(admin.token)).send({});
 
     const mine = await api().get('/api/payouts').query({ scope: 'owner', limit: 1 }).set(auth(owner.token));

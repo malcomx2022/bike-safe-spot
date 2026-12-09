@@ -462,6 +462,19 @@ Tests : `server/test/lot-ae-exploitation.test.ts`, `server/test/lot-ae-expiry.te
 
 Tests : `src/pages/AccessCheck.test.tsx`, `src/components/ConciergeDetail.test.tsx`, `src/lib/paidAmount.test.ts`, `src/components/PushNotificationsCard.test.tsx`, `src/lib/overstayTexts.test.ts`, `src/pages/OwnerConciergeForm.test.tsx`, `src/pages/operator/OperatorSite.test.tsx`, `src/lib/pushListener.test.ts`, `src/pages/ReviewPage.test.tsx`. Aucune migration, aucun changement serveur.
 
+
+## Lot AC — Argent : versement après la prestation, point global du 2026-12-09
+
+Décision M3 (2026-12-10) : l'hôte est payé une fois la prestation rendue, sauf les périodes de pass.
+
+| # | Défaut | État |
+|---|---|---|
+| AC-1 (M3) | Les versements prenaient les commissions selon leur date de paiement : une réservation pour dans deux mois était versée la semaine suivante. Une annulation ensuite devait reprendre l'argent à l'hôte ; si son compte Stripe l'avait déjà viré à sa banque, la reprise était refusée et le cycliste ne pouvait plus être remboursé (409) | ✅ `serviceRenderedWhere` (`payouts.ts`) : `runPayouts` ne rattache une commission qu'une fois la prestation rendue — fin du créneau passée, réservation terminée (sortie anticipée) ou annulée (frais acquis). Exceptions : période de pass (facture d'abonnement, ni annulable ni remboursable par l'application) et dépassement (constaté au check-out), versés dès leur paiement. La page Revenus de l'hôte l'annonce. CGU inchangées (« calendrier de reversement en vigueur ») |
+| AC-2 (M4) | Un paiement de pénalité abouti sur une pénalité remise entre-temps (ou soldée par un versement, ou inconnue), ou inférieur au dû, n'était ni écrit, ni rendu, ni signalé | ✅ `onPenaltyPaymentSucceeded` (`penaltyRecovery.ts`, webhook et reprise des paiements ouverts) : soldé s'il est dû, sinon `refundOrphanPenaltyPayment` le rend en entier (clé `penalty_orphan_<pi>`, marque `orphan`, sans écriture), trace `penalty.orphan_refund` une fois et alerte les admins ; un paiement insuffisant libère la pénalité (`payment_intent_id` retiré), qui reste due. Un lot de compensation en cours de virement n'est pas tranché (reprise plus tard) |
+| AC-3 (M5) | Le renouvellement d'un pass comptait comme une place relouée : le cycliste absent recevait un crédit pour une place que l'abonnement occupait déjà | ✅ `findRelets` (`noShow.ts`) : une période de pass ne compte que si le pass a été souscrit **après** le constat |
+| AC-4 (M6) | Contestation gagnée : la commission repassait « à verser » sans verrou ni condition — remboursée entre-temps, elle redevenait versable | ✅ `closeChargeback` : dégel sous les verrous de la vente (`lockReservation`, `lockSaleRows`) et seulement depuis `on_hold` (`updateMany` conditionnel) |
+
+Tests : `server/test/lot-ac-argent.test.ts`, `server/test/no-show.test.ts` (M5). Les tests de versement font passer les créneaux dans le passé avant un passage (`endServices`, `test/helpers.ts`). Aucune migration.
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -531,3 +544,4 @@ Tests : `src/pages/AccessCheck.test.tsx`, `src/components/ConciergeDetail.test.t
 65. **Un droit délégué s'éteint avec celui qui l'a donné** : une invitation ne s'accepte que si son auteur peut encore l'envoyer (relu sous verrou) ; toute suspension d'un détenteur de la clé PIN la renouvelle, et un appareil refusé oublie son paquet ; un lien de réinitialisation ne sert qu'une fois et meurt avec tout changement de mot de passe.
 66. **L'exploitation échoue tôt et fort** : une variable mal écrite ou dangereuse refuse le démarrage (`numberEnv`, `assertProductionTrustProxy`) ; tout appel à un service externe a un délai ; une erreur de base est journalisée et dit « réessayez » quand elle est passagère ; une tâche périodique ne relit pas sans fin ce qu'elle a dû laisser de côté ; une recherche de la base a son index ; un déploiement est seul, se rétablit s'il ne répond pas, et un build sans API publique est refusé.
 67. **L'écran ne propose que ce que le serveur acceptera, et ne perd rien** : une action réservée (réserver, couper un accès) n'est offerte qu'au rôle que le serveur accepte ; un montant affiché après remboursement est le net ; une file hors ligne ne se réécrit jamais d'après une copie, et un refus d'habilitation n'est pas un refus de l'entrée ; tout chargement qui échoue offre « Réessayer » ; une notification ne quitte jamais une page en cours.
+68. **L'hôte n'est payé que pour un service rendu, et aucun argent n'est gardé sans écriture** : une commission n'entre dans un lot qu'après la fin de sa prestation (sauf période de pass et dépassement) ; un paiement reçu pour une dette qui n'existe plus, ou insuffisant, est rendu et signalé ; un dégel ou un changement de statut d'argent se fait sous verrou, depuis l'état attendu seulement.

@@ -132,7 +132,8 @@ async function creditOne(id: string, now: Date): Promise<number> {
 
 /**
  * Relocation : une réservation payée du même site, prise **après** le constat (avant, la
- * place n'était pas libre pour elle), qui chevauche le reste du créneau abandonné. Elle ne
+ * place n'était pas libre pour elle), qui chevauche le reste du créneau abandonné — une
+ * période de pass ne compte que si le pass lui-même a été souscrit après le constat. Elle ne
  * compte que si la place était nécessaire : sur le chevauchement, le site est complet.
  * Le crédit est ce que la relocation a rapporté sur ce chevauchement (au prorata du temps).
  */
@@ -148,6 +149,9 @@ async function findRelets(id: string, now: Date) {
       startDate: { lt: ns.endDate },
       endDate: { gt: ns.noShowAt },
       reletOf: { is: null },
+      // Lot AC (M5) : le renouvellement d'un pass souscrit avant le constat n'est pas une
+      // relocation — la place était déjà prise par l'abonnement, avec ou sans l'absent.
+      OR: [{ passId: null }, { pass: { createdAt: { gt: ns.noShowAt } } }],
     },
     orderBy: { createdAt: 'asc' },
   });

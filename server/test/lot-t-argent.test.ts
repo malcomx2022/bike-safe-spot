@@ -20,7 +20,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
 }));
 vi.mock('../src/stripe.js', () => ({ getStripe: () => (stripeState.enabled ? stub : null) }));
 
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { runPayouts, processPayout } from '../src/payouts.js';
 import { releaseAbandonedPenaltyPayments, settlePenaltyPayment, PENALTY_PAYMENT_ABANDON_HOURS } from '../src/penaltyRecovery.js';
@@ -65,6 +65,7 @@ async function penaltyInPendingLot() {
   await paidBooking(site);
   await paidBooking(site);
   stripeState.enabled = false;
+  await endServices(site.owner.userId);
   const lots = await runPayouts();
   const lot = lots.find((l) => l.ownerId === site.owner.userId)!;
   const attached = await prisma.hostPenalty.findUniqueOrThrow({ where: { id: p.id } });
@@ -145,6 +146,7 @@ describe('lot T — pénalité payée en direct', () => {
     await paidBooking(site);
     await paidBooking(site);
     stripeState.enabled = false;
+    await endServices(site.owner.userId);
     await runPayouts();
     expect((await prisma.hostPenalty.findUniqueOrThrow({ where: { id: p.id } })).payoutId).not.toBeNull();
   });
@@ -269,6 +271,7 @@ describe('lot T — versements et rapprochement', () => {
     const site = await createApprovedConcierge(5);
     const b = await paidBooking(site);
     stripeState.enabled = false;
+    await endServices(site.owner.userId);
     const [lot] = (await runPayouts()).filter((l) => l.ownerId === site.owner.userId);
     // Arbitrage « owner_first » : la part de l'hôte ramenée à zéro, le lot recalculé.
     await prisma.commission.update({ where: { reservationId: b.id }, data: { ownerPayoutAmount: 0 } });

@@ -703,7 +703,7 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   manquant = min(remboursements Stripe non marqués − déjà synchronisés, total Stripe −
   total écrit, reste acquis), référence `STRIPE-<payment_intent>`. `charge.dispute.created`
   ⇒ commission `pending` → `on_hold` (détachée de son lot non versé, exclue de
-  `runPayouts`), audit + email aux admins. `charge.dispute.closed` : gagnée ⇒ `pending` ;
+  `runPayouts`), audit + email aux admins. `charge.dispute.closed` : gagnée ⇒ `pending` (sous verrou, depuis `on_hold` seulement — Lot AC) ;
   perdue ⇒ remboursement du montant contesté, référence `DISPUTE-<id>`. Chaque écriture se
   fait sous `pg_advisory_xact_lock` par réservation : un webhook rejoué n'écrit jamais deux
   fois. Échec ⇒ 500, Stripe rejoue. Les frais de contestation Stripe ne sont pas comptabilisés.
@@ -724,7 +724,9 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   (exclue des reversements) et le créneau est libéré. `/refund` rembourse **le total** ;
   les remboursements partiels passent par l'arbitrage d'un litige.
 - **Reversements automatiques** (`payouts.ts`) : `runPayouts()` regroupe les commissions
-  `pending` **non encore rattachées** (`payout_id = null`) et d'un montant > 0 par
+  `pending` **non encore rattachées** (`payout_id = null`), d'un montant > 0 et dont la
+  **prestation est rendue** (Lot AC, `serviceRenderedWhere` : fin du créneau passée, réservation
+  `completed`/`cancelled`, période de pass ou dépassement) par
   propriétaire en un `Payout` (`pending`, `amount` **recalculé depuis les commissions
   réellement rattachées**). Le rattachement est un **compare-and-set** (`payoutId IS NULL`
   dans le `updateMany`) : deux exécutions concurrentes ne peuvent pas batcher la même

@@ -13,6 +13,7 @@ import {
   saleRefundWhere,
   OVERSTAY_REF,
   type SaleKind,
+  ORPHAN_REFUND_KIND,
 } from './refunds.js';
 import { overstaySale } from './overstay.js';
 import { recordAudit } from './audit.js';
@@ -145,8 +146,6 @@ export async function ledgerRefundWritten(db: Pick<Prisma.TransactionClient, '$q
   return rows.length > 0;
 }
 
-/** Marque des remboursements de paiements orphelins (rendus sans vente écrite). */
-const ORPHAN_REFUND_KIND = 'orphan';
 
 /**
  * Lot M : remboursements émis par l'application dont l'id Stripe n'apparaît dans aucune
@@ -499,7 +498,15 @@ export async function closeChargeback(dispute: ChargebackLike): Promise<void> {
   const c = sale.input.commission;
 
   if (dispute.status !== 'lost') {
-    if (c?.status === 'on_hold') await prisma.commission.update({ where: { id: c.id }, data: { status: 'pending' } });
+    // Lot AC (M6) : dégel sous les verrous de la vente et seulement depuis `on_hold` — une
+    // commission remboursée entre-temps (`refunded`) ne redevient jamais versable.
+    if (c?.status === 'on_hold') {
+      await prisma.$transaction(async (tx) => {
+        await lockReservation(tx, reservation.id);
+        await lockSaleRows(tx, c.id);
+        await tx.commission.updateMany({ where: { id: c.id, status: 'on_hold' }, data: { status: 'pending' } });
+      });
+    }
     await recordAudit({
       actorId: null,
       action: 'payment.chargeback_closed',
