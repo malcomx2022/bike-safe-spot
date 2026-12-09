@@ -528,8 +528,8 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
   `site_pin_key_rotations` (`rotateSitePinKeys`, tracé `access.pin_key_rotate`). Une entrée est vérifiée avec la
   version en vigueur à son heure (`pinKeyVersionAt`) : une entrée hors ligne antérieure reste valable. Le cycliste
   reçoit son nouveau secret à la prochaine ouverture en ligne de « Mon accès ».
-- **Clés** dérivées par HKDF de `ACCESS_SECRET` (optionnel ; à défaut `JWT_ACCESS_SECRET`) : stables entre
-  redémarrages, rien à provisionner. Une seule clé (`kid`) : changer le secret invalide tous les QR jusqu'au
+- **Clés** dérivées par HKDF de `ACCESS_SECRET` (**obligatoire en production**, lot L ; en développement, à
+  défaut `JWT_ACCESS_SECRET`) : stables entre redémarrages. Une seule clé (`kid`) : changer le secret invalide tous les QR jusqu'au
   prochain rafraîchissement en ligne.
 - **Le serveur reste juge** : `verifyAccess` est la seule écriture d'une entrée (`access_entries`) ; une entrée
   acceptée hors ligne est **revalidée** à la resynchronisation (`occurred_at`, 7 jours au plus). Unicité
@@ -592,7 +592,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/admin/ledger?type=&account=&from=&to=&limit=&offset=` | admin | Journal du grand-livre + soldes par compte + réconciliation |
 | GET | `/admin/ledger/export.csv` | admin | Export CSV du grand-livre |
 | GET | `/admin/reconciliation/stripe?from=&to=` | admin | Rapprochement lecture seule avec Stripe (encaissements, remboursements, périodes de pass, transferts) ; 30 derniers jours par défaut |
-| GET | `/admin/integrations` | admin | Page Intégrations (`integrations.ts`) → `{ environment, services: [{ id, label, status: active\|test\|mock\|disabled, details, testable }], readiness: [{ id, label, required, ok, hint }] }`. Lecture de la configuration de l'instance : **aucune valeur de secret** n'en sort, rien ne s'y modifie (les clés restent dans l'environnement). `readiness` rejoue les gardes `assertProduction*` comme en production (`required`) et signale les réglages recommandés |
+| GET | `/admin/integrations` | admin | Page Intégrations (`integrations.ts`) → `{ environment, services: [{ id, label, status: active\|test\|mock\|disabled, details, testable }], readiness: [{ id, label, required, ok, hint }] }`. Lecture de la configuration de l'instance : **aucune valeur de secret** n'en sort, rien ne s'y modifie (les clés restent dans l'environnement). `readiness` rejoue les gardes `assertProduction*` comme en production (`required` : dont `TRUST_PROXY` et les tâches périodiques — `RUN_SCHEDULERS` ou `CRON_TOKEN`, lot AJ) et signale les réglages recommandés (images partagées avec Redis, jeton des métriques) |
 | POST | `/admin/integrations/:id/test` | admin | Test sans effet de bord d'un service : `database` (`SELECT 1`), `stripe` (lecture du solde), `email` (à l'admin lui-même), `push` (à ses propres appareils), `storage` (images et preuves : HeadBucket S3 ou dossier inscriptible), `redis` (PING) → `{ ok, message, duration_ms }` ; une panne du service répond 200 avec `ok: false` ; service sans test (non configuré, `tracing`, `jobs`) ⇒ 409, inconnu ⇒ 404 ; tracé `integration.test` (`{ ok }`) ; Lot AH : 5 tests d'un même service par admin sur 10 min, au-delà 429 |
 | GET | `/admin/users?q=&role=&limit=&offset=` | admin | Utilisateurs + rôle, paginés (100 max) ; `q` cherche dans l'email et le nom, `role` filtre : `{ users, total, limit, offset, active }` (`active` : comptes non effacés de la plateforme) |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
@@ -647,7 +647,8 @@ refusés). Le buffer propre est confié à une couche de stockage abstraite
 - **`s3`** : upload vers un bucket **S3-compatible** (AWS S3 ou **MinIO**) via `@aws-sdk/client-s3`
   (importé dynamiquement, chargé seulement si le driver est actif) ; renvoie une URL absolue
   `S3_PUBLIC_URL/<uuid>.<ext>`. Requiert `S3_BUCKET` + `S3_PUBLIC_URL` ; pour MinIO, renseigner
-  `S3_ENDPOINT` et `S3_FORCE_PATH_STYLE=true`. Sans clés explicites, la chaîne de credentials
+  `S3_ENDPOINT` et `S3_FORCE_PATH_STYLE=true`. Lot AJ : chaque appel S3 (images et preuves) a un délai
+  de 10 s, 3 s de connexion et un seul nouvel essai (`s3ClientOptions`, `s3Options.ts`). Sans clés explicites, la chaîne de credentials
   AWS standard (rôle IAM, `~/.aws`…) s'applique.
 
 Le contrat ne change pas selon le driver : `concierge_services.images` stocke des chaînes
@@ -935,7 +936,12 @@ Redis (`rate-limit-redis`) donc le plafond par IP tient sur toute la flotte ; sa
 chaque instance compte en mémoire (limite effective = max × nombre d'instances). `TRUST_PROXY`
 (déf. 1) fixe le nombre de sauts de proxy inverse à qui faire confiance pour l'IP client
 (`X-Forwarded-For`) — une valeur trop permissive laisse usurper l'IP et contourner le
-rate-limit. Métriques : `METRICS_TOKEN` (Bearer requis s'il est défini ; vide = `/metrics` ouvert hors production, **fermé (404) en production** — lot B).
+rate-limit. Métriques : `METRICS_TOKEN` (Bearer requis s'il est défini ; vide = `/metrics` ouvert hors production, **fermé (404) en production** — lot B ; en production, 32 caractères au moins et pas de valeur d'exemple, sinon démarrage refusé — lot AJ, `assertProductionMetricsToken`).
+
+Formats vérifiés au démarrage, tous environnements (lot AJ, `assertConfigFormats`) :
+`JWT_ACCESS_TTL`/`JWT_REFRESH_TTL` en `<nombre><s|m|h|d>` (forme que lit aussi le cookie de
+rafraîchissement ; l'accès doit être plus court que la session), `REFRESH_COOKIE_SAMESITE` parmi
+`lax|strict|none`, `STORAGE_DRIVER` parmi `local|s3`.
 
 Verrouillage de compte : `AUTH_MAX_FAILED_ATTEMPTS` (déf. 5), `AUTH_LOCK_DURATION_MS`
 (déf. 15 min). Réinitialisation de mot de passe : `PASSWORD_RESET_TTL_MS` (déf. 1 h ; le

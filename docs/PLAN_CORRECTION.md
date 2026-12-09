@@ -511,6 +511,19 @@ Tests : `server/test/lot-ah-securite.test.ts`. Libellé de la nouvelle action d'
 | AI-6 (F6) | Une commission gelée par une contestation bancaire (`on_hold`) était comptée dans les revenus de l'hôte sans explication | ✅ `totals.on_hold` (commissions, `/owner/stats`) ; Revenus et Statistiques de l'hôte le disent (« versé si la contestation est rejetée, repris si elle aboutit ») ; l'admin le voit sous « À reverser » |
 
 Tests : `server/test/lot-ai-interface.test.ts`, `PayoutBatches.test.tsx`, `HostPenaltiesCard.test.tsx`, `AdminConcierges.test.tsx`, `src/lib/disputes.test.ts`. Aucune migration.
+
+## Lot AJ — Exploitation et documentation, point global du 2026-12-09 (suite)
+
+| # | Défaut | État |
+|---|---|---|
+| AJ-1 (E1) | Les clients S3 (images, preuves privées) n'avaient aucun délai : un stockage qui ne répond plus bloquait l'envoi d'une photo, le constat de non-présentation et le test de la page Intégrations sans limite | ✅ `s3ClientOptions` (`server/src/s3Options.ts`), commun à `storage.ts` et `evidence.ts` : 10 s par appel, 3 s de connexion, un seul nouvel essai |
+| AJ-2 (E2) | La liste « prêt pour la mise en ligne » ignorait `TRUST_PROXY=true` (que la production refuse), des tâches périodiques coupées (`RUN_SCHEDULERS=false` sans cron externe : ni relances, ni expiration, ni purges) et des images sur disque local avec plusieurs instances ; « versements planifiés » se disait prêt avec `RUN_SCHEDULERS=false` | ✅ Éléments `trust_proxy` et `scheduled_jobs` (requis), `shared_storage` ; `payouts` exige `RUN_SCHEDULERS` ou `CRON_TOKEN` ; `metrics` rejoue la garde du jeton |
+| AJ-3 (E3) | `JWT_ACCESS_TTL`/`JWT_REFRESH_TTL`, `REFRESH_COOKIE_SAMESITE` et `STORAGE_DRIVER` n'étaient pas vérifiés : « 30 days » plaisait à jsonwebtoken mais le cookie retombait en silence sur 30 jours ; « S3 » rangeait les images sur le disque | ✅ `assertConfigFormats` (`env.ts`, tous environnements, au démarrage) : durées `<nombre><s\|m\|h\|d>` (`durationMs`, lue aussi par `cookies.ts`), accès plus court que la session, `lax\|strict\|none`, `local\|s3` |
+| AJ-4 (E4) | `deploy-release.sh` lisait mal `export NOM=…` ou `NOM='…'` (valeur vide ou entourée de guillemets : `STORAGE_DRIVER` mal lu, `PORT` perdu pour `/api/ready`) ; `backup-db.sh` de même pour `DATABASE_URL` | ✅ `env_file_value` (`server/scripts/env-file.sh`), commun aux deux scripts : `export`, guillemets simples ou doubles, commentaire, CRLF ; le fichier n'est jamais exécuté |
+| AJ-5 (E5) | Un `METRICS_TOKEN` court ou d'exemple ouvrait `/metrics` en production | ✅ `assertProductionMetricsToken` : 32 caractères au moins, pas de valeur d'exemple (comme `CRON_TOKEN`), démarrage refusé ; vide = `/metrics` fermé |
+| AJ-6 (E6, E7) | Compteurs de tests périmés dans `POINT_FONCTIONNEL.md` ; `DOCUMENTATION_TECHNIQUE.md` disait `ACCESS_SECRET` optionnel | ✅ Compteurs à jour ; `ACCESS_SECRET` obligatoire en production (lot L) |
+
+Tests : `server/test/lot-aj-exploitation.test.ts`. Aucune migration.
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -584,3 +597,4 @@ Tests : `server/test/lot-ai-interface.test.ts`, `PayoutBatches.test.tsx`, `HostP
 69. **Une absence n'est jamais remboursée par une annulation, et un doute n'est jamais un refus** : passé 15 minutes après le début, une réservation payée ne s'annule plus par le cycliste (non-présentation) ; une reprise de la part hôte au résultat inconnu est relue chez Stripe ou réessayée, jamais écrite « refusée » ; une reprise rendue à l'hôte (groupe `clawback_return_<reprise>`) n'est ni réutilisée, ni rendue deux fois.
 70. **Un verrou se pose avant le secret, et un effacement va jusque chez les prestataires** : toute vérification d'un mot de passe ou d'un code réserve d'abord sa tentative en base (au plus le seuil d'essais vérifiés, même simultanés) ; un compteur saturé devient un verrou qui expire ; les données d'une personne effacée sont retirées aussi des services externes qui les gardaient (client Stripe), ou l'échec est tracé et signalé ; une action qui appelle un service externe a un plafond ; un secret se compare à temps constant.
 71. **Un écran ne dit « fait » que si le serveur l'a fait, et « dû » que si c'est versable** : un message de succès se décide sur la réponse (lot créé, virement `paid`, pénalité `settled`), jamais sur la seule absence d'erreur ; une action que le serveur refuse n'est pas proposée ; une fiche fermée n'est plus à modérer ; un montant « à verser » ne compte que ce qui entre au prochain lot, et une part gelée est dite comme telle.
+72. **Une configuration invalide ne démarre pas, et la liste de mise en ligne dit tout ce que la production refuserait** : durées, SameSite, pilote de stockage et jetons vérifiés au démarrage ; tout appel à un service externe (S3 compris) a un délai ; les scripts lisent le fichier d'environnement sans l'exécuter, par un seul lecteur (`env-file.sh`).

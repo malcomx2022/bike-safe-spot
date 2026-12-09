@@ -4,9 +4,11 @@ import {
   env,
   assertProductionAdminSignup,
   assertProductionCronToken,
+  assertProductionMetricsToken,
   assertProductionEmail,
   assertProductionPayments,
   assertProductionSecrets,
+  assertProductionTrustProxy,
   assertProductionUrls,
   emailEnabled,
   pushEnabled,
@@ -241,11 +243,33 @@ export function productionReadiness(): ReadinessItem[] {
       hint: 'Retirer ALLOW_MOCK_EMAILS : avec lui, les emails ne partent pas.',
     },
     {
+      id: 'trust_proxy',
+      label: 'Proxy de confiance précis',
+      required: true,
+      ok: passes(() => assertProductionTrustProxy({ nodeEnv: prod, trustProxy: env.trustProxy })),
+      hint: 'TRUST_PROXY : le nombre de proxys devant l’API (ex. 1) ou leurs adresses, jamais « true » (limites contournables par X-Forwarded-For).',
+    },
+    {
+      id: 'scheduled_jobs',
+      label: 'Tâches périodiques actives',
+      required: true,
+      ok: Boolean(env.cronToken) ||
+        (env.runSchedulers && env.reminderIntervalMs > 0 && env.pendingExpiryIntervalMs > 0 && env.retentionIntervalMs > 0),
+      hint: 'RUN_SCHEDULERS=true avec REMINDER/PENDING_EXPIRY/RETENTION_INTERVAL_MS non nuls, ou CRON_TOKEN (cron externe) : sinon ni relances, ni expiration des réservations impayées, ni purges. Plusieurs instances : une seule garde RUN_SCHEDULERS.',
+    },
+    {
+      id: 'shared_storage',
+      label: 'Images partagées entre instances',
+      required: false,
+      ok: !redisEnabled() || env.storageDriver === 's3',
+      hint: 'Avec REDIS_URL (plusieurs instances), STORAGE_DRIVER=s3 : sur disque local, une image envoyée à une instance manque aux autres.',
+    },
+    {
       id: 'payouts',
       label: 'Versements aux hôtes planifiés',
       required: false,
-      ok: env.payoutIntervalMs > 0 || Boolean(env.cronToken),
-      hint: 'PAYOUT_INTERVAL_MS (planificateur intégré) ou CRON_TOKEN (cron externe) ; sinon, lancement manuel seulement.',
+      ok: (env.runSchedulers && env.payoutIntervalMs > 0) || Boolean(env.cronToken),
+      hint: 'PAYOUT_INTERVAL_MS avec RUN_SCHEDULERS=true (planificateur intégré) ou CRON_TOKEN (cron externe) ; sinon, lancement manuel seulement.',
     },
     {
       id: 'push',
@@ -265,8 +289,8 @@ export function productionReadiness(): ReadinessItem[] {
       id: 'metrics',
       label: 'Jeton des métriques',
       required: false,
-      ok: Boolean(env.metricsToken),
-      hint: 'METRICS_TOKEN : sans lui, /metrics est fermé en production (aucune supervision Prometheus).',
+      ok: Boolean(env.metricsToken) && passes(() => assertProductionMetricsToken({ nodeEnv: prod, metricsToken: env.metricsToken })),
+      hint: 'METRICS_TOKEN de 32 caractères aléatoires : sans lui, /metrics est fermé en production (aucune supervision Prometheus).',
     },
   ];
 }

@@ -449,7 +449,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   démarrage (`intervalMs` : 0 ou 1 s à 24,8 j) ; clé Stripe `sk_live_` exigée en production (test ⇒
   `ALLOW_MOCK_PAYMENTS`) ; `CORS_ORIGIN` = origine seule. **Lot AE** : toute variable numérique passe par `numberEnv`
   (`env.ts` : entier, bornes, refus au démarrage — jamais un `Number(process.env…)` nu) ;
-  `TRUST_PROXY=true` refusé en production (`assertProductionTrustProxy`) ; tout appel à un service
+  `TRUST_PROXY=true` refusé en production (`assertProductionTrustProxy`) ; **Lot AJ** : durées des jetons
+  (`<n><s|m|h|d>`, `durationMs`), `REFRESH_COOKIE_SAMESITE` et `STORAGE_DRIVER` vérifiés au démarrage
+  (`assertConfigFormats`), `METRICS_TOKEN` faible refusé en production ; clients S3 avec délai (`s3ClientOptions`) ;
+  la liste « prêt pour la mise en ligne » (`productionReadiness`) rejoue toute garde nouvelle ; les scripts lisent
+  le `.env` par `scripts/env-file.sh` (jamais exécuté) ; tout appel à un service
   externe a un délai (`EMAIL_TIMEOUT_MS`, `PUSH_TIMEOUT_MS`) ; une erreur Prisma hors P2002/P2025 est
   journalisée (`db_error`), P2024/P2028 ⇒ 503, P2034 ⇒ 409 (`TRANSIENT_DB_ERRORS`) ; une réservation
   que l'expiration laisse de côté attend `expiry_retry_at` (10 min) ; une recherche par suffixe ou

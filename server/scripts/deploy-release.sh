@@ -42,8 +42,10 @@ mkdir -p "$APP_ROOT"
 exec 9>"$APP_ROOT/.deploy.lock"
 flock -n 9 || die "un autre déploiement est en cours ($APP_ROOT/.deploy.lock)"
 
-env_value() { # lit une variable de shared/server.env sans exécuter le fichier
-  sed -n "s/^$1=//p" "$SHARED/server.env" | tail -n 1 | sed 's/^"\(.*\)"$/\1/'
+# shellcheck source=env-file.sh
+. "$(cd "$(dirname "$0")" && pwd)/env-file.sh"
+env_value() { # lit une variable de shared/server.env sans exécuter le fichier (Lot AJ : export, guillemets)
+  env_file_value "$SHARED/server.env" "$1"
 }
 
 check_shared() {
