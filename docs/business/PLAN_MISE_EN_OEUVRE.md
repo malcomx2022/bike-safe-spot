@@ -28,7 +28,7 @@ A1 livré sur `feat/a1-reglages-flags` · **Sources** :
 | Élément | Détail |
 |---|---|
 | Schéma | `PlatformSetting { key @id, value Json, updatedById?, updatedAt }`, migration `platform_settings`. L'historique passe par `audit_logs` (`settings.update`, from/to) : pas de table de versions. |
-| Commission | Aucun code : 18 % + 0,90 € = une nouvelle version via `POST /api/commission-settings` (D2). |
+| Commission | Aucun code : 18 % + 0,50 € = une nouvelle version via `POST /api/commission-settings` (D2). |
 | Back (livré) | `server/src/platformSettings.ts` (défauts, schéma zod, `getSettings()`) ; `routes/config.ts` : `GET /api/config` (public, aucun secret) et `PATCH /api/config` (admin ; 400/401/403 ; audit), monté dans `app.ts`. `POST /api/reservations` : palier horaire avec `hourly_enabled` off ⇒ 403. `requireFlag()` reporté au premier endpoint entièrement soumis à un flag. |
 | Front (livré) | `src/lib/api.ts` (`getConfig`, `updateConfig`) ; `src/pages/AdminSettings.tsx` (`/admin/settings`, garde admin) ; lien « Réglages » dans `Navigation.tsx` ; `OwnerConciergeForm.tsx` pré-remplit 24,90 €/mois et 6 €/jour à la création (D1). Pas de hook `useConfig` : A2 le créera s'il en a l'usage. |
 | Tests (livrés) | `server/test/platform-settings.test.ts` : défauts, 401/403, 400, audit `from`/`to`, flag off ⇒ 403 mais pass 30 j accepté, prix inchangé. Front : `AdminSettings.test.tsx`, `OwnerConciergeForm.test.tsx`. |
@@ -106,7 +106,7 @@ change (flags, organisations, accès).
 | # | Question | Recommandation |
 |---|---|---|
 | D1 | Prix du pass : tarif du site (`monthly_rate`) ou prix plateforme unique de 24,90 € ? | Tarif du site ; 24,90 € proposé par défaut dans le formulaire owner |
-| D2 | Commission 18 % + 0,90 € dès maintenant ? | Oui, par une nouvelle version de `commission_settings` |
+| D2 | Commission 18 % + 0,90 € dès maintenant ? | Oui, par une nouvelle version de `commission_settings` — **révisé le 2026-12-09 : 18 % + 0,50 €** (0,90 € pesait 36 % d'une réservation de 5 €) |
 | D3 | Minimum 5 € / 2 h sur l'accès ponctuel ? | Plus tard : change le prix et oblige à supprimer la copie front |
 | D4 | Durée de conservation des leads ? | 3 ans sans contact (repère CNIL pour la prospection), à confirmer |
 | D5 | Revenu des pass : une réservation-période par facture payée, ou commission sans réservation ? | Réservation-période : `Commission` reste 1-1 et les versements ne changent pas |

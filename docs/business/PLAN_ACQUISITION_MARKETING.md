@@ -498,11 +498,11 @@ Répartition proposée pour les 12 premiers mois **(H)** :
 Formules (à recalculer chaque mois avec les vraies données) :
 
 - **Marge nette mensuelle par abonné** `M` = prix du pass × taux de commission + part fixe.
-  Exemple **(H)** : pass à 24,90 € avec 18 % + 0,90 € (décision D2) ⇒ `M` ≈ 5,40 € ; le one-pager
-  retient 8 €/abonné/mois en incluant les autres revenus. *Le taux de commission diffère entre le
-  one-pager (15 % + 0,50 €) et la décision D2 (18 % + 0,90 €) : à trancher.*
+  Exemple **(H)** : pass à 24,90 € avec 18 % + 0,50 € (taux retenu le 2026-12-09) ⇒ `M` ≈ 4,98 € ; le one-pager
+  retient 8 €/abonné/mois en incluant les autres revenus. *Le taux de 18 % + 0,50 € remplace le
+  15 % + 0,50 € du one-pager et le 18 % + 0,90 € de la décision D2.*
 - **Durée de vie** `D` (mois) = 1 / résiliation mensuelle. Exemple **(H)** : 8 % ⇒ ~12 mois.
-- **Valeur vie client** `LTV = M × D` ⇒ de 65 € à 96 € selon `M`.
+- **Valeur vie client** `LTV = M × D` ⇒ de 60 € à 96 € selon `M`.
 - **Plafond de coût d'acquisition** = `LTV / 3` ⇒ **~20 à 30 € par abonné (H)**.
 - **B2B** : ~240 € par site et par mois (one-pager) sur 24 mois ⇒ LTV ≈ 5 800 € ⇒ plafond ≈
   **1 900 € par site signé (H)**.
