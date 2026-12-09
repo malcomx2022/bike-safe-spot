@@ -8,7 +8,9 @@ import {
   acquiredAmount,
   assertRefundable,
   clawbackOwnerShare,
-  giveBackClawback,
+  keepOrGiveBackClawback,
+  REFUND_OUTCOME_UNKNOWN,
+  REFUND_OUTCOME_UNKNOWN_MESSAGE,
   lockReservation,
   lockSaleRows,
   recordRefund,
@@ -85,7 +87,7 @@ export async function overstayRefunded(reservationId: string): Promise<number> {
  */
 export async function refundOverstay(reservationId: string, amount: number | undefined) {
   const include = { overstayCommission: { include: { payout: true } } } as const;
-  const { r, refund } = await prisma.$transaction(
+  const out = await prisma.$transaction(
     async (tx) => {
       await lockReservation(tx, reservationId);
       const first = await tx.reservation.findUnique({ where: { id: reservationId }, include });
@@ -119,10 +121,11 @@ export async function refundOverstay(reservationId: string, amount: number | und
             { idempotencyKey: `overstay_refund_${r.id}_${cents(acquired)}_${cents(refund)}` },
           );
           stripeRefundId = created?.id ?? null;
-        } catch {
-          // Lot T : la reprise de la part hôte est rendue, comme pour une réservation (Lot Q).
-          if (clawbackId) await giveBackClawback(sale, refund, 'prorata', clawbackId);
-          throw new ApiError(502, 'Le remboursement Stripe a échoué');
+        } catch (err) {
+          // Lot T : sur un refus certain, la reprise de la part hôte est rendue (Lot Q) ; Lot AB :
+          // sur un résultat inconnu, elle est gardée et inscrite, la transaction validée.
+          await keepOrGiveBackClawback(tx, err, { reservationId: r.id, sale: 'overstay', input: sale, refund, rule: 'prorata', clawbackId });
+          return REFUND_OUTCOME_UNKNOWN;
         }
       }
       await recordRefund(tx, {
@@ -140,6 +143,8 @@ export async function refundOverstay(reservationId: string, amount: number | und
     // L'appel Stripe se fait sous le verrou : laisser le temps au réseau.
     { maxWait: 10_000, timeout: 60_000 },
   );
+  if (out === REFUND_OUTCOME_UNKNOWN) throw new ApiError(502, REFUND_OUTCOME_UNKNOWN_MESSAGE);
+  const { r, refund } = out;
   const updated = await prisma.reservation.findUniqueOrThrow({ where: { id: r.id }, include: overstayInclude });
   await notifyOverstay(updated, 'refunded', { amount: refund });
   return { reservation: updated, refund };

@@ -9,7 +9,7 @@ import { runPenaltyRecovery } from './penaltyRecovery.js';
 import { expirePendingReservations } from './reservationExpiry.js';
 import { expirePendingPasses } from './passes.js';
 import { applyRetention, purgeExpiredTokens } from './retention.js';
-import { recoverUnwrittenAppRefunds } from './stripeSync.js';
+import { recoverUnwrittenAppRefunds, resolvePendingClawbacks } from './stripeSync.js';
 
 /**
  * Lot E — socle commun des tâches périodiques.
@@ -152,9 +152,13 @@ export async function runReminderCycle() {
   const relets = await step('no_show.relets_run', failed, creditNoShowRelets, 0);
   // Lot Y : remboursements émis par l'application et jamais écrits (passé le délai de grâce).
   const appRefunds = await step('stripe.app_refund_recovery', failed, () => recoverUnwrittenAppRefunds(), 0);
+  // Lot AB : reprises de la part hôte gardées après un remboursement au résultat inconnu,
+  // tranchées après ce rattrapage (un remboursement qui a eu lieu vient d'être écrit).
+  const clawbacks = await step('stripe.pending_clawbacks', failed, () => resolvePendingClawbacks(), { used: 0, returned: 0, waiting: 0 });
   return {
     result: {
       app_refunds_recovered: appRefunds,
+      pending_clawbacks_returned: clawbacks.returned,
       no_show_relets_credited: relets,
       sent,
       overstay_reminders: overstay,

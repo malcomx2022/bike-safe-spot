@@ -145,7 +145,30 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-08 — point de contrôle (après le lot AA)
+## État au 2026-12-09 — point de contrôle (après le lot AB)
+
+Point global du 2026-12-09 : 29 constats (argent, sécurité et RGPD, interface, exploitation),
+découpés en lots AB à AF. Lot AB livré (`PLAN_CORRECTION.md`) : M1, M2, E1. Vérifié sur la
+branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 569 tests / 93 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 808 tests / 117 fichiers |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (migration `lot_ab_argent_incertain`) | ✅ |
+
+Lot AB : une erreur Stripe au résultat inconnu (coupure, 5xx, 409, 429) n'est plus prise pour un
+refus — la reprise de la part hôte reste prise et se tranche après le délai de grâce, un lot reste
+en cours ; tout virement se cherche chez Stripe avant d'être fait ou annulé ; aucun lot n'est créé
+tant que Stripe connaît un virement que la base ignore (restauration), procédure de restauration
+complétée. Restent : lots AC (argent), AD (sécurité et RGPD), AE (exploitation), AF (interface) ;
+une décision sur la date de versement de l'hôte (M3).
+
+## État au 2026-12-08 — point de contrôle (après le lot AA, historique)
 
 Plan de correction livré jusqu'au lot AA (`PLAN_CORRECTION.md`) : les 31 constats du point global
 du 2026-12-08 sont traités (X, Y, Z, AA). Vérifié sur la branche du lot :

@@ -16,6 +16,7 @@ import type { AdminCommissionsDTO, CommissionDTO } from '@/lib/apiTypes';
 import ListPager from '@/components/ListPager';
 import PayoutBatches from '@/components/PayoutBatches';
 import HostPenaltiesCard from '@/components/HostPenaltiesCard';
+import UnknownTransfersCard from '@/components/UnknownTransfersCard';
 
 /** Commissions par page dans chaque onglet (lot C : paginées côté serveur). */
 export const PAYOUT_COMMISSIONS_PAGE_SIZE = 20;
@@ -195,6 +196,8 @@ export default function AdminPayouts() {
             </CardContent>
           </Card>
         )}
+
+        <UnknownTransfersCard />
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <Card>

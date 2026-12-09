@@ -427,11 +427,13 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | GET | `/payouts/:id/bordereau` | owner(own)/admin | Bordereau de reversement (PDF) |
 | GET | `/payouts/connect/status` | owner/admin | État du compte de versement Stripe Connect |
 | POST | `/payouts/connect` | owner/admin | Démarre l'onboarding Stripe Connect (renvoie une `url`, ou `{ mock }`) |
+| GET | `/payouts/unknown-transfers` | admin | Lot AB : virements Stripe (100 derniers) de lots inconnus de la base, non reconnus → `{ transfers: [{ id, payout_ref, amount, created_at }] }` ; 502 si Stripe ne répond pas |
+| POST | `/payouts/unknown-transfers/:transferId/acknowledge` | admin | Lot AB : reconnaît un virement inconnu après rapprochement (`note`, 3 à 500 car.) ; 404 s'il n'est pas dans la liste ; tracé `payout.transfer_acknowledge` |
 | GET | `/payouts/:id` | owner(own)/admin | Détail d'un lot + commissions incluses |
-| POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) → `201 { created, resumed, payouts }` ; avec `auto_process`, reprend d'abord les lots restés en cours (`resumed`, lot V) comme le planificateur ; lot AA : un passage déjà en cours de la même tâche (planificateur, cron, admin — verrou commun) ⇒ 409 |
+| POST | `/payouts/run` | admin | Génère les lots pour les commissions dues (`period_start?`, `period_end?`, `auto_process?`) → `201 { created, resumed, payouts }` ; lot AB : 409 tant qu'un virement Stripe de lot inconnu de la base n'est pas reconnu ; avec `auto_process`, reprend d'abord les lots restés en cours (`resumed`, lot V) comme le planificateur ; lot AA : un passage déjà en cours de la même tâche (planificateur, cron, admin — verrou commun) ⇒ 409 |
 | POST | `/payouts/:id/process` | admin | Verse le lot (`pending`/`failed` → `processing` → `paid`/`failed`) ; un lot `processing` depuis plus de 10 min est repris en cherchant d'abord son virement chez Stripe (Lot Q), sinon 409 |
 | POST | `/payouts/:id/retry` | admin | Relance un lot en échec (`failed` → …) |
-| POST | `/payouts/:id/cancel` | admin | Annule un lot (`pending`/`failed`) et libère ses commissions, sous le verrou du lot ; 409 si un virement est en cours ou connu (Lot Q) |
+| POST | `/payouts/:id/cancel` | admin | Annule un lot (`pending`/`failed`) et libère ses commissions, sous le verrou du lot ; 409 si un virement est en cours ou connu (Lot Q), y compris un virement que seul Stripe connaît (`transfer_group`, lot AB ; 502 si Stripe ne répond pas) |
 | GET | `/commission-settings` | public | Version active (taux + frais fixe) |
 | GET | `/commission-settings/history` | admin | Historique des versions |
 | POST | `/commission-settings` | admin | Crée une nouvelle version active (versioning) |
@@ -686,6 +688,14 @@ sont partagées entre réplicas au lieu de vivre sur le disque local d'un seul n
   sinon. Si le remboursement Stripe échoue après la reprise, elle est rendue à l'hôte
   (`returnClawback` : virement `clawback_return_<reprise>`, reprise marquée `returned`), tracé
   `payment.clawback_returned` / `payment.clawback_unreturned`.
+  **Lot AB** : seulement sur un refus **certain** (`stripeOutcomeUnknown`, `stripeErrors.ts` :
+  coupure, 5xx, 409, 429 = résultat inconnu). Sur un résultat inconnu, la reprise est gardée et
+  inscrite dans `pending_clawbacks` (`keepOrGiveBackClawback`, tracé `payment.clawback_kept`) ;
+  la route répond 502 « réessayez » et le nouvel essai retombe sur la même reprise et la même
+  clé de remboursement. `resolvePendingClawbacks` (tâche des rappels, `pending_clawbacks_returned`)
+  la tranche passé `APP_REFUND_GRACE_MS` : `used` si un remboursement écrit porte son id, gardée
+  tant qu'un remboursement de l'application n'est pas écrit, sinon rendue à l'hôte. Une reprise
+  déjà rendue ne rejoue plus sa clé : la suivante prend `…_r<n>`.
 - **Synchronisation Stripe** (`stripeSync.ts`, P1-7b) : les remboursements émis par
   l'application portent `metadata.source = bikeconciergerie` (`APP_REFUND_METADATA`).
   `charge.refunded` ⇒ `syncExternalRefunds` écrit, via `recordRefund` (règle `prorata`,

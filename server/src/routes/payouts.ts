@@ -7,7 +7,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializePayout } from '../serializers.js';
-import { runPayouts, processPayout, cancelPayout, resumeStalePayouts } from '../payouts.js';
+import { runPayouts, processPayout, cancelPayout, resumeStalePayouts, findUnknownTransfers } from '../payouts.js';
 import { recordAudit } from '../audit.js';
 import { exportTooLarge, toCsv } from '../csv.js';
 import { generatePayoutBordereauPdf, type BordereauData } from '../pdf.js';
@@ -180,6 +180,60 @@ router.get(
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="reversements.csv"');
     res.send(csv);
+  }),
+);
+
+// GET /api/payouts/unknown-transfers — admin. Lot AB : virements Stripe de lots inconnus de la
+// base (restauration) ; tant qu'il en reste, aucun nouveau lot n'est créé (409).
+router.get(
+  '/unknown-transfers',
+  authenticate,
+  requireRole('admin'),
+  asyncHandler(async (_req, res) => {
+    let transfers;
+    try {
+      transfers = await findUnknownTransfers();
+    } catch {
+      throw new ApiError(502, 'Stripe ne répond pas : virements non vérifiés');
+    }
+    res.json({ transfers });
+  }),
+);
+
+// POST /api/payouts/unknown-transfers/:transferId/acknowledge — admin, après rapprochement :
+// le virement est reconnu (commissions vérifiées à la main), il ne bloque plus les versements.
+router.post(
+  '/unknown-transfers/:transferId/acknowledge',
+  authenticate,
+  requireRole('admin'),
+  validateBody(z.object({ note: z.string().trim().min(3).max(500) })),
+  asyncHandler(async (req, res) => {
+    let transfers;
+    try {
+      transfers = await findUnknownTransfers();
+    } catch {
+      throw new ApiError(502, 'Stripe ne répond pas : virement non vérifié');
+    }
+    const transfer = transfers.find((t) => t.id === req.params.transferId);
+    if (!transfer) throw new ApiError(404, 'Aucun virement inconnu avec cet identifiant');
+    await prisma.acknowledgedTransfer.upsert({
+      where: { transferId: transfer.id },
+      create: {
+        transferId: transfer.id,
+        payoutRef: transfer.payout_ref,
+        amount: transfer.amount,
+        note: req.body.note,
+      },
+      update: {},
+    });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'payout.transfer_acknowledge',
+      targetType: 'platform',
+      metadata: { transfer: transfer.id, amount: transfer.amount, payout_ref: transfer.payout_ref },
+      ip: req.ip,
+    });
+    res.json({ ok: true, remaining: transfers.length - 1 });
   }),
 );
 

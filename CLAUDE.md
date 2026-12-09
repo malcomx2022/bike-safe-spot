@@ -66,7 +66,7 @@ npm run build && npm start # serveur compilé (dist/src/index.js) : NODE_ENV=pro
                           # (development/test : ALLOW_NON_PRODUCTION=true, essai local — lot R)
 bash scripts/smoke-compiled.sh # après le build : démarrage du compilé en production (CI, lot P)
 bash scripts/backup-db.sh [dossier]     # sauvegarde pg_dump datée (lot R ; DATABASE_URL lu dans .env sans l'exécuter — lot AA)
-bash scripts/restore-db.sh <fichier>    # restauration dans une base VIDE seulement (lot R ; DATABASE_URL explicite ; PG_BIN = outils de la version du serveur — lot AA)
+bash scripts/restore-db.sh <fichier>    # restauration dans une base VIDE seulement (lot R ; DATABASE_URL explicite ; PG_BIN = outils de la version du serveur — lot AA ; couper versements + cron avant la bascule — lot AB)
 bash scripts/deploy-release.sh <tag>    # mise à jour par version figée, --rollback pour revenir (lot V)
 npx tsc --noEmit          # typecheck backend
 npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)
@@ -182,6 +182,8 @@ server/
     refunds.ts          # écriture unique des remboursements (recordRefund, règles prorata/owner_first)
     stripeSync.ts       # webhook : remboursements faits dans Stripe, contestations (gel/dégel/perte)
     audit.ts            # journal des actions sensibles admin (table audit_logs)
+    adminAlerts.ts      # alerte email des admins (argent : webhook, reprises, versements — Lot AB)
+    stripeErrors.ts     # stripeOutcomeUnknown : refus certain ou résultat inconnu d'un appel Stripe (Lot AB)
     email.ts            # emails transactionnels (Resend/mock) + builders HTML
     reservationExpiry.ts # annulation des réservations `pending` impayées après le délai (P1-11)
     reminders.ts        # rappels de réservation à venir (scheduler + /admin/reminders/run ; email + push)
@@ -320,6 +322,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   avec une clé d'idempotence dérivée de l'état (`refund_<id>_<acquis>_<montant>`), puis
   `recordRefund`, dans une seule transaction : deux clics ⇒ un seul remboursement (le second
   reçoit 409), et un nouvel essai après une écriture échouée retombe sur le même remboursement.
+  **Lot AB** : une erreur Stripe se classe par `stripeOutcomeUnknown` (`stripeErrors.ts` : coupure,
+  5xx, 409, 429 = résultat **inconnu**) ; sur un résultat inconnu après la reprise de la part hôte,
+  la reprise est **gardée** (`keepOrGiveBackClawback`, table `pending_clawbacks`, 502 « réessayez »)
+  et tranchée par `resolvePendingClawbacks` (tâche des rappels) — jamais rendue sur un doute ; une
+  reprise rendue ne rejoue pas sa clé (`…_r<n>`).
   Ne jamais rappeler `stripe.refunds.create` hors de ce chemin (seul `refundOverstay` a le sien,
   sous les mêmes verrous — Lot M ; Lot T : refus Stripe ⇒ reprise rendue par `giveBackClawback`,
   sans PaymentIntent connu ⇒ 409 avant toute reprise). **Lot T** : un remboursement total d'une
@@ -447,7 +454,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   un lot en cours ou dont un virement est connu ; une erreur Stripe au résultat inconnu
   (`transferOutcomeUnknown` : coupure, 5xx) laisse le lot `processing`, et sa reprise (après 10 min,
   `resumeStalePayouts` dans la tâche des versements) cherche d'abord le virement par
-  `transfer_group = payout_<id>`. Une reprise de la part hôte suivie d'un remboursement refusé est
+  `transfer_group = payout_<id>`. **Lot AB** : ce virement est cherché avant **tout** essai (lot en
+  attente, échoué ou repris), une 409/429 au virement laisse le lot `processing`, et `cancelPayout`
+  refuse un lot dont Stripe connaît un virement ; `runPayouts` ne crée aucun lot tant que Stripe a un
+  virement de lot inconnu de la base (`assertNoUnknownTransfers`, base restaurée) — l'admin le
+  reconnaît après rapprochement (`/payouts/unknown-transfers`, `UnknownTransfersCard`). Une reprise de la part hôte suivie d'un remboursement refusé est
   rendue (`returnClawback`) ; une reprise se décide toujours sous verrou, après la garde « déjà
   écrite » (contestations comprises) ; `acquiredAmount` vaut 0 sur une commission `refunded`.
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée

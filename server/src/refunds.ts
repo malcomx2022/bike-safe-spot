@@ -7,6 +7,7 @@ import { env } from './env.js';
 import { recordAudit } from './audit.js';
 import { logger } from './logger.js';
 import { recomputePayout } from './penalties.js';
+import { stripeOutcomeUnknown } from './stripeErrors.js';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const cents = (n: number) => Math.round(n * 100);
@@ -125,11 +126,15 @@ export async function clawbackOwnerShare(
   // métadonnées : réutilisée si elle a le bon montant, rendue à l'hôte sinon. Une reprise
   // écrite a changé le reste acquis : elle ne correspond plus.
   let leftovers: { id: string; amount: number; metadata?: Record<string, string> | null }[];
+  // Lot AB : reprises de cet état déjà rendues à l'hôte. Leur clé d'idempotence ne doit plus
+  // servir : pendant 24 h, Stripe renverrait la reprise rendue au lieu d'en faire une nouvelle,
+  // et le remboursement partait sans que rien ne soit repris.
+  let returned = 0;
   try {
     const list = await stripe.transfers.listReversals(transferId, { limit: 100 });
-    leftovers = list.data.filter(
-      (r) => r.metadata?.commissionId === c.id && r.metadata?.acquired === acquired && !r.metadata?.returned,
-    );
+    const sameState = list.data.filter((r) => r.metadata?.commissionId === c.id && r.metadata?.acquired === acquired);
+    leftovers = sameState.filter((r) => !r.metadata?.returned);
+    returned = sameState.length - leftovers.length;
   } catch {
     throw new ApiError(502, "Stripe ne répond pas : la part de l'hôte n'a pas pu être vérifiée, aucun remboursement émis");
   }
@@ -138,6 +143,7 @@ export async function clawbackOwnerShare(
   for (const r of leftovers) {
     try {
       await returnClawback({ transferId, id: r.id, amount: r.amount, ownerId: c.ownerId });
+      returned++;
     } catch {
       throw new ApiError(
         409,
@@ -150,7 +156,7 @@ export async function clawbackOwnerShare(
     const reversal = await stripe.transfers.createReversal(
       transferId,
       { amount: cents(ownerCut), metadata: { reservationId: reservation.id, commissionId: c.id, acquired } },
-      { idempotencyKey: `clawback_${c.id}_${acquired}_${cents(ownerCut)}` },
+      { idempotencyKey: `clawback_${c.id}_${acquired}_${cents(ownerCut)}${returned > 0 ? `_r${returned}` : ''}` },
     );
     return reversal.id;
   } catch {
@@ -416,6 +422,64 @@ export async function giveBackClawback(r: RefundInput['reservation'], refund: nu
   }
 }
 
+/** Lot AB : message d'un remboursement Stripe dont le résultat est inconnu (réessayer). */
+export const REFUND_OUTCOME_UNKNOWN_MESSAGE =
+  'Résultat du remboursement Stripe inconnu (Stripe ne répond pas) : réessayez dans quelques minutes, aucun second remboursement ne sera émis';
+
+/** Marque d'une transaction de remboursement à valider sans écriture (résultat inconnu). */
+export const REFUND_OUTCOME_UNKNOWN = Symbol('refund_outcome_unknown');
+
+/**
+ * Lot AB : l'appel `stripe.refunds.create` a échoué après la reprise de la part hôte.
+ *
+ * - Refus **certain** (4xx) : rien n'a été remboursé, la reprise est rendue (Lot Q) ; 502.
+ * - Résultat **inconnu** (délai, 409, 429, 5xx — `stripeOutcomeUnknown`) : le remboursement a
+ *   pu passer. Rendre la reprise aurait laissé l'hôte payé et le cycliste remboursé. Elle est
+ *   gardée et inscrite (`pending_clawbacks`, dans la transaction de l'appelant, qui doit être
+ *   validée : il renvoie `REFUND_OUTCOME_UNKNOWN`, puis répond 502). Un nouvel essai retombe
+ *   sur la même reprise et la même clé de remboursement ; sinon `resolvePendingClawbacks`
+ *   (tâche des rappels) la tranche après le délai de grâce.
+ */
+export async function keepOrGiveBackClawback(
+  tx: Prisma.TransactionClient,
+  err: unknown,
+  args: { reservationId: string; sale: SaleKind; input: RefundInput['reservation']; refund: number; rule: RefundRule; clawbackId: string | null },
+): Promise<typeof REFUND_OUTCOME_UNKNOWN> {
+  if (!stripeOutcomeUnknown(err)) {
+    if (args.clawbackId) await giveBackClawback(args.input, args.refund, args.rule, args.clawbackId);
+    throw new ApiError(502, 'Le remboursement Stripe a échoué');
+  }
+  logger.warn('payment.refund_outcome_unknown', {
+    reservation_id: args.reservationId,
+    sale: args.sale,
+    clawback: args.clawbackId,
+    error: err instanceof Error ? err.message : String(err),
+  });
+  if (!args.clawbackId) throw new ApiError(502, REFUND_OUTCOME_UNKNOWN_MESSAGE);
+  const c = args.input.commission!;
+  const { ownerCut } = splitRefund(Number(c.platformAmount), Number(c.ownerPayoutAmount), args.refund, args.rule);
+  await tx.pendingClawback.upsert({
+    where: { reversalId: args.clawbackId },
+    create: {
+      reservationId: args.reservationId,
+      commissionId: c.id,
+      sale: args.sale,
+      transferId: c.payout!.stripeTransferId!,
+      reversalId: args.clawbackId,
+      amount: round2(ownerCut),
+    },
+    update: {},
+  });
+  await recordAudit({
+    actorId: null,
+    action: 'payment.clawback_kept',
+    targetType: 'reservation',
+    targetId: args.reservationId,
+    metadata: { reversal: args.clawbackId, amount: round2(ownerCut), sale: args.sale },
+  });
+  return REFUND_OUTCOME_UNKNOWN;
+}
+
 /** Verrou d'une réservation pour la durée de la transaction (mêmes clés que `stripeSync.ts`). */
 export async function lockReservation(tx: Prisma.TransactionClient, reservationId: string) {
   await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${reservationId}))`;
@@ -446,8 +510,8 @@ export async function refundReservation<R extends RefundableReservation, T>(opts
   /** Préfixe de la clé d'idempotence Stripe (défaut `refund`), pour séparer deux usages. */
   key?: string;
 }): Promise<T> {
-  return prisma.$transaction(
-    async (tx) => {
+  const out = await prisma.$transaction(
+    async (tx): Promise<T | typeof REFUND_OUTCOME_UNKNOWN> => {
       await lockReservation(tx, opts.reservationId);
       const first = await opts.load(tx);
       if (!first) throw new ApiError(404, 'Réservation introuvable');
@@ -472,9 +536,8 @@ export async function refundReservation<R extends RefundableReservation, T>(opts
             { idempotencyKey: `${opts.key ?? 'refund'}_${r.id}_${cents(acquiredAmount(r))}_${cents(refund)}` },
           );
           stripeRefundId = created?.id ?? null;
-        } catch {
-          if (clawbackId) await giveBackClawback(r, refund, rule, clawbackId);
-          throw new ApiError(502, 'Le remboursement Stripe a échoué');
+        } catch (err) {
+          return keepOrGiveBackClawback(tx, err, { reservationId: r.id, sale: 'booking', input: r, refund, rule, clawbackId });
         }
       }
       return opts.write(tx, r, refund, { clawbackId, stripeRefundId });
@@ -482,4 +545,7 @@ export async function refundReservation<R extends RefundableReservation, T>(opts
     // L'appel Stripe se fait sous le verrou : laisser le temps au réseau.
     { maxWait: 10_000, timeout: 60_000 },
   );
+  // Lot AB : reprise gardée et inscrite (transaction validée) ; le remboursement reste à confirmer.
+  if (out === REFUND_OUTCOME_UNKNOWN) throw new ApiError(502, REFUND_OUTCOME_UNKNOWN_MESSAGE);
+  return out;
 }

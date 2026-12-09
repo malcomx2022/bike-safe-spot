@@ -181,7 +181,12 @@ par la plateforme (validé côté serveur).
    ne s'annule pas (un virement est peut-être parti). Si Stripe ne dit pas si le virement a
    abouti (coupure réseau, panne), le lot reste **en cours** avec un motif ; il est revérifié
    automatiquement après 10 minutes, ou par le bouton **« Vérifier le virement »** : le virement
-   déjà fait est retrouvé, jamais refait.
+   déjà fait est retrouvé, jamais refait. Avant chaque essai, et avant toute annulation, le
+   virement du lot est cherché chez Stripe : un lot déjà payé n'est ni reviré ni annulé.
+   **Versements suspendus** : si Stripe connaît un virement d'un lot que la base ignore (base
+   restaurée d'une sauvegarde plus ancienne), aucun nouveau lot n'est créé — ses commissions
+   seraient payées une seconde fois. La page Reversements le signale ; l'admin fait le
+   rapprochement, puis **reconnaît** chaque virement avec une note.
 4. Le propriétaire consulte ses propres lots et leur statut. Il **configure son compte
    de versement** (Stripe Connect) depuis sa page Revenus ; le versement échoue tant que
    ce compte n'est pas prêt (en mode Stripe réel).

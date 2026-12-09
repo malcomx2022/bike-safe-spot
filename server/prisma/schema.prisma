@@ -950,3 +950,40 @@ model UploadedImage {
   @@index([createdAt])
   @@map("uploaded_images")
 }
+
+/// Lot AB : reprise de la part hôte gardée après un remboursement Stripe au résultat inconnu
+/// (délai dépassé, 409, 5xx). Ni rendue tout de suite (le remboursement a pu passer), ni
+/// oubliée : `resolvePendingClawbacks` (tâche des rappels) la tranche après le délai de grâce —
+/// `used` si un remboursement écrit l'a prise, `returned` si elle a été rendue à l'hôte.
+model PendingClawback {
+  id            String    @id @default(uuid()) @db.Uuid
+  reservationId String    @map("reservation_id") @db.Uuid
+  commissionId  String    @map("commission_id") @db.Uuid
+  /// booking | overstay
+  sale          String    @default("booking")
+  transferId    String    @map("transfer_id")
+  reversalId    String    @unique @map("reversal_id")
+  amount        Decimal   @db.Decimal(10, 2)
+  /// pending | used | returned
+  status        String    @default("pending")
+  alertedAt     DateTime? @map("alerted_at")
+  resolvedAt    DateTime? @map("resolved_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([status, createdAt])
+  @@map("pending_clawbacks")
+}
+
+/// Lot AB : virement Stripe d'un lot inconnu de la base (restauration d'une sauvegarde plus
+/// ancienne que le virement), reconnu par un admin après rapprochement. Tant qu'un tel virement
+/// n'est pas reconnu, aucun nouveau lot n'est créé (`assertNoUnknownTransfers`). Qui l'a reconnu
+/// est au journal d'audit (`payout.transfer_acknowledge`), pas ici : aucune donnée personnelle.
+model AcknowledgedTransfer {
+  transferId     String   @id @map("transfer_id")
+  payoutRef      String   @map("payout_ref")
+  amount         Decimal  @db.Decimal(12, 2)
+  note           String
+  acknowledgedAt DateTime @default(now()) @map("acknowledged_at")
+
+  @@map("acknowledged_transfers")
+}
