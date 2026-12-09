@@ -408,7 +408,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   UI ; Lot AK, D6 : la même case certifie « 18 ans ou plus », déclaratif, sans pièce d'identité). Le serveur horodate lui-même le consentement (`users.terms_accepted_at`) et y associe
   sa constante `TERMS_VERSION` (`server/src/routes/auth.ts`) — le client ne choisit jamais la
   version. Bumper `TERMS_VERSION` à chaque modification de `src/pages/Terms.tsx` /
-  `src/pages/Privacy.tsx`.
+  `src/pages/Privacy.tsx`, **et** sa copie `src/lib/legalTexts.ts` (version + date affichées,
+  formulaire type de rétractation R221-1 ; comparées par `legalTexts.test.tsx` — Lot AN). Les CGU
+  portent D1–D8 (`RELECTURE_JURIDIQUE.md` § 2 ter) : jamais de plafond d'indemnisation opposé au
+  cycliste ; les minimums d'assurance s'y lisent dans `INSURANCE_MINIMUMS`.
 - **Suspension de compte** : `users.is_active` (admin). `authenticate` vérifie l'état à
   chaque requête — la suspension coupe l'accès immédiatement, sans attendre l'expiration
   de l'access token ; `login` et `refresh` renvoient 403 et les refresh tokens sont

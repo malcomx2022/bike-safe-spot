@@ -544,7 +544,8 @@ dette reste due et se recouvre par les voies ordinaires.
 ## 12. Conformité des textes : décisions D1 à D8 (décidé le 9 décembre 2026)
 
 > Arbitrages de l'éditeur sur les points ouverts de `docs/RELECTURE_JURIDIQUE.md` § 2, **à valider
-> par l'avocat** avant la publication des textes (lot AN).
+> par l'avocat**. Textes livrés au lot AN (CGU et politique de confidentialité `2026-12-09.1` ;
+> correspondance décision → paragraphe : `RELECTURE_JURIDIQUE.md` § 2 ter).
 
 - **D1 — Assurance et garde** : la garde matérielle du vélo relève de l'hôte (dépositaire). L'hôte
   doit justifier, chaque année, d'une responsabilité civile couvrant les biens confiés d'au moins

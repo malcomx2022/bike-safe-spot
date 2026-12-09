@@ -569,6 +569,20 @@ Tests : `server/test/lot-am-retractation.test.ts` (10), `src/pages/MyPasses.lotA
 `src/lib/lotAMSync.test.ts` (prorata front = serveur), `ConciergeDetail.test.tsx` et
 `e2e/pass.spec.ts` (case, exclusion, rétractation). Migration `20261213100000_lot_am_retractation`.
 
+## Lot AN — CGU et politique de confidentialité : décisions D1 à D8, 2026-12-09
+
+| # | Défaut | État |
+|---|---|---|
+| AN-1 (D4, L221-5) | Les CGU ne disaient rien du droit de rétractation | ✅ CGU § 8 : exclusion du stationnement daté (L221-28 12°), 14 jours pour les pass, bouton ou déclaration libre, remboursement sous 14 jours par le même moyen de paiement, prorata des jours entamés (L221-25), **formulaire type** de l'annexe à l'article R221-1 (`WITHDRAWAL_FORM_LINES`, `src/lib/legalTexts.ts`) ; § 7 : reconduction, rappel L215-1 et résiliation à tout moment à défaut |
+| AN-2 (D1, D3) | Garde, assurance et qualité des hôtes absentes du texte ; « [Préciser le régime d'assurance] » | ✅ CGU § 1 (intermédiaire), § 4 (qualité professionnel/particulier), § 5 (classement `/classement`, avis, signalement), § 11 (conditions des hôtes : DAC7, minimums d'assurance lus dans `INSURANCE_MINIMUMS`, pénalité, annulations répétées, préavis de 15 jours, réclamations), § 13 (aucune limite au droit à réparation du consommateur) |
+| AN-3 (D2, D6, D7) | « [pays applicable] », « [ville] », âge non précisé, médiation absente | ✅ CGU § 3 (18 ans ou plus, déclaratif ; suppression après 3 ans sans connexion), § 16 (droit français, protections du consommateur, Lyon entre professionnels, médiateur lu dans les réglages, comme le pied de page) |
+| AN-4 (D5, D8) | Politique de confidentialité : « [durée] », hébergeur « [nom] », sous-traitants anonymes | ✅ Privacy § 4 (IONOS, Stripe, Resend, Mapbox, services push ; DPF + clauses contractuelles types), § 5 (durées du code), § 2 (données des hôtes, pass, signalements) |
+| AN-5 (M1) | CGU § 7 muettes sur l'annulation après le début du créneau | ✅ CGU § 10 |
+| AN-6 | Version affichée écrite à la main dans chaque page, sans lien avec `TERMS_VERSION` | ✅ `TERMS_VERSION` = `2026-12-09.1` ; version et date affichées lues dans `src/lib/legalTexts.ts`, comparées au serveur par `legalTexts.test.tsx` (avec le contenu D1–D8 et le formulaire). Les comptes existants acceptent la nouvelle version à la connexion (`TermsUpdateDialog`) |
+
+Reste : relecture de l'avocat (`docs/RELECTURE_JURIDIQUE.md` § 2 ter) et mentions de l'éditeur
+(§ 1) ; l'encart « soumis à la validation d'un conseil juridique » reste en bas des pages jusque-là.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -646,3 +660,4 @@ Tests : `server/test/lot-am-retractation.test.ts` (10), `src/pages/MyPasses.lotA
 73. **Une donnée personnelle a une durée, et un consommateur sait à qui s'adresser** : passages, IP/emails d'audit et comptes inactifs ont une durée par défaut (90 j, 1 an, 3 ans) ; un compte inactif n'est effacé qu'après un avertissement parti depuis 30 jours, par `anonymizeUser` et ses refus, jamais un admin ; le médiateur est un réglage public, rappelé à chaque décision de litige, exigé avant la mise en ligne ; aucun plafond d'indemnisation n'est opposé au cycliste.
 74. **L'hôte est identifié, assuré et prévenu ; le contenu se signale** : une fiche ne s'approuve en production qu'avec un statut d'hôte complet et une attestation d'assurance acceptée en cours de validité ; le public ne voit de l'hôte que sa qualité ; une attestation n'a jamais d'URL ; une hausse des conditions faites aux hôtes (commission, pénalité) n'entre en vigueur qu'après 15 jours de préavis annoncé, une baisse tout de suite, et toute lecture du taux passe par la version en vigueur à la date (`inForceCommission`) ; un signalement est tranché par une décision motivée notifiée, jamais avec l'adresse du signalant servie à l'admin.
 75. **Un abonné se rétracte en un clic et n'est jamais reconduit sans le savoir** : un pass ne commence avant la fin du délai de rétractation que sur demande expresse horodatée par le serveur ; pendant 14 jours le cycliste se rétracte depuis « Mes pass », l'abonnement s'arrête et la part non écoulée lui revient par le seul chemin de remboursement (`refundReservation`, `passPeriod` réservé à la rétractation) ; sans demande, rien n'est dû ; un pass annuel reçoit son rappel de reconduction entre trois mois et un mois avant le terme, et à défaut se résilie à tout moment au prorata ; un stationnement daté n'ouvre pas de rétractation, et l'écran le dit avant la réservation.
+76. **Les pages légales disent ce que fait le code, à la version horodatée** : `/cgu` et `/confidentialite` affichent la version de `src/lib/legalTexts.ts`, égale à `TERMS_VERSION` du serveur ; toute modification de leur texte relève les deux (les comptes acceptent la nouvelle version à la connexion) ; aucun plafond d'indemnisation n'y est opposé au consommateur ; le formulaire de rétractation reprend le modèle réglementaire.

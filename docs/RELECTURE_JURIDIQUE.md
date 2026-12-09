@@ -1,6 +1,6 @@
 # Dossier de relecture juridique — CGU & politique de confidentialité
 
-Dernière mise à jour : 2026-12-09 (décisions D1 à D8, lots AK et AL)
+Dernière mise à jour : 2026-12-09 (décisions D1 à D8, lots AK, AL et AM ; textes réécrits au lot AN)
 
 Ce document prépare l'intervention d'un conseil juridique sur les deux textes
 publiés par l'application :
@@ -22,17 +22,22 @@ Aucune ne demande d'arbitrage : ce sont des données factuelles manquantes.
 
 | Fichier | Mention | Où |
 |---------|---------|-----|
-| Terms | `[raison sociale]`, `[forme juridique]`, `[montant]` (capital), `[SIRET/RCS]`, `[adresse]` | § 2 Éditeur |
-| Terms | `[nom]` — directeur de la publication | § 2 Éditeur |
-| Terms | `[email de contact]` | § 2 Éditeur |
-| Terms | `[nom et adresse de l'hébergeur]` | § 2 Éditeur |
+| Terms | `[raison sociale]`, `[forme juridique]`, `[montant]` (capital), `[SIRET/RCS]`, `[adresse]`, `[numéro]` (TVA) | § 2 Éditeur et hébergeur |
+| Terms | `[nom]` — directeur de la publication | § 2 |
+| Terms | `[email de contact]` | § 2, § 11 (réclamations des hôtes), § 16 |
+| Terms | `[adresse électronique]`, `[adresse postale]` — où envoyer une rétractation | § 8, et `WITHDRAWAL_FORM_LINES` (`src/lib/legalTexts.ts`) |
 | Privacy | `[Raison sociale]`, `[adresse]` | § 1 Responsable du traitement |
-| Privacy | `[email de contact / DPO]` | § 1, § 6 |
-| Privacy | `[nom]` — hébergeur | § 4 Destinataires |
+| Privacy | `[email de contact / DPO]`, `[email de contact]` | § 1, § 6 |
+
+**Lot AN** : l'hébergeur est nommé (IONOS SE, Elgendorfer Straße 57, 56410 Montabaur, Allemagne —
+**à confirmer** : l'entité qui signe le contrat d'hébergement peut être une filiale, IONOS SARL en
+France) ; le médiateur s'affiche depuis le réglage admin (`mediator_*`, D7), sans mention à compléter.
 
 ---
 
 ## 2. Points demandant une décision (juridique ou produit)
+
+Numéros de paragraphe de l'ancienne version (`2026-12-05.1`) ; ceux de la version en vigueur sont au § 2 ter.
 
 | # | Sujet | Où | Ce qu'il faut trancher |
 |---|-------|-----|------------------------|
@@ -47,19 +52,40 @@ Aucune ne demande d'arbitrage : ce sont des données factuelles manquantes.
 
 ### 2 bis. Décisions prises par l'éditeur (2026-12-09)
 
-Arbitrages de l'éditeur, à **valider par l'avocat** avant publication des textes (lot AN). Le
-détail et les sources sont dans `docs/business/DECISIONS_JURIDIQUES.md` § 12.
+Arbitrages de l'éditeur, à **valider par l'avocat**. Le détail et les sources sont dans
+`docs/business/DECISIONS_JURIDIQUES.md` § 12. **Lot AN** : les textes les portent désormais (CGU et
+politique de confidentialité, version `2026-12-09.1`) ; correspondance au § 2 ter.
 
 | # | Décision | Où c'est porté |
 |---|----------|----------------|
-| D1 | La garde matérielle relève de l'hôte. Assurance **exigée de l'hôte** : responsabilité civile couvrant les biens confiés d'au moins **5 000 € par vélo** et **50 000 € par sinistre** (vol collectif), RC exploitation d'au moins **1 000 000 €** en dommages corporels ; attestation annuelle déposée par l'hôte. La plateforme souscrit sa propre RC professionnelle d'intermédiaire. **Aucun plafond n'est opposé au cycliste** consommateur (clause limitative présumée abusive, art. R212-1 6° C. conso.) : les montants sont un minimum d'assurance de l'hôte, pas une limite d'indemnisation | Code : lot AL (dépôt et vérification de l'attestation, exigée à l'approbation d'une fiche ; rappels à J-30). Texte : CGU § 9 (lot AN) |
-| D2 | Droit français. Entre professionnels (hôtes, organisations) : tribunaux de **Lyon**. Le consommateur garde le tribunal de son domicile (art. R631-3 C. conso.) et la protection de la loi de sa résidence habituelle (Rome I, art. 6) | CGU § 12 (lot AN) |
+| D1 | La garde matérielle relève de l'hôte. Assurance **exigée de l'hôte** : responsabilité civile couvrant les biens confiés d'au moins **5 000 € par vélo** et **50 000 € par sinistre** (vol collectif), RC exploitation d'au moins **1 000 000 €** en dommages corporels ; attestation annuelle déposée par l'hôte. La plateforme souscrit sa propre RC professionnelle d'intermédiaire. **Aucun plafond n'est opposé au cycliste** consommateur (clause limitative présumée abusive, art. R212-1 6° C. conso.) : les montants sont un minimum d'assurance de l'hôte, pas une limite d'indemnisation | Code : lot AL (dépôt et vérification de l'attestation, exigée à l'approbation d'une fiche ; rappels à J-30). Texte : CGU § 11 et § 13 (lot AN) |
+| D2 | Droit français. Entre professionnels (hôtes, organisations) : tribunaux de **Lyon**. Le consommateur garde le tribunal de son domicile (art. R631-3 C. conso.) et la protection de la loi de sa résidence habituelle (Rome I, art. 6) | CGU § 16 (lot AN) |
 | D3 | La plateforme est un **intermédiaire** (place de marché). Statut professionnel/particulier de chaque hôte déclaré et affiché (L111-7 C. conso.), données DAC7 collectées, critères de classement publiés, signalement de contenus (DSA), préavis de 15 jours pour toute modification des conditions faites aux hôtes (P2B) | Code : lot AL (`host_status` et badge, `GET /compliance/dac7`, page `/classement`, `POST /reports`, hausses de commission et de pénalité programmées à 15 jours). Texte : CGU (statut de l'hôte, classement, signalement, conditions des hôtes) au lot AN |
 | D4 | Le stationnement à date déterminée est exclu du droit de rétractation (art. L221-28 12°) : exclusion énoncée. Les **pass en abonnement** gardent 14 jours, avec demande d'exécution immédiate et paiement au prorata en cas de rétractation ; bouton de rétractation ; rappel avant reconduction d'un pass annuel (L215-1) | Code : lot AM (case de démarrage immédiat exigée et horodatée, `POST /passes/:id/withdraw`, bouton « Se rétracter du contrat ici », accusé par email, rappel L215-1 entre 75 et 31 jours du terme ; à défaut, résiliation à tout moment au prorata). Texte : lot AN. **À valider** : la case est une condition de la souscription, sans démarrage différé proposé |
 | D5 | Passages sur les sites : **90 jours**. IP et email du journal d'audit : **1 an**. Compte inactif : effacé après **3 ans** sans connexion, averti 30 jours avant. Pièces comptables : 10 ans (L123-22 C. com.) | Code : lot AK (défauts dans `env.ts`, `inactivity.ts`) |
 | D6 | Inscription réservée aux **18 ans ou plus**, sur **déclaration** (case « Je certifie avoir 18 ans ou plus »), sans pièce d'identité (minimisation) ; un compte signalé mineur est clos | Code : lot AK. Texte : CGU § 3 (lot AN) |
-| D7 | Adhésion à un **médiateur de la consommation** référencé par la CECMC (choix sur devis : voir § 12 des décisions). Nom, site et adresse sont un réglage admin, affichés en pied de page, sur la page Litiges et dans l'email de décision d'un litige. Plus de lien vers la plateforme européenne RLL (fermée le 20 juillet 2025) | Code : lot AK. Texte : CGU § 12 (lot AN) |
+| D7 | Adhésion à un **médiateur de la consommation** référencé par la CECMC (choix sur devis : voir § 12 des décisions). Nom, site et adresse sont un réglage admin, affichés en pied de page, sur la page Litiges et dans l'email de décision d'un litige. Plus de lien vers la plateforme européenne RLL (fermée le 20 juillet 2025) | Code : lot AK. Texte : CGU § 16 (lot AN) |
 | D8 | Sous-traitants nommés dans la politique de confidentialité : **IONOS** (hébergement, UE), **Stripe** (paiement ; transferts encadrés par le Data Privacy Framework et des clauses contractuelles types), **Resend** (emails ; DPF + CCT), **Mapbox** (carte ; DPF + CCT), services de notification push des navigateurs (Google, Apple, Mozilla) | Privacy § 4 (lot AN) |
+
+### 2 ter. Où chaque décision figure dans les textes (lot AN, version `2026-12-09.1`)
+
+| # | CGU (`/cgu`) | Politique de confidentialité (`/confidentialite`) |
+|---|--------------|------------------------------|
+| D1 | § 11 « Assurance » (minimums de l'hôte, attestation annuelle, fiches non publiées sans elle) ; § 13 (garde par l'hôte, RC professionnelle de la plateforme, « aucune clause ne limite votre droit à réparation ») | § 2, § 5, § 8 (attestations en stockage privé) |
+| D2 | § 16 : droit français ; consommateur : loi impérative de sa résidence, tribunal de son domicile ; entre professionnels : tribunaux de Lyon | — |
+| D3 | § 1 (intermédiaire, contrat conclu avec l'hôte) ; § 4 (qualité professionnel/particulier affichée, effet sur le droit de la consommation) ; § 5 (lien `/classement`, avis, bouton « Signaler », décision motivée) ; § 11 (DAC7, préavis de 15 jours, réclamations des hôtes) | § 3, § 4 (transmission DAC7 à l'administration fiscale) |
+| D4 | § 7 (pass, case de démarrage immédiat, rappel L215-1 et résiliation à tout moment à défaut) ; § 8 (exclusion L221-28 12°, délai de 14 jours, bouton, déclaration libre, remboursement sous 14 jours au prorata des jours entamés, formulaire type R221-1) | § 2 (données de la rétractation) |
+| D5 | § 3 (suppression après 3 ans sans connexion, avertissement 30 jours avant) | § 5 (toutes les durées du code) |
+| D6 | § 3 (18 ans ou plus, déclaratif, compte d'un mineur clos) | § 2 |
+| D7 | § 16 (réclamation préalable, saisine gratuite dans l'année, médiateur affiché depuis le réglage admin) | § 4 (dossier transmis au médiateur saisi) |
+| D8 | § 2 (hébergeur) | § 4 (IONOS, Stripe, Resend, Mapbox, services push ; DPF et clauses contractuelles types) |
+
+Ajouts du lot AN hors D1–D8, **à valider** : annulation impossible 15 minutes après le début
+(M1, CGU § 10) ; versement de l'hôte une fois la prestation rendue (M3, CGU § 9 et § 11) ;
+conditions figées à la réservation (CGU § 6) ; droit de définir des directives post-mortem et
+réclamation CNIL (Privacy § 6). Le formulaire type est repris de l'annexe à l'article R221-1 ;
+seule la description de la prestation (« pass [mensuel/annuel] du site [nom du site] ») est
+adaptée.
 
 ---
 
@@ -72,8 +98,10 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
   l'API, case non pré-cochée dans l'UI (`server/src/routes/auth.ts`, `src/pages/Auth.tsx`).
 - La **date** et la **version** acceptées sont horodatées par le serveur
   (`users.terms_accepted_at`, `users.terms_version`). La version courante est la
-  constante `TERMS_VERSION` — actuellement `2026-12-05.1` (pages datées du 5 décembre
-  2026). Les sanctions exigent au moins `SANCTIONS_TERMS_VERSION` = `2026-12-04.1`
+  constante `TERMS_VERSION` — actuellement `2026-12-09.1` (pages datées du 9 décembre
+  2026, lot AN ; la version et la date affichées viennent de `src/lib/legalTexts.ts`, comparé au
+  serveur par `src/lib/legalTexts.test.tsx`). Les comptes inscrits avant acceptent la nouvelle
+  version à leur prochaine connexion. Les sanctions exigent au moins `SANCTIONS_TERMS_VERSION` = `2026-12-04.1`
   (`server/src/terms.ts`). Un test (`server/test/docs-sync.test.ts`) échoue si ces valeurs
   changent sans que ce document suive.
 - **Nouvelle version des textes** : à la connexion, un compte qui a accepté une version
@@ -87,9 +115,8 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 - Passé 15 minutes après l'heure de début, une réservation **payée** ne s'annule plus par le
   cycliste (`POST /reservations/:id/cancel` ⇒ 409) ; une absence relève de la non-présentation
   (Terms § 7). Une réservation impayée reste annulable ; un admin garde la main.
-- **À reprendre dans Terms § 7** : le texte décrit le délai d'annulation gratuite et les frais
-  au-delà, mais ne dit pas qu'une réservation commencée ne s'annule plus
-  (`docs/business/DECISIONS_JURIDIQUES.md` § 11).
+- **Repris au lot AN** (CGU § 10) : « Passé 15 minutes après l'heure de début, une réservation
+  payée ne peut plus être annulée : une absence relève alors de la non-présentation ».
 
 ### Rétractation des pass et reconduction (Lot AM, décision D4)
 - Réservation à date déterminée et pass journée : **exclus** du droit de rétractation (L221-28
@@ -105,8 +132,9 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 - Pass annuel : rappel par email **entre 75 et 31 jours** avant le terme (L215-1 : entre trois
   mois et un mois). Si le rappel n'a pas pu partir, la reconduction rend le pass résiliable à tout
   moment, la part non écoulée étant remboursée.
-- À reprendre dans les CGU (lot AN) : délai, modalités, formulaire type de rétractation (annexe à
-  l'article R221-1), exclusion du stationnement daté, effet de la demande d'exécution immédiate.
+- **Repris au lot AN** (CGU § 7 et § 8) : délai, modalités, formulaire type de rétractation
+  (annexe à l'article R221-1), exclusion du stationnement daté, effet de la demande d'exécution
+  immédiate, remboursement sous 14 jours par le même moyen de paiement.
 
 ### Droits d'accès et d'effacement
 - `GET /profiles/me/export` : export JSON de toutes les données du compte, sans
@@ -172,17 +200,18 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 **Durées fixées (D5, lot AK)** : la purge quotidienne (`server/src/retention.ts`,
 `server/src/inactivity.ts`) applique désormais les durées ci-dessus par défaut. Écritures
 comptables, réservations et lignes d'audit restent sans limite (obligation comptable, journal en
-ajout seul). Les mentions `[durée]` de la politique de confidentialité sont à remplacer par ces
-valeurs (lot AN).
+ajout seul). **Lot AN** : la politique de confidentialité (§ 5) reprend ces valeurs.
 
 ---
 
 ## 4. Après la relecture
 
-1. Reporter les corrections dans `src/pages/Terms.tsx` et `src/pages/Privacy.tsx`.
-2. Retirer l'encart « socle rédactionnel » en bas de chaque page.
-3. **Incrémenter `TERMS_VERSION`** dans `server/src/routes/auth.ts` et la date
-   affichée en tête des deux pages : les consentements suivants seront horodatés
-   contre la nouvelle version.
-4. Décider si les comptes existants doivent réaccepter (voir § 3).
-5. Implémenter les durées de conservation retenues si elles impliquent une purge.
+1. Reporter les corrections dans `src/pages/Terms.tsx` et `src/pages/Privacy.tsx`, et compléter
+   les mentions du § 1.
+2. Retirer l'encart « reste soumis à la validation d'un conseil juridique » en bas de chaque page.
+3. **Incrémenter `TERMS_VERSION`** dans `server/src/routes/auth.ts` **et** dans
+   `src/lib/legalTexts.ts` (avec `TERMS_VERSION_LABEL`) : le test `legalTexts.test.tsx` échoue
+   sinon. Les consentements suivants sont horodatés contre la nouvelle version, et les comptes
+   existants l'acceptent à leur prochaine connexion (`TermsUpdateDialog`).
+4. Durées de conservation : implémentées (D5, lot AK) ; une durée modifiée par l'avocat se règle
+   par variable d'environnement (`env.ts`) et se reporte dans Privacy § 5.
