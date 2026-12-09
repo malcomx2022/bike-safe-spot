@@ -145,7 +145,29 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-10 — point de contrôle (après le lot AI)
+## État au 2026-12-10 — point de contrôle (après le lot AJ)
+
+Lot AJ livré (`PLAN_CORRECTION.md`) : E1 à E7. Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 606 tests / 98 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 893 tests / 126 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (aucune migration) | ✅ |
+
+Lot AJ : les clients S3 ont un délai ; durées des jetons, SameSite du cookie, pilote de stockage et
+jeton des métriques sont vérifiés au démarrage ; la liste « prêt pour la mise en ligne » signale
+`TRUST_PROXY=true`, des tâches périodiques coupées et des images locales avec plusieurs instances ;
+les scripts lisent `export` et les guillemets du fichier d'environnement. Le point global du
+2026-12-09 est soldé (lots AG à AJ). Restent, hors code : D1 à D8 et la relecture juridique de
+`Terms.tsx`.
+
+## État au 2026-12-10 — point de contrôle (après le lot AI, historique)
 
 Lot AI livré (`PLAN_CORRECTION.md`) : F1 à F6. Vérifié sur la branche du lot :
 

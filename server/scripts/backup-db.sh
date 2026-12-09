@@ -21,7 +21,9 @@ SERVER_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -z "${DATABASE_URL:-}" ]; then
   ENV_FILE="${ENV_FILE:-$SERVER_DIR/.env}"
   [ -f "$ENV_FILE" ] || { echo "DATABASE_URL est requis (ou un fichier $ENV_FILE qui le définit)" >&2; exit 1; }
-  DATABASE_URL="$(sed -n 's/^DATABASE_URL=//p' "$ENV_FILE" | tail -n 1 | sed 's/^"\(.*\)"$/\1/')"
+  # shellcheck source=env-file.sh
+  . "$SERVER_DIR/scripts/env-file.sh"
+  DATABASE_URL="$(env_file_value "$ENV_FILE" DATABASE_URL)"
 fi
 : "${DATABASE_URL:?DATABASE_URL est requis}"
 DIR="${1:-backups}"

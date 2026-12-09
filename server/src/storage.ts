@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { env } from './env.js';
+import { s3ClientOptions } from './s3Options.js';
 
 // MIME → file extension for stored images.
 const EXT: Record<string, string> = {
@@ -31,14 +32,7 @@ async function getS3() {
         throw new Error('STORAGE_DRIVER=s3 requires S3_BUCKET and S3_PUBLIC_URL');
       }
       const { S3Client, PutObjectCommand, DeleteObjectCommand } = await import('@aws-sdk/client-s3');
-      const client = new S3Client({
-        region: env.s3Region,
-        endpoint: env.s3Endpoint || undefined,
-        forcePathStyle: env.s3ForcePathStyle,
-        credentials: env.s3AccessKeyId
-          ? { accessKeyId: env.s3AccessKeyId, secretAccessKey: env.s3SecretAccessKey }
-          : undefined,
-      });
+      const client = new S3Client(s3ClientOptions());
       return { client, PutObjectCommand, DeleteObjectCommand };
     })();
   }

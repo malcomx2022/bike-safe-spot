@@ -476,6 +476,71 @@ export function assertProductionTrustProxy(cfg: { nodeEnv: string; trustProxy: b
 
 assertProductionTrustProxy(env);
 
+/** Lot AJ (E3) : forme d'une durée de jeton, la seule que lit aussi le cookie (`cookies.ts`). */
+const DURATION_PATTERN = /^(\d+)([smhd])$/;
+const DURATION_UNIT_MS: Record<string, number> = { s: 1e3, m: 60e3, h: 3600e3, d: 86400e3 };
+
+/** Durée `<nombre><s|m|h|d>` en millisecondes, ou null si la forme n'est pas celle-là. */
+export function durationMs(raw: string): number | null {
+  const m = DURATION_PATTERN.exec(raw.trim());
+  if (!m || Number(m[1]) <= 0) return null;
+  return Number(m[1]) * DURATION_UNIT_MS[m[2]];
+}
+
+/**
+ * Lot AJ (E3) : trois réglages n'étaient pas vérifiés. `JWT_*_TTL` est lu par jsonwebtoken
+ * (« 30 days » accepté) mais le cookie de rafraîchissement ne comprend que « 30d » : une autre
+ * forme le faisait retomber en silence sur 30 jours, sans rapport avec le jeton. Une valeur de
+ * `REFRESH_COOKIE_SAMESITE` inconnue était passée telle quelle au cookie, et un `STORAGE_DRIVER`
+ * mal écrit (« S3 », « minio ») rangeait les images sur le disque. Refusés au démarrage, dans
+ * tous les environnements ; le jeton d'accès doit vivre moins longtemps que la session.
+ */
+export function assertConfigFormats(cfg: {
+  jwtAccessTtl: string;
+  jwtRefreshTtl: string;
+  refreshCookieSameSite: string;
+  storageDriver: string;
+}): void {
+  const access = durationMs(cfg.jwtAccessTtl);
+  const refresh = durationMs(cfg.jwtRefreshTtl);
+  for (const [name, value, parsed] of [
+    ['JWT_ACCESS_TTL', cfg.jwtAccessTtl, access],
+    ['JWT_REFRESH_TTL', cfg.jwtRefreshTtl, refresh],
+  ] as const) {
+    if (parsed === null) {
+      throw new Error(`${name}="${value}" is invalid: use a positive number followed by s, m, h or d (e.g. 15m, 30d).`);
+    }
+  }
+  if (access! >= refresh!) {
+    throw new Error('JWT_ACCESS_TTL must be shorter than JWT_REFRESH_TTL.');
+  }
+  if (!['lax', 'strict', 'none'].includes(cfg.refreshCookieSameSite)) {
+    throw new Error(`REFRESH_COOKIE_SAMESITE="${cfg.refreshCookieSameSite}" is invalid: use lax, strict or none.`);
+  }
+  if (!['local', 's3'].includes(cfg.storageDriver)) {
+    throw new Error(`STORAGE_DRIVER="${cfg.storageDriver}" is invalid: use local or s3.`);
+  }
+}
+
+assertConfigFormats(env);
+
+/**
+ * Lot AJ (E5) : `METRICS_TOKEN` ouvre `/metrics` (routes, volumes, erreurs) à qui le présente. En
+ * production, un jeton court ou d'exemple bloque le démarrage, comme `CRON_TOKEN` ; vide,
+ * `/metrics` reste fermé.
+ */
+export function assertProductionMetricsToken(cfg: { nodeEnv: string; metricsToken: string }): void {
+  if (cfg.nodeEnv !== 'production' || !cfg.metricsToken) return;
+  if (cfg.metricsToken.length < 32 || /^(change-?me|secret|metrics|dev|test|placeholder)/i.test(cfg.metricsToken)) {
+    throw new Error(
+      'METRICS_TOKEN is too weak in production: use a random token of at least 32 characters ' +
+        '(openssl rand -hex 32), or leave it empty to keep /metrics closed.',
+    );
+  }
+}
+
+assertProductionMetricsToken(env);
+
 /**
  * Lot R : la configuration des preuves privées (photos des constats de non-présentation) n'était
  * vérifiée qu'au premier envoi — l'hôte recevait une erreur 500 au moment du constat. Elle l'est

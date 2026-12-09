@@ -153,8 +153,8 @@ incomplet sur un point fonctionnel ; **Absent** = non implémenté.
 | PWA (manifest, SW prod, installation, shortcuts) | Livré | `vite.config.ts:31-103`, `InstallAppPrompt.tsx` |
 | Notifications push (VAPID) + préférences par canal | Livré | `push.ts`, `PushNotificationsCard.tsx` |
 | Code-splitting, lazy routes, chunk Mapbox | Livré | `App.tsx:14-45` |
-| Tests backend | Livré, **120 fichiers** (835 tests) | `server/test/**` |
-| Tests front | Livré, **97 fichiers** (588 tests) | `src/**/*.test.*` |
+| Tests backend | Livré, **126 fichiers** (893 tests) | `server/test/**` |
+| Tests front | Livré, **98 fichiers** (606 tests) | `src/**/*.test.*` |
 | e2e Playwright | Livré | 9 specs (13 tests) : cycliste, hôte (contacts, non-présentation, annulation + pénalité), admin (approbation, procédure, remise de pénalité), accès par pass, parcours pass depuis l’accueil, en-têtes anti-clickjacking, PWA (manifeste et icônes, redémarrage hors ligne par le service worker, pass présenté sans réseau, session conservée au retour du réseau) |
 | CI (lint, typecheck, tests, e2e, Postgres) | Livré | `.github/workflows/ci.yml` |
 | Accessibilité | Livré | `lang="fr"` ; zone `main` sur chaque écran et lien « Aller au contenu » ; titres sans saut de niveau (`CardTitle` en `h2`, un `h1` sur chaque page, vérifié par `mainLandmark.test.ts`) ; page 404 en français ; fiche en `role="dialog"` avec focus géré ; étoiles d'avis en groupe radio au clavier ; contrastes AA vérifiés (rouge d'erreur du mode sombre relevé à 4,7:1) ; fiches et marqueurs de carte ouvrables au clavier |
@@ -358,7 +358,7 @@ seulement une relecture de la doc.
 | Pages | 41 |
 | Routes API montées | 23 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
-| Tests back | 125 fichiers (877 tests) |
+| Tests back | 126 fichiers (893 tests) |
 | Tests front | 98 fichiers (606 tests) |
 | e2e Playwright | 9 specs (13 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |

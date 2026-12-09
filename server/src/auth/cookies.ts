@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { env } from '../env.js';
+import { durationMs, env } from '../env.js';
 
 // The refresh token is delivered to browsers as an httpOnly cookie so it is never
 // reachable from JavaScript (mitigates XSS session theft). Scoped to /api/auth so it is
@@ -7,12 +7,9 @@ import { env } from '../env.js';
 export const REFRESH_COOKIE = 'bsc_refresh';
 const REFRESH_PATH = '/api/auth';
 
-/** Cookie lifetime, mirroring JWT_REFRESH_TTL (e.g. "30d"); defaults to 30 days. */
+/** Cookie lifetime, mirroring JWT_REFRESH_TTL (e.g. "30d") — sa forme est vérifiée au démarrage (Lot AJ). */
 function maxAgeMs(): number {
-  const m = /^(\d+)\s*([smhd])$/.exec(env.jwtRefreshTtl.trim());
-  if (!m) return 30 * 24 * 60 * 60 * 1000;
-  const unit: Record<string, number> = { s: 1e3, m: 60e3, h: 3600e3, d: 86400e3 };
-  return Number(m[1]) * unit[m[2]];
+  return durationMs(env.jwtRefreshTtl) ?? 30 * 24 * 60 * 60 * 1000;
 }
 
 export function setRefreshCookie(res: Response, token: string): void {

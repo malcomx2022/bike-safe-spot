@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { env } from './env.js';
+import { s3ClientOptions } from './s3Options.js';
 import { ApiError } from './http.js';
 import { reencodeImage } from './images.js';
 import { usingS3 } from './storage.js';
@@ -66,14 +67,7 @@ async function evidenceS3() {
         throw new Error('EVIDENCE_S3_BUCKET doit être distinct de S3_BUCKET (public)');
       }
       const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } = await import('@aws-sdk/client-s3');
-      const client = new S3Client({
-        region: env.s3Region,
-        endpoint: env.s3Endpoint || undefined,
-        forcePathStyle: env.s3ForcePathStyle,
-        credentials: env.s3AccessKeyId
-          ? { accessKeyId: env.s3AccessKeyId, secretAccessKey: env.s3SecretAccessKey }
-          : undefined,
-      });
+      const client = new S3Client(s3ClientOptions());
       return { client, Put: PutObjectCommand, Get: GetObjectCommand, Delete: DeleteObjectCommand };
     })();
   }

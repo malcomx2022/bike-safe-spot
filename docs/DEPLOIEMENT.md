@@ -629,7 +629,8 @@ RESTART_CMD="sudo systemctl restart bikeconciergerie" bash current/server/script
 
 1. clone du tag dans `releases/v1.5.0` (refus d'une branche ou d'un dossier existant), liens vers
    `shared/server.env` et `shared/web.env` ; refus si `UPLOAD_DIR`/`EVIDENCE_DIR` ne sont pas des
-   chemins absolus hors des versions ;
+   chemins absolus hors des versions (fichier lu sans être exécuté par `scripts/env-file.sh` :
+   `export`, guillemets simples ou doubles et commentaires compris — lot AJ) ;
 2. build de l'API et du front **dans ce dossier** ; les fichiers `dist/assets` de la version en
    service y sont recopiés : un onglet ouvert avant la mise à jour charge encore ses morceaux
    d'application (un build sur place les supprimait — page blanche à la navigation suivante) ;
