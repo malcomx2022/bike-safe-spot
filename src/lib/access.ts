@@ -249,6 +249,19 @@ const QUEUE_KEY = 'bc_access_queue';
 const REJECTS_KEY = 'bc_access_rejects';
 export const readQueue = () => load<QueuedEntry[]>(QUEUE_KEY, []);
 export const saveQueue = (q: QueuedEntry[]) => save(QUEUE_KEY, q);
+/** Même entrée de la file : même pass, même pas TOTP, même heure. */
+const sameEntry = (a: QueuedEntry, b: QueuedEntry) =>
+  a.pass_id === b.pass_id && a.counter === b.counter && a.occurred_at === b.occurred_at && a.site_id === b.site_id;
+/**
+ * Lot AF (F1) : retire une entrée traitée de la file **telle qu'elle est stockée maintenant**.
+ * La synchronisation réécrivait sa propre copie, lue avant de commencer : une entrée accordée hors
+ * ligne pendant qu'elle tournait était effacée sans jamais être confirmée.
+ */
+export function removeQueued(entry: QueuedEntry): QueuedEntry[] {
+  const next = readQueue().filter((e) => !sameEntry(e, entry));
+  saveQueue(next);
+  return next;
+}
 export const readRejects = () => load<RejectedEntry[]>(REJECTS_KEY, []);
 export const saveRejects = (r: RejectedEntry[]) => save(REJECTS_KEY, r.slice(-50));
 

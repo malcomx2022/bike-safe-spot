@@ -242,11 +242,13 @@ export default function Payments() {
                       </p>
                       <p className="text-sm text-muted-foreground">
                         Fin prévue le {format(new Date(r.end_date), "dd MMM yyyy HH:mm", { locale: fr })} ·{" "}
-                        {r.overstay_hours ?? 0} h entamée(s) au tarif horaire
+                        {/* Lot AF (F6) : même barème que les CGU (§ dépassement) — plafond journalier compris. */}
+                        {r.overstay_hours ?? 0} h entamée(s) au tarif horaire, dans la limite du tarif journalier
                       </p>
                       <p className="text-lg font-bold text-bike-blue mt-1">{formatMoney(r.overstay_amount ?? 0)}</p>
                       <p className="text-xs text-muted-foreground mt-1">
-                        Vélo récupéré après l'heure de fin : ce montant s'ajoute à celui de la réservation.
+                        Vélo récupéré après l'heure de fin : ce montant se règle à part, avec son propre reçu ; il
+                        ne s'ajoute pas au montant de la réservation.
                       </p>
                       {r.overstay_formal_notice_at && (
                         <p className="text-xs text-destructive mt-1" role="note">

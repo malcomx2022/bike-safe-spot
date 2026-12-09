@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { StripePaymentDialog } from '@/components/StripePaymentDialog';
 import { formatMoney } from '@/lib/money';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '@/hooks/useAuth';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,6 +46,11 @@ const formatDateTime = (d: Date) =>
 
 export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { user, userRole, loading: authLoading } = useAuth();
+  // Lot AF (F2) : même règle que le serveur (POST /reservations : cycliste ou admin). Un hôte
+  // voyait le formulaire puis un 403 ; un visiteur, « Non authentifié » sans lien de connexion.
+  const canBook = !!user && (userRole === 'cyclist' || userRole === 'admin');
   const config = useConfig();
   const passesEnabled = config?.passes_enabled !== false;
   const hourlyEnabled = config?.hourly_enabled !== false;
@@ -416,6 +422,26 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
           </div>
 
           {/* Formulaire de réservation */}
+          {!authLoading && !user && (
+            <div className="space-y-3 pt-4 border-t">
+              <p className="text-sm text-muted-foreground">
+                Connectez-vous avec un compte cycliste pour réserver ce site ou souscrire un pass.
+              </p>
+              <Button
+                className="w-full"
+                size="lg"
+                onClick={() => navigate('/auth', { state: { from: `${location.pathname}${location.search}` } })}
+              >
+                Se connecter pour réserver
+              </Button>
+            </div>
+          )}
+          {!authLoading && user && !canBook && (
+            <p className="text-sm text-muted-foreground pt-4 border-t">
+              La réservation est réservée aux comptes cyclistes : ce compte ne peut pas réserver ce site.
+            </p>
+          )}
+          {canBook && (
           <form onSubmit={handleSubmit} className="space-y-4 pt-4 border-t">
             {passesEnabled && (
               <fieldset className="space-y-2">
@@ -551,6 +577,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                       : 'Prendre ce pass'}
             </Button>
           </form>
+          )}
         </TabsContent>
 
         <TabsContent value="reviews" className="mt-4">

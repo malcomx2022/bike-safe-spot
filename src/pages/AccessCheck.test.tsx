@@ -113,6 +113,27 @@ describe('AccessCheck', () => {
     expect(screen.getByText('Ce code a déjà servi (rejeu)')).toBeInTheDocument();
   });
 
+  it('lot AF (F4) — la coupure d’accès est offerte à l’hôte, pas au personnel staff', async () => {
+    api.verifyAccess.mockResolvedValue({ granted: true, pass_id: PASS, pass_ends_at: bundle.passes[0].ends_at });
+    renderPage();
+    expect(await screen.findByText(/Paquet hors ligne : 1 pass/)).toBeInTheDocument();
+    await scan('BC1.a.b.123456');
+    expect(await screen.findByRole('button', { name: 'Couper l’accès de ce pass' })).toBeInTheDocument();
+    cleanup();
+
+    // Site d'une organisation opérateur où ce compte n'est que `staff` : le serveur refuserait (403).
+    const OTHER = '33333333-3333-4333-8333-333333333333';
+    api.listMyConcierges.mockResolvedValue([]);
+    api.listMyOrganizations.mockResolvedValue([{ id: 'org1', type: 'operator', status: 'active', role: 'staff' }]);
+    api.listOperatorSites.mockResolvedValue({ sites: [{ id: OTHER, name: 'Site opérateur' }] });
+    api.getOfflineBundle.mockResolvedValue({ ...bundle, site_id: OTHER });
+    renderPage();
+    expect(await screen.findByText(/Paquet hors ligne : 1 pass/)).toBeInTheDocument();
+    await scan('BC1.a.b.123456');
+    expect(await screen.findByText('Entrée autorisée')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Couper l’accès de ce pass' })).not.toBeInTheDocument();
+  });
+
   it('vérifie aussitôt un QR code lu à la caméra', async () => {
     const stop = vi.fn();
     vi.stubGlobal(
@@ -207,6 +228,33 @@ describe('AccessCheck', () => {
     await waitFor(() => expect(api.verifyAccess).toHaveBeenCalled());
     expect(await screen.findByText(/1 entrée hors ligne à faire confirmer/)).toBeInTheDocument();
     expect(readQueue()).toHaveLength(1);
+    expect(readRejects()).toEqual([]);
+  });
+
+  it('lot AF (F1) — une entrée ajoutée pendant la synchronisation reste en file', async () => {
+    const at = new Date(Date.now() - 3_600_000).toISOString();
+    const late = { site_id: SITE, pin: '333333', occurred_at: new Date().toISOString(), pass_id: PASS, counter: 3 };
+    saveQueue([{ site_id: SITE, qr: 'BC1.a.b.111111', occurred_at: at, pass_id: PASS, counter: 1 }]);
+    // Pendant l'appel au serveur, l'appareil accorde une autre entrée hors ligne.
+    api.verifyAccess.mockImplementationOnce(async () => {
+      saveQueue([...readQueue(), late]);
+      return { granted: true };
+    });
+    renderPage();
+    await waitFor(() => expect(api.verifyAccess).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(readQueue()).toEqual([late]));
+  });
+
+  it('lot AF (F1) — un 403 (compte non habilité sur ce site) garde l’entrée d’un collègue', async () => {
+    const at = new Date(Date.now() - 3_600_000).toISOString();
+    const other = { site_id: 'autre-site', pin: '444444', occurred_at: at, pass_id: 'p-collegue', counter: 4 };
+    saveQueue([other, { site_id: SITE, qr: 'BC1.a.b.111111', occurred_at: at, pass_id: PASS, counter: 1 }]);
+    api.verifyAccess
+      .mockRejectedValueOnce(new ApiError(403, "Vous n'êtes pas habilité sur ce site"))
+      .mockResolvedValueOnce({ granted: true });
+    renderPage();
+    expect(await screen.findByText(/ne peut être confirmée que par un compte habilité/)).toBeInTheDocument();
+    expect(readQueue()).toEqual([other]);
     expect(readRejects()).toEqual([]);
   });
 

@@ -9,6 +9,10 @@ const createReservation = vi.fn();
 const subscribePass = vi.fn();
 const getAvailability = vi.fn();
 const config = vi.hoisted(() => ({ current: undefined as Record<string, unknown> | undefined }));
+const auth = vi.hoisted(() => ({
+  current: { user: { id: 'u1', email: 'c@x.fr', role: 'cyclist' } as unknown, userRole: 'cyclist' as string | null, loading: false },
+}));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => auth.current }));
 
 vi.mock('@/hooks/useConfig', () => ({ useConfig: () => config.current }));
 const useReservationsArgs = vi.fn();
@@ -77,6 +81,7 @@ const renderDetail = (concierge = site()) =>
         <Route path="/" element={<ConciergeDetail concierge={concierge} onClose={onClose} />} />
         <Route path="/payments" element={<p>Page paiements</p>} />
         <Route path="/passes" element={<p>Page mes pass</p>} />
+        <Route path="/auth" element={<p>Page connexion</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -88,6 +93,7 @@ describe('ConciergeDetail', () => {
   beforeEach(() => {
     vi.stubGlobal('EventSource', FakeEventSource);
     config.current = undefined;
+    auth.current = { user: { id: 'u1', email: 'c@x.fr', role: 'cyclist' }, userRole: 'cyclist', loading: false };
     onClose.mockReset();
     createReservation.mockReset().mockResolvedValue({ data: { id: 'r1' }, error: null });
     getAvailability.mockReset().mockResolvedValue({ available: 2 });
@@ -270,5 +276,22 @@ describe('ConciergeDetail', () => {
     unmount();
     expect(opener).toHaveFocus();
     opener.remove();
+  });
+
+  it('lot AF (F2) — un visiteur est invité à se connecter, sans formulaire', async () => {
+    auth.current = { user: null, userRole: null, loading: false };
+    const user = userEvent.setup();
+    renderDetail();
+    expect(screen.queryByRole('button', { name: 'Souscrire ce pass' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Se connecter pour réserver' }));
+    expect(await screen.findByText('Page connexion')).toBeInTheDocument();
+  });
+
+  it('lot AF (F2) — un hôte ne voit pas le formulaire que le serveur refuserait', () => {
+    auth.current = { user: { id: 'o1', email: 'o@x.fr', role: 'owner' }, userRole: 'owner', loading: false };
+    renderDetail();
+    expect(screen.queryByRole('button', { name: 'Souscrire ce pass' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Se connecter pour réserver' })).not.toBeInTheDocument();
+    expect(screen.getByText(/réservée aux comptes cyclistes/)).toBeInTheDocument();
   });
 });

@@ -682,6 +682,8 @@ export default function OwnerConciergeForm() {
                     key={amenity}
                     type="button"
                     variant={selectedAmenities.includes(amenity) ? "default" : "outline"}
+                    // Lot AF (F7) : l'état choisi/non choisi est annoncé, pas seulement coloré.
+                    aria-pressed={selectedAmenities.includes(amenity)}
                     size="sm"
                     onClick={() => toggleAmenity(amenity)}
                     className="justify-start"

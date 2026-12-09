@@ -21,6 +21,7 @@ import {
   qrSiteId,
   readBundle,
   readQueue,
+  removeQueued,
   readRejects,
   saveBundle,
   saveQueue,
@@ -28,11 +29,14 @@ import {
   type CachedBundle,
 } from '@/lib/access';
 
-type Site = { id: string; name: string };
+/** `canRevoke` : couper l'accès d'un pass (hôte, admin, owner/manager — `SITE_MANAGERS` du serveur). */
+type Site = { id: string; name: string; canRevoke?: boolean };
 type Result = { granted: boolean; offline: boolean; message: string; passId?: string };
 
 const when = (iso: string) => format(new Date(iso), "d MMM 'à' HH:mm", { locale: fr });
 const SITE_STAFF = ['owner', 'manager', 'staff'];
+/** Lot AF (F4) : rôles qui coupent l'accès d'un pass (`setAccessRevoked`, serveur). */
+const SITE_MANAGERS = ['owner', 'manager'];
 /** Refus définitifs du serveur ; le reste (réseau, session, 429, 5xx) se réessaie plus tard. */
 /** Refus définitifs du serveur ; toute autre erreur laisse la décision au contrôle hors ligne. */
 const FINAL = [400, 403, 404, 409];
@@ -59,16 +63,20 @@ const withTimeout = <T,>(p: Promise<T>) => {
 
 /** Sites que ce compte peut contrôler : les siens (hôte) et ceux de ses organisations opérateur. */
 async function loadSites(role: string | null): Promise<Site[]> {
-  const sites = new Map<string, string>();
-  if (role === 'owner' || role === 'admin') for (const c of await api.listMyConcierges()) sites.set(c.id, c.name);
+  const sites = new Map<string, Site>();
+  const add = (id: string, name: string, canRevoke: boolean) =>
+    sites.set(id, { id, name, canRevoke: canRevoke || !!sites.get(id)?.canRevoke });
+  if (role === 'owner' || role === 'admin') for (const c of await api.listMyConcierges()) add(c.id, c.name, true);
   const orgs = (await api.listMyOrganizations()).filter(
     (o) => o.type === 'operator' && o.status !== 'suspended' && SITE_STAFF.includes(o.role),
   );
   // ponytail: première page (100 sites) par organisation ; paginer si un opérateur dépasse.
   for (const o of orgs) {
-    for (const s of (await api.listOperatorSites(o.id, { limit: 100, offset: 0 })).sites) sites.set(s.id, s.name);
+    for (const s of (await api.listOperatorSites(o.id, { limit: 100, offset: 0 })).sites) {
+      add(s.id, s.name, role === 'admin' || SITE_MANAGERS.includes(o.role));
+    }
   }
-  return [...sites].map(([id, name]) => ({ id, name }));
+  return [...sites.values()];
 }
 
 /**
@@ -141,27 +149,37 @@ export default function AccessCheck() {
   }, [siteId, userId, sites]);
 
   const syncing = useRef(false);
+  /** Lot AF (F1) : entrées que ce compte ne peut pas confirmer (site d'un collègue). */
+  const [notMine, setNotMine] = useState(0);
   const sync = useCallback(async () => {
     if (syncing.current) return;
     syncing.current = true;
+    let skipped = 0;
     try {
-      let pending = readQueue();
-      const refused = readRejects();
-      while (pending.length) {
-        const e = pending[0];
+      // Copie de travail seulement : chaque entrée traitée est retirée de la file stockée
+      // (removeQueued), jamais la file réécrite d'après cette copie — une entrée accordée
+      // pendant la synchronisation reste en file.
+      for (const e of readQueue()) {
         try {
           await api.verifyAccess({ site_id: e.site_id, qr: e.qr, pin: e.pin, occurred_at: e.occurred_at });
         } catch (error) {
           if (!(error instanceof ApiError) || !FINAL.includes(error.status)) break;
+          // 403 : ce compte n'est pas habilité sur ce site (tablette partagée). Ce n'est pas un
+          // refus de l'entrée : elle reste en file pour un compte habilité.
+          if (error.status === 403) {
+            skipped += 1;
+            continue;
+          }
+          const refused = readRejects();
           refused.push({ site_id: e.site_id, pass_id: e.pass_id, method: e.qr ? 'qr' : 'pin', occurred_at: e.occurred_at, reason: error.message });
           saveRejects(refused);
         }
-        pending = pending.slice(1);
-        saveQueue(pending);
+        removeQueued(e);
       }
-      setQueue(pending);
-      setRejects(readRejects());
     } finally {
+      setQueue(readQueue());
+      setRejects(readRejects());
+      setNotMine(skipped);
       syncing.current = false;
     }
   }, []);
@@ -409,7 +427,7 @@ export default function AccessCheck() {
                       {result.granted ? 'Entrée autorisée' : 'Entrée refusée'}
                     </p>
                     <p className="text-sm">{result.message}</p>
-                    {result.granted && result.passId && online && (
+                    {result.granted && result.passId && online && (userRole === 'admin' || sites?.find((s) => s.id === siteId)?.canRevoke) && (
                       <form
                         className="flex flex-col sm:flex-row gap-2"
                         onSubmit={(e) => {
@@ -447,6 +465,8 @@ export default function AccessCheck() {
                 {queue.length === 0
                   ? 'Aucune entrée hors ligne en attente.'
                   : `${queue.length} entrée${queue.length > 1 ? 's' : ''} hors ligne à faire confirmer par le serveur.`}
+                {notMine > 0 &&
+                  ` ${notMine} ne peu${notMine > 1 ? 'vent' : 't'} être confirmée${notMine > 1 ? 's' : ''} que par un compte habilité sur son site : elle${notMine > 1 ? 's restent' : ' reste'} en attente.`}
               </CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={sync} disabled={!online || queue.length === 0}>

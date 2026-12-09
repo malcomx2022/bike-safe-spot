@@ -446,6 +446,22 @@ Tests : `server/test/lot-ad-securite-rgpd.test.ts`, `src/pages/AccessCheck.test.
 
 Tests : `server/test/lot-ae-exploitation.test.ts`, `server/test/lot-ae-expiry.test.ts` ; `scripts/smoke-compiled.sh` (CI). Migration `20261210200000_lot_ae_exploitation`.
 
+## Lot AF — Interface, point global du 2026-12-09
+
+| # | Défaut | État |
+|---|---|---|
+| AF-1 (F1) | `/controle` : la synchronisation réécrivait sa propre copie de la file — une entrée accordée hors ligne pendant qu'elle tournait était effacée sans confirmation ; un 403 (compte non habilité sur le site d'un collègue, tablette partagée) comptait comme un refus définitif et l'entrée était perdue | ✅ `removeQueued` (`src/lib/access.ts`) retire chaque entrée traitée de la file **stockée** ; un 403 garde l'entrée en file pour un compte habilité, et l'écran le dit |
+| AF-2 (F2) | Le formulaire de réservation s'affichait pour un hôte (refusé 403 par le serveur) ; un visiteur ne recevait que « Non authentifié », sans lien de connexion | ✅ `ConciergeDetail` : même règle que `POST /reservations` (cycliste ou admin) ; visiteur ⇒ « Se connecter pour réserver » (retour à la page après connexion), autre rôle ⇒ explication, sans formulaire |
+| AF-3 (F3) | Après un remboursement partiel, le montant initial s'affichait encore (réservations du cycliste, « Payé par le cycliste » des commissions de l'hôte, fiche et agenda de l'hôte) | ✅ `paidBreakdown` / `paidAmountLabel` (net servi par `acquired_amount`) et `paidByCyclist` (net de la vente : plateforme + hôte) dans `src/lib/paidAmount.ts` |
+| AF-4 (F4) | « Couper l'accès de ce pass » proposé au personnel `staff`, que le serveur refuse (403) | ✅ chaque site porte `canRevoke` (hôte, admin, owner/manager de l'organisation — `SITE_MANAGERS` du serveur) ; le bouton n'apparaît que là |
+| AF-5 (F5) | Préférences de notifications push en « Chargement… » pour toujours si leur lecture échouait | ✅ `ErrorState` + « Réessayer » (`PushNotificationsCard`) |
+| AF-6 (F6) | `Payments.tsx` et `Reservations.tsx` disaient que le dépassement « s'ajoute » au montant de la réservation (les CGU disent l'inverse) et taisaient le plafond journalier | ✅ textes alignés sur les CGU (paiement séparé, reçu distinct, plafond journalier) ; garde `src/lib/overstayTexts.test.ts`. `Terms.tsx` (pénalité sur le montant initial) **non modifié** : relecture juridique à part |
+| AF-7 (F7) | Accessibilité : boutons d'équipements sans `aria-pressed` (formulaire de l'hôte) ; `OperatorSite` sans `h1` pendant le chargement et en erreur | ✅ `aria-pressed` ; titre de niveau 1 de repli |
+| AF-8 (F8) | Un clic sur une notification redirigeait le premier onglet trouvé, même en plein paiement ou en pleine saisie | ✅ `public/push-listener.js` : un onglet déjà sur la page visée est mis au premier plan, sinon une nouvelle fenêtre ; aucun onglet n'est redirigé |
+| AF-9 (F9) | La page de dépôt d'un avis ne proposait pas « Réessayer » après une panne passagère | ✅ « Réessayer » sur une panne réseau, 5xx ou 429 ; pas sur un refus (404, réservation d'un autre) |
+
+Tests : `src/pages/AccessCheck.test.tsx`, `src/components/ConciergeDetail.test.tsx`, `src/lib/paidAmount.test.ts`, `src/components/PushNotificationsCard.test.tsx`, `src/lib/overstayTexts.test.ts`, `src/pages/OwnerConciergeForm.test.tsx`, `src/pages/operator/OperatorSite.test.tsx`, `src/lib/pushListener.test.ts`, `src/pages/ReviewPage.test.tsx`. Aucune migration, aucun changement serveur.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -514,3 +530,4 @@ Tests : `server/test/lot-ae-exploitation.test.ts`, `server/test/lot-ae-expiry.te
 64. **Un résultat inconnu n'est jamais pris pour un refus** : tant que Stripe n'a pas dit non, l'argent a peut-être bougé — une reprise de la part hôte reste prise (inscrite, tranchée après le délai de grâce), un lot reste en cours, et tout virement se cherche chez Stripe avant d'être fait ; une clé d'idempotence déjà consommée par une opération défaite n'est jamais rejouée ; aucun lot n'est créé tant que Stripe connaît un virement que la base ignore.
 65. **Un droit délégué s'éteint avec celui qui l'a donné** : une invitation ne s'accepte que si son auteur peut encore l'envoyer (relu sous verrou) ; toute suspension d'un détenteur de la clé PIN la renouvelle, et un appareil refusé oublie son paquet ; un lien de réinitialisation ne sert qu'une fois et meurt avec tout changement de mot de passe.
 66. **L'exploitation échoue tôt et fort** : une variable mal écrite ou dangereuse refuse le démarrage (`numberEnv`, `assertProductionTrustProxy`) ; tout appel à un service externe a un délai ; une erreur de base est journalisée et dit « réessayez » quand elle est passagère ; une tâche périodique ne relit pas sans fin ce qu'elle a dû laisser de côté ; une recherche de la base a son index ; un déploiement est seul, se rétablit s'il ne répond pas, et un build sans API publique est refusé.
+67. **L'écran ne propose que ce que le serveur acceptera, et ne perd rien** : une action réservée (réserver, couper un accès) n'est offerte qu'au rôle que le serveur accepte ; un montant affiché après remboursement est le net ; une file hors ligne ne se réécrit jamais d'après une copie, et un refus d'habilitation n'est pas un refus de l'entrée ; tout chargement qui échoue offre « Réessayer » ; une notification ne quitte jamais une page en cours.

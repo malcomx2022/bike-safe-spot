@@ -18,7 +18,8 @@ Il y a donc deux applications dans ce dépôt :
   Invite d'installation « Installer l'app » : `hooks/usePwaInstall.tsx` + `components/InstallAppPrompt.tsx`
   (prompt natif Chromium / instructions iOS ; montée dans `App.tsx`).
   Notifications push : `hooks/usePushNotifications.tsx` + `components/PushNotificationsCard.tsx` (Profil) ;
-  handler SW dans `public/push-listener.js` (importé dans le SW Workbox via `vite.config.ts`)
+  handler SW dans `public/push-listener.js` (importé dans le SW Workbox via `vite.config.ts` ; un clic
+  ne redirige jamais un onglet ouvert, il met au premier plan celui déjà sur la page ou en ouvre un — Lot AF)
   — « activées » seulement si le serveur a l'abonnement (réinscrit à l'ouverture, Lot U).
   **Lot W** : un abonnement part avec les sessions (`revokeAllForUser` : changement/réinitialisation
   du mot de passe, suspension, réutilisation ; un changement de 2FA le garde) ; `signOut` envoie
@@ -110,7 +111,7 @@ des CGU en vigueur (lot P).
   ou un « Chargement… » infini (ex. `Payments.tsx`, préférences de `Profile.tsx`) — composant
   `ErrorState` (`components/shared/States.tsx`). Un formulaire de modification dont la donnée n'a
   pas pu être relue n'est pas rendu (Lot H, `OwnerConciergeForm`) : l'enregistrer viderait la fiche.
-  Montants affichés : toujours `formatMoney` (`lib/money.ts`) ; un montant payé après remboursement partiel passe par `paidBreakdown` (`lib/paidAmount.ts`, net = `acquired_amount` — Lot Z). **Lot O** : une action qui échoue
+  Montants affichés : toujours `formatMoney` (`lib/money.ts`) ; un montant payé après remboursement partiel passe par `paidBreakdown` (`lib/paidAmount.ts`, net = `acquired_amount` — Lot Z ; côté hôte `paidAmountLabel` et, sur une commission, `paidByCyclist` — Lot AF). **Lot O** : une action qui échoue
   garde la saisie (le hook renvoie le succès, cf. `useCommissions`) ; un litige se rembourse sur
   `reservations.acquired_amount` servi par `GET /disputes` (`src/lib/disputes.ts`), jamais sur le
   montant initial.
@@ -243,7 +244,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   abonnements (`api.subscribePass` ⇒ 1re facture réglée par `StripePaymentDialog`, ou
   active d'emblée en mock), proposés seulement si le site a un `monthly_rate` ; pass
   **journée** = réservation ordinaire de 24 h ; toute réservation (sur mesure comprise) enchaîne sur
-  `/payments` (Lot U). Le cycliste gère ses pass dans « Mes pass »
+  `/payments` (Lot U). **Lot AF** : le formulaire n'est rendu qu'à un cycliste ou un admin (règle de
+  `POST /reservations`) ; un visiteur reçoit « Se connecter pour réserver » (`/auth`, `state.from`). Le cycliste gère ses pass dans « Mes pass »
   (`/passes`) ; les textes de résiliation viennent de `src/lib/passCancel.ts` (seule une demande
   jamais payée s'annule tout de suite — Lot Z) et un pass sert `access_revoked` (booléen, sans motif). Le renouvellement automatique doit rester annoncé **avant** le paiement
   (fiche, `/pass`, CGU §5).
@@ -291,6 +293,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   secrets (`clearAccessSecrets`). Une décision hors ligne reste provisoire : le serveur tranche.
   **Lot Z** : `/controle` ne tient pour refus que 400/403/404/409 (une panne ⇒ décision hors ligne) ;
   `/acces` ne retire une carte que sur 404/409 (une panne garde la carte enregistrée).
+  **Lot AF** : la synchronisation retire chaque entrée traitée de la file **stockée** (`removeQueued`),
+  jamais en réécrivant une copie (une entrée accordée pendant la synchronisation resterait perdue) ; un 403
+  (compte non habilité sur ce site : tablette partagée) garde l'entrée en file, sans refus. « Couper l'accès »
+  n'est proposé que sur un site `canRevoke` (hôte, admin, owner/manager — `SITE_MANAGERS` du serveur).
   **QR lisible par l'appareil photo (Décision 3, iPhone)** : le QR de `/acces` encode un **lien**
   `buildQrUrl` → `<origine>/controle#qr=<jeton>` (jamais le jeton brut seul) ; l'appareil photo de tout
   téléphone l'ouvre. `/controle` lit le fragment (`location.hash`, à chaque changement), le retire de
@@ -560,6 +566,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   remboursements d'un dépassement ont une référence `OVS-…` : toujours passer par
   `saleRefundWhere(id, sale)` pour sommer ceux d'une vente. Le webhook (`stripeSync.ts`) route
   remboursements et contestations vers la vente du PaymentIntent (réservation ou dépassement).
+  Textes : le dépassement se règle **à part** et ne s'ajoute jamais au montant de la réservation
+  (`src/lib/overstayTexts.test.ts`, Lot AF ; `Terms.tsx` attend la relecture juridique).
   Front : `src/lib/overstay.ts` reprend le barème — le modifier des deux côtés ; suivi admin
   `AdminOverstaysCard` (page Commissions).
 - **Recouvrement et sanctions** (`docs/business/DECISIONS_JURIDIQUES.md` §7) : aucune mesure

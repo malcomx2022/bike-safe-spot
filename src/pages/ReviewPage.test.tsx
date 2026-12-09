@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { ReservationDTO } from '@/lib/apiTypes';
 import { ApiError } from '@/lib/api';
@@ -80,6 +81,21 @@ describe('ReviewPage', () => {
 
     expect(await screen.findByText('Avis déjà déposé')).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('lot AF (F9) — propose « Réessayer » après une panne passagère, pas après un refus', async () => {
+    getReservation.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(reservation());
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Laisser un avis' })).toBeInTheDocument();
+    expect(getReservation).toHaveBeenCalledTimes(2);
+  });
+
+  it('lot AF (F9) — pas de « Réessayer » sur une réservation introuvable', async () => {
+    getReservation.mockRejectedValueOnce(new ApiError(404, 'Introuvable'));
+    renderPage();
+    expect(await screen.findByText('Cette réservation est introuvable.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).not.toBeInTheDocument();
   });
 
   it('explique qu’un séjour en cours n’est pas encore notable', async () => {

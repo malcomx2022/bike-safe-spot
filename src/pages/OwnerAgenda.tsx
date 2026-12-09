@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { BlockDTO, ConciergeDTO, ReservationDTO } from "@/lib/apiTypes";
 import { Ban, CalendarDays, CalendarOff, Loader2, PhoneCall, Plus, RefreshCw, Trash2, UserX } from "lucide-react";
 import { formatMoney } from "@/lib/money";
+import { paidAmountLabel } from "@/lib/paidAmount";
 import { reservationStatusLabel } from "@/lib/reservationStatus";
 import {
   canMarkNoShow,
@@ -200,7 +201,7 @@ export default function OwnerAgenda() {
             start: new Date(r.start_date),
             end: new Date(r.end_date),
             label: r.profiles?.full_name || "Réservation",
-            detail: `${reservationStatusLabel(r.status)} · ${formatMoney(r.total_amount)}`,
+            detail: `${reservationStatusLabel(r.status)} · ${paidAmountLabel(r)}`,
             spots: 1,
             // `completed` n'occupe plus la capacité (cf. availability.ts) et ne
             // figure donc pas dans le flux iCal : l'afficher comme un créneau

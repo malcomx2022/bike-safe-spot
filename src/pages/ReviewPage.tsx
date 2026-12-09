@@ -15,7 +15,7 @@ import type { ReservationDTO } from '@/lib/apiTypes';
 type Blocker =
   | { kind: 'reviewed' }
   | { kind: 'not-finished'; status: string }
-  | { kind: 'unavailable'; message: string };
+  | { kind: 'unavailable'; message: string; retryable?: boolean };
 
 export default function ReviewPage() {
   const { reservationId } = useParams();
@@ -47,6 +47,8 @@ export default function ReviewPage() {
       } catch (error) {
         setBlocker({
           kind: 'unavailable',
+          // Lot AF (F9) : une panne passagère (réseau, 5xx, 429) se réessaie ; un refus (4xx) non.
+          retryable: !(error instanceof ApiError) || error.status >= 500 || error.status === 429,
           message:
             error instanceof ApiError && error.status === 404
               ? 'Cette réservation est introuvable.'
@@ -118,7 +120,10 @@ export default function ReviewPage() {
                     : blocker.message}
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="flex flex-wrap gap-2">
+              {blocker.kind === 'unavailable' && blocker.retryable && reservationId && (
+                <Button onClick={() => load(reservationId, user.id)}>Réessayer</Button>
+              )}
               <Button variant="outline" onClick={() => navigate('/reservations')}>
                 Retour à mes réservations
               </Button>

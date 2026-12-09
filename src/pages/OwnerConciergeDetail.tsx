@@ -14,6 +14,7 @@ import { fr } from 'date-fns/locale';
 import CapacityManager from '@/components/CapacityManager';
 import CapacityBlocks from '@/components/CapacityBlocks';
 import { formatMoney } from '@/lib/money';
+import { paidAmountLabel } from '@/lib/paidAmount';
 import { reservationStatusClass, reservationStatusLabel } from '@/lib/reservationStatus';
 import {
   CONCIERGE_STATE_HINTS,
@@ -203,7 +204,7 @@ export default function OwnerConciergeDetail() {
 
       <div className="flex justify-between items-center pt-3 border-t">
         <span className="text-sm text-muted-foreground">Montant</span>
-        <span className="font-semibold text-lg">{formatMoney(reservation.total_amount)}</span>
+        <span className="font-semibold text-lg">{paidAmountLabel(reservation)}</span>
       </div>
     </div>
   );

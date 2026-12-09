@@ -92,6 +92,15 @@ describe('OwnerConciergeForm', () => {
     expect(screen.getByLabelText(/Tarif journalier/)).toHaveValue(6);
   });
 
+  it('lot AF (F7) — un équipement choisi est annoncé (aria-pressed)', async () => {
+    const user = userEvent.setup();
+    renderForm();
+    const button = await screen.findByRole('button', { name: 'Surveillance 24/7' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('no longer defaults every new concierge to the middle of Paris', async () => {
     const user = userEvent.setup();
     renderForm();
