@@ -155,7 +155,7 @@ Lot AJ livré (`PLAN_CORRECTION.md`) : E1 à E7. Vérifié sur la branche du lot
 | `npm run lint:server` | ✅ |
 | `npx tsc --noEmit` (back) | ✅ |
 | `npm test` (Vitest front) | ✅ 606 tests / 98 fichiers |
-| `npm test` (Vitest back, Postgres) | ✅ __BACK__ |
+| `npm test` (Vitest back, Postgres) | ✅ 893 tests / 126 fichiers |
 | `npm run build` | ✅ |
 | e2e Playwright | ✅ 13 tests / 9 specs |
 | `prisma migrate diff` (aucune migration) | ✅ |
