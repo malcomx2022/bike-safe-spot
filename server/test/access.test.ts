@@ -21,7 +21,7 @@ async function site(owner: Account) {
 /** Cycliste avec un pass actif sur le site, et ses identifiants d'accès. */
 async function holder(siteId: string) {
   const cyclist = await signup('cyclist');
-  const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId });
+  const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId, immediate_start: true });
   expect(sub.status).toBe(201);
   const cred = await api().get(`/api/access/passes/${sub.body.pass.id}/credential`).set(auth(cyclist.token));
   expect(cred.status).toBe(200);

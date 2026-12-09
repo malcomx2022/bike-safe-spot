@@ -62,7 +62,7 @@ describe('passes with Stripe (B3)', () => {
       latest_invoice: { confirmation_secret: { client_secret: 'cs_test_secret' } },
     }));
     const subscribe = (token: string) =>
-      api().post('/api/passes').set(auth(token)).send({ plan_code: 'monthly', concierge_id: siteId });
+      api().post('/api/passes').set(auth(token)).send({ plan_code: 'monthly', concierge_id: siteId, immediate_start: true });
 
     const first = await subscribe(cyclist.token);
     expect(first.status).toBe(201);
@@ -97,7 +97,7 @@ describe('passes with Stripe (B3)', () => {
       latest_invoice: { confirmation_secret: { client_secret: 'cs_test_secret' } },
     });
 
-    const res = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId });
+    const res = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId, immediate_start: true });
     expect(res.status).toBe(201);
     expect(res.body.client_secret).toBe('cs_test_secret');
     expect(res.body.pass.status).toBe('pending'); // actif au webhook invoice.paid
@@ -113,7 +113,7 @@ describe('passes with Stripe (B3)', () => {
     const { siteId, cyclist } = await setup();
     const subId = `sub_${Date.now()}_b`;
     stub.subscriptions.create.mockReset().mockResolvedValue({ id: subId, latest_invoice: null });
-    const { pass } = await startPass(cyclist.userId, { planCode: 'monthly', conciergeId: siteId });
+    const { pass } = await startPass(cyclist.userId, { planCode: 'monthly', conciergeId: siteId, immediateStart: true });
 
     const t0 = Math.floor(Date.now() / 1000);
     const first = invoice(`in_${subId}_1`, subId, t0);
@@ -140,7 +140,7 @@ describe('passes with Stripe (B3)', () => {
     const { siteId, cyclist } = await setup();
     const subId = `sub_${Date.now()}_c`;
     stub.subscriptions.create.mockReset().mockResolvedValue({ id: subId, latest_invoice: null });
-    const { pass } = await startPass(cyclist.userId, { planCode: 'monthly', conciergeId: siteId });
+    const { pass } = await startPass(cyclist.userId, { planCode: 'monthly', conciergeId: siteId, immediateStart: true });
 
     const unpaid = await cancelPass(cyclist.userId, pass.id);
     expect(stub.subscriptions.cancel).toHaveBeenCalledWith(subId);
@@ -148,7 +148,7 @@ describe('passes with Stripe (B3)', () => {
 
     const subId2 = `sub_${Date.now()}_d`;
     stub.subscriptions.create.mockReset().mockResolvedValue({ id: subId2, latest_invoice: null });
-    const { pass: second } = await startPass(cyclist.userId, { planCode: 'monthly', conciergeId: siteId });
+    const { pass: second } = await startPass(cyclist.userId, { planCode: 'monthly', conciergeId: siteId, immediateStart: true });
     await onInvoicePaid(invoice(`in_${subId2}_1`, subId2, Math.floor(Date.now() / 1000)));
     const paid = await cancelPass(cyclist.userId, second.id);
     expect(stub.subscriptions.update).toHaveBeenCalledWith(subId2, { cancel_at_period_end: true });
@@ -163,7 +163,7 @@ describe('passes with Stripe (B3)', () => {
     const { siteId, cyclist } = await setup();
     const subId = `sub_${Math.random().toString(36).slice(2)}`;
     stub.subscriptions.create.mockReset().mockResolvedValue({ id: subId, latest_invoice: null });
-    const { pass } = await startPass(cyclist.userId, { planCode: 'monthly', conciergeId: siteId });
+    const { pass } = await startPass(cyclist.userId, { planCode: 'monthly', conciergeId: siteId, immediateStart: true });
     return { cyclist, pass, subId };
   }
   const openInvoice = { status: 'open', amount_due: 2490, confirmation_secret: { client_secret: 'cs_resume' } };
@@ -246,6 +246,6 @@ describe('passes with Stripe (B3)', () => {
     // La demande close ne bloque plus une nouvelle souscription sur ce site.
     stub.subscriptions.create.mockReset().mockResolvedValue({ id: `sub_again_${Date.now()}`, latest_invoice: null });
     const again = await prisma.pass.findUniqueOrThrow({ where: { id: abandoned.pass.id } });
-    await expect(startPass(abandoned.cyclist.userId, { planCode: 'monthly', conciergeId: again.conciergeId! })).resolves.toBeTruthy();
+    await expect(startPass(abandoned.cyclist.userId, { planCode: 'monthly', conciergeId: again.conciergeId!, immediateStart: true })).resolves.toBeTruthy();
   });
 });

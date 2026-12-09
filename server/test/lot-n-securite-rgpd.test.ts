@@ -77,7 +77,7 @@ describe('lot N — effacement : motifs libres du journal d’audit', () => {
     const { concierge } = await createApprovedConcierge(5);
     await prisma.conciergeService.update({ where: { id: concierge.id }, data: { monthlyRate: 24.9 } });
     const cyclist = await signup('cyclist');
-    const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: concierge.id });
+    const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: concierge.id, immediate_start: true });
     expect(sub.status).toBe(201);
     const passId = sub.body.pass.id as string;
     const revoke = await api().post(`/api/access/passes/${passId}/revoke`).set(auth(admin.token)).send({ reason: 'Vu forcer la porte, M. Dupont' });

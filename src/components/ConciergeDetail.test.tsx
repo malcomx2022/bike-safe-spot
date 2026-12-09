@@ -110,12 +110,17 @@ describe('ConciergeDetail', () => {
     // L'abonnement démarre au paiement : aucune date à choisir.
     expect(document.getElementById('start-date')).toBeNull();
     expect(await screen.findByText(/^25,00\s€$/)).toBeInTheDocument();
+    // Lot AM (L221-25) : la demande de démarrage immédiat n'est pas pré-cochée et conditionne l'envoi.
+    expect(screen.getByRole('checkbox', { name: /commence dès le paiement/ })).not.toBeChecked();
+    expect(screen.getByText(/14 jours après la souscription pour vous rétracter/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Souscrire ce pass' })).toBeDisabled();
 
+    await user.click(screen.getByRole('checkbox', { name: /commence dès le paiement/ }));
     const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
     await vi.waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
 
-    expect(subscribePass).toHaveBeenCalledWith('monthly', 'c1');
+    expect(subscribePass).toHaveBeenCalledWith('monthly', 'c1', true);
     expect(createReservation).not.toHaveBeenCalled();
     expect(await screen.findByText('Page mes pass')).toBeInTheDocument(); // mode mock : déjà actif
   });
@@ -126,16 +131,18 @@ describe('ConciergeDetail', () => {
     await user.click(screen.getByRole('radio', { name: /Pass annuel/ }));
     expect(await screen.findByText(/^250,00\s€$/)).toBeInTheDocument();
 
+    await user.click(screen.getByRole('checkbox', { name: /commence dès le paiement/ }));
     const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
     await vi.waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
-    expect(subscribePass).toHaveBeenCalledWith('yearly', 'c1');
+    expect(subscribePass).toHaveBeenCalledWith('yearly', 'c1', true);
   });
 
   it('avec Stripe, ouvre le paiement de la première facture au lieu de quitter la fiche', async () => {
     subscribePass.mockResolvedValueOnce({ pass: { id: 'p1' }, client_secret: 'cs_x', publishable_key: 'pk_x', amount: 25 });
     const user = userEvent.setup();
     renderDetail();
+    await user.click(screen.getByRole('checkbox', { name: /commence dès le paiement/ }));
     const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
     await vi.waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
@@ -149,6 +156,9 @@ describe('ConciergeDetail', () => {
     await user.click(screen.getByRole('radio', { name: /Pass journée/ }));
     setDate('start-date', '2031-02-01T09:00');
     expect(await screen.findByText(/^8,00\s€$/)).toBeInTheDocument();
+    // Lot AM (L221-28 12°) : l'exclusion du droit de rétractation est dite avant la réservation.
+    expect(screen.getByText(/n’ouvre pas de droit de rétractation \(article L221-28 12°/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /commence dès le paiement/ })).toBeNull();
 
     const submit = screen.getByRole('button', { name: 'Prendre ce pass' });
     await vi.waitFor(() => expect(submit).toBeEnabled());
@@ -246,6 +256,7 @@ describe('ConciergeDetail', () => {
     subscribePass.mockResolvedValueOnce({ pass: { id: 'p1' }, client_secret: 'cs_x', publishable_key: 'pk_x', amount: 25 });
     const user = userEvent.setup();
     renderDetail();
+    await user.click(screen.getByRole('checkbox', { name: /commence dès le paiement/ }));
     const submit = screen.getByRole('button', { name: 'Souscrire ce pass' });
     await vi.waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);

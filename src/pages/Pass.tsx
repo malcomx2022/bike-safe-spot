@@ -24,7 +24,11 @@ const faq = [
   },
   {
     q: "Le pass se renouvelle-t-il automatiquement ?",
-    a: "Oui pour le pass mensuel et le pass annuel : il est prélevé à chaque échéance, sans engagement. Vous le résiliez à tout moment depuis « Mes pass » et il reste valable jusqu'à la fin de la période payée. Le pass journée ne se renouvelle pas.",
+    a: "Oui pour le pass mensuel et le pass annuel : il est prélevé à chaque échéance, sans engagement. Vous le résiliez à tout moment depuis « Mes pass » et il reste valable jusqu'à la fin de la période payée. Le pass annuel fait l'objet d'un rappel par email un à trois mois avant sa reconduction. Le pass journée ne se renouvelle pas.",
+  },
+  {
+    q: 'Puis-je me rétracter après la souscription ?',
+    a: "Oui, pendant 14 jours, sans motif, depuis « Mes pass » : le pass s'arrête aussitôt et la période payée vous est remboursée, moins les jours déjà entamés (vous avez demandé que le pass commence dès le paiement). Une réservation à date déterminée et le pass journée n'ouvrent pas de droit de rétractation : leur politique d'annulation s'applique.",
   },
   {
     q: "Puis-je annuler ?",

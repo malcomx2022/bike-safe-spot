@@ -44,7 +44,7 @@ test('hors ligne : l’application redémarre, le pass reste présentable, la se
     hourly_rate: 2, daily_rate: 8, monthly_rate: 25, capacity: 5,
   });
   const cyclist = await signup('cyclist');
-  await apiCall('/passes', cyclist.token, { plan_code: 'monthly', concierge_id: site.id }); // actif d'emblée en mock
+  await apiCall('/passes', cyclist.token, { plan_code: 'monthly', concierge_id: site.id, immediate_start: true }); // actif d'emblée en mock
 
   const context = await browser.newContext();
   const page = await context.newPage();
