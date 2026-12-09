@@ -184,6 +184,8 @@ router.get(
         net_earned: netEarned,
         paid_out: round2(Number(payoutAggregate._sum.amount ?? 0)),
         refunded: round2(netByStatus.refunded ?? 0),
+        // Lot AI (F6) : compté dans `net_earned`, mais gelé par une contestation bancaire.
+        on_hold: round2(netByStatus.on_hold ?? 0),
       },
       /** Sans fenêtre : ce qui est dû aujourd'hui, quelle que soit la période affichée. */
       balance: {

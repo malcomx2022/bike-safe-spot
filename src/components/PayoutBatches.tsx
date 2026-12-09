@@ -16,6 +16,7 @@ import {
 import { api, ApiError, saveBlob } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import { useToast } from '@/hooks/use-toast';
+import { payoutOutcome, type Outcome } from '@/lib/payoutOutcome';
 import ListPager from '@/components/ListPager';
 
 interface Payout {
@@ -101,11 +102,17 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
     load();
   }, [load]);
 
-  const act = async (key: string, fn: () => Promise<unknown>, ok: string) => {
+  /**
+   * Lot AI (F1) : le message dit ce que le serveur a fait, pas ce qu'on lui a demandé — « Succès »
+   * n'est affiché que si `ok` le décide sur la réponse (aucun lot créé, virement en échec ou en
+   * cours ne sont pas des succès).
+   */
+  const act = async <T,>(key: string, fn: () => Promise<T>, ok: string | ((result: T) => Outcome)) => {
     setBusy(key);
     try {
-      await fn();
-      toast({ title: 'Succès', description: ok });
+      const result = await fn();
+      const outcome: Outcome = typeof ok === 'string' ? { title: 'Succès', description: ok } : ok(result);
+      toast(outcome);
       await load();
       onBatchesChanged?.();
     } catch (error) {
@@ -155,16 +162,12 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
     act(
       'run',
       async () => {
-        const { created } = await api.runPayouts({ auto_process: false });
-        toast({
-          title: created > 0 ? 'Reversements générés' : 'Rien à générer',
-          description:
-            created > 0
-              ? `${created} lot(s) de reversement créé(s).`
-              : 'Aucune commission due à regrouper pour le moment.',
-        });
+        return api.runPayouts({ auto_process: false });
       },
-      'Reversements générés',
+      ({ created }) =>
+        created > 0
+          ? { title: 'Reversements générés', description: `${created} lot(s) de reversement créé(s).` }
+          : { title: 'Rien à générer', description: 'Aucune commission due à regrouper pour le moment.' },
     );
 
   if (loading) {
@@ -180,7 +183,7 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
     const { payout, action } = confirming;
     setConfirming(null);
     if (action === 'process') {
-      await act(payout.id, () => api.processPayout(payout.id), `Reversement ${payout.reference} versé`);
+      await act(payout.id, () => api.processPayout(payout.id), payoutOutcome('versé'));
     } else {
       await act(payout.id, () => api.cancelPayout(payout.id), `Reversement ${payout.reference} annulé`);
     }
@@ -287,7 +290,7 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
                         <Button
                           size="sm"
                           disabled={isBusy}
-                          onClick={() => act(p.id, () => api.processPayout(p.id), `Reversement ${p.reference} vérifié`)}
+                          onClick={() => act(p.id, () => api.processPayout(p.id), payoutOutcome('vérifié'))}
                           className="flex items-center gap-2"
                         >
                           {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
@@ -311,7 +314,7 @@ export default function PayoutBatches({ onBatchesChanged }: { onBatchesChanged?:
                           <Button
                             size="sm"
                             disabled={isBusy}
-                            onClick={() => act(p.id, () => api.retryPayout(p.id), `Reversement ${p.reference} relancé`)}
+                            onClick={() => act(p.id, () => api.retryPayout(p.id), payoutOutcome('versé'))}
                             className="flex items-center gap-2"
                           >
                             {isBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}

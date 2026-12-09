@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Toaster } from '@/components/ui/toaster';
 import PayoutBatches from './PayoutBatches';
+import { payoutOutcome } from '@/lib/payoutOutcome';
 
 const listPayouts = vi.fn();
 const processPayout = vi.fn();
+const runPayouts = vi.fn();
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
   return {
@@ -12,6 +15,7 @@ vi.mock('@/lib/api', async () => {
     api: {
       listPayouts: (...a: unknown[]) => listPayouts(...a),
       processPayout: (...a: unknown[]) => processPayout(...a),
+      runPayouts: (...a: unknown[]) => runPayouts(...a),
     },
   };
 });
@@ -36,6 +40,7 @@ describe('PayoutBatches (lot C)', () => {
   beforeEach(() => {
     listPayouts.mockReset();
     processPayout.mockReset();
+    runPayouts.mockReset();
   });
 
   it('affiche le reste à verser calculé par le serveur et pagine les lots', async () => {
@@ -90,5 +95,36 @@ describe('PayoutBatches (lot C)', () => {
     expect(screen.queryByRole('button', { name: /Annuler/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /Vérifier le virement/ }));
     await waitFor(() => expect(processPayout).toHaveBeenCalledWith('q1'));
+  });
+
+  it('Lot AI (F1) : « Rien à générer » quand aucun lot n’est créé, sans « Succès »', async () => {
+    listPayouts.mockResolvedValue({ payouts: [], total: 0, limit: 20, offset: 0, due_total: 0, due_count: 0 });
+    runPayouts.mockResolvedValue({ created: 0, payouts: [] });
+    render(
+      <>
+        <PayoutBatches />
+        <Toaster />
+      </>,
+    );
+    await waitFor(() => expect(listPayouts).toHaveBeenCalled());
+    await userEvent.click(await screen.findByRole('button', { name: /Générer/ }));
+    expect(await screen.findByText('Rien à générer')).toBeInTheDocument();
+    expect(screen.queryByText('Reversements générés')).toBeNull();
+    expect(screen.queryByText('Succès')).toBeNull();
+  });
+});
+
+describe('payoutOutcome (lot AI, F1)', () => {
+  const p = { reference: 'PO-1', failure_reason: null as string | null };
+  it('dit « versé » seulement pour un lot payé', () => {
+    expect(payoutOutcome('versé')({ ...p, status: 'paid' })).toMatchObject({ title: 'Succès' });
+  });
+  it('un virement en échec ou au résultat inconnu n’est pas un succès', () => {
+    expect(payoutOutcome('versé')({ ...p, status: 'failed', failure_reason: 'Compte non prêt' })).toEqual({
+      title: 'Virement en échec',
+      description: 'Reversement PO-1 non versé : Compte non prêt',
+      variant: 'destructive',
+    });
+    expect(payoutOutcome('versé')({ ...p, status: 'processing' }).title).toBe('Virement en cours');
   });
 });

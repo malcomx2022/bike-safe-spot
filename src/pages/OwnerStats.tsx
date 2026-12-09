@@ -109,10 +109,17 @@ export default function OwnerStats() {
         {
           label: 'Revenu net',
           value: formatMoney(stats.totals.net_earned),
-          hint:
+          hint: [
             stats.totals.refunded > 0
               ? `${periodLabel} — hors ${formatMoney(stats.totals.refunded)} remboursés`
               : periodLabel,
+            // Lot AI (F6) : une part gelée par une contestation bancaire n'est pas encore acquise.
+            (stats.totals.on_hold ?? 0) > 0
+              ? `dont ${formatMoney(stats.totals.on_hold ?? 0)} gelés (contestation bancaire)`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(' ; '),
           icon: Wallet,
           color: 'text-bike-green',
         },

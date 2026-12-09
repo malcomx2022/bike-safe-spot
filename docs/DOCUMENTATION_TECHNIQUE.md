@@ -348,7 +348,7 @@ avec un statut HTTP (`400` validation, `401` non authentifié, `403` interdit,
 |---------|-------|------|-------------|
 | GET | `/concierges` | public | Liste (approuvées + actives), avec `average_rating` (1 décimale, `null` sans avis) et `review_count` — agrégats seuls, aucune donnée du cycliste |
 | GET | `/concierges/mine` | owner/admin | Ses conciergeries |
-| GET | `/concierges/admin` | admin | Toutes (`?status=pending`) |
+| GET | `/concierges/admin` | admin | Toutes (`?status=pending`) ; Lot AI : une fiche fermée (`deleted_at`) sort des statuts de modération et de leurs `counts`, n'apparaît que sous `status=closed` (et sans statut) ; `counts.closed` |
 | GET | `/concierges/:id` | public* | Détail (*owner/admin si non approuvée) |
 | POST | `/concierges` | owner/admin | Création (statut `pending`). **Lot X** : `amenities` pris dans `SITE_AMENITIES` (`amenityOptions.ts`, 400 sinon ; 20 au plus, doublons retirés ; l'admin hors liste) |
 | PATCH | `/concierges/:id` | owner(own)/admin | Modification. Sur une fiche approuvée, un hôte qui change le nom, la description, l'adresse, les coordonnées, les photos ou un tarif la remet `pending` (hors ligne jusqu'à réapprobation ; audit `concierge.revalidation_required` avec les champs). Équipements : liste fermée, une valeur déjà présente reste (Lot X) |
@@ -428,7 +428,7 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
 | GET | `/commissions/mine?status=&concierge_id=&reservation_id=&from=&to=&limit=&offset=` | authentifié (hôte) | Ses commissions, paginées (20 par défaut, 100 au plus), même forme que `/commissions/admin` (totaux et `counts` calculés en base) ; `concierge_id` vient du classement de l'écran Statistiques |
-| GET | `/commissions/admin?status=&concierge_id=&reservation_id=&from=&to=&limit=&offset=` | admin | Lot C — toutes les commissions, paginées (100 max) : `{ commissions, total, limit, offset, totals: { earned, pending, paid, refunded, platform_revenue }, counts }`, totaux calculés en base |
+| GET | `/commissions/admin?status=&concierge_id=&reservation_id=&from=&to=&limit=&offset=` | admin | Lot C — toutes les commissions, paginées (100 max) : `{ commissions, total, limit, offset, totals: { earned, pending, payable, upcoming, on_hold, paid, refunded, platform_revenue }, counts }`, totaux calculés en base ; Lot AI : `pending` = `payable` (prestation rendue, `serviceRenderedWhere`) + `upcoming` (versée après la fin du créneau), `on_hold` = gelé par une contestation (compté dans `earned`) |
 | GET | `/commissions/export.csv?scope=&status=` | owner/admin | Export CSV du grand-livre des commissions |
 | GET | `/payouts?scope=owner\|admin&status=&limit=&offset=` | owner/admin | Lots de reversement paginés (100 max) : `{ payouts, total, limit, offset, due_total, due_count }` (`due_*` : lots en attente ou en échec du périmètre) |
 | GET | `/payouts/export.csv?scope=&status=&from=&to=` | owner/admin | Export CSV des lots de reversement |
@@ -608,7 +608,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 ### Owner
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| GET | `/owner/stats?months=` | owner/admin | KPIs + séries mensuelles **scopés au propriétaire** (revenu net, GMV, reversé, en attente, réservations par statut, prochaines arrivées, revenu par conciergerie) |
+| GET | `/owner/stats?months=` | owner/admin | KPIs + séries mensuelles **scopés au propriétaire** (revenu net, GMV, reversé, en attente, réservations par statut, prochaines arrivées, revenu par conciergerie) ; Lot AI : `totals.on_hold`, part du revenu net gelée par une contestation bancaire |
 
 ### Uploads
 | Méthode | Route | Auth | Description |

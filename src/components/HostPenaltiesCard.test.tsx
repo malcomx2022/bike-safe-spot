@@ -170,6 +170,36 @@ describe('HostPenaltiesCard', () => {
     expect(createPenaltyIntent).toHaveBeenCalledWith('p1');
   });
 
+  it('Lot AI (F2) : « Pénalité réglée » seulement si le serveur l’a soldée', async () => {
+    listPenalties.mockResolvedValue(pageOf([penalty()]));
+    createPenaltyIntent.mockResolvedValue({ mock: true, amount: 10 });
+    confirmPenaltyPayment.mockResolvedValue(penalty({ status: 'settled', paid_amount: 10 }));
+    setup('owner');
+    await userEvent.click(await screen.findByRole('button', { name: 'Régler en ligne' }));
+    expect(await screen.findByText('Pénalité réglée')).toBeInTheDocument();
+  });
+
+  it('Lot AI (F2) : un refus du serveur (409) ne dit pas « réglée »', async () => {
+    listPenalties.mockResolvedValue(pageOf([penalty()]));
+    createPenaltyIntent.mockResolvedValue({ mock: true, amount: 10 });
+    confirmPenaltyPayment.mockRejectedValue(new ApiError(409, 'Cette pénalité a été remise : le paiement est rendu.'));
+    setup('owner');
+    await userEvent.click(await screen.findByRole('button', { name: 'Régler en ligne' }));
+    expect(await screen.findByText('Pénalité non réglée')).toBeInTheDocument();
+    expect(screen.getByText(/le paiement est rendu/)).toBeInTheDocument();
+    expect(screen.queryByText('Pénalité réglée')).toBeNull();
+  });
+
+  it('Lot AI (F2) : un paiement pas encore confirmé (402) est « en cours de vérification »', async () => {
+    listPenalties.mockResolvedValue(pageOf([penalty()]));
+    createPenaltyIntent.mockResolvedValue({ mock: true, amount: 10 });
+    confirmPenaltyPayment.mockRejectedValue(new ApiError(402, "Le paiement n'est pas confirmé"));
+    setup('owner');
+    await userEvent.click(await screen.findByRole('button', { name: 'Régler en ligne' }));
+    expect(await screen.findByText('Paiement en cours de vérification')).toBeInTheDocument();
+    expect(screen.queryByText('Pénalité réglée')).toBeNull();
+  });
+
   it("signale à l'admin une injonction de payer possible", async () => {
     listPenalties.mockResolvedValue(pageOf([penalty({ amount: 200, injunction_eligible: true, formal_notice_at: '2030-09-13T10:00:00.000Z' })]));
     setup('admin');

@@ -111,7 +111,8 @@ des CGU en vigueur (lot P).
   ou un « Chargement… » infini (ex. `Payments.tsx`, préférences de `Profile.tsx`) — composant
   `ErrorState` (`components/shared/States.tsx`). Un formulaire de modification dont la donnée n'a
   pas pu être relue n'est pas rendu (Lot H, `OwnerConciergeForm`) : l'enregistrer viderait la fiche.
-  Montants affichés : toujours `formatMoney` (`lib/money.ts`) ; un montant payé après remboursement partiel passe par `paidBreakdown` (`lib/paidAmount.ts`, net = `acquired_amount` — Lot Z ; côté hôte `paidAmountLabel` et, sur une commission, `paidByCyclist` — Lot AF). **Lot O** : une action qui échoue
+  Un message de succès se décide sur la réponse du serveur (Lot AI : lot créé, virement `paid`,
+  pénalité `settled`), jamais sur la seule absence d'erreur. Montants affichés : toujours `formatMoney` (`lib/money.ts`) ; un montant payé après remboursement partiel passe par `paidBreakdown` (`lib/paidAmount.ts`, net = `acquired_amount` — Lot Z ; côté hôte `paidAmountLabel` et, sur une commission, `paidByCyclist` — Lot AF). **Lot O** : une action qui échoue
   garde la saisie (le hook renvoie le succès, cf. `useCommissions`) ; un litige se rembourse sur
   `reservations.acquired_amount` servi par `GET /disputes` (`src/lib/disputes.ts`), jamais sur le
   montant initial.
@@ -121,7 +122,8 @@ des CGU en vigueur (lot P).
   (`GET /commissions/admin`, totaux + `counts` calculés en base), comptes (`GET /admin/users`,
   `q` + `role` côté serveur, `active` = comptes non effacés de la plateforme) et lots de
   reversement (`GET /payouts`, + `due_total`/`due_count`) ; un total affiché n'est **jamais**
-  sommé sur la page reçue. Lot H : pénalités (`GET /penalties`, + `due_total` calculé en base) ;
+  sommé sur la page reçue (Lot AI : « dû » sépare `payable` — versable au prochain lot — d'`upcoming`, et `on_hold`
+  est dit à part ; une fiche fermée a son onglet `closed`, hors file de modération). Lot H : pénalités (`GET /penalties`, + `due_total` calculé en base) ;
   `GET /reservations` reste plafonnée (500) — un total ou des onglets se lisent sur
   `GET /reservations/counts` (mêmes filtres, `{ total, by_status, limit }`), et l'écran dit quand la
   liste est tronquée (fiche hôte, agenda). Lot J : `offset` (tri `created_at` puis `id`) et volets

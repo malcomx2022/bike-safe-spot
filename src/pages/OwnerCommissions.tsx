@@ -202,6 +202,11 @@ export default function OwnerCommissions() {
       amount: totals.pending,
       count: counts.pending,
       icon: Clock,
+      // Lot AI (F5) : versé au prochain lot seulement après la fin de la prestation.
+      note:
+        (totals.upcoming ?? 0) > 0
+          ? `Dont ${formatMoney(totals.upcoming ?? 0)} versé${(counts.upcoming ?? 0) > 1 ? 's' : ''} après la fin de la prestation`
+          : undefined,
     },
     { key: 'paid', label: 'Versé', amount: totals.paid, count: counts.paid, icon: CheckCircle },
     {
@@ -258,8 +263,17 @@ export default function OwnerCommissions() {
             <p className="text-xs text-muted-foreground mt-1">
               Hors réservations remboursées
               {totals.refunded > 0 && ` (${formatMoney(totals.refunded)} repris)`}. En attente +
-              versé.
+              versé{(totals.on_hold ?? 0) > 0 && ' + gelé'}.
             </p>
+            {/* Lot AI (F6) : une commission gelée par une contestation bancaire était comptée sans
+                le dire ; elle n'est versée que si la contestation est gagnée. */}
+            {(totals.on_hold ?? 0) > 0 && (
+              <p className="text-xs text-muted-foreground mt-1">
+                Dont {formatMoney(totals.on_hold ?? 0)} gelé{(counts.on_hold ?? 0) > 1 ? 's' : ''} : le
+                cycliste conteste le paiement auprès de sa banque. Versé si la contestation est
+                rejetée, repris si elle aboutit.
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -293,6 +307,7 @@ export default function OwnerCommissions() {
                   <p className="text-xs text-muted-foreground mt-1">
                     {tile.count} réservation{tile.count > 1 ? 's' : ''}
                   </p>
+                  {tile.note && <p className="text-xs text-muted-foreground mt-1">{tile.note}</p>}
                 </CardContent>
               </Card>
             );

@@ -1,6 +1,7 @@
 import { Router, type Request } from 'express';
 import { prisma } from '../prisma.js';
 import { saleInclude, saleOf, salesOfSites } from '../settlement.js';
+import { serviceRenderedWhere } from '../payouts.js';
 import { ApiError, asyncHandler } from '../http.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireRole } from '../middleware/authorize.js';
@@ -48,7 +49,7 @@ async function commissionsPage(req: Request, ownerId: string | null) {
   const base = { ...(ownerId ? { ownerId } : {}), ...period, ...scope, ...sale };
   const where = { ...base, ...(status ? { status } : {}) };
 
-  const [total, commissions, grouped] = await Promise.all([
+  const [total, commissions, grouped, upcoming] = await Promise.all([
     prisma.commission.count({ where }),
     prisma.commission.findMany({
       where,
@@ -71,6 +72,14 @@ async function commissionsPage(req: Request, ownerId: string | null) {
       _sum: { ownerPayoutAmount: true, platformAmount: true },
       _count: { _all: true },
     }),
+    // Lot AI (F5) : parmi les commissions dues, celles dont la prestation n'est pas encore rendue
+    // n'entrent dans aucun lot (lot AC, `serviceRenderedWhere`) — « dû » ne les compte pas comme
+    // versables au prochain passage.
+    prisma.commission.aggregate({
+      where: { AND: [base, { status: 'pending' }, { NOT: serviceRenderedWhere(new Date()) }] },
+      _sum: { ownerPayoutAmount: true },
+      _count: { _all: true },
+    }),
   ]);
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -83,6 +92,7 @@ async function commissionsPage(req: Request, ownerId: string | null) {
     counts[row.status] = row._count._all;
   }
   // Une commission remboursée n'est pas une recette (même règle qu'`owner.ts` et /admin/stats).
+  const upcomingAmount = round2(Number(upcoming._sum.ownerPayoutAmount ?? 0));
   const notRefunded = (m: Record<string, number>) =>
     round2(Object.entries(m).filter(([st]) => st !== 'refunded').reduce((sum, [, amount]) => sum + amount, 0));
 
@@ -94,6 +104,13 @@ async function commissionsPage(req: Request, ownerId: string | null) {
     totals: {
       earned: notRefunded(byStatus),
       pending: byStatus.pending ?? 0,
+      // Lot AI (F5) : `pending` = `payable` (prestation rendue, versée au prochain lot) +
+      // `upcoming` (versée après la fin du créneau).
+      payable: round2((byStatus.pending ?? 0) - upcomingAmount),
+      upcoming: upcomingAmount,
+      // Lot AI (F6) : gelée par une contestation bancaire — comptée dans `earned`, versée
+      // seulement si la contestation est gagnée.
+      on_hold: byStatus.on_hold ?? 0,
       paid: byStatus.paid ?? 0,
       refunded: byStatus.refunded ?? 0,
       ...(admin ? { platform_revenue: notRefunded(platformByStatus) } : {}),
@@ -101,6 +118,9 @@ async function commissionsPage(req: Request, ownerId: string | null) {
     counts: {
       all: Object.values(counts).reduce((a, b) => a + b, 0),
       pending: counts.pending ?? 0,
+      payable: (counts.pending ?? 0) - upcoming._count._all,
+      upcoming: upcoming._count._all,
+      on_hold: counts.on_hold ?? 0,
       paid: counts.paid ?? 0,
       refunded: counts.refunded ?? 0,
     },

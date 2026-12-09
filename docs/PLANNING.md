@@ -145,7 +145,28 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-10 — point de contrôle (après le lot AH)
+## État au 2026-12-10 — point de contrôle (après le lot AI)
+
+Lot AI livré (`PLAN_CORRECTION.md`) : F1 à F6. Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 606 tests / 98 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 877 tests / 125 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (aucune migration) | ✅ |
+
+Lot AI : les messages de succès (lots de reversement, virement, pénalité réglée) suivent la
+réponse du serveur ; « Rembourser » n'est plus proposé sur un litige de pass ; une fiche fermée
+quitte la file de modération (onglet « Fermées ») ; « À reverser » ne compte que ce qui entre au
+prochain lot, l'à-venir et le gelé (contestation bancaire) sont dits à part. Restent : lot AJ ;
+hors code, D1 à D8 et la relecture juridique de `Terms.tsx`.
+
+## État au 2026-12-10 — point de contrôle (après le lot AH, historique)
 
 Lot AH livré (`PLAN_CORRECTION.md`) : S1 à S4. Vérifié sur la branche du lot :
 

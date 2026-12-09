@@ -71,6 +71,14 @@ export default function AdminPayouts() {
   // Ni dues ni payées : ces lignes n'apparaissent dans aucun onglet. L'écart doit se lire.
   const refundedCount = counts?.refunded ?? 0;
   const totalPending = totals?.pending ?? 0;
+  // Lot AI (F5) : seules les commissions dont la prestation est rendue entrent dans le prochain
+  // lot ; les autres attendent la fin de leur créneau (lot AC).
+  const totalPayable = totals?.payable ?? totalPending;
+  const totalUpcoming = totals?.upcoming ?? 0;
+  const upcomingCount = counts?.upcoming ?? 0;
+  const payableCount = counts?.payable ?? pendingCount;
+  const totalOnHold = totals?.on_hold ?? 0;
+  const onHoldCount = counts?.on_hold ?? 0;
   const totalPaid = totals?.paid ?? 0;
   // Même définition que /admin/stats et /admin/reports.
   const platformRevenue = totals?.platform_revenue ?? 0;
@@ -206,11 +214,23 @@ export default function AdminPayouts() {
               <Clock className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold text-bike-orange">{formatMoney(totalPending)}</div>
+              <div className="text-2xl font-bold text-bike-orange">{formatMoney(totalPayable)}</div>
               <p className="text-xs text-muted-foreground mt-1">
-                {pendingCount} commission{pendingCount > 1 ? 's' : ''} due
-                {pendingCount > 1 ? 's' : ''}
+                {payableCount} commission{payableCount > 1 ? 's' : ''} versable{payableCount > 1 ? 's' : ''} au
+                prochain lot
               </p>
+              {upcomingCount > 0 && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  + {formatMoney(totalUpcoming)} après la fin de la prestation ({upcomingCount} commission
+                  {upcomingCount > 1 ? 's' : ''})
+                </p>
+              )}
+              {onHoldCount > 0 && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  {formatMoney(totalOnHold)} gelé{onHoldCount > 1 ? 's' : ''} par une contestation bancaire (
+                  {onHoldCount})
+                </p>
+              )}
             </CardContent>
           </Card>
 
@@ -269,7 +289,9 @@ export default function AdminPayouts() {
               <CardHeader>
                 <CardTitle>Commissions dues</CardTitle>
                 <CardDescription>
-                  Le détail, commission par commission, de ce qui reste à verser.
+                  Le détail, commission par commission, de ce qui reste à verser. Une commission
+                  n'entre dans un lot qu'une fois la prestation rendue (fin du créneau, réservation
+                  terminée ou annulée) ; une période de pass ou un dépassement, dès son paiement.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">

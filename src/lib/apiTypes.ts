@@ -59,6 +59,8 @@ export interface ConciergeDTO {
  */
 export interface AdminConciergeDTO extends ConciergeDTO {
   profiles: { id: string; email: string; full_name: string | null; phone: string | null } | null;
+  /** Fiche fermée (hôte effacé, suppression avec historique) : plus aucune décision possible (410). */
+  deleted_at?: string | null;
 }
 
 export interface AdminConciergesDTO {
@@ -66,8 +68,9 @@ export interface AdminConciergesDTO {
   total: number;
   limit: number;
   offset: number;
-  /** Compteurs par statut sur toute la table, indépendants du filtre affiché. */
-  counts: { pending: number; approved: number; rejected: number };
+  /** Compteurs par statut sur toute la table, indépendants du filtre affiché (Lot AI : fiches
+   * fermées à part, dans `closed`). */
+  counts: { pending: number; approved: number; rejected: number; closed?: number };
 }
 
 export interface ReservationDTO {
@@ -174,8 +177,29 @@ export interface OwnerCommissionsDTO {
   limit: number;
   offset: number;
   /** Sur la période affichée, indépendamment du filtre de statut. */
-  totals: { earned: number; pending: number; paid: number; refunded: number };
-  counts: { all: number; pending: number; paid: number; refunded: number };
+  /**
+   * Lot AI : `pending` = `payable` (prestation rendue, versée au prochain lot) + `upcoming`
+   * (versée après la fin du créneau, lot AC) ; `on_hold` = gelée par une contestation bancaire,
+   * comptée dans `earned`. Optionnels : un serveur plus ancien ne les sert pas.
+   */
+  totals: {
+    earned: number;
+    pending: number;
+    payable?: number;
+    upcoming?: number;
+    on_hold?: number;
+    paid: number;
+    refunded: number;
+  };
+  counts: {
+    all: number;
+    pending: number;
+    payable?: number;
+    upcoming?: number;
+    on_hold?: number;
+    paid: number;
+    refunded: number;
+  };
 }
 
 /** Lot C — commissions de toute la plateforme (admin), paginées et totalisées en base. */
@@ -715,6 +739,8 @@ export interface OwnerStats {
     net_earned: number;
     paid_out: number;
     refunded: number;
+    /** Lot AI : part de `net_earned` gelée par une contestation bancaire (absent d'un ancien serveur). */
+    on_hold?: number;
   };
   /** Hors fenêtre : ce qui est dû aujourd'hui, quelle que soit la période. */
   balance: { pending_payout: number };
