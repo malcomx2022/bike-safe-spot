@@ -66,7 +66,9 @@ export function sameToken(given: string | undefined, expected: string): boolean 
 export async function metricsHandler(req: Request, res: Response): Promise<void> {
   if (env.metricsToken) {
     const auth = req.headers.authorization;
-    const token = auth?.startsWith('Bearer ') ? auth.slice(7) : (req.query.token as string | undefined);
+    // Lot AA : le jeton ne passe plus dans l'adresse (`?token=`) : il finissait dans les journaux
+    // d'accès du proxy. Prometheus l'envoie en en-tête (`authorization` / `bearer_token_file`).
+    const token = auth?.startsWith('Bearer ') ? auth.slice(7) : undefined;
     if (!sameToken(token, env.metricsToken)) {
       res.status(401).json({ error: 'Non autorisé' });
       return;

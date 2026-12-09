@@ -1,6 +1,7 @@
 import { creditNoShowRelets } from './noShow.js';
 import { env } from './env.js';
 import { logger } from './logger.js';
+import { ApiError } from './http.js';
 import { runPayouts, processPayout, resumeStalePayouts } from './payouts.js';
 import { sendDueReminders } from './reminders.js';
 import { sendOverstayReminders, writeOffPrescribedOverstays } from './overstay.js';
@@ -31,21 +32,54 @@ export function startupDelayMs(random: () => number = Math.random): number {
   return Math.round(STARTUP_DELAY_MIN_MS + random() * (STARTUP_DELAY_MAX_MS - STARTUP_DELAY_MIN_MS));
 }
 
+/**
+ * Lot AA : verrou unique par tâche, partagé par le planificateur, la voie cron externe
+ * (`POST /api/jobs/:job`) et les passages manuels des admins. Chaque voie avait le sien : un
+ * passage cron et le planificateur pouvaient tourner ensemble sur la même instance (sans écriture
+ * en double grâce aux prises atomiques, mais en concurrence sur les mêmes lignes).
+ */
+export type JobLock = 'payouts' | 'reminders' | 'expire-pending' | 'retention';
+const activeJobs = new Set<string>();
+
+export const JOB_BUSY_MESSAGE = 'Un passage de cette tâche est déjà en cours';
+
+/** Réserve la tâche ; false si un passage est déjà en cours sur l'instance. */
+export function tryAcquireJob(lock: string): boolean {
+  if (activeJobs.has(lock)) return false;
+  activeJobs.add(lock);
+  return true;
+}
+
+export function releaseJob(lock: string): void {
+  activeJobs.delete(lock);
+}
+
+/** Lance `fn` sous le verrou de la tâche ; déjà en cours ⇒ 409. */
+export async function runExclusive<T>(lock: JobLock, fn: () => Promise<T>): Promise<T> {
+  if (!tryAcquireJob(lock)) throw new ApiError(409, JOB_BUSY_MESSAGE);
+  try {
+    return await fn();
+  } finally {
+    releaseJob(lock);
+  }
+}
+
 export function scheduleJob(
   name: string,
   intervalMs: number,
   tick: () => Promise<void>,
-  opts: { runAtStart: boolean; startDelayMs?: number },
+  opts: { runAtStart: boolean; startDelayMs?: number; lock?: JobLock },
 ): void {
   stopped = false;
-  let busy = false;
+  const lock = opts.lock ?? name;
   const run = () => {
-    if (busy || stopped) return;
-    busy = true;
+    if (stopped) return;
+    // Un passage lent (ou lancé par le cron, ou par un admin) est sauté, pas empilé.
+    if (!tryAcquireJob(lock)) return;
     const job = tick()
       .catch((err) => logger.error(`${name}.run_failed`, { error: String(err) }))
       .finally(() => {
-        busy = false;
+        releaseJob(lock);
         running.delete(job);
       });
     running.add(job);
@@ -140,6 +174,11 @@ export async function runPendingExpiryCycle() {
   return { result: { expired, expired_passes: expiredPasses }, failed };
 }
 
+/** Somme des lignes et fichiers supprimés ou vidés par un passage de conservation. */
+export function retentionTotal(run: Record<string, unknown>): number {
+  return Object.values(run).reduce<number>((sum, v) => sum + (typeof v === 'number' ? v : 0), 0);
+}
+
 export async function runRetentionCycle() {
   const tokens = await purgeExpiredTokens();
   const retention = await applyRetention();
@@ -176,7 +215,7 @@ export function startPayoutScheduler(): void {
   };
 
   // Pas de passage au démarrage : un lot de versement par redéploiement multiplierait les virements.
-  scheduleJob('payouts.scheduler', env.payoutIntervalMs, tick, { runAtStart: false });
+  scheduleJob('payouts.scheduler', env.payoutIntervalMs, tick, { runAtStart: false, lock: 'payouts' });
   logger.info('payouts.scheduler_enabled', { interval_ms: env.payoutIntervalMs });
 }
 
@@ -208,7 +247,7 @@ export function startReminderScheduler(): void {
     if (result.no_show_relets_credited > 0) logger.info('no_show.relets_credited', { count: result.no_show_relets_credited });
   };
 
-  scheduleJob('reminders.scheduler', env.reminderIntervalMs, tick, { runAtStart: true });
+  scheduleJob('reminders.scheduler', env.reminderIntervalMs, tick, { runAtStart: true, lock: 'reminders' });
   logger.info('reminders.scheduler_enabled', { interval_ms: env.reminderIntervalMs });
 }
 
@@ -233,7 +272,7 @@ export function startPendingExpiryScheduler(): void {
     await runPendingExpiryCycle();
   };
 
-  scheduleJob('reservations.expiry_scheduler', env.pendingExpiryIntervalMs, tick, { runAtStart: true });
+  scheduleJob('reservations.expiry_scheduler', env.pendingExpiryIntervalMs, tick, { runAtStart: true, lock: 'expire-pending' });
   logger.info('reservations.expiry_scheduler_enabled', {
     interval_ms: env.pendingExpiryIntervalMs,
     ttl_minutes: env.pendingReservationTtlMinutes,
@@ -251,22 +290,14 @@ export function startRetentionScheduler(): void {
   const tick = async () => {
     try {
       const run = await runRetentionCycle();
-      const total =
-        run.refresh_tokens +
-        run.password_reset_tokens +
-        run.email_verification_tokens +
-        run.organization_invitations +
-        run.access_entries_deleted +
-        run.audit_logs_cleared +
-        run.legal_archive_kyc_cleared +
-        run.legal_archive_deleted +
-        run.no_show_photos_deleted;
+      // Lot AA : toutes les suppressions comptent (les images orphelines étaient oubliées).
+      const total = retentionTotal(run);
       if (total > 0) logger.info('retention.run', run);
     } catch (err) {
       logger.error('retention.run_failed', { error: String(err) });
     }
   };
 
-  scheduleJob('retention.scheduler', env.retentionIntervalMs, tick, { runAtStart: true });
+  scheduleJob('retention.scheduler', env.retentionIntervalMs, tick, { runAtStart: true, lock: 'retention' });
   logger.info('retention.scheduler_enabled', { interval_ms: env.retentionIntervalMs });
 }

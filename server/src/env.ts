@@ -69,6 +69,26 @@ const nodeEnv = resolveNodeEnv(
   (process.env.ALLOW_NON_PRODUCTION ?? '') === 'true',
 );
 
+/**
+ * Lot AA : intervalle d'une tâche périodique, en millisecondes. Une valeur illisible donnait NaN
+ * et une valeur au-delà de 2 147 483 647 ms est ramenée à 1 ms par `setInterval` : la tâche
+ * (versements compris) tournait alors en boucle. Refusé au démarrage, dans tous les
+ * environnements : un entier, 0 (tâche coupée) ou entre 1 s et 24,8 jours.
+ */
+export const MAX_INTERVAL_MS = 2_147_483_647;
+export const MIN_INTERVAL_MS = 1_000;
+
+export function intervalMs(name: string, raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw.trim());
+  if (!Number.isInteger(value) || value < 0 || value > MAX_INTERVAL_MS || (value > 0 && value < MIN_INTERVAL_MS)) {
+    throw new Error(
+      `${name} must be 0 (disabled) or an integer number of milliseconds between ${MIN_INTERVAL_MS} and ${MAX_INTERVAL_MS} (got "${raw}").`,
+    );
+  }
+  return value;
+}
+
 export const env = {
   databaseUrl: required('DATABASE_URL'),
   jwtAccessSecret: required('JWT_ACCESS_SECRET'),
@@ -178,19 +198,19 @@ export const env = {
   runSchedulers: (process.env.RUN_SCHEDULERS ?? 'true') !== 'false',
   // Periodic automatic payout runs. 0/unset disables the in-process scheduler
   // (run payouts manually via POST /api/payouts/run, or from an external cron).
-  payoutIntervalMs: Number(process.env.PAYOUT_INTERVAL_MS ?? 0),
+  payoutIntervalMs: intervalMs('PAYOUT_INTERVAL_MS', process.env.PAYOUT_INTERVAL_MS, 0),
   // When the scheduler runs, also attempt disbursement of the created batches.
   payoutAutoProcess: (process.env.PAYOUT_AUTO_PROCESS ?? 'true') !== 'false',
   // Periodic "upcoming reservation" reminder emails. 0 disables the in-process scheduler
   // (run manually via POST /api/admin/reminders/run, or from an external cron).
   // Lot E : actif par défaut (1 h) — il porte aussi les relances de dépassement, la
   // facturation et la mise en demeure des pénalités, la prescription et les places relouées.
-  reminderIntervalMs: Number(process.env.REMINDER_INTERVAL_MS ?? 3_600_000),
+  reminderIntervalMs: intervalMs('REMINDER_INTERVAL_MS', process.env.REMINDER_INTERVAL_MS, 3_600_000),
   // How many hours before start a reservation reminder is sent.
   reminderLeadHours: Number(process.env.REMINDER_LEAD_HOURS ?? 24),
   // Purge quotidienne (retention.ts) : jetons expirés, et durées de conservation ci-dessous.
   // 0 coupe le planificateur intégré (passage manuel : POST /api/admin/retention/run).
-  retentionIntervalMs: Number(process.env.RETENTION_INTERVAL_MS ?? 86_400_000),
+  retentionIntervalMs: intervalMs('RETENTION_INTERVAL_MS', process.env.RETENTION_INTERVAL_MS, 86_400_000),
   // Durées de conservation (RELECTURE_JURIDIQUE § 3, D5), en jours ; 0/vide = pas de purge.
   accessEntryRetentionDays: Number(process.env.ACCESS_ENTRY_RETENTION_DAYS || 0),
   auditPersonalDataRetentionDays: Number(process.env.AUDIT_PERSONAL_DATA_RETENTION_DAYS || 0),
@@ -199,7 +219,7 @@ export const env = {
   pendingReservationTtlMinutes: Number(process.env.PENDING_RESERVATION_TTL_MINUTES ?? 30),
   // Fréquence du passage qui annule les réservations échues. 0 désactive le planificateur
   // intégré (passage manuel par POST /api/admin/reservations/expire-pending/run, ou cron externe).
-  pendingExpiryIntervalMs: Number(process.env.PENDING_EXPIRY_INTERVAL_MS ?? 60_000),
+  pendingExpiryIntervalMs: intervalMs('PENDING_EXPIRY_INTERVAL_MS', process.env.PENDING_EXPIRY_INTERVAL_MS, 60_000),
   // Optional Redis pub/sub backing the availability SSE bus. Empty = in-process
   // EventEmitter only (single instance). Set REDIS_URL (redis[s]://…) to fan availability
   // changes out across every API replica so SSE clients on any node see them.
@@ -298,6 +318,14 @@ export function assertProductionPayments(cfg: {
         'Set ALLOW_MOCK_PAYMENTS=true only for an explicit demo/staging deployment.',
     );
   }
+  // Lot AA : une clé de test encaisse « pour de faux » — réservations confirmées, commissions et
+  // versements écrits sans argent réel. Même opt-in que le mode simulé (démo, préproduction).
+  if (cfg.stripeSecretKey && !/^(sk|rk)_live_/.test(cfg.stripeSecretKey) && !cfg.allowMockPayments) {
+    throw new Error(
+      'STRIPE_SECRET_KEY must be a live key (sk_live_… or rk_live_…) in production. ' +
+        'Set ALLOW_MOCK_PAYMENTS=true only for an explicit demo/staging deployment with test keys.',
+    );
+  }
   if (cfg.stripeSecretKey && !(cfg.stripeWebhookSecret ?? '').startsWith('whsec_')) {
     throw new Error(
       'STRIPE_WEBHOOK_SECRET is required in production when STRIPE_SECRET_KEY is set: ' +
@@ -354,6 +382,12 @@ export function assertProductionUrls(cfg: { nodeEnv: string; corsOrigin?: string
     }
     if (!url || url.protocol !== 'https:' || /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(url.hostname)) {
       throw new Error(`${name} must be set to the public https:// address of the frontend in production.`);
+    }
+    // Lot AA : CORS_ORIGIN est comparé tel quel à l'en-tête Origin du navigateur
+    // (`https://app.exemple.fr`, sans « / » final ni chemin) : avec un « / » ou un chemin, toutes
+    // les requêtes du front étaient refusées.
+    if (name === 'CORS_ORIGIN' && value !== url.origin) {
+      throw new Error(`CORS_ORIGIN must be an origin only, without trailing slash or path (expected "${url.origin}").`);
     }
   }
 }

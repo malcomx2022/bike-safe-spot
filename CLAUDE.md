@@ -65,8 +65,8 @@ npm run dev               # http://localhost:4000
 npm run build && npm start # serveur compilé (dist/src/index.js) : NODE_ENV=production obligatoire
                           # (development/test : ALLOW_NON_PRODUCTION=true, essai local — lot R)
 bash scripts/smoke-compiled.sh # après le build : démarrage du compilé en production (CI, lot P)
-bash scripts/backup-db.sh [dossier]     # sauvegarde pg_dump datée (lot R)
-bash scripts/restore-db.sh <fichier>    # restauration dans une base VIDE seulement (lot R)
+bash scripts/backup-db.sh [dossier]     # sauvegarde pg_dump datée (lot R ; DATABASE_URL lu dans .env sans l'exécuter — lot AA)
+bash scripts/restore-db.sh <fichier>    # restauration dans une base VIDE seulement (lot R ; DATABASE_URL explicite ; PG_BIN = outils de la version du serveur — lot AA)
 bash scripts/deploy-release.sh <tag>    # mise à jour par version figée, --rollback pour revenir (lot V)
 npx tsc --noEmit          # typecheck backend
 npm test                  # tests d'intégration (Vitest + supertest, nécessite PostgreSQL)
@@ -413,7 +413,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `runPendingExpiryCycle`, `runRetentionCycle`) que le planificateur **et** la voie cron externe
   `POST /api/jobs/:job` (jeton `CRON_TOKEN`, jamais un jeton de personne ; vide ⇒ 404 ; faible ⇒
   démarrage refusé en production, `assertProductionCronToken`) appellent tels quels — jamais une
-  copie du passage dans une route. `PENDING_RESERVATION_TTL_MINUTES=0` n'arrête que l'expiration des
+  copie du passage dans une route. **Lot AA** : un seul verrou par tâche (`tryAcquireJob` / `runExclusive`,
+  `scheduler.ts`) pour le planificateur, le cron et les passages manuels admin (409) ; intervalles validés au
+  démarrage (`intervalMs` : 0 ou 1 s à 24,8 j) ; clé Stripe `sk_live_` exigée en production (test ⇒
+  `ALLOW_MOCK_PAYMENTS`) ; `CORS_ORIGIN` = origine seule. `PENDING_RESERVATION_TTL_MINUTES=0` n'arrête que l'expiration des
   réservations, pas la clôture des pass impayés. Les tâches périodiques
   passent par `scheduleJob` (`scheduler.ts`) : premier passage peu après le démarrage (sauf les
   versements), jamais deux passages simultanés, attendues à l'arrêt (`stopSchedulers`) ;
@@ -648,7 +651,7 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   Ne remets pas le refresh en `localStorage` **ni dans une réponse**. CSP stricte
   dans `index.html` (script-src 'self' + Stripe ; `connect-src` = origine de `VITE_API_URL`
   injectée par `vite.config.ts`, `localhost:4000` en dev seulement — Lot B). `/metrics` est fermé
-  (404) en production sans `METRICS_TOKEN` (`metrics.ts`). En prod, secrets JWT forts imposés
+  (404) en production sans `METRICS_TOKEN` (`metrics.ts`), jeton en en-tête seulement (Lot AA). En prod, secrets JWT forts imposés
   (`assertProductionSecrets`) et paiement Stripe obligatoire (`assertProductionPayments`).
 - **Journal d'audit** : toute nouvelle action sensible (admin **ou** owner) doit appeler
   `recordAudit` (`server/src/audit.ts`) — table append-only `audit_logs`, best-effort (ne

@@ -4,14 +4,23 @@ import { asyncHandler } from '../http.js';
 import { sameToken } from '../metrics.js';
 import { recordAudit } from '../audit.js';
 import { logger } from '../logger.js';
-import { runPayoutCycle, runPendingExpiryCycle, runReminderCycle, runRetentionCycle } from '../scheduler.js';
+import {
+  JOB_BUSY_MESSAGE,
+  releaseJob,
+  runPayoutCycle,
+  runPendingExpiryCycle,
+  runReminderCycle,
+  runRetentionCycle,
+  tryAcquireJob,
+} from '../scheduler.js';
 
 /**
  * Lot V — voie « cron externe » des tâches de fond. Un cron n'a pas de jeton d'admin humain
  * (15 min de vie, 2FA) : il présente `CRON_TOKEN` en `Authorization: Bearer`. Sans jeton
  * configuré, la voie est fermée (404). Chaque tâche fait exactement le passage du planificateur
  * (`scheduler.ts`) — les versements reprennent aussi les lots restés en cours (lot Q).
- * Un passage déjà en cours sur l'instance ⇒ 409 (pas d'empilement).
+ * Un passage déjà en cours sur l'instance ⇒ 409 (pas d'empilement), qu'il vienne du cron, du
+ * planificateur ou d'un admin (verrou commun, lot AA).
  */
 const router = Router();
 
@@ -40,8 +49,6 @@ const JOBS: Record<string, Cycle> = {
 
 export const CRON_JOBS = Object.keys(JOBS);
 
-const running = new Set<string>();
-
 router.post(
   '/:job',
   requireCronToken,
@@ -52,11 +59,11 @@ router.post(
       res.status(404).json({ error: 'Tâche inconnue' });
       return;
     }
-    if (running.has(name)) {
-      res.status(409).json({ error: 'Un passage de cette tâche est déjà en cours' });
+    // Lot AA : même verrou que le planificateur et les passages manuels des admins.
+    if (!tryAcquireJob(name)) {
+      res.status(409).json({ error: JOB_BUSY_MESSAGE });
       return;
     }
-    running.add(name);
     try {
       const { result, failed } = await cycle();
       // Les versements et la purge écrivent de l'argent ou suppriment des données : tracés.
@@ -77,7 +84,7 @@ router.post(
       }
       res.json(result);
     } finally {
-      running.delete(name);
+      releaseJob(name);
     }
   }),
 );

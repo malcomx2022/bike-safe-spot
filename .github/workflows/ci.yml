@@ -88,6 +88,24 @@ jobs:
             --exit-code
       - name: Typecheck
         run: npx tsc --noEmit
+      # Lot AA : scripts d'exploitation relus, et outils PostgreSQL de la version du service (16)
+      # pour que le test de sauvegarde/restauration (lot-aa-exploitation) tourne vraiment : le
+      # client du runner est plus récent (restore-db.sh le refuse) et aucun paquet 16 n'existe
+      # pour cette Ubuntu. Les outils viennent donc de l'image du service, via de petits relais.
+      - name: Scripts d'exploitation
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          mkdir -p "$RUNNER_TEMP/pg16"
+          for tool in pg_dump pg_restore psql; do
+            cat > "$RUNNER_TEMP/pg16/$tool" <<EOF
+          #!/bin/sh
+          exec docker run --rm -i --network host -u "\$(id -u):\$(id -g)" -v /tmp:/tmp -v "\$PWD:\$PWD" -w "\$PWD" \\
+            -e PGPASSWORD postgres:16-alpine sh -c 'umask 077; exec $tool "\$@"' $tool "\$@"
+          EOF
+            chmod +x "$RUNNER_TEMP/pg16/$tool"
+          done
+          echo "PG_BIN=$RUNNER_TEMP/pg16" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/pg16/pg_restore" --version
       - name: Test
         run: npm test
       # Lot P : le serveur compilé (dist/) démarre en production et s'arrête proprement.
@@ -126,7 +144,9 @@ jobs:
       E2E_BASE_URL: http://localhost:8080
       E2E_API_URL: http://localhost:4000/api
       # Tout le job e2e vient d'une seule IP : la limite d'authentification de production
-      # (30 appels / 15 min, connexions, inscriptions et rafraîchissements) bloquerait la suite.
+      # (30 essais de secret / 15 min — connexions, inscriptions, mots de passe, 2FA :
+      # AUTH_LIMITED_PATHS ; les rafraîchissements n'y comptent plus depuis le lot V)
+      # bloquerait la suite.
       AUTH_RATE_LIMIT_MAX: 1000
     steps:
       - uses: actions/checkout@v7

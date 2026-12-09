@@ -132,7 +132,8 @@ export async function applyRetention(
  * contestation. Elle est supprimée `EVIDENCE_RETENTION_DAYS` (30) jours après le constat ; un
  * litige sur la réservation la retient tant qu'il est ouvert, puis 30 jours après sa clôture.
  * Toujours appliquée (durée fixée par la décision, pas par le déploiement). Le fichier est
- * supprimé avant la colonne : en cas d'échec, la ligne reste et le passage suivant réessaie.
+ * supprimé avant la colonne : en cas d'échec, la ligne reste et le passage suivant réessaie
+ * (lot AA : sans arrêter les autres).
  */
 export async function purgeNoShowPhotos(now: Date = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - EVIDENCE_RETENTION_DAYS * DAY_MS);
@@ -155,7 +156,14 @@ export async function purgeNoShowPhotos(now: Date = new Date()): Promise<number>
   });
   let deleted = 0;
   for (const r of due) {
-    await deleteEvidence(r.noShowPhotoKey!);
+    // Lot AA : un fichier qui ne se supprime pas (stockage indisponible, droits) est sauté et
+    // réessayé au passage suivant ; il n'arrête plus la purge des autres preuves ni des images.
+    try {
+      await deleteEvidence(r.noShowPhotoKey!);
+    } catch (err) {
+      logger.warn('retention.evidence_delete_failed', { error: err instanceof Error ? err.message : String(err) });
+      continue;
+    }
     const done = await prisma.reservation.updateMany({
       where: { id: r.id, noShowPhotoKey: r.noShowPhotoKey },
       data: { noShowPhotoKey: null },

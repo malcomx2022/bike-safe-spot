@@ -17,7 +17,7 @@ import {
 import { summarizeLedger, accountBalances } from '../ledger.js';
 import { recordAudit } from '../audit.js';
 import { revokeAllForUser } from '../auth/refreshTokens.js';
-import { runPendingExpiryCycle, runReminderCycle } from '../scheduler.js';
+import { runExclusive, runPendingExpiryCycle, runReminderCycle, runRetentionCycle } from '../scheduler.js';
 import {
   OVERSTAY_FORMAL_NOTICE_DAYS,
   OVERSTAY_MANUAL_FOLLOW_UP_AMOUNT,
@@ -27,7 +27,6 @@ import { CANCELLATION_WARNING_AT, CANCELLATION_WINDOW_DAYS, RECIDIVISM_DAYS } fr
 import { acceptedSanctions } from '../terms.js';
 import { CSV_EXPORT_MAX_ROWS, exportTooLarge, toCsv } from '../csv.js';
 import { closeUserStreams } from '../events.js';
-import { applyRetention, purgeExpiredTokens } from '../retention.js';
 import { reconcileWithStripe } from '../stripeReconciliation.js';
 
 const router = Router();
@@ -634,7 +633,8 @@ router.post(
   '/reminders/run',
   asyncHandler(async (_req, res) => {
     // Lot V : le même passage que le planificateur ; une étape en échec n'arrête plus les autres.
-    const { result, failed } = await runReminderCycle();
+    // Lot AA : même verrou que le planificateur et le cron (déjà en cours ⇒ 409).
+    const { result, failed } = await runExclusive('reminders', runReminderCycle);
     if (failed.length > 0) throw new ApiError(500, `Passage incomplet : ${failed.join(', ')}`);
     res.json(result);
   }),
@@ -645,16 +645,16 @@ router.post(
 router.post(
   '/retention/run',
   asyncHandler(async (req, res) => {
-    const tokens = await purgeExpiredTokens();
-    const retention = await applyRetention();
+    // Lot AA : le passage du planificateur, sous le même verrou (déjà en cours ⇒ 409).
+    const run = await runExclusive('retention', runRetentionCycle);
     await recordAudit({
       actorId: req.user!.id,
       action: 'retention.run',
       targetType: 'platform',
-      metadata: { ...tokens, ...retention },
+      metadata: run,
       ip: req.ip,
     });
-    res.json({ ...tokens, ...retention });
+    res.json(run);
   }),
 );
 
@@ -734,7 +734,7 @@ router.get(
 router.post(
   '/reservations/expire-pending/run',
   asyncHandler(async (_req, res) => {
-    const { result, failed } = await runPendingExpiryCycle();
+    const { result, failed } = await runExclusive('expire-pending', runPendingExpiryCycle);
     if (failed.length > 0) throw new ApiError(500, `Passage incomplet : ${failed.join(', ')}`);
     res.json(result);
   }),
