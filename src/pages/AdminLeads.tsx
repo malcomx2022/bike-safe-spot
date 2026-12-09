@@ -148,6 +148,7 @@ export default function AdminLeads() {
                       <p className="text-xs text-muted-foreground">
                         Reçu le {format(new Date(lead.created_at), 'dd/MM/yyyy HH:mm', { locale: fr })}
                         {lead.siret ? ` · SIRET ${lead.siret}` : ''}
+                        {` · Source ${lead.source}`}
                       </p>
                     </div>
                     <Select

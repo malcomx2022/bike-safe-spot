@@ -12,6 +12,7 @@ import { useConfigQuery } from "@/hooks/useConfig";
 import { ErrorState } from "@/components/shared/States";
 import { api, ApiError } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
+import { attributionSource } from "@/lib/attribution";
 
 const EMPTY_FORM = {
   company: "",
@@ -58,7 +59,7 @@ export default function Employers() {
     setSending(true);
     setError(null);
     try {
-      await api.createEmployerLead({ ...form, employees });
+      await api.createEmployerLead({ ...form, employees, source: attributionSource() });
       setSentTo(form.email);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Envoi impossible pour le moment. Réessayez.");

@@ -263,6 +263,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   échappés, objet fixe (aucune saisie publique dans un en-tête). Les exports CSV passent par
   `toCsv` (`csv.ts`), qui neutralise l'injection de formule. **Lot N** : l'accusé de réception ne
   reprend **aucun** texte saisi (relais de spam) et ne part qu'une fois par adresse et par 24 h.
+  **Lot H2** : `source` = UTM de la première arrivée de la session (`src/lib/attribution.ts`, appelé
+  dans `main.tsx`, `sessionStorage`), `source/medium/campaign` ≤ 50 car. ; une valeur UTM hors
+  `[a-z0-9._-]` (email…) est écartée — jamais de donnée personnelle retenue ; sans UTM ⇒ `landing`.
 - **Organisations B2B (lot B)** : opérateur / employeur = `organizations.type` +
   `organization_members.role`, **lus en base à chaque requête**, jamais dans le token ni
   dans l'enum `Role` (`owner` reste l'hôte). Pas de table `Site` : un site est une
