@@ -7,6 +7,8 @@ import { deleteEvidence } from './evidence.js';
 import { emitAvailabilityChanged } from './events.js';
 import { recordAudit } from './audit.js';
 import { logger } from './logger.js';
+import { getStripe } from './stripe.js';
+import { alertAdmins } from './adminAlerts.js';
 import { orgSiteIds, PIN_KEY_HOLDER_ROLES, rotateSitePinKeys } from './access.js';
 
 /** Reservation statuses that must be settled before an account can be erased. */
@@ -389,6 +391,38 @@ export class AccountDeletionBlocked extends Error {}
  * stay, but everything identifying is scrubbed and the account is neutralised.
  * The user row itself is kept because those records reference it.
  */
+/**
+ * Lot AH (S2) — le client Stripe créé pour les pass (`ensureCustomer`, `passes.ts`) porte le nom,
+ * l'email et l'id de la personne. L'effacement vidait seulement `profiles.stripe_customer_id` :
+ * ces données restaient chez Stripe, sans lien pour les retrouver. Le client est supprimé
+ * (Stripe garde ses factures et paiements, pièces comptables) ; aucun pass n'est en cours ici
+ * (effacement refusé sinon). Après l'effacement en base : une panne de Stripe n'annule pas
+ * l'effacement, elle est tracée (`gdpr.stripe_customer_erase_failed`, id du client seul) et les
+ * admins sont alertés pour le supprimer à la main.
+ */
+async function eraseStripeCustomer(userId: string, customerId: string): Promise<void> {
+  const stripe = getStripe();
+  if (!stripe) return;
+  try {
+    await stripe.customers.del(customerId);
+  } catch (err) {
+    // Déjà supprimé chez Stripe : rien à faire.
+    if ((err as { code?: string }).code === 'resource_missing') return;
+    logger.error('gdpr.stripe_customer_erase_failed', { error: err instanceof Error ? err.message : String(err) });
+    await recordAudit({
+      actorId: userId,
+      action: 'gdpr.stripe_customer_erase_failed',
+      targetType: 'user',
+      targetId: userId,
+      metadata: { customer_id: customerId },
+    });
+    await alertAdmins('Effacement RGPD : client Stripe à supprimer', [
+      `Le client Stripe ${customerId} d'un compte effacé n'a pas pu être supprimé.`,
+      'Supprimez-le dans le tableau de bord Stripe (Clients) : il porte encore le nom et l’email de la personne.',
+    ]);
+  }
+}
+
 export async function anonymizeUser(userId: string): Promise<void> {
   const openReservations = await prisma.reservation.count({
     where: { cyclistId: userId, status: { in: OPEN_RESERVATION_STATUSES } },
@@ -704,6 +738,7 @@ export async function anonymizeUser(userId: string): Promise<void> {
   ]);
 
   await revokeAllForUser(userId);
+  if (profile?.stripeCustomerId) await eraseStripeCustomer(userId, profile.stripeCustomerId);
 
   const rotated = [...(await orgSiteIds(keyHolderOrgIds)), ...sitePlans.filter((p) => p.successorId).map((p) => p.id)];
   if (rotated.length > 0) await rotateSitePinKeys(rotated, 'account_erased', userId);

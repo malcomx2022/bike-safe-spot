@@ -145,7 +145,28 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-10 — point de contrôle (après le lot AG)
+## État au 2026-12-10 — point de contrôle (après le lot AH)
+
+Lot AH livré (`PLAN_CORRECTION.md`) : S1 à S4. Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 597 tests / 98 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 874 tests / 124 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (aucune migration) | ✅ |
+
+Lot AH : une rafale d'essais de connexion ne fait plus vérifier que le seuil (tentative réservée
+en base avant la vérification) ; le client Stripe d'un compte effacé est supprimé (échec tracé et
+signalé) ; les tests des services externes sont plafonnés (5 par service et par admin sur 10 min) ;
+le code d'inscription admin est comparé à temps constant. Restent : lots AI, AJ ; hors code, D1 à
+D8 et la relecture juridique de `Terms.tsx`.
+
+## État au 2026-12-10 — point de contrôle (après le lot AG, historique)
 
 Nouveau point global (2026-12-10, après les lots AB à AF et la page admin Intégrations) :
 20 constats, découpés en lots AG (argent), AH (sécurité et RGPD), AI (interface), AJ
