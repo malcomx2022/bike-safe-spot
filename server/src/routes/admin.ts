@@ -671,6 +671,10 @@ router.get('/integrations', (_req, res) => {
   res.json({ environment: env.nodeEnv, services: listIntegrations(), readiness: productionReadiness() });
 });
 
+/** Lot AH (S3) : tests d'un même service par admin sur la fenêtre (429 au-delà). */
+export const INTEGRATION_TEST_MAX = 5;
+export const INTEGRATION_TEST_WINDOW_MS = 10 * 60_000;
+
 // POST /api/admin/integrations/:id/test — test sans effet de bord d'un service (lecture Stripe,
 // email ou notification à l'admin lui-même, accès au stockage, PING Redis). Une panne du service
 // répond 200 avec `ok: false` ; un service sans test répond 409. Tracé (`integration.test`).
@@ -681,6 +685,20 @@ router.post(
     if (!service) throw new ApiError(404, 'Service inconnu');
     if (!service.testable) {
       throw new ApiError(409, 'Ce service n’a pas de test : il n’est pas configuré ou ne s’y prête pas');
+    }
+    // Lot AH (S3) : chaque test appelle un service externe (un email, une notification, Stripe) ;
+    // une session d'admin volée ou un double clic répété ne doit pas en envoyer sans fin.
+    // Compté sur le journal (`integration.test`), donc commun à toutes les instances.
+    const recent = await prisma.auditLog.count({
+      where: {
+        actorId: req.user!.id,
+        action: 'integration.test',
+        targetId: service.id,
+        createdAt: { gt: new Date(Date.now() - INTEGRATION_TEST_WINDOW_MS) },
+      },
+    });
+    if (recent >= INTEGRATION_TEST_MAX) {
+      throw new ApiError(429, 'Trop de tests de ce service : réessayez dans quelques minutes.');
     }
     const result = await testIntegration(service.id, { id: req.user!.id, email: req.user!.email });
     await recordAudit({

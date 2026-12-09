@@ -169,7 +169,7 @@ server/
     access.ts           # accès aux sites par pass (QR Ed25519 + TOTP, PIN, hors ligne, révocation)
     settlement.ts       # écriture unique d'une vente encaissée (recordSale : commission + grand-livre)
     stripeReconciliation.ts # rapprochement lecture seule avec Stripe (PaymentIntents, remboursements, factures des périodes de pass, transferts ; contestations `DISPUTE-` exclues — Lot T) — /admin/reconciliation/stripe
-    integrations.ts     # page admin Intégrations (/admin/integrations) : état des services lu dans `env` (jamais une valeur de secret, aucune clé modifiable), tests sans effet de bord (tracés `integration.test`), liste « prêt pour la mise en ligne » qui rejoue les `assertProduction*`
+    integrations.ts     # page admin Intégrations (/admin/integrations) : état des services lu dans `env` (jamais une valeur de secret, aucune clé modifiable), tests sans effet de bord (tracés `integration.test` ; 5 par service et par admin sur 10 min, Lot AH), liste « prêt pour la mise en ligne » qui rejoue les `assertProduction*`
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER ; deleteImage (n'efface que ses propres clés)
     middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error
@@ -260,7 +260,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `organization_members.role`, **lus en base à chaque requête**, jamais dans le token ni
   dans l'enum `Role` (`owner` reste l'hôte). Pas de table `Site` : un site est une
   conciergerie (`concierge_services.org_id`). `passes`, `organization_members` et
-  `profiles.stripe_customer_id` sont couverts par `gdpr.ts`. SIRET, TVA et email de facturation
+  `profiles.stripe_customer_id` sont couverts par `gdpr.ts` (Lot AH : le client Stripe est supprimé à
+  l'effacement, `eraseStripeCustomer` ; une donnée gardée chez un prestataire s'y efface aussi). SIRET, TVA et email de facturation
   ne sont servis qu'aux rôles owner et billing (`serializeOrganizationForMember`, Lot W) — toute
   nouvelle route qui sert une organisation à un membre passe par elle. Toute route `/organizations/:id/*`
   passe par `requireOrgRole` (`middleware/orgRole.ts`) : non-membre ⇒ 404 (pas d'IDOR), rôle
@@ -369,7 +370,7 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (remboursement, contestation) sur une commission dont le lot est `processing` lève une erreur
   transitoire : le webhook répond 5xx et Stripe rejoue après le versement.
 - **Rôle admin** : jamais auto-attribué depuis le client. `admin` exige
-  `ADMIN_SIGNUP_CODE` (variable serveur) **et** est **désactivé en production** par défaut
+  `ADMIN_SIGNUP_CODE` (variable serveur, comparé à temps constant — `sameToken`, Lot AH) **et** est **désactivé en production** par défaut
   (`ADMIN_SIGNUP_ENABLED`, opt-in). Provisionner les admins hors-bande (seed).
 - **Consentement RGPD** : `/auth/signup` exige `acceptTerms: true` (case non pré-cochée côté
   UI). Le serveur horodate lui-même le consentement (`users.terms_accepted_at`) et y associe
@@ -648,6 +649,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   de passe, activer/désactiver la 2FA, supprimer le compte ; code 2FA à la désactivation) passent
   par `assertCurrentPassword` / `assertFactor` (`server/src/auth/lockout.ts`) : même compteur,
   même 423. Un succès ne remet pas le compteur à zéro (seule une connexion complète le fait).
+  **Lot AH** : toute vérification réserve sa tentative en base **avant** de vérifier
+  (`reserveLoginAttempt`, incrément conditionnel) — jamais une garde lue au début de la requête ;
+  succès sans session ou réauthentification réussie ⇒ `releaseLoginAttempt`.
 - **Refresh tokens persistés et à rotation** (`refresh_tokens` ; usage unique,
   réutilisation d'un jeton **déjà tourné** ⇒ révocation de la famille ; un jeton révoqué
   par déconnexion ou changement de mot de passe est seulement refusé). Voir

@@ -37,11 +37,15 @@ import { recordAudit } from '../audit.js';
 import {
   assertCurrentPassword,
   assertFactor,
+  clearLoginFailures,
   countLoginFailure,
   countUnknownEmailFailure,
   LOCKED_MESSAGE,
+  releaseLoginAttempt,
+  reserveLoginAttempt,
   unknownEmailLocked,
 } from '../auth/lockout.js';
+import { sameToken } from '../metrics.js';
 
 /** Creates a verification token for the user and emails the confirmation link (best-effort). */
 async function sendVerificationEmail(userId: string, email: string, fullName: string | null): Promise<void> {
@@ -220,7 +224,8 @@ router.post(
       if (!env.adminSignupEnabled) {
         throw new ApiError(403, "L'inscription administrateur est désactivée");
       }
-      if (!env.adminSignupCode || adminCode !== env.adminSignupCode) {
+      // Lot AH (S4) : comparaison à temps constant — le code ne se devine pas caractère par caractère.
+      if (!env.adminSignupCode || !sameToken(adminCode, env.adminSignupCode)) {
         throw new ApiError(403, 'Code administrateur invalide');
       }
       assignedRole = 'admin';
@@ -276,7 +281,9 @@ router.post(
 
     // Account lockout: block while a lock window is active (before touching the hash).
     // Lot S : une adresse sans compte se verrouille de même (`unknownEmailLocked`).
-    if ((user?.lockedUntil && user.lockedUntil > new Date()) || (!user && (await unknownEmailLocked(email)))) {
+    // Lot AH : pour un compte, la tentative est réservée en base avant la vérification
+    // (`reserveLoginAttempt`) — des essais simultanés ne passent pas tous la garde.
+    if (user ? !(await reserveLoginAttempt(user.id)) : await unknownEmailLocked(email)) {
       await recordAudit({
         actorId: user?.id ?? null,
         action: 'auth.login_failed',
@@ -316,6 +323,7 @@ router.post(
 
     // Suspended by an admin: no session, whatever the credentials.
     if (!user.isActive) {
+      await releaseLoginAttempt(user.id);
       await recordAudit({
         actorId: user.id,
         action: 'auth.login_failed',
@@ -334,6 +342,8 @@ router.post(
     if (user.totpEnabled) {
       const code = (req.body as z.infer<typeof loginSchema>).code;
       if (!code) {
+        // Bon mot de passe, code pas encore saisi : la tentative n'est pas un échec.
+        await releaseLoginAttempt(user.id);
         return res.status(401).json({ error: 'Code de vérification requis', mfa_required: true });
       }
       if (!(await verifyMfaCode(user, code))) {
@@ -362,13 +372,8 @@ router.post(
       }
     }
 
-    // Success: clear any accumulated failure state.
-    if (user.failedLoginAttempts !== 0 || user.lockedUntil) {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { failedLoginAttempts: 0, lockedUntil: null },
-      });
-    }
+    // Success: clear any accumulated failure state (la réservation de cet essai comprise).
+    await clearLoginFailures(user.id);
     const role = primaryRole(user.roles);
     await recordAudit({
       actorId: user.id,

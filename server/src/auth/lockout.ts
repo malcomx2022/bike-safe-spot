@@ -4,28 +4,64 @@ import { ApiError } from '../http.js';
 import { recordAudit } from '../audit.js';
 import { verifyPassword } from './password.js';
 
+/** Pas de verrouillage en cours (aucun, ou expiré) — condition des écritures du compteur. */
+const notLocked = (now: Date) => ({ OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }] });
+
 /**
- * Compte un échec d'authentification (mot de passe ou second facteur) et verrouille le
- * compte au seuil. L'incrément est fait en base, pour que des tentatives simultanées
- * comptent toutes. Retourne true si cet échec vient de verrouiller le compte.
+ * Lot AH (S1) — réserve une tentative **avant** de vérifier le secret. L'incrément est conditionnel
+ * et atomique : compte non verrouillé et moins de `AUTH_MAX_FAILED_ATTEMPTS` tentatives comptées.
+ * Avant, le verrouillage n'était lu qu'au début de la requête : des essais lancés ensemble passaient
+ * tous la garde et étaient tous vérifiés (au-delà du seuil), et un bon mot de passe trouvé parmi
+ * eux ouvrait la session même si le compte venait d'être verrouillé. Désormais au plus le seuil
+ * d'essais est vérifié avant le verrouillage, simultanés ou non.
+ *
+ * Retourne false si le compte est verrouillé (l'appelant répond 423). Un compteur resté au seuil
+ * sans verrou (essais en vol, ou processus arrêté entre la réservation et la fin de l'essai) est
+ * alors transformé en verrou ordinaire, qui expire : jamais de compte bloqué sans fin.
  */
-export async function countLoginFailure(user: { id: string }): Promise<boolean> {
-  const { failedLoginAttempts } = await prisma.user.update({
-    where: { id: user.id },
+export async function reserveLoginAttempt(userId: string, now: Date = new Date()): Promise<boolean> {
+  const { count } = await prisma.user.updateMany({
+    where: { id: userId, failedLoginAttempts: { lt: env.authMaxFailedAttempts }, ...notLocked(now) },
     data: { failedLoginAttempts: { increment: 1 } },
-    select: { failedLoginAttempts: true },
   });
-  if (failedLoginAttempts < env.authMaxFailedAttempts) return false;
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { failedLoginAttempts: 0, lockedUntil: new Date(Date.now() + env.authLockDurationMs) },
+  if (count === 1) return true;
+  await lockIfSaturated(userId, now);
+  return false;
+}
+
+/** Pose le verrou si le seuil est atteint et qu'aucun verrou n'est en cours. True si posé ici. */
+async function lockIfSaturated(userId: string, now: Date): Promise<boolean> {
+  const { count } = await prisma.user.updateMany({
+    where: { id: userId, failedLoginAttempts: { gte: env.authMaxFailedAttempts }, ...notLocked(now) },
+    data: { failedLoginAttempts: 0, lockedUntil: new Date(now.getTime() + env.authLockDurationMs) },
   });
-  return true;
+  return count === 1;
+}
+
+/**
+ * Échec d'une tentative réservée : elle reste comptée ; au seuil, le compte est verrouillé.
+ * Retourne true si cet échec vient de verrouiller le compte.
+ */
+export function countLoginFailure(user: { id: string }, now: Date = new Date()): Promise<boolean> {
+  return lockIfSaturated(user.id, now);
+}
+
+/** Succès d'une vérification réservée qui ne remet pas le compteur à zéro : rend sa place. */
+export async function releaseLoginAttempt(userId: string): Promise<void> {
+  await prisma.user.updateMany({
+    where: { id: userId, failedLoginAttempts: { gt: 0 } },
+    data: { failedLoginAttempts: { decrement: 1 } },
+  });
+}
+
+/** Connexion complète réussie : compteur et verrou remis à zéro. */
+export async function clearLoginFailures(userId: string): Promise<void> {
+  await prisma.user.update({ where: { id: userId }, data: { failedLoginAttempts: 0, lockedUntil: null } });
 }
 
 export const LOCKED_MESSAGE = 'Compte temporairement verrouillé suite à trop de tentatives. Réessayez plus tard.';
 
-type ReauthUser = { id: string; passwordHash: string; lockedUntil: Date | null };
+type ReauthUser = { id: string; passwordHash: string };
 
 /**
  * Lot B — vérification d'un facteur (mot de passe, code 2FA) demandée à un utilisateur
@@ -42,11 +78,23 @@ export async function assertFactor(
   check: () => Promise<boolean>,
   opts: { context: string; ip?: string | null; failure: ApiError },
 ): Promise<void> {
-  if (user.lockedUntil && user.lockedUntil > new Date()) throw new ApiError(423, LOCKED_MESSAGE);
+  // Lot AH : la tentative est réservée avant la vérification (verrou relu en base, pas sur la
+  // ligne lue par l'appelant) — des essais simultanés ne dépassent pas le seuil.
+  if (!(await reserveLoginAttempt(user.id))) throw new ApiError(423, LOCKED_MESSAGE);
   // Un succès ne remet pas le compteur à zéro (seule une connexion complète le fait) : sinon,
   // sur `/mfa/disable`, le bon mot de passe effacerait à chaque essai l'échec du code 2FA
-  // deviné juste après, et le verrouillage ne viendrait jamais.
-  if (await check()) return;
+  // deviné juste après, et le verrouillage ne viendrait jamais. Il rend seulement sa réservation.
+  let ok: boolean;
+  try {
+    ok = await check();
+  } catch (err) {
+    await releaseLoginAttempt(user.id);
+    throw err;
+  }
+  if (ok) {
+    await releaseLoginAttempt(user.id);
+    return;
+  }
   const locked = await countLoginFailure(user);
   await recordAudit({
     actorId: user.id,

@@ -162,6 +162,8 @@ historique dans `audit_logs` (`settings.update`). **Public** via `GET /api/confi
   B3 : facture Stripe de la période), `profiles.stripe_customer_id` (unique).
 - RGPD : l'export inclut appartenances et pass ; l'effacement supprime les appartenances,
   efface `stripe_customer_id` et est refusé (409) tant qu'un pass est `active`/`past_due`.
+  Lot AH : le client Stripe lui-même est supprimé (`eraseStripeCustomer`) ; une panne est
+  tracée `gdpr.stripe_customer_erase_failed` (id du client) et signalée aux admins.
 
 **capacity_audit_log** — audit des changements de capacité
 `id, concierge_id, changed_by, old_capacity, new_capacity, reason, created_at`
@@ -225,7 +227,13 @@ Flux (voir `server/src/routes/auth.ts`, `src/auth/tokens.ts`, `src/lib/api.ts`) 
   échouées consécutives, le compte est verrouillé pour `AUTH_LOCK_DURATION_MS`
   (déf. 15 min) ; les tentatives sont alors refusées avec `423` (même mot de passe
   correct). Une connexion réussie remet le compteur à zéro. Complète le rate-limit par
-  IP (`authLimiter`). Champs `users.failed_login_attempts` / `locked_until`.
+  IP (`authLimiter`). Champs `users.failed_login_attempts` / `locked_until`. **Lot AH** :
+  chaque essai réserve sa tentative en base **avant** la vérification
+  (`reserveLoginAttempt`, incrément conditionnel : non verrouillé, sous le seuil) — des
+  essais simultanés ne dépassent pas le seuil ; un bon mot de passe qui n'ouvre pas de
+  session (code 2FA attendu, compte suspendu) ou une vérification réussie d'un compte
+  connecté rend sa place (`releaseLoginAttempt`) ; un compteur resté au seuil sans verrou
+  devient un verrou ordinaire.
 - **Rotation des refresh tokens** — les refresh tokens sont persistés (table
   `refresh_tokens`, seul un SHA-256 du token est stocké ; le `jti` du JWT est l'id de
   la ligne). Chaque `/auth/refresh` **révoque** le token présenté et en émet un nouveau
@@ -585,7 +593,7 @@ remboursements exclus ; « à verser » = commissions `pending`. Index `reservat
 | GET | `/admin/ledger/export.csv` | admin | Export CSV du grand-livre |
 | GET | `/admin/reconciliation/stripe?from=&to=` | admin | Rapprochement lecture seule avec Stripe (encaissements, remboursements, périodes de pass, transferts) ; 30 derniers jours par défaut |
 | GET | `/admin/integrations` | admin | Page Intégrations (`integrations.ts`) → `{ environment, services: [{ id, label, status: active\|test\|mock\|disabled, details, testable }], readiness: [{ id, label, required, ok, hint }] }`. Lecture de la configuration de l'instance : **aucune valeur de secret** n'en sort, rien ne s'y modifie (les clés restent dans l'environnement). `readiness` rejoue les gardes `assertProduction*` comme en production (`required`) et signale les réglages recommandés |
-| POST | `/admin/integrations/:id/test` | admin | Test sans effet de bord d'un service : `database` (`SELECT 1`), `stripe` (lecture du solde), `email` (à l'admin lui-même), `push` (à ses propres appareils), `storage` (images et preuves : HeadBucket S3 ou dossier inscriptible), `redis` (PING) → `{ ok, message, duration_ms }` ; une panne du service répond 200 avec `ok: false` ; service sans test (non configuré, `tracing`, `jobs`) ⇒ 409, inconnu ⇒ 404 ; tracé `integration.test` (`{ ok }`) |
+| POST | `/admin/integrations/:id/test` | admin | Test sans effet de bord d'un service : `database` (`SELECT 1`), `stripe` (lecture du solde), `email` (à l'admin lui-même), `push` (à ses propres appareils), `storage` (images et preuves : HeadBucket S3 ou dossier inscriptible), `redis` (PING) → `{ ok, message, duration_ms }` ; une panne du service répond 200 avec `ok: false` ; service sans test (non configuré, `tracing`, `jobs`) ⇒ 409, inconnu ⇒ 404 ; tracé `integration.test` (`{ ok }`) ; Lot AH : 5 tests d'un même service par admin sur 10 min, au-delà 429 |
 | GET | `/admin/users?q=&role=&limit=&offset=` | admin | Utilisateurs + rôle, paginés (100 max) ; `q` cherche dans l'email et le nom, `role` filtre : `{ users, total, limit, offset, active }` (`active` : comptes non effacés de la plateforme) |
 | PATCH | `/admin/users/:id/role` | admin | Change le rôle (tracé au journal d'audit) |
 | GET | `/admin/audit-logs?action=&target_type=&from=&to=&limit=&offset=` | admin | Journal d'audit des actions sensibles (le plus récent d'abord) ; date invalide 400 (Lot N) |
