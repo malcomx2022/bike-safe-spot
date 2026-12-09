@@ -31,7 +31,7 @@ describe('lot Z — R1 : pass désactivés', () => {
     const { siteId, admin } = await passSite();
     expect((await api().patch('/api/config').set(auth(admin.token)).send({ passes_enabled: false })).status).toBe(200);
     const cyclist = await signup('cyclist');
-    const res = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId });
+    const res = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId, immediate_start: true });
     expect(res.status).toBe(403);
     expect(res.body.error).toBe('Les pass sont désactivés');
     expect(await prisma.pass.count({ where: { userId: cyclist.userId } })).toBe(0);
@@ -40,7 +40,7 @@ describe('lot Z — R1 : pass désactivés', () => {
   it('les pass existants restent consultables ; réactivés, la souscription repasse', async () => {
     const { siteId, admin } = await passSite();
     const cyclist = await signup('cyclist');
-    expect((await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId })).status).toBe(201);
+    expect((await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId, immediate_start: true })).status).toBe(201);
     await api().patch('/api/config').set(auth(admin.token)).send({ passes_enabled: false });
     const mine = await api().get('/api/passes/mine').set(auth(cyclist.token));
     expect(mine.status).toBe(200);
@@ -48,7 +48,7 @@ describe('lot Z — R1 : pass désactivés', () => {
 
     await api().patch('/api/config').set(auth(admin.token)).send({ passes_enabled: true });
     const other = await signup('cyclist');
-    expect((await api().post('/api/passes').set(auth(other.token)).send({ plan_code: 'yearly', concierge_id: siteId })).status).toBe(201);
+    expect((await api().post('/api/passes').set(auth(other.token)).send({ plan_code: 'yearly', concierge_id: siteId, immediate_start: true })).status).toBe(201);
   });
 });
 
@@ -56,7 +56,7 @@ describe('lot Z — F6 : accès coupé visible du cycliste', () => {
   it('`access_revoked` passe à vrai après une coupure, sans le motif', async () => {
     const { siteId, owner } = await passSite();
     const cyclist = await signup('cyclist');
-    const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId });
+    const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId, immediate_start: true });
     expect(sub.body.pass.access_revoked).toBe(false);
 
     const cut = await api()

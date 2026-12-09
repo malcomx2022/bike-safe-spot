@@ -467,7 +467,24 @@ export type RefundableReservation = RefundInput['reservation'] & {
   paymentStatus: string;
   paymentIntentId: string | null;
   passId: string | null;
+  /** Facture d'abonnement d'une période de pass (son paiement, Lot AM). */
+  stripeInvoiceId?: string | null;
 };
+
+/**
+ * Lot AM : PaymentIntent qui a réglé la facture d'une période de pass — c'est lui que la
+ * rétractation rembourse (la réservation-période n'a pas de PaymentIntent propre).
+ */
+async function invoicePaymentIntent(stripe: NonNullable<ReturnType<typeof getStripe>>, invoiceId: string | null | undefined) {
+  if (!invoiceId) return null;
+  try {
+    const list = await stripe.invoicePayments.list({ invoice: invoiceId, limit: 1 });
+    const pi = list.data[0]?.payment?.payment_intent;
+    return typeof pi === 'string' ? pi : (pi?.id ?? null);
+  } catch {
+    throw new ApiError(502, 'Stripe ne répond pas : réessayez dans un instant');
+  }
+}
 
 /**
  * Une période de pass est payée par la facture de l'abonnement, pas par un PaymentIntent de
@@ -605,6 +622,11 @@ export async function refundReservation<R extends RefundableReservation, T>(opts
   write: (tx: Prisma.TransactionClient, r: R, refund: number, stripeIds: StripeRefundIds) => Promise<T>;
   /** Préfixe de la clé d'idempotence Stripe (défaut `refund`), pour séparer deux usages. */
   key?: string;
+  /**
+   * Lot AM : rétractation d'un pass — seul usage qui rembourse une période de pass, sur le
+   * paiement de sa facture d'abonnement. Toute autre voie reste refusée (`assertNotPassPeriod`).
+   */
+  passPeriod?: boolean;
 }): Promise<T> {
   const out = await prisma.$transaction(
     async (tx): Promise<T | typeof REFUND_OUTCOME_UNKNOWN> => {
@@ -615,11 +637,14 @@ export async function refundReservation<R extends RefundableReservation, T>(opts
       await lockSaleRows(tx, first.commission?.id);
       const r = first.commission ? await opts.load(tx) : first;
       if (!r) throw new ApiError(404, 'Réservation introuvable');
-      assertNotPassPeriod(r);
+      if (!opts.passPeriod) assertNotPassPeriod(r);
+      else if (!r.passId) throw new Error('passPeriod réservé aux périodes de pass');
       const { refund, rule } = await opts.plan(r, tx);
       assertRefundable(r);
       const stripe = getStripe();
-      if (stripe && refund > 0 && !r.paymentIntentId) {
+      const paymentIntentId =
+        r.paymentIntentId ?? (opts.passPeriod && stripe && refund > 0 ? await invoicePaymentIntent(stripe, r.stripeInvoiceId) : null);
+      if (stripe && refund > 0 && !paymentIntentId) {
         // Lot Q : vérifié avant la reprise — sinon la part de l'hôte partait sans remboursement.
         throw new ApiError(409, 'Aucun paiement Stripe connu pour cette réservation : remboursement à traiter manuellement');
       }
@@ -628,7 +653,7 @@ export async function refundReservation<R extends RefundableReservation, T>(opts
       if (stripe && refund > 0) {
         try {
           const created = await stripe.refunds.create(
-            { payment_intent: r.paymentIntentId!, amount: cents(refund), metadata: APP_REFUND_METADATA },
+            { payment_intent: paymentIntentId!, amount: cents(refund), metadata: APP_REFUND_METADATA },
             { idempotencyKey: `${opts.key ?? 'refund'}_${r.id}_${cents(acquiredAmount(r))}_${cents(refund)}` },
           );
           stripeRefundId = created?.id ?? null;

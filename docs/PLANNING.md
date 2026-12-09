@@ -1,6 +1,6 @@
 # Planning & feuille de route — BikeConciergerie
 
-Dernière mise à jour : 2026-12-07 (lot P)
+Dernière mise à jour : 2026-12-13 (lot AM)
 
 Ce document décrit l'état d'avancement et la feuille de route priorisée. Il fait
 suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`).
@@ -145,7 +145,32 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-12 — point de contrôle (après le lot AL)
+## État au 2026-12-13 — point de contrôle (après le lot AM)
+
+Lot AM livré (`PLAN_CORRECTION.md`) : décision D4. Exclusion du droit de rétractation énoncée avant
+la réservation d'un stationnement daté ; pass en abonnement souscrit sur demande expresse de
+démarrage immédiat (case horodatée) ; rétractation en ligne pendant 14 jours (bouton « Se rétracter
+du contrat ici », remboursement de la part non écoulée, accusé par email) ; rappel avant la
+reconduction d'un pass annuel (L215-1), et à défaut résiliation à tout moment. Vérifié sur la
+branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 625 tests / 102 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 939 tests / 129 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (migration `lot_am_retractation`) | ✅ |
+| Serveur compilé en production (`smoke-compiled.sh`) | ✅ |
+
+Reste avant la mise en ligne : **AN** — CGU et politique de confidentialité réécrites (D1 à D8, dont
+la rétractation et son formulaire type), `TERMS_VERSION`, relecture de l'avocat. Hors code : adhérer
+au médiateur (D7) ; faire compléter statut et attestation aux hôtes existants avant de modérer.
+
+## État au 2026-12-12 — point de contrôle (après le lot AL, historique)
 
 Lot AL livré (`PLAN_CORRECTION.md`) : décisions D1 (attestation d'assurance de l'hôte, vérifiée par
 un admin) et D3 (statut professionnel/particulier affiché, données et export DAC7, critères de

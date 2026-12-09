@@ -40,6 +40,7 @@ import type {
   OperatorSiteDetailDTO,
   PassDTO,
   PassSubscription,
+  PassWithdrawalResult,
   PassCredentialDTO,
   OfflineBundleDTO,
   AccessVerifyResult,
@@ -1053,8 +1054,9 @@ export const api = {
     return request<OperatorSiteDetailDTO>(`/operator/${orgId}/sites/${siteId}`);
   },
   // ---- Pass en abonnement (lot B3) ----
-  subscribePass(plan_code: 'monthly' | 'yearly', concierge_id: string) {
-    return request<PassSubscription>('/passes', { method: 'POST', body: { plan_code, concierge_id } });
+  /** Lot AM : `immediate_start` = demande expresse de démarrage avant la fin du délai de rétractation. */
+  subscribePass(plan_code: 'monthly' | 'yearly', concierge_id: string, immediate_start: boolean) {
+    return request<PassSubscription>('/passes', { method: 'POST', body: { plan_code, concierge_id, immediate_start } });
   },
   listMyPasses() {
     return request<PassDTO[]>('/passes/mine');
@@ -1070,6 +1072,10 @@ export const api = {
   },
   cancelPass(id: string) {
     return request<PassDTO>(`/passes/${id}/cancel`, { method: 'POST' });
+  },
+  /** Lot AM : rétractation (14 jours) ou résiliation L215-1, effet immédiat. */
+  withdrawPass(id: string) {
+    return request<PassWithdrawalResult>(`/passes/${id}/withdraw`, { method: 'POST' });
   },
   // ---- Accès aux sites par pass (lot C2) ----
   getPassCredential(passId: string) {

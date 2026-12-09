@@ -171,6 +171,8 @@ server/
     platformSettings.ts # réglages plateforme (flags, tarifs proposés) — publics, sans secret
     passPlans.ts        # formules de pass de référence (ensurePassPlans, rejouable)
     passes.ts           # abonnements de pass (startPass, recordPassPeriod, webhooks invoice.*)
+    passWithdrawal.ts   # rétractation 14 j et résiliation L215-1 (withdrawPass), rappel de reconduction (lot AM) ;
+                        # règles pures dans passWithdrawalRules.ts (lues par le sérialiseur, copiées dans src/lib/passWithdrawal.ts)
     access.ts           # accès aux sites par pass (QR Ed25519 + TOTP, PIN, hors ligne, révocation)
     settlement.ts       # écriture unique d'une vente encaissée (recordSale : commission + grand-livre)
     stripeReconciliation.ts # rapprochement lecture seule avec Stripe (PaymentIntents, remboursements, factures des périodes de pass, transferts ; contestations `DISPUTE-` exclues — Lot T) — /admin/reconciliation/stripe
@@ -255,6 +257,15 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   toujours `invoice.paid` qui active). Une demande jamais payée est close après 23 h
   (`expirePendingPasses`) ; ni cette clôture ni l'annulation ne touchent un abonnement payé.
   Une facture livrée en retard ne recule jamais `ends_at` (Lot Y, pass relu sous verrou).
+  **Rétractation (Lot AM, D4)** : `POST /passes` exige `immediate_start: true` (case non pré-cochée de la
+  fiche, L221-25 ; horodatée `immediate_start_requested_at`). Pendant 14 jours, `POST /passes/:id/withdraw`
+  (`passWithdrawal.ts`) arrête l'abonnement, clôt le pass à la date de la demande et rembourse chaque
+  période payée moins les jours entamés (`withdrawalSplit` ; rien de dû sans la case), par
+  `refundReservation({ passPeriod: true })` — **seule** voie qui rembourse une période de pass, sur le
+  PaymentIntent de sa facture ; rejouable (date posée une fois). Pass annuel : rappel L215-1 entre 75 et
+  31 jours du terme (`sendPassRenewalNotices`, tâche des rappels, `renewal_notice_for` posé si l'email est
+  parti) ; reconduit sans rappel ⇒ `free_termination_since`, résiliable à tout moment par la même route.
+  Un stationnement daté n'ouvre pas de rétractation (L221-28 12°) : l'écran le dit avant la réservation.
   **Facture orpheline (Lot F)** : un `invoice.paid` reçu pour un pass `cancelled`/`expired`, sur une
   période au-delà de `ends_at`, n'écrit ni période ni vente : `refundOrphanPassInvoice`
   (`stripeSync.ts`) rend le paiement (clé `pass_orphan_<facture>`), trace `pass.orphan_refund` une
@@ -383,7 +394,7 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   Avec Stripe, une réservation payée sans PaymentIntent n'est jamais remboursée au seul
   grand-livre (409). **Période de pass** (`pass_id`) : ni annulation, ni annulation par l'hôte,
   ni remboursement admin, ni litige avec remboursement (409, `assertNotPassPeriod`) — le pass se
-  résilie ; un remboursement fait dans Stripe sur sa facture est écrit par `stripeSync.ts`, qui
+  résilie (seule exception : la rétractation, Lot AM) ; un remboursement fait dans Stripe sur sa facture est écrit par `stripeSync.ts`, qui
   retrouve la période par `invoicePayments` → `stripe_invoice_id`. Une écriture venue de Stripe
   (remboursement, contestation) sur une commission dont le lot est `processing` lève une erreur
   transitoire : le webhook répond 5xx et Stripe rejoue après le versement.

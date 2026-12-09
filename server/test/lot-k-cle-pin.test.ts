@@ -38,7 +38,7 @@ async function staffedSite() {
 
 async function holder(siteId: string) {
   const cyclist = await signup('cyclist');
-  const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId });
+  const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: siteId, immediate_start: true });
   expect(sub.status).toBe(201);
   const passId = sub.body.pass.id as string;
   const credential = async () => {

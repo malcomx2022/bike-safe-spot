@@ -41,7 +41,7 @@ test('accès par pass : PIN du cycliste contrôlé en ligne, QR contrôlé hors 
     hourly_rate: 2, daily_rate: 8, monthly_rate: 25, capacity: 5,
   });
   const cyclist = await signup('cyclist');
-  const { pass } = await call('/passes', cyclist.token, { plan_code: 'monthly', concierge_id: site.id });
+  const { pass } = await call('/passes', cyclist.token, { plan_code: 'monthly', concierge_id: site.id, immediate_start: true });
 
   // Cycliste : « Mon accès » affiche le PIN du moment, calculé dans le navigateur.
   const cyclistPage = await (await browser.newContext()).newPage();
@@ -86,7 +86,7 @@ test('QR lu à l’appareil photo (iPhone) : le lien ouvre /controle, passe par 
     hourly_rate: 2, daily_rate: 8, monthly_rate: 25, capacity: 5,
   });
   const cyclist = await signup('cyclist');
-  const { pass } = await call('/passes', cyclist.token, { plan_code: 'monthly', concierge_id: site.id });
+  const { pass } = await call('/passes', cyclist.token, { plan_code: 'monthly', concierge_id: site.id, immediate_start: true });
 
   // Ce que l'appareil photo ouvre : le lien encodé dans le QR de « Mon accès » (`buildQrUrl`).
   // Code du pas suivant : il reste valable le temps de la connexion.

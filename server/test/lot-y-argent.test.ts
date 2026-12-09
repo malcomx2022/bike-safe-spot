@@ -264,7 +264,7 @@ describe('lot Y — M7 : facture de pass livrée en retard', () => {
     });
     await api().post(`/api/concierges/${site.body.id}/approve`).set(auth(admin.token));
     const cyclist = await signup('cyclist');
-    const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: site.body.id });
+    const sub = await api().post('/api/passes').set(auth(cyclist.token)).send({ plan_code: 'monthly', concierge_id: site.body.id, immediate_start: true });
     expect(sub.status).toBe(201);
     const pass = await prisma.pass.findUniqueOrThrow({ where: { id: sub.body.pass.id } });
     const firstEnd = pass.endsAt!;

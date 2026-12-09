@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Checkbox } from '@/components/ui/checkbox';
+import { DATED_PARKING_NO_WITHDRAWAL, IMMEDIATE_START_LABEL, WITHDRAWAL_RIGHT_NOTICE } from '@/lib/passWithdrawal';
 import { Badge } from '@/components/ui/badge';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -60,6 +62,8 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const hasMonthly = Number(concierge.monthly_rate) > 0;
 
   const [chosen, setChosen] = useState<Formula>(hasMonthly ? 'monthly' : 'custom');
+  // Lot AM : demande de démarrage immédiat du pass (jamais pré-cochée).
+  const [immediateStart, setImmediateStart] = useState(false);
   const [startDate, setStartDate] = useState<Date>();
   const [endDate, setEndDate] = useState<Date>();
   const [specialRequests, setSpecialRequests] = useState('');
@@ -204,7 +208,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
   const subscribe = async () => {
     setIsSubmitting(true);
     try {
-      const sub = await api.subscribePass(formula as 'monthly' | 'yearly', concierge.id);
+      const sub = await api.subscribePass(formula as 'monthly' | 'yearly', concierge.id, immediateStart);
       // Stripe : la 1re facture se règle ici ; le pass s'active au webhook invoice.paid.
       if (sub.client_secret && sub.publishable_key) {
         setPayment({ clientSecret: sub.client_secret, publishableKey: sub.publishable_key, amount: sub.amount });
@@ -479,10 +483,25 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
             )}
 
             {isSubscription ? (
-              <p className="text-sm text-muted-foreground">
-                Le pass démarre dès le paiement et se renouvelle chaque {formula === 'yearly' ? 'année' : 'mois'}.
-                Vous le résiliez à tout moment depuis « Mes pass ».
-              </p>
+              <div className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  Le pass démarre dès le paiement et se renouvelle chaque {formula === 'yearly' ? 'année' : 'mois'}.
+                  Vous le résiliez à tout moment depuis « Mes pass ».
+                </p>
+                {/* Lot AM (L221-25) : demande expresse, non pré-cochée, exigée par le serveur. */}
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="immediate-start"
+                    checked={immediateStart}
+                    onCheckedChange={(v) => setImmediateStart(v === true)}
+                    className="mt-0.5"
+                  />
+                  <Label htmlFor="immediate-start" className="text-sm font-normal leading-snug">
+                    {IMMEDIATE_START_LABEL}
+                  </Label>
+                </div>
+                <p className="text-xs text-muted-foreground">{WITHDRAWAL_RIGHT_NOTICE}</p>
+              </div>
             ) : (
             <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -528,6 +547,7 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
                 placeholder="Ex. vélo électrique, cadenas fourni…"
               />
             </div>
+            <p className="text-xs text-muted-foreground">{DATED_PARKING_NO_WITHDRAWAL}</p>
             </>
             )}
 
@@ -571,7 +591,9 @@ export default function ConciergeDetail({ concierge, onClose }: ConciergeDetailP
               type="submit"
               className="w-full"
               size="lg"
-              disabled={!validWindow || startPast || hourlyBlocked || isSubmitting || checkingAvail || isFull}
+              disabled={
+                !validWindow || startPast || hourlyBlocked || isSubmitting || checkingAvail || isFull || (isSubscription && !immediateStart)
+              }
             >
               {isSubmitting
                 ? 'Réservation en cours...'

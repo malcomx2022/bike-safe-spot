@@ -409,6 +409,24 @@ export interface PassDTO {
   access_revoked?: boolean;
   plan: { code: string; name: string; duration_days: number };
   concierge_services: { id: string; name: string; address: string; city: string } | null;
+  /** Lot AM : rétractation (14 jours) et résiliation L215-1. */
+  withdrawal?: PassWithdrawalDTO;
+}
+export interface PassWithdrawalDTO {
+  /** Fin du délai de rétractation (souscription + 14 jours). */
+  ends_at: string | null;
+  /** Démarrage immédiat demandé à la souscription (la part écoulée est alors due). */
+  immediate_start: boolean;
+  withdrawn_at: string | null;
+  kind: 'withdrawal' | 'termination' | null;
+  /** Ce que le bouton propose maintenant ; null : rien. */
+  available: 'withdrawal' | 'termination' | null;
+}
+export interface PassWithdrawalResult {
+  pass: PassDTO;
+  kind: 'withdrawal' | 'termination';
+  refunded: number;
+  retained: number;
 }
 /** Réponse de souscription : `client_secret` nul en mode mock (pass déjà actif). */
 export interface PassSubscription {

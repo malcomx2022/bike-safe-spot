@@ -20,7 +20,7 @@ async function siteWithRate(monthlyRate: number | null, capacity = 5) {
 }
 
 const subscribe = (token: string, conciergeId: string, plan = 'monthly') =>
-  api().post('/api/passes').set(auth(token)).send({ plan_code: plan, concierge_id: conciergeId });
+  api().post('/api/passes').set(auth(token)).send({ plan_code: plan, concierge_id: conciergeId, immediate_start: true });
 
 describe('passes (B3, mock mode)', () => {
   beforeAll(async () => {
@@ -60,7 +60,7 @@ describe('passes (B3, mock mode)', () => {
     expect((await subscribe(cyclist.token, siteId)).status).toBe(409);
     expect((await subscribe(cyclist.token, siteId, 'day')).status).toBe(400);
     expect((await subscribe(cyclist.token, await siteWithRate(null))).status).toBe(400);
-    expect((await api().post('/api/passes').send({ plan_code: 'monthly', concierge_id: siteId })).status).toBe(401);
+    expect((await api().post('/api/passes').send({ plan_code: 'monthly', concierge_id: siteId, immediate_start: true })).status).toBe(401);
   });
 
   it('refuses a pass on a full site (409): by a pass, then by an ordinary reservation', async () => {

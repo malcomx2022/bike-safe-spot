@@ -803,6 +803,17 @@ model Pass {
   stripeSubscriptionId String?   @unique @map("stripe_subscription_id")
   /// Accès coupé sur incident (lot C2), indépendamment du statut de facturation.
   accessRevokedAt      DateTime? @map("access_revoked_at")
+  /// Lot AM (D4, L221-25) : demande expresse d'exécution avant la fin du délai de rétractation,
+  /// horodatée par le serveur à la souscription. Sans elle, une rétractation ne doit rien.
+  immediateStartRequestedAt DateTime? @map("immediate_start_requested_at")
+  /// Lot AM : rétractation (14 jours, L221-18) ou résiliation sans préavis d'un pass annuel
+  /// reconduit sans rappel (L215-1). Posée une fois ; le prorata se calcule à cette date.
+  withdrawnAt          DateTime? @map("withdrawn_at")
+  withdrawalKind       String?   @map("withdrawal_kind") // withdrawal | termination
+  /// Lot AM (L215-1) : fin de période pour laquelle le rappel de reconduction est parti.
+  renewalNoticeFor     DateTime? @map("renewal_notice_for")
+  /// Lot AM (L215-1) : pass annuel reconduit sans rappel — résiliable à tout moment, au prorata.
+  freeTerminationSince DateTime? @map("free_termination_since")
   createdAt            DateTime  @default(now()) @map("created_at")
   updatedAt            DateTime  @updatedAt @map("updated_at")
 

@@ -575,7 +575,11 @@ dette reste due et se recouvre par les voies ordinaires.
   C. conso.) et l'exclusion est énoncée avant la réservation. Les **pass en abonnement** gardent
   14 jours : case de demande d'exécution immédiate, paiement au prorata en cas de rétractation
   (L221-25), bouton de rétractation (directive 2023/2673), rappel avant reconduction d'un pass
-  annuel (L215-1). Code : lot AM.
+  annuel (L215-1). Code : lot AM (`passWithdrawal.ts` : case horodatée `immediate_start_requested_at`,
+  `POST /passes/:id/withdraw` au prorata des jours entamés, rien de dû sans la case ; bouton « Se
+  rétracter du contrat ici » ; rappel par email entre 75 et 31 jours du terme, et à défaut résiliation
+  à tout moment au prorata — `free_termination_since`). Point soumis à l'avocat : la case est une
+  condition de la souscription (pas de démarrage différé proposé).
 - **D5 — Conservation** : passages 90 jours ; IP et email du journal d'audit 1 an ; compte sans
   connexion effacé après 3 ans (référentiel CNIL « gestion commerciale »), averti 30 jours avant,
   toute connexion l'annule ; pièces comptables 10 ans (L123-22 C. com.). Code : lot AK

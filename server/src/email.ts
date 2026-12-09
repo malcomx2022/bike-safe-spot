@@ -680,3 +680,53 @@ export function reportDecisionEmailHtml(params: { audience: 'reporter' | 'author
         réexaminée par une autre personne de l'équipe.</p>`,
   );
 }
+
+/**
+ * Lot AM (L221-21) : accusé de réception d'une rétractation (ou d'une résiliation L215-1) sur
+ * support durable. Montants déjà formatés par l'appelant ; textes saisis : aucun.
+ */
+export function passWithdrawalEmailHtml(params: {
+  customerName: string;
+  siteName: string;
+  kind: 'withdrawal' | 'termination';
+  at: string;
+  refunded: string;
+  retained: string;
+  passesUrl: string;
+}): string {
+  const what =
+    params.kind === 'withdrawal'
+      ? `Nous avons bien reçu votre rétractation du pass <strong>${escapeHtml(params.siteName)}</strong>, le ${escapeHtml(params.at)}.`
+      : `Nous avons bien reçu la résiliation de votre pass <strong>${escapeHtml(params.siteName)}</strong>, le ${escapeHtml(params.at)}. Le pass annuel a été reconduit sans que le rappel prévu par l'article L215-1 du Code de la consommation vous soit parvenu : vous pouvez y mettre fin à tout moment.`;
+  return box(
+    params.kind === 'withdrawal' ? 'Rétractation enregistrée' : 'Résiliation enregistrée',
+    `<p>Bonjour ${escapeHtml(params.customerName || '')},</p>
+      <p>${what} Le pass prend fin immédiatement et ne sera plus prélevé.</p>
+      <p>Montant remboursé : <strong>${escapeHtml(params.refunded)}</strong> (sur le moyen de paiement utilisé, sous 14 jours au plus).<br/>
+      Montant conservé pour la période déjà écoulée : <strong>${escapeHtml(params.retained)}</strong>.</p>
+      <p style="margin:24px 0"><a href="${params.passesUrl}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block">Mes pass</a></p>`,
+  );
+}
+
+/**
+ * Lot AM (L215-1) : rappel, entre trois mois et un mois avant la fin de la période, de la
+ * possibilité de ne pas reconduire un pass annuel. Texte fixe, montants formatés par l'appelant.
+ */
+export function passRenewalNoticeEmailHtml(params: {
+  customerName: string;
+  siteName: string;
+  endsAt: string;
+  price: string;
+  passesUrl: string;
+}): string {
+  return box(
+    'Reconduction de votre pass annuel',
+    `<p>Bonjour ${escapeHtml(params.customerName || '')},</p>
+      <p>Votre pass annuel <strong>${escapeHtml(params.siteName)}</strong> se termine le <strong>${escapeHtml(params.endsAt)}</strong>.
+      Sauf résiliation de votre part, il sera reconduit automatiquement pour un an, au prix de <strong>${escapeHtml(params.price)}</strong>.</p>
+      <p>Vous pouvez refuser cette reconduction, sans frais, en résiliant le pass avant cette date depuis la page « Mes pass » :
+      il restera valable jusqu'au ${escapeHtml(params.endsAt)}, puis ne sera plus prélevé.</p>
+      <p style="font-size:13px;color:#555">Information prévue par l'article L215-1 du Code de la consommation.</p>
+      <p style="margin:24px 0"><a href="${params.passesUrl}" style="background:#16a34a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block">Gérer mon pass</a></p>`,
+  );
+}

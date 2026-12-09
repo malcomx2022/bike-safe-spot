@@ -55,7 +55,7 @@ détail et les sources sont dans `docs/business/DECISIONS_JURIDIQUES.md` § 12.
 | D1 | La garde matérielle relève de l'hôte. Assurance **exigée de l'hôte** : responsabilité civile couvrant les biens confiés d'au moins **5 000 € par vélo** et **50 000 € par sinistre** (vol collectif), RC exploitation d'au moins **1 000 000 €** en dommages corporels ; attestation annuelle déposée par l'hôte. La plateforme souscrit sa propre RC professionnelle d'intermédiaire. **Aucun plafond n'est opposé au cycliste** consommateur (clause limitative présumée abusive, art. R212-1 6° C. conso.) : les montants sont un minimum d'assurance de l'hôte, pas une limite d'indemnisation | Code : lot AL (dépôt et vérification de l'attestation, exigée à l'approbation d'une fiche ; rappels à J-30). Texte : CGU § 9 (lot AN) |
 | D2 | Droit français. Entre professionnels (hôtes, organisations) : tribunaux de **Lyon**. Le consommateur garde le tribunal de son domicile (art. R631-3 C. conso.) et la protection de la loi de sa résidence habituelle (Rome I, art. 6) | CGU § 12 (lot AN) |
 | D3 | La plateforme est un **intermédiaire** (place de marché). Statut professionnel/particulier de chaque hôte déclaré et affiché (L111-7 C. conso.), données DAC7 collectées, critères de classement publiés, signalement de contenus (DSA), préavis de 15 jours pour toute modification des conditions faites aux hôtes (P2B) | Code : lot AL (`host_status` et badge, `GET /compliance/dac7`, page `/classement`, `POST /reports`, hausses de commission et de pénalité programmées à 15 jours). Texte : CGU (statut de l'hôte, classement, signalement, conditions des hôtes) au lot AN |
-| D4 | Le stationnement à date déterminée est exclu du droit de rétractation (art. L221-28 12°) : exclusion énoncée. Les **pass en abonnement** gardent 14 jours, avec demande d'exécution immédiate et paiement au prorata en cas de rétractation ; bouton de rétractation ; rappel avant reconduction d'un pass annuel (L215-1) | Lot AM |
+| D4 | Le stationnement à date déterminée est exclu du droit de rétractation (art. L221-28 12°) : exclusion énoncée. Les **pass en abonnement** gardent 14 jours, avec demande d'exécution immédiate et paiement au prorata en cas de rétractation ; bouton de rétractation ; rappel avant reconduction d'un pass annuel (L215-1) | Code : lot AM (case de démarrage immédiat exigée et horodatée, `POST /passes/:id/withdraw`, bouton « Se rétracter du contrat ici », accusé par email, rappel L215-1 entre 75 et 31 jours du terme ; à défaut, résiliation à tout moment au prorata). Texte : lot AN. **À valider** : la case est une condition de la souscription, sans démarrage différé proposé |
 | D5 | Passages sur les sites : **90 jours**. IP et email du journal d'audit : **1 an**. Compte inactif : effacé après **3 ans** sans connexion, averti 30 jours avant. Pièces comptables : 10 ans (L123-22 C. com.) | Code : lot AK (défauts dans `env.ts`, `inactivity.ts`) |
 | D6 | Inscription réservée aux **18 ans ou plus**, sur **déclaration** (case « Je certifie avoir 18 ans ou plus »), sans pièce d'identité (minimisation) ; un compte signalé mineur est clos | Code : lot AK. Texte : CGU § 3 (lot AN) |
 | D7 | Adhésion à un **médiateur de la consommation** référencé par la CECMC (choix sur devis : voir § 12 des décisions). Nom, site et adresse sont un réglage admin, affichés en pied de page, sur la page Litiges et dans l'email de décision d'un litige. Plus de lien vers la plateforme européenne RLL (fermée le 20 juillet 2025) | Code : lot AK. Texte : CGU § 12 (lot AN) |
@@ -90,6 +90,23 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
 - **À reprendre dans Terms § 7** : le texte décrit le délai d'annulation gratuite et les frais
   au-delà, mais ne dit pas qu'une réservation commencée ne s'annule plus
   (`docs/business/DECISIONS_JURIDIQUES.md` § 11).
+
+### Rétractation des pass et reconduction (Lot AM, décision D4)
+- Réservation à date déterminée et pass journée : **exclus** du droit de rétractation (L221-28
+  12°), mention affichée sous le formulaire avant la réservation et dans la FAQ de `/pass`.
+- Pass mensuel ou annuel : case **non pré-cochée** « Je demande que mon pass commence dès le
+  paiement, avant la fin du délai de rétractation de 14 jours. Si je me rétracte, je paierai la
+  part de la période déjà écoulée. » — exigée par l'API, horodatée par le serveur. **À valider** :
+  la case conditionne la souscription (aucun démarrage différé de 14 jours n'est proposé).
+- Rétractation pendant 14 jours depuis « Mes pass », bouton « Se rétracter du contrat ici » puis
+  « Confirmer la rétractation » : effet immédiat, remboursement de la période payée moins les jours
+  **entamés** (prorata à la journée), sur le moyen de paiement, avec accusé de réception par email.
+  Un pass souscrit sans la case (avant le lot) est remboursé en entier.
+- Pass annuel : rappel par email **entre 75 et 31 jours** avant le terme (L215-1 : entre trois
+  mois et un mois). Si le rappel n'a pas pu partir, la reconduction rend le pass résiliable à tout
+  moment, la part non écoulée étant remboursée.
+- À reprendre dans les CGU (lot AN) : délai, modalités, formulaire type de rétractation (annexe à
+  l'article R221-1), exclusion du stationnement daté, effet de la demande d'exécution immédiate.
 
 ### Droits d'accès et d'effacement
 - `GET /profiles/me/export` : export JSON de toutes les données du compte, sans

@@ -27,6 +27,15 @@ import { getSettings } from './platformSettings.js';
  */
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const DAY_MS = 86_400_000;
+
+/**
+ * Lot AM (L215-1) : une reconduction sans rappel préalable ouvre la résiliation à tout moment.
+ * Le rappel vaut pour la période qui finit à `renewalNoticeFor` ; la suivante commence à cette fin.
+ */
+export function renewalWithoutNotice(p: { renewalNoticeFor: Date | null }, periodStart: Date): boolean {
+  return !p.renewalNoticeFor || Math.abs(p.renewalNoticeFor.getTime() - periodStart.getTime()) > DAY_MS;
+}
 const OPEN_STATUSES = ['pending', 'active', 'past_due'];
 
 /** Formules vendues en abonnement : intervalle Stripe et nombre de mensualités du site (D1). */
@@ -82,7 +91,12 @@ async function ensureProduct(stripe: Stripe, plan: PassPlan): Promise<string> {
  *   pass devient actif au webhook `invoice.paid`.
  * - Mock (dev/test seulement, interdit en production) : première période payée tout de suite.
  */
-export async function startPass(userId: string, input: { planCode: string; conciergeId: string }) {
+export async function startPass(userId: string, input: { planCode: string; conciergeId: string; immediateStart: boolean }) {
+  // Lot AM (L221-25) : le pass commence dès le paiement, donc avant la fin du délai de
+  // rétractation — seulement à la demande expresse du cycliste, horodatée ici.
+  if (input.immediateStart !== true) {
+    throw new ApiError(400, 'Cochez la demande de démarrage immédiat du pass pour le souscrire');
+  }
   // Lot Z : le réglage plateforme `passes_enabled` n'était vérifié par aucune route. Seule la
   // souscription est refusée : les pass en cours (renouvellements, paiements repris) continuent.
   if (!(await getSettings()).passes_enabled) throw new ApiError(403, 'Les pass sont désactivés');
@@ -107,7 +121,9 @@ export async function startPass(userId: string, input: { planCode: string; conci
         if ((await computeOccupancy(site.id, start, end, tx)) >= site.availableCapacity) {
           throw new ApiError(409, 'Plus de place disponible sur ce site pour ce pass');
         }
-        return tx.pass.create({ data: { userId, planId: plan.id, conciergeId: site.id, status: 'pending', autoRenew: true } });
+        return tx.pass.create({
+          data: { userId, planId: plan.id, conciergeId: site.id, status: 'pending', autoRenew: true, immediateStartRequestedAt: start },
+        });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     )
@@ -177,7 +193,7 @@ export async function recordPassPeriod(p: {
   periodStart: Date;
   periodEnd: Date;
 }) {
-  const pass = await prisma.pass.findUnique({ where: { id: p.passId }, include: { concierge: true } });
+  const pass = await prisma.pass.findUnique({ where: { id: p.passId }, include: { concierge: true, plan: { select: { code: true } } } });
   if (!pass?.concierge) {
     logger.warn('pass.period_without_site', { pass_id: p.passId, invoice_id: p.invoiceId });
     return null;
@@ -216,6 +232,9 @@ export async function recordPassPeriod(p: {
       // Lot Y : le pass est relu sous verrou — deux factures livrées ensemble ne s'écrasent pas.
       await tx.$queryRaw`SELECT id FROM passes WHERE id = ${pass.id}::uuid FOR UPDATE`;
       const cur = await tx.pass.findUniqueOrThrow({ where: { id: pass.id } });
+      // Lot AM (L215-1) : reconduction d'un pass annuel. Sans rappel parti pour la fin de la
+      // période précédente, il devient résiliable à tout moment ; avec, la faculté retombe.
+      const renewal = pass.plan.code === 'yearly' && !!cur.startsAt && p.periodStart.getTime() > cur.startsAt.getTime() + DAY_MS;
       await tx.pass.update({
         where: { id: pass.id },
         data: {
@@ -225,6 +244,7 @@ export async function recordPassPeriod(p: {
           // Lot Y : une facture plus ancienne livrée en retard (Stripe rejoue jusqu'à 3 jours)
           // ne ramène pas la fin du pass en arrière quand la période suivante est déjà payée.
           endsAt: cur.endsAt && cur.endsAt > p.periodEnd ? cur.endsAt : p.periodEnd,
+          ...(renewal ? { freeTerminationSince: renewalWithoutNotice(cur, p.periodStart) ? p.periodStart : null } : {}),
         },
       });
       return r;

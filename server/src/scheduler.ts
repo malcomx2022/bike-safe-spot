@@ -1,3 +1,4 @@
+import { sendPassRenewalNotices } from './passWithdrawal.js';
 import { processInactiveAccounts } from './inactivity.js';
 import { promoteDueHostTerms } from './hostTerms.js';
 import { sendInsuranceExpiryNotices } from './hostCompliance.js';
@@ -161,10 +162,13 @@ export async function runReminderCycle() {
   // Lot AL : conditions des hôtes programmées et échues ; échéances des attestations d'assurance.
   const hostTerms = await step('host_terms.promote', failed, () => promoteDueHostTerms(), { host_terms_promoted: 0 });
   const insurance = await step('insurance.expiry_notices', failed, () => sendInsuranceExpiryNotices(), { insurance_notices_sent: 0 });
+  // Lot AM (L215-1) : rappel avant la reconduction d'un pass annuel.
+  const renewals = await step('pass.renewal_notices', failed, () => sendPassRenewalNotices(), { pass_renewal_notices_sent: 0 });
   return {
     result: {
       ...hostTerms,
       ...insurance,
+      ...renewals,
       app_refunds_recovered: appRefunds,
       pending_clawbacks_returned: clawbacks.returned,
       no_show_relets_credited: relets,

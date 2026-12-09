@@ -4,6 +4,7 @@
 import { Prisma, type EmployerLead, type Organization } from '@prisma/client';
 import { primaryRole } from './auth/roles.js';
 import { pendingExpiresAt } from './reservationExpiry.js';
+import { withdrawalEndsAt, withdrawalMode } from './passWithdrawalRules.js';
 
 type Dec = Prisma.Decimal | number | null | undefined;
 
@@ -28,7 +29,33 @@ export function serializePass(p: {
   accessRevokedAt?: Date | null;
   plan: { code: string; name: string; durationDays: number };
   concierge: { id: string; name: string; address: string; city: string } | null;
+  /** Lot AM : rétractation et résiliation L215-1. */
+  immediateStartRequestedAt?: Date | null;
+  withdrawnAt?: Date | null;
+  withdrawalKind?: string | null;
+  freeTerminationSince?: Date | null;
+  /** Périodes encore à rembourser d'une rétractation commencée (`withWithdrawalState`). */
+  pendingPeriods?: number;
 }) {
+  const withdrawal = {
+    ends_at: iso(withdrawalEndsAt(p.createdAt)),
+    immediate_start: !!p.immediateStartRequestedAt,
+    withdrawn_at: iso(p.withdrawnAt ?? null),
+    kind: p.withdrawalKind ?? null,
+    // Ce que le bouton propose : rétractation, résiliation L215-1, ou la reprise d'une demande
+    // commencée que Stripe a interrompue ; null sinon.
+    available: p.withdrawnAt
+      ? (p.pendingPeriods ?? 0) > 0 || ['pending', 'active', 'past_due'].includes(p.status)
+        ? (p.withdrawalKind ?? null)
+        : null
+      : withdrawalMode({
+          status: p.status,
+          createdAt: p.createdAt,
+          withdrawnAt: null,
+          withdrawalKind: null,
+          freeTerminationSince: p.freeTerminationSince ?? null,
+        }),
+  };
   return {
     id: p.id,
     status: p.status,
@@ -39,6 +66,7 @@ export function serializePass(p: {
     access_revoked: !!p.accessRevokedAt && p.accessRevokedAt.getTime() <= Date.now(),
     plan: { code: p.plan.code, name: p.plan.name, duration_days: p.plan.durationDays },
     concierge_services: p.concierge,
+    withdrawal,
   };
 }
 

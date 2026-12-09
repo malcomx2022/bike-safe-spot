@@ -33,10 +33,19 @@ test('pass-first : du CTA de l’accueil à un pass mensuel payé', async ({ pag
   // Abonnement (lot B3) : pas de date à choisir, il démarre au paiement.
   await expect(page.locator('#start-date')).toHaveCount(0);
   await expect(page.locator('form')).toContainText(/Par mois\s*25,00\s€/);
+  // Lot AM (L221-25) : demande de démarrage immédiat, non pré-cochée, exigée avant l'envoi.
+  await expect(page.getByRole('button', { name: 'Souscrire ce pass' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: /commence dès le paiement/ }).click();
   await page.getByRole('button', { name: 'Souscrire ce pass' }).click();
 
   // Stripe mocké en e2e : la 1re période est payée à la souscription, le pass est actif.
   await page.waitForURL('**/passes');
   await expect(page.getByText('Pass mensuel')).toBeVisible();
   await expect(page.getByText('Actif', { exact: true })).toBeVisible();
+
+  // Lot AM : bouton de rétractation (directive 2023/2673), effet immédiat, part écoulée gardée.
+  await page.getByRole('button', { name: 'Se rétracter du contrat ici' }).click();
+  await page.getByRole('button', { name: 'Confirmer la rétractation' }).click();
+  await expect(page.getByText('Résilié', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Se rétracter du contrat ici' })).toHaveCount(0);
 });

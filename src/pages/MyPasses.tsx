@@ -22,6 +22,7 @@ import {
 import { api, ApiError } from '@/lib/api';
 import type { PassDTO, PassStatus } from '@/lib/apiTypes';
 import { cancelNotice, cancelledNotice } from '@/lib/passCancel';
+import { withdrawButtonLabel, withdrawNotice, withdrawnNotice } from '@/lib/passWithdrawal';
 import { opensNow } from '@/lib/access';
 import { formatMoney } from '@/lib/money';
 
@@ -67,6 +68,7 @@ export default function MyPasses() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [payment, setPayment] = useState<{ clientSecret: string; publishableKey: string; amount: number } | null>(null);
   const [resuming, setResuming] = useState<string | null>(null);
+  const [withdrawing, setWithdrawing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -139,6 +141,25 @@ export default function MyPasses() {
     }
   };
 
+  /** Lot AM : rétractation (14 jours) ou résiliation L215-1 — le message suit la réponse du serveur. */
+  const withdraw = async (p: PassDTO) => {
+    setWithdrawing(p.id);
+    try {
+      const res = await api.withdrawPass(p.id);
+      setPasses((list) => list.map((x) => (x.id === res.pass.id ? res.pass : x)));
+      toast({ title: res.kind === 'withdrawal' ? 'Rétractation enregistrée' : 'Résiliation enregistrée', description: withdrawnNotice(res) });
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'Demande non aboutie',
+        description: error instanceof ApiError ? error.message : 'Réessayez dans un instant.',
+      });
+      refresh();
+    } finally {
+      setWithdrawing(null);
+    }
+  };
+
   if (authLoading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -155,7 +176,9 @@ export default function MyPasses() {
         <div>
           <h1 className="text-2xl font-bold">Mes pass</h1>
           <p className="text-sm text-muted-foreground">
-            Vos abonnements : sans engagement, résiliables à tout moment.
+            Vos abonnements : sans engagement, résiliables à tout moment. Pendant 14 jours après la
+            souscription, vous pouvez aussi vous rétracter : le pass s’arrête aussitôt et la part non
+            écoulée vous est remboursée.
           </p>
         </div>
 
@@ -181,7 +204,10 @@ export default function MyPasses() {
           <ul className="space-y-3">
             {passes.map((p) => {
               const notice = renewalNotice(p);
-              const cancellable = OPEN.includes(p.status) && (p.status !== 'active' || p.auto_renew);
+              const cancellable =
+                OPEN.includes(p.status) && (p.status !== 'active' || p.auto_renew) && !p.withdrawal?.withdrawn_at;
+              // Une demande jamais payée s'annule par « Résilier » : un seul bouton pour elle.
+              const withdrawLabel = p.status === 'pending' && !p.withdrawal?.withdrawn_at ? null : withdrawButtonLabel(p);
               return (
                 <li key={p.id}>
                   <Card>
@@ -203,6 +229,11 @@ export default function MyPasses() {
                         </p>
                       )}
                       {notice && <p className="text-muted-foreground">{notice}</p>}
+                      {p.withdrawal?.available === 'withdrawal' && !p.withdrawal.withdrawn_at && p.withdrawal.ends_at && (
+                        <p className="text-muted-foreground">
+                          Délai de rétractation : jusqu’au {day(p.withdrawal.ends_at)}.
+                        </p>
+                      )}
                       {p.access_revoked && (
                         <p className="text-destructive" role="status">
                           L’accès au site est suspendu pour ce pass. Contactez le site ou le support.
@@ -217,6 +248,29 @@ export default function MyPasses() {
                         <Button asChild size="sm" className="mr-2">
                           <Link to="/acces">Afficher mon accès</Link>
                         </Button>
+                      )}
+                      {withdrawLabel && (
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button variant="outline" size="sm" className="mr-2" disabled={withdrawing === p.id}>
+                              {withdrawLabel}
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>
+                                {p.withdrawal?.available === 'termination' ? 'Résilier ce pass maintenant ?' : 'Vous rétracter de ce pass ?'}
+                              </AlertDialogTitle>
+                              <AlertDialogDescription>{withdrawNotice(p)}</AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Garder mon pass</AlertDialogCancel>
+                              <AlertDialogAction onClick={() => withdraw(p)}>
+                                {p.withdrawal?.available === 'termination' ? 'Confirmer la résiliation' : 'Confirmer la rétractation'}
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
                       )}
                       {cancellable && (
                         <AlertDialog>

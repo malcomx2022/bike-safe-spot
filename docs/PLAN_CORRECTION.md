@@ -555,6 +555,20 @@ Tests : `server/test/lot-al-intermediaire.test.ts` (22), `src/components/lotAL.t
 `src/lib/lotALSync.test.ts` ; tests de commission adaptés (`pinCommissionRate` écrit la version en
 base). Migration `20261212100000_lot_al_intermediaire`.
 
+## Lot AM — Rétractation des pass : décision D4, 2026-12-09
+
+| # | Défaut | État |
+|---|---|---|
+| AM-1 (L221-28 12°) | L'exclusion du droit de rétractation pour un stationnement daté n'était énoncée nulle part | ✅ Mention sous le formulaire d'une réservation à date déterminée (sur mesure, pass journée) et dans la FAQ de `/pass` (`DATED_PARKING_NO_WITHDRAWAL`, `src/lib/passWithdrawal.ts`) |
+| AM-2 (L221-25) | Le pass démarrait au paiement, avant la fin du délai de rétractation, sans demande expresse du cycliste | ✅ Case non pré-cochée sur la fiche (`IMMEDIATE_START_LABEL`) ; `POST /passes` refuse (400) sans `immediate_start: true` ; demande horodatée par le serveur (`passes.immediate_start_requested_at`), tracée dans `pass.subscribe` |
+| AM-3 (L221-18, L221-25) | Aucune rétractation possible : seule la résiliation en fin de période existait | ✅ `POST /passes/:id/withdraw` (`passWithdrawal.ts`) : dans les 14 jours, abonnement Stripe arrêté, pass clos à la date de la demande, période payée remboursée moins les jours entamés (`withdrawalSplit`), rien de dû sans demande de démarrage immédiat ; remboursement par `refundReservation({ passPeriod: true })` — seul chemin qui rembourse une période de pass, sur le PaymentIntent de sa facture (`invoicePayments`), reprise de la part hôte comprise ; période ramenée à la date (`completed`) ou annulée si tout est rendu ; rejouable (date posée une fois, clé `withdraw_…`) |
+| AM-4 (directive 2023/2673) | Pas de fonction de rétractation en ligne | ✅ Bouton « Se rétracter du contrat ici » dans « Mes pass », confirmation « Confirmer la rétractation », délai affiché ; message selon les montants renvoyés par le serveur ; accusé de réception par email (support durable, L221-21 : `passWithdrawalEmailHtml`) |
+| AM-5 (L215-1) | Aucun rappel avant la reconduction d'un pass annuel | ✅ `sendPassRenewalNotices` (tâche des rappels, `pass_renewal_notices_sent`) : email entre 75 et 31 jours du terme, une fois par période (`renewal_notice_for`, posé seulement si l'email est parti, tracé `pass.renewal_notice`) ; une reconduction sans rappel ouvre la résiliation à tout moment au prorata (`free_termination_since`, posé par `recordPassPeriod`, bouton « Résilier sans attendre ») |
+
+Tests : `server/test/lot-am-retractation.test.ts` (10), `src/pages/MyPasses.lotAM.test.tsx`,
+`src/lib/lotAMSync.test.ts` (prorata front = serveur), `ConciergeDetail.test.tsx` et
+`e2e/pass.spec.ts` (case, exclusion, rétractation). Migration `20261213100000_lot_am_retractation`.
+
 ## Invariants issus de ce plan (à ne pas régresser)
 
 1. **Aucun secret de session dans le JSON** : le refresh token est cookie-only.
@@ -631,3 +645,4 @@ base). Migration `20261212100000_lot_al_intermediaire`.
 72. **Une configuration invalide ne démarre pas, et la liste de mise en ligne dit tout ce que la production refuserait** : durées, SameSite, pilote de stockage et jetons vérifiés au démarrage ; tout appel à un service externe (S3 compris) a un délai ; les scripts lisent le fichier d'environnement sans l'exécuter, par un seul lecteur (`env-file.sh`).
 73. **Une donnée personnelle a une durée, et un consommateur sait à qui s'adresser** : passages, IP/emails d'audit et comptes inactifs ont une durée par défaut (90 j, 1 an, 3 ans) ; un compte inactif n'est effacé qu'après un avertissement parti depuis 30 jours, par `anonymizeUser` et ses refus, jamais un admin ; le médiateur est un réglage public, rappelé à chaque décision de litige, exigé avant la mise en ligne ; aucun plafond d'indemnisation n'est opposé au cycliste.
 74. **L'hôte est identifié, assuré et prévenu ; le contenu se signale** : une fiche ne s'approuve en production qu'avec un statut d'hôte complet et une attestation d'assurance acceptée en cours de validité ; le public ne voit de l'hôte que sa qualité ; une attestation n'a jamais d'URL ; une hausse des conditions faites aux hôtes (commission, pénalité) n'entre en vigueur qu'après 15 jours de préavis annoncé, une baisse tout de suite, et toute lecture du taux passe par la version en vigueur à la date (`inForceCommission`) ; un signalement est tranché par une décision motivée notifiée, jamais avec l'adresse du signalant servie à l'admin.
+75. **Un abonné se rétracte en un clic et n'est jamais reconduit sans le savoir** : un pass ne commence avant la fin du délai de rétractation que sur demande expresse horodatée par le serveur ; pendant 14 jours le cycliste se rétracte depuis « Mes pass », l'abonnement s'arrête et la part non écoulée lui revient par le seul chemin de remboursement (`refundReservation`, `passPeriod` réservé à la rétractation) ; sans demande, rien n'est dû ; un pass annuel reçoit son rappel de reconduction entre trois mois et un mois avant le terme, et à défaut se résilie à tout moment au prorata ; un stationnement daté n'ouvre pas de rétractation, et l'écran le dit avant la réservation.

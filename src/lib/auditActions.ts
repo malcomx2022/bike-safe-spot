@@ -116,6 +116,8 @@ export const AUDIT_ACTIONS: Record<
   'organization.site_detach': { label: 'Site détaché d’une organisation', variant: 'outline', group: 'Modération' },
   'pass.subscribe': { label: 'Pass souscrit', variant: 'outline', group: 'Argent' },
   'pass.cancel': { label: 'Pass résilié', variant: 'secondary', group: 'Argent' },
+  'pass.withdraw': { label: 'Rétractation ou résiliation immédiate d’un pass', variant: 'secondary', group: 'Argent' },
+  'pass.renewal_notice': { label: 'Rappel de reconduction d’un pass annuel', variant: 'outline', group: 'Argent' },
 
   // Conciergeries (propriétaire, ou admin agissant dessus)
   'concierge.create': { label: 'Conciergerie créée', variant: 'secondary', group: 'Conciergeries' },

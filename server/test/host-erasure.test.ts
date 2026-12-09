@@ -83,7 +83,7 @@ describe('effacement du compte d’un hôte', () => {
       .set(auth(other.token))
       .send({ concierge_id: concierge.id, ...window(3200) });
     expect(booking.status).toBe(410);
-    const pass = await api().post('/api/passes').set(auth(other.token)).send({ plan_code: 'monthly', concierge_id: concierge.id });
+    const pass = await api().post('/api/passes').set(auth(other.token)).send({ plan_code: 'monthly', concierge_id: concierge.id, immediate_start: true });
     expect(pass.status).toBe(410);
 
     const list = await api().get('/api/concierges');
