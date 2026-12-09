@@ -204,6 +204,17 @@ export type CachedBundle = OfflineBundleDTO & { site_name: string };
 const BUNDLE_PREFIX = 'bc_access_bundle:';
 export const readBundle = (siteId: string) => load<CachedBundle | null>(BUNDLE_PREFIX + siteId, null);
 export const saveBundle = (bundle: CachedBundle) => save(BUNDLE_PREFIX + bundle.site_id, bundle);
+/**
+ * Lot AD (S2) : le serveur refuse le paquet (403 : plus habilité, compte ou organisation
+ * suspendus ; 404 : site inconnu) — la clé PIN gardée sur l'appareil est retirée.
+ */
+export function dropBundle(siteId: string) {
+  try {
+    localStorage.removeItem(BUNDLE_PREFIX + siteId);
+  } catch {
+    /* idem */
+  }
+}
 export function cachedBundles(): CachedBundle[] {
   const out: CachedBundle[] = [];
   try {

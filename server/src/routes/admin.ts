@@ -17,6 +17,7 @@ import {
 import { summarizeLedger, accountBalances } from '../ledger.js';
 import { recordAudit } from '../audit.js';
 import { revokeAllForUser } from '../auth/refreshTokens.js';
+import { pinKeySiteIdsOfUser, rotateSitePinKeys } from '../access.js';
 import { runExclusive, runPendingExpiryCycle, runReminderCycle, runRetentionCycle } from '../scheduler.js';
 import {
   OVERSTAY_FORMAL_NOTICE_DAYS,
@@ -491,7 +492,7 @@ router.patch(
 
     const user = await prisma.user.findUnique({
       where: { id: target },
-      select: { id: true, deletedAt: true },
+      select: { id: true, deletedAt: true, isActive: true },
     });
     if (!user) {
       throw new ApiError(404, 'Utilisateur introuvable');
@@ -505,6 +506,9 @@ router.patch(
     await prisma.user.update({ where: { id: target }, data: { isActive } });
     if (!isActive) {
       await revokeAllForUser(target);
+      // Lot AD (S2) : le paquet hors ligne déjà reçu permettait encore de fabriquer des PIN
+      // valides ; la clé des sites qu'il contrôlait change (le personnel restant la recharge).
+      if (user.isActive) await rotateSitePinKeys(await pinKeySiteIdsOfUser(target), 'account_suspended', req.user!.id);
     }
 
     await recordAudit({

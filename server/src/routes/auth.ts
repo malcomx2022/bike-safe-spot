@@ -16,6 +16,7 @@ import {
 import {
   createPasswordResetToken,
   verifyPasswordResetToken,
+  claimPasswordResetToken,
   consumePasswordResetTokens,
 } from '../auth/passwordReset.js';
 import {
@@ -466,6 +467,9 @@ router.post(
       where: { id: user.id },
       data: { passwordHash, passwordChangedAt: new Date() },
     });
+    // Lot AD (S4) : un lien de réinitialisation envoyé avant (peut-être lu par un tiers dans une
+    // boîte mail compromise) ne doit pas défaire ce changement.
+    await consumePasswordResetTokens(user.id);
     // Invalidate all sessions: existing refresh tokens can no longer be rotated.
     await revokeAllForUser(user.id);
 
@@ -529,10 +533,10 @@ router.post(
   validateBody(resetPasswordSchema),
   asyncHandler(async (req, res) => {
     const { token, newPassword } = req.body as z.infer<typeof resetPasswordSchema>;
+    // Lecture préalable (sans la prendre) : un lien invalide ne coûte pas un hachage bcrypt.
     const userId = await verifyPasswordResetToken(token);
-    if (!userId) {
-      throw new ApiError(400, 'Lien de réinitialisation invalide ou expiré');
-    }
+    const invalidLink = new ApiError(400, 'Lien de réinitialisation invalide ou expiré');
+    if (!userId) throw invalidLink;
     const passwordHash = await hashPassword(newPassword);
     // Lot S : le lien reçu par email prouve la maîtrise de l'adresse. Un compte jamais vérifié
     // devient vérifié ; une 2FA activée avant cette preuve (comptes antérieurs au lot S) a pu
@@ -552,8 +556,11 @@ router.post(
     // l'inconnu qui a ouvert le compte avec cette adresse recevait les revenus de sa titulaire.
     // Elle en rebranche un depuis son espace hôte ; un virement déjà parti n'est pas rattrapé.
     const payoutAccountReset = unverified && Boolean(before?.profile?.stripeAccountId);
-    await prisma.$transaction([
-      prisma.user.update({
+    await prisma.$transaction(async (tx) => {
+      // Lot AD (S4) : le lien est pris dans la transaction qui change le mot de passe — deux
+      // envois simultanés du même lien n'en font passer qu'un (l'autre : 400, rien d'écrit).
+      if ((await claimPasswordResetToken(tx, token)) !== userId) throw invalidLink;
+      await tx.user.update({
         where: { id: userId },
         data: {
           passwordHash,
@@ -563,13 +570,12 @@ router.post(
           ...(unverified ? { emailVerifiedAt: new Date() } : {}),
           ...(mfaReset ? { totpEnabled: false, totpSecret: null, lastTotpStep: null } : {}),
         },
-      }),
-      ...(mfaReset ? [prisma.mfaRecoveryCode.deleteMany({ where: { userId } })] : []),
-      ...(payoutAccountReset
-        ? [prisma.profile.update({ where: { id: userId }, data: { stripeAccountId: null, payoutsEnabled: false } })]
-        : []),
-    ]);
-    await consumePasswordResetTokens(userId);
+      });
+      if (mfaReset) await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+      if (payoutAccountReset) {
+        await tx.profile.update({ where: { id: userId }, data: { stripeAccountId: null, payoutsEnabled: false } });
+      }
+    });
     // Invalidate every existing session — a reset should log out other devices.
     await revokeAllForUser(userId);
     await recordAudit({

@@ -116,11 +116,10 @@ describe('effacement du compte d’un hôte', () => {
     expect(reservation).toMatchObject({ status: 'completed', paymentStatus: 'paid', conciergeId: concierge.id });
     expect(await prisma.commission.count({ where: { reservationId, ownerId: owner.userId } })).toBe(1);
     expect(await prisma.ledgerEntry.count({ where: { reservationId } })).toBe(ledgerBefore);
-    // L'avis reste, sous le nom de site fermé, sans rien de l'hôte.
-    const reviews = await api().get('/api/reviews').query({ concierge_id: concierge.id });
-    expect(reviews.status).toBe(200);
-    expect(reviews.body).toHaveLength(1);
-    expect(JSON.stringify(reviews.body)).not.toContain(owner.email);
+    // L'avis reste en base (il renvoie à la réservation), mais n'est plus public : une fiche
+    // fermée répond 410 sur ses avis comme sur ses autres routes publiques (Lot AD).
+    expect(await prisma.review.count({ where: { conciergeId: concierge.id } })).toBe(1);
+    expect((await api().get('/api/reviews').query({ concierge_id: concierge.id })).status).toBe(410);
   });
 
   it('garde l’identité légale à part, en accès admin tracé, puis la purge aux échéances', async () => {

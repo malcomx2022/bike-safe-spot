@@ -145,7 +145,29 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-09 — point de contrôle (après le lot AB)
+## État au 2026-12-10 — point de contrôle (après le lot AD)
+
+Lot AD livré (`PLAN_CORRECTION.md`) : S1 à S5 du point global du 2026-12-09. Vérifié sur la
+branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 570 tests / 93 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 820 tests / 118 fichiers |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (migration `lot_ad_pin_key_suspension`) | ✅ |
+
+Lot AD : une invitation d'organisation ne s'accepte que si son auteur en a encore le droit ; la
+suspension d'un compte ou d'une organisation renouvelle la clé PIN des sites, et `/controle` oublie
+un paquet refusé ; l'export RGPD rend les décisions prises sur la personne ; un lien de
+réinitialisation ne sert qu'une fois et meurt avec un changement de mot de passe ; les avis d'une
+fiche fermée ne sont plus publics. Restent : lots AC (argent, décision M3 attendue), AE
+(exploitation), AF (interface).
+
+## État au 2026-12-09 — point de contrôle (après le lot AB, historique)
 
 Point global du 2026-12-09 : 29 constats (argent, sécurité et RGPD, interface, exploitation),
 découpés en lots AB à AF. Lot AB livré (`PLAN_CORRECTION.md`) : M1, M2, E1. Vérifié sur la
