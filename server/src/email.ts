@@ -34,6 +34,9 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Lot AE (E4) : délai maximal d'un appel à Resend. */
+export const EMAIL_TIMEOUT_MS = 10_000;
+
 /**
  * Sends a transactional email via Resend when RESEND_API_KEY is configured;
  * otherwise logs the email (mock mode) so local dev works without a provider.
@@ -59,6 +62,10 @@ export async function sendEmail(input: SendEmailInput): Promise<boolean> {
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      // Lot AE (E4) : un service qui ne répond pas ne doit pas tenir la tâche des rappels (et son
+      // verrou) indéfiniment. Délai dépassé = email non parti (`false`) : rien n'est écrit, le
+      // passage suivant réessaie.
+      signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS),
       headers: {
         Authorization: `Bearer ${env.resendApiKey}`,
         'Content-Type': 'application/json',

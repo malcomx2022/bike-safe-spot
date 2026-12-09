@@ -93,12 +93,11 @@ const emailSchema = z.string().trim().toLowerCase().pipe(z.email('Email invalide
 async function storedEmail(email: string): Promise<string> {
   const exact = await prisma.user.findUnique({ where: { email }, select: { email: true } });
   if (exact) return exact.email;
-  const legacy = await prisma.user.findFirst({
-    where: { email: { equals: email, mode: 'insensitive' } },
-    orderBy: { createdAt: 'asc' },
-    select: { email: true },
-  });
-  return legacy?.email ?? email;
+  // Lot AE (E2) : `lower(email)` passe par l'index d'expression `users_email_lower_idx`
+  // (un `ILIKE` parcourait toute la table à chaque connexion d'une adresse inconnue).
+  const legacy = await prisma.$queryRaw<{ email: string }[]>`
+    SELECT email FROM users WHERE lower(email) = lower(${email}) ORDER BY created_at ASC LIMIT 1`;
+  return legacy[0]?.email ?? email;
 }
 
 const signupSchema = z.object({

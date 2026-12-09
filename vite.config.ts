@@ -16,8 +16,7 @@ const securityHeaders = {
  * build), jamais `http://localhost:4000` en production. Une source CSP avec un chemin sans
  * « / » final ne couvre que ce chemin exact : on n'y met donc que l'origine. Sans
  * `VITE_API_URL`, le client vise http://localhost:4000/api (`src/lib/api.ts`) : seul le
- * serveur de dev l'autorise alors ; un build de prod sans API publique est une erreur de
- * configuration que la CSP révèle au lieu de la masquer.
+ * serveur de dev l'autorise alors ; un build sans `VITE_API_URL` est refusé (Lot AE).
  */
 export function cspApiOrigin(apiUrl: string | undefined, command: "serve" | "build"): string {
   if (apiUrl) {
@@ -27,7 +26,12 @@ export function cspApiOrigin(apiUrl: string | undefined, command: "serve" | "bui
       throw new Error(`VITE_API_URL invalide : ${apiUrl}`);
     }
   }
-  return command === "serve" ? "http://localhost:4000" : "";
+  if (command === "serve") return "http://localhost:4000";
+  // Lot AE (E9) : un build sans VITE_API_URL passait, et livrait une application dont la CSP
+  // bloque toute requête vers l'API (page blanche en production). Il échoue désormais.
+  throw new Error(
+    "VITE_API_URL est requis pour un build (URL publique de l'API, ex. https://api.example.com/api)",
+  );
 }
 
 function cspPlugin(apiUrl: string | undefined, command: "serve" | "build"): Plugin {

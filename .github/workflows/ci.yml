@@ -32,8 +32,11 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
+      # Lot AE (E9) : le build refuse de partir sans VITE_API_URL (CSP sans l'API sinon).
       - name: Build
         run: npm run build
+        env:
+          VITE_API_URL: https://api.example.com/api
 
   backend:
     name: Backend (typecheck + tests)
@@ -169,7 +172,10 @@ jobs:
         working-directory: server
         run: |
           nohup npm run dev > api.log 2>&1 &
-          for i in $(seq 1 60); do curl -sf http://localhost:4000/api/health && break; sleep 1; done
+          # Lot AE (E9) : sans réponse au bout d'une minute, le job échoue ici (avec le journal),
+          # au lieu de lancer les tests e2e contre une API absente.
+          for i in $(seq 1 60); do curl -sf http://localhost:4000/api/ready >/dev/null && exit 0; sleep 1; done
+          echo "L'API ne répond pas sur /api/ready"; cat api.log; exit 1
 
       # --- Frontend: install, build, serve ---
       - name: Install frontend deps
@@ -193,7 +199,8 @@ jobs:
       - name: Serve frontend
         run: |
           nohup npx vite preview --port 8080 --host > preview.log 2>&1 &
-          for i in $(seq 1 60); do curl -sf http://localhost:8080/ >/dev/null && break; sleep 1; done
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/ >/dev/null && exit 0; sleep 1; done
+          echo "La prévisualisation ne répond pas"; cat preview.log; exit 1
 
       - name: Run Playwright tests
         run: npm run test:e2e

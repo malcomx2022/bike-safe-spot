@@ -15,7 +15,11 @@ FILE="${1:?Fichier de sauvegarde attendu}"
 [ -f "$FILE" ] || { echo "Fichier introuvable : $FILE" >&2; exit 1; }
 # Lot AA : chemin absolu avant le `cd` (un chemin relatif ne se trouvait plus ensuite).
 FILE="$(cd "$(dirname "$FILE")" && pwd)/$(basename "$FILE")"
-URL="${DATABASE_URL%%\?*}"
+# Lot AE (E8) : paramètres de Prisma retirés, sslmode/host= gardés, mot de passe dans PGPASSWORD.
+# shellcheck source=pg-url.sh
+. "$(dirname "$0")/pg-url.sh"
+pg_url_for_libpq "$DATABASE_URL" >/dev/null # exporte PGPASSWORD (le sous-shell de $(…) ne le ferait pas)
+URL="$(pg_url_for_libpq "$DATABASE_URL")"
 cd "$(dirname "$0")/.."
 
 # Lot AA : pg_restore plus récent que le serveur écrit des réglages inconnus de celui-ci (ex.

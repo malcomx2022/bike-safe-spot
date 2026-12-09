@@ -289,6 +289,12 @@ ln -s /opt/bikeconciergerie/shared/server.env .env
 
 ```ini
 DATABASE_URL="postgresql://bikeapp:un-mot-de-passe-fort@localhost:5432/bikeconciergerie?schema=public"
+# Lot AE : pool de connexions de Prisma — `connection_limit` (défaut : 2 × cœurs + 1) et
+# `pool_timeout` (s, défaut 10) s'ajoutent à l'URL, ex. `?schema=public&connection_limit=10&pool_timeout=10`.
+# Somme des pools de toutes les instances < `max_connections` de PostgreSQL. Pool épuisé ou
+# transaction expirée ⇒ 503 « réessayez » et ligne `db_error` (code P2024 / P2028) au journal.
+# Toute variable numérique mal écrite (ex. "15m") refuse le démarrage ; TRUST_PROXY=true aussi
+# en production (donner le nombre de proxys, ex. 1).
 # OBLIGATOIRE (lot E) : le serveur compilé refuse de démarrer sans NODE_ENV. Absent, tous les
 # garde-fous de production (secrets, paiement, emails, URLs, inscription admin) seraient coupés.
 # Lot R : .env.example dit "development" — à REMPLACER ici. Ce fichier l'emporte sur l'unité
@@ -462,6 +468,7 @@ temporaire à placer dans `server/.env`.
 ### 2.6 Frontend : build statique
 
 Le frontend lit `VITE_API_URL` **au moment du build** — il doit pointer vers l'API publique.
+Lot AE : un build sans `VITE_API_URL` est refusé (sa CSP bloquerait toute requête vers l'API).
 
 ```bash
 cd /opt/bikeconciergerie/current
@@ -630,7 +637,11 @@ RESTART_CMD="sudo systemctl restart bikeconciergerie" bash current/server/script
 4. bascule atomique du lien `current`, redémarrage de l'API (arrêt propre, § 2.9) et contrôle de
    `/api/ready` ; les 5 dernières versions sont gardées (`KEEP_RELEASES`).
 
-Un échec avant la bascule laisse la version en service intacte.
+Un échec avant la bascule laisse la version en service intacte. Lot AE : un seul déploiement
+à la fois (verrou `APP_ROOT/.deploy.lock`, le second s'arrête) ; si `/api/ready` ne répond pas
+après la bascule (`READY_TIMEOUT_S`, 30 s), la version précédente est rétablie automatiquement
+(le code ; la base reste migrée) ; un seed en échec après les migrations le dit et donne la
+commande pour le relancer.
 
 **Retour arrière** (code seulement) :
 
@@ -678,6 +689,7 @@ produisent exactement `schema.prisma` (`prisma migrate diff`, lot P).
 | `lot_y_payout_transfer_key` | `payouts.transfer_key_attempt` : essai dont la clé d'idempotence du virement est en usage — nouvelle clé après un refus certain, même clé pour la reprise d'un essai au résultat inconnu (lot Y) | Aucune : colonne nullable. Un lot resté en cours sans valeur est repris avec l'ancienne clé `payout_<id>` |
 | `lot_ab_argent_incertain` | `pending_clawbacks` (reprises de la part hôte gardées après un remboursement au résultat inconnu, tranchées par la tâche des rappels) et `acknowledged_transfers` (virements Stripe de lots inconnus de la base, reconnus par un admin après rapprochement) — lot AB | Aucune : tables neuves. Au premier passage des versements après la mise à jour, les 100 derniers virements Stripe sont comparés à la base : un virement de lot inconnu (base restaurée) suspend la création des lots jusqu'à sa reconnaissance (page Reversements) |
 | `lot_ad_pin_key_suspension` | Élargit la contrainte des motifs de `site_pin_key_rotations` : `account_suspended`, `organization_suspended` (clé PIN renouvelée à la suspension d'un compte ou d'une organisation) — lot AD | Aucune : contrainte seulement. Le personnel des sites concernés recharge le paquet hors ligne à la prochaine connexion |
+| `lot_ae_exploitation` | Index des recherches fréquentes (commissions, réservations, grand-livre), index d'expression `lower(email)` et identifiant Stripe des remboursements ; colonne `reservations.expiry_retry_at` — lot AE | Aucune ; création des index sur une grosse table : prévoir quelques secondes de verrou en écriture |
 
 **Avant de migrer** une base antérieure à `db_invariants` ou `disputes_one_open`, vérifier que ces
 requêtes ne renvoient rien (sinon corriger les lignes, puis relancer `migrate deploy`) :
@@ -752,7 +764,9 @@ puis s'arrête (10 s au plus).
   et supprime celles du dossier plus vieilles que `BACKUP_KEEP_DAYS` (14 par défaut). Cron
   quotidien, sous l'utilisateur `deploy` (lot AA : chemins de la disposition par versions,
   § 2.10, tous inscriptibles par `deploy` ; `DATABASE_URL` est lu dans `current/server/.env`,
-  c.-à-d. `shared/server.env`, sans l'exécuter — un mot de passe avec `$` ou `&` ne casse rien) :
+  c.-à-d. `shared/server.env`, sans l'exécuter — un mot de passe avec `$` ou `&` ne casse rien ;
+  lot AE : `sslmode`, `host=` et les autres paramètres de libpq sont gardés, seuls ceux de Prisma
+  sont retirés, et le mot de passe passe par `PGPASSWORD`, jamais dans la liste des processus) :
   ```bash
   15 3 * * * bash /opt/bikeconciergerie/current/server/scripts/backup-db.sh /opt/bikeconciergerie/backups/daily >> /opt/bikeconciergerie/shared/logs/backup.log 2>&1
   ```
