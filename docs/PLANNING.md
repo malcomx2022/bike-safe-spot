@@ -1,6 +1,6 @@
 # Planning & feuille de route — BikeConciergerie
 
-Dernière mise à jour : 2026-12-13 (lot AM)
+Dernière mise à jour : 2026-12-14 (lot AN)
 
 Ce document décrit l'état d'avancement et la feuille de route priorisée. Il fait
 suite à la migration Supabase → PostgreSQL (voir `DOCUMENTATION_TECHNIQUE.md`).
@@ -145,7 +145,31 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-13 — point de contrôle (après le lot AM)
+## État au 2026-12-14 — point de contrôle (après le lot AN)
+
+Lot AN livré (`PLAN_CORRECTION.md`) : CGU et politique de confidentialité réécrites sur les
+décisions D1 à D8 (rétractation des pass et formulaire type, exclusion du stationnement daté,
+assurance et qualité des hôtes, classement et signalement, préavis de 15 jours, droit applicable,
+médiation, sous-traitants, durées de conservation) ; `TERMS_VERSION` = `2026-12-09.1`, version
+affichée tenue alignée par un test. Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 636 tests / 104 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 939 tests / 129 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+
+Plus aucun lot de code ouvert sur D1 à D8. Reste hors code avant la mise en ligne : relecture de
+l'avocat (`RELECTURE_JURIDIQUE.md` § 2 ter) et mentions de l'éditeur (raison sociale, SIRET,
+adresses, contact) ; adhérer au médiateur (D7) et le saisir dans les réglages ; faire compléter
+statut et attestation aux hôtes existants avant de modérer ; retirer l'encart « soumis à la
+validation » une fois la relecture faite (en relevant `TERMS_VERSION`).
+
+## État au 2026-12-13 — point de contrôle (après le lot AM, historique)
 
 Lot AM livré (`PLAN_CORRECTION.md`) : décision D4. Exclusion du droit de rétractation énoncée avant
 la réservation d'un stationnement daté ; pass en abonnement souscrit sur demande expresse de
