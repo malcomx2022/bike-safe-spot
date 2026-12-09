@@ -37,6 +37,7 @@ import {
 import { reservationCancellationPolicy } from '@/lib/bookingTerms';
 import {
   allowsDeposit,
+  cyclistCancelClosed,
   paymentStatusClass,
   paymentStatusLabel,
   reservationGroup,
@@ -139,7 +140,11 @@ export default function Reservations() {
     // Une période de pass est réglée par l'abonnement : elle ne s'annule pas, le pass se
     // résilie depuis « Mes pass » (le serveur refuse d'ailleurs l'annulation, 409).
     const isPassPeriod = Boolean(reservation.pass_id);
-    const canCancel = !isPassPeriod && (reservation.status === 'pending' || reservation.status === 'confirmed');
+    // Lot AG : réservation payée dont le créneau a commencé ⇒ plus d'annulation (le serveur
+    // refuse, 409) ; une absence est traitée comme une non-présentation.
+    const cancelClosed = cyclistCancelClosed(reservation);
+    const canCancel =
+      !isPassPeriod && !cancelClosed && (reservation.status === 'pending' || reservation.status === 'confirmed');
     // Le code de dépôt n'a de sens qu'une fois la réservation payée : le serveur
     // refuse d'ailleurs le check-in d'une réservation impayée.
     // Lot C : un remboursement partiel laisse la réservation due, son code reste affiché.
@@ -296,6 +301,13 @@ export default function Reservations() {
               <Button variant="outline" onClick={() => navigate('/passes')}>
                 Gérer mon pass
               </Button>
+            )}
+
+            {!isPassPeriod && cancelClosed && reservation.status === 'confirmed' && (
+              <p className="text-sm text-muted-foreground">
+                Le créneau a commencé : cette réservation ne peut plus être annulée. Une absence est
+                traitée comme une non-présentation.
+              </p>
             )}
 
             {canCancel && (

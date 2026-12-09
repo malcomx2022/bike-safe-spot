@@ -67,6 +67,14 @@ Faits vérifiables dans le dépôt, à confirmer par le juriste comme suffisants
   La fenêtre ne se referme pas : accepter ou se déconnecter. **À valider** : ce blocage
   convient-il, ou faut-il un délai pendant lequel l'ancienne version reste applicable ?
 
+### Annulation par le cycliste (Lot AG, décision M1)
+- Passé 15 minutes après l'heure de début, une réservation **payée** ne s'annule plus par le
+  cycliste (`POST /reservations/:id/cancel` ⇒ 409) ; une absence relève de la non-présentation
+  (Terms § 7). Une réservation impayée reste annulable ; un admin garde la main.
+- **À reprendre dans Terms § 7** : le texte décrit le délai d'annulation gratuite et les frais
+  au-delà, mais ne dit pas qu'une réservation commencée ne s'annule plus
+  (`docs/business/DECISIONS_JURIDIQUES.md` § 11).
+
 ### Droits d'accès et d'effacement
 - `GET /profiles/me/export` : export JSON de toutes les données du compte, sans
   aucun secret.

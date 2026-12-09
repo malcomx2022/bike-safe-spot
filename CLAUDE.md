@@ -339,7 +339,12 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   5xx, 409, 429 = résultat **inconnu**) ; sur un résultat inconnu après la reprise de la part hôte,
   la reprise est **gardée** (`keepOrGiveBackClawback`, table `pending_clawbacks`, 502 « réessayez »)
   et tranchée par `resolvePendingClawbacks` (tâche des rappels) — jamais rendue sur un doute ; une
-  reprise rendue ne rejoue pas sa clé (`…_r<n>`).
+  reprise rendue ne rejoue pas sa clé (`…_r<n>`). **Lot AG** : la reprise elle-même suit la même
+  règle — refus certain ⇒ 409, résultat inconnu ⇒ relue (`listReversals`) ou 502 « réessayez »
+  (`CLAWBACK_OUTCOME_UNKNOWN_MESSAGE`), jamais « refusée » ; le webhook (`tryClawback`) laisse
+  remonter ce 5xx (Stripe relivre). Un virement de retour porte le groupe `clawback_return_<reprise>`,
+  cherché avant tout retour ou réutilisation (`clawbackReturnTransfer`) : une reprise rendue n'est
+  jamais réutilisée ni rendue deux fois, même si son marquage a échoué.
   Ne jamais rappeler `stripe.refunds.create` hors de ce chemin (seul `refundOverstay` a le sien,
   sous les mêmes verrous — Lot M ; Lot T : refus Stripe ⇒ reprise rendue par `giveBackClawback`,
   sans PaymentIntent connu ⇒ 409 avant toute reprise). **Lot T** : un remboursement total d'une
@@ -609,7 +614,11 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   renouvelée) — son ancienne équipe ne garde aucune main sur eux.
 - **Début d'une réservation** : jamais dans le passé — `POST /reservations` refuse (400) un début
   antérieur à maintenant − `RESERVATION_START_TOLERANCE_MINUTES` (15 min), constante reprise par
-  `src/lib/reservationStatus.ts` pour le formulaire (à modifier des deux côtés). Les tests qui ont
+  `src/lib/reservationStatus.ts` pour le formulaire (à modifier des deux côtés). **Lot AG (décision
+  M1)** : passé ce même délai après le début, le cycliste n'annule plus une réservation **payée**
+  (`cyclistCancelClosed`, 409, revérifié sous verrou ; un admin garde la main, une impayée reste
+  annulable) — une absence est une non-présentation ; le front retire « Annuler »
+  (`cyclistCancelClosed`, `src/lib/reservationStatus.ts`). Les tests qui ont
   besoin d'un créneau commencé le reculent en base (`startedAgo` côté serveur,
   `moveReservationStart` en e2e, via `psql`).
 - **Cycle réservation** : `pending` → (paiement) `confirmed` → (check-in) `in_progress`

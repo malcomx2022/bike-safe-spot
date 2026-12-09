@@ -143,8 +143,10 @@ par la plateforme (validé côté serveur).
    **propriétaire est alerté par email** de la nouvelle réservation.
 4. Le cycliste **paie** → la réservation passe **confirmed**, une **commission** est
    enregistrée.
-5. Le cycliste peut **annuler** à tout moment avant le check-in ; le remboursement
-   (total ou partiel) suit la politique d'annulation de la conciergerie.
+5. Le cycliste peut **annuler** avant le check-in ; le remboursement (total ou partiel) suit
+   la politique d'annulation de la conciergerie. Une réservation **payée** ne s'annule plus
+   au-delà de 15 minutes après son heure de début (Lot AG) : une absence est alors traitée comme
+   une non-présentation (frais plafonnés, constatés par l'hôte).
 6. À l'approche du début, le cycliste reçoit un **rappel par email** (une seule fois).
 
 ### 4.3 Check-in / Check-out (owner)

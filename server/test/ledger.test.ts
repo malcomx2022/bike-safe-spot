@@ -76,7 +76,8 @@ describe('general ledger (grand-livre)', () => {
     // Full admin refund on r2 (clawback from owner_paid).
     await api().post(`/api/payments/${r2}/refund`).set(auth(admin.token)).send({ reason: 'Remboursement de test' });
     // Cancel r3 (paid, far-future -> full refund, no fee).
-    await api().post(`/api/reservations/${r3}/cancel`).set(auth(cyclist.token));
+    // Lot AG : le créneau est passé (`endServices`) — seul un admin peut encore l'annuler.
+    await api().post(`/api/reservations/${r3}/cancel`).set(auth(admin.token));
 
     const after = await ledger(admin.token);
     expect(after.reconciled).toBe(true);

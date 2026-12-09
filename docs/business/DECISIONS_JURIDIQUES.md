@@ -16,6 +16,7 @@ recommandations produit, pas des obligations légales chiffrées.
 | **Annulations répétées** (décidé le 4/12/2026) | Barème gradué sur 90 jours : avertissement à 2, **suspension motivée de 30 jours** à 3 après 7 jours d'observations, résiliation avec préavis de 30 jours en cas de récidive | Règlement P2B (UE) 2019/1150 art. 3-4 ; pas de décision entièrement automatisée (RGPD art. 22) |
 | **Connexion par SMS** (décidé le 5/12/2026) | **Différée.** Le SMS ne servira qu'à vérifier un numéro ou à notifier, **jamais comme facteur unique** ; email + TOTP restent la référence | Un SMS se détourne (portabilité frauduleuse de la ligne, interception) : il ne peut pas, seul, prouver l'identité ; la 2FA TOTP existe déjà |
 | **Date de versement de l'hôte** (décidé le 10/12/2026, M3) | L'hôte est payé **une fois la prestation rendue** (fin du créneau, sortie ou annulation) ; une période de pass, dès son paiement | Une annulation avant la prestation ne reprend jamais l'argent déjà viré à l'hôte : le cycliste est toujours remboursable |
+| **Annulation après le début** (décidé le 10/12/2026, M1) | Une réservation **payée** ne s'annule plus par le cycliste **au-delà de 15 minutes après son début** ; une absence suit le chemin de la **non-présentation** | Sinon un cycliste absent annulait après coup et se faisait rembourser en entier, ce qui vidait le barème de non-présentation (frais plafonnés, contacts tracés) |
 | **Pass employeur** | **La plateforme est le vendeur** (contrat B2B + facture à l'employeur) ; le salarié est bénéficiaire ; FMD via un émetteur de **titres-mobilité agréé** | Une seule facture valide, un seul responsable ; l'exonération FMD passe par les titres-mobilité, pas par une facture directe |
 
 ---
@@ -518,3 +519,24 @@ dette reste due et se recouvre par les voies ordinaires.
   3. les CGU (« selon le calendrier de reversement en vigueur ») n'ont pas à changer ; la page
      Revenus de l'hôte annonce la règle.
 - **Code** : `serviceRenderedWhere` (`server/src/payouts.ts`), Lot AC (`docs/PLAN_CORRECTION.md`).
+
+## 11. Annulation par le cycliste après le début du créneau (décidé le 10 décembre 2026, M1)
+
+> **Passé 15 minutes après l'heure de début, une réservation payée ne s'annule plus par le
+> cycliste ; une absence est traitée comme une non-présentation.**
+
+- **Contexte** : l'annulation ne vérifiait que le statut. Une réservation `confirmed` à laquelle
+  personne ne s'était présenté restait annulable pendant et même après le créneau, au taux de la
+  politique d'annulation (0 % par défaut) : le cycliste absent était remboursé en entier, le
+  barème de non-présentation (§2) ne s'appliquait jamais, et une part déjà versée à l'hôte (§10)
+  devait lui être reprise.
+- **Décision** :
+  1. la tolérance est celle de la création d'une réservation (15 minutes, « j'arrive ») ;
+  2. au-delà, seul un admin peut encore annuler ; une réservation **impayée** reste annulable
+     (rien n'est remboursé) ;
+  3. l'hôte peut alors constater la non-présentation (§2 : délai de grâce, deux contacts tracés,
+     frais plafonnés), et le cycliste garder la voie du litige ;
+  4. **CGU §7** : à compléter à la relecture juridique (« une réservation commencée ne s'annule
+     plus ; une absence relève de la non-présentation »).
+- **Code** : `cyclistCancelClosed` (`server/src/routes/reservations.ts` ↔ `src/lib/reservationStatus.ts`),
+  Lot AG (`docs/PLAN_CORRECTION.md`).
