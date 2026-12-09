@@ -96,6 +96,45 @@ async function loadMyInvitation(invitationId: string, userId: string) {
   return invitation;
 }
 
+/**
+ * Lot AD (S1) : une invitation ne vaut que tant que son auteur peut encore la faire — membre
+ * de l'organisation avec un rôle qui invite ce rôle (owner pour un owner, owner ou manager
+ * sinon), compte actif et non effacé. Sans cela, un manager sur le départ invitait sa seconde
+ * adresse, était retiré, puis acceptait : il retrouvait son rôle et la nouvelle clé PIN.
+ */
+type InviterCheck = Pick<Prisma.TransactionClient, 'organizationMember'>;
+async function inviterStillEntitled(
+  db: InviterCheck,
+  invitation: { orgId: string; role: string; invitedById: string | null },
+): Promise<boolean> {
+  if (!invitation.invitedById) return false;
+  const inviter = await db.organizationMember.findUnique({
+    where: { orgId_userId: { orgId: invitation.orgId, userId: invitation.invitedById } },
+    select: { role: true, user: { select: { isActive: true, deletedAt: true } } },
+  });
+  if (!inviter || !inviter.user.isActive || inviter.user.deletedAt) return false;
+  return invitation.role === 'owner' ? inviter.role === 'owner' : ['owner', 'manager'].includes(inviter.role);
+}
+
+/**
+ * Lot AD (S1) : retire les invitations encore ouvertes qu'un membre ne pourrait plus envoyer
+ * (retiré, parti, ou rôle abaissé) — dans la transaction qui change son rôle ou le retire.
+ */
+async function revokeInvitationsSentBy(tx: Prisma.TransactionClient, orgId: string, userId: string, newRole: string | null) {
+  const roles = newRole === 'owner' ? [] : newRole === 'manager' ? ['owner'] : null;
+  return tx.organizationInvitation.updateMany({
+    where: {
+      orgId,
+      invitedById: userId,
+      acceptedAt: null,
+      declinedAt: null,
+      revokedAt: null,
+      ...(roles ? { role: { in: roles } } : {}),
+    },
+    data: { revokedAt: new Date() },
+  });
+}
+
 // GET /api/organizations/invitations/mine — invitations en attente adressées à mon email.
 router.get(
   '/invitations/mine',
@@ -108,12 +147,15 @@ router.get(
       include: { org: { select: { name: true, type: true } } },
       orderBy: { createdAt: 'desc' },
     });
+    // Lot AD : une invitation dont l'auteur n'en a plus le droit n'est plus proposée.
+    const valid: typeof invitations = [];
+    for (const i of invitations) if (await inviterStillEntitled(prisma, i)) valid.push(i);
     // Lot S : tant que l'adresse n'est pas vérifiée, le compte peut appartenir à quelqu'un qui
     // s'est inscrit avec l'email d'un autre : le nom de l'organisation qui invite reste masqué.
     const verified = user.emailVerifiedAt != null;
     res.json({
       email_verified: verified,
-      invitations: invitations.map((i) => ({
+      invitations: valid.map((i) => ({
         id: i.id,
         org_name: verified ? i.org.name : null,
         org_type: i.org.type,
@@ -133,6 +175,16 @@ router.post(
     const invitation = await loadMyInvitation(req.params.invitationId, req.user!.id);
     if (invitation.org.status === 'suspended') throw new ApiError(403, 'Organisation suspendue');
     const member = await prisma.$transaction(async (tx) => {
+      // Lot AD (S1) : même verrou que le retrait d'un membre (`lockMemberKeepingOwner`) — un
+      // auteur retiré en même temps ne laisse pas passer son invitation.
+      await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${invitation.orgId}::uuid FOR UPDATE`;
+      if (!(await inviterStillEntitled(tx, invitation))) {
+        await tx.organizationInvitation.updateMany({
+          where: { id: invitation.id, acceptedAt: null, declinedAt: null, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        return null;
+      }
       // Prise atomique : deux clics (ou un retrait simultané) n'en font passer qu'un. Lot N : le
       // contrôle « déjà membre » suit la prise (même transaction, annulée s'il échoue) — fait
       // avant, le second clic voyait parfois le membre déjà créé et recevait 409 au lieu de 410.
@@ -149,6 +201,7 @@ router.post(
         data: { orgId: invitation.orgId, userId: req.user!.id, role: invitation.role },
       });
     });
+    if (!member) throw new ApiError(410, 'Cette invitation n’est plus valable');
     await recordAudit({
       actorId: req.user!.id,
       action: 'organization.member_add',
@@ -236,6 +289,11 @@ router.patch(
       metadata: { from: existing.status, to: org.status },
       ip: req.ip,
     });
+    // Lot AD (S2) : tout le personnel perd l'accès ; la clé PIN de ses sites change. À la levée,
+    // chacun recharge le paquet de la nouvelle version.
+    if (org.status === 'suspended' && existing.status !== 'suspended') {
+      await rotateSitePinKeys(await orgSiteIds([org.id]), 'organization_suspended', req.user!.id);
+    }
     res.json(serializeOrganization(org));
   }),
 );
@@ -463,6 +521,7 @@ router.patch(
           : await tx.organizationMember.findUnique({ where: { orgId_userId: { orgId, userId } } });
       if (!target) throw new ApiError(404, 'Membre introuvable');
       const updated = await tx.organizationMember.update({ where: { id: target.id }, data: { role: req.body.role } });
+      await revokeInvitationsSentBy(tx, orgId, userId, updated.role);
       return { target, updated };
     });
     await recordAudit({
@@ -511,6 +570,7 @@ router.delete(
       }
       target.role = locked.role;
       await tx.organizationMember.delete({ where: { id: locked.id } });
+      await revokeInvitationsSentBy(tx, orgId, userId, null);
       const sites = await tx.conciergeService.findMany({ where: { orgId, ownerId: userId }, select: { id: true } });
       if (sites.length > 0) {
         await tx.conciergeService.updateMany({ where: { id: { in: sites.map((x) => x.id) } }, data: { orgId: null } });

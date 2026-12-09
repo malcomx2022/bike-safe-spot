@@ -247,12 +247,16 @@ par la plateforme (validé côté serveur).
    directement. La réponse est la même que l'adresse ait un compte ou non. L'invité·e accepte
    ou refuse depuis son **profil**, avec un compte dont l'adresse **vérifiée** est celle
    invitée ; tant qu'elle ne l'est pas, le nom de l'organisation reste masqué et les boutons
-   inactifs. Une invitation ne sert qu'une fois. L'owner ou le manager rattache aussi les
+   inactifs. Une invitation ne sert qu'une fois, et seulement tant que la personne qui l'a
+   envoyée en a encore le droit : membre retiré, rôle abaissé ou compte suspendu ⇒ ses
+   invitations ne valent plus. L'owner ou le manager rattache aussi les
    **sites** dont il est lui-même propriétaire.
 4. Un membre retiré perd l'accès immédiatement ; une organisation dont on n'est pas membre
    est introuvable. Un membre qui part emporte les sites dont il est l'hôte (ils quittent
    l'organisation) et la clé PIN de chaque site concerné est renouvelée. Le dernier owner
-   d'une organisation qui a d'autres membres ne peut pas supprimer son compte.
+   d'une organisation qui a d'autres membres ne peut pas supprimer son compte. La suspension
+   d'un compte ou d'une organisation renouvelle aussi la clé PIN des sites concernés ; un
+   appareil de contrôle refusé par le serveur oublie le paquet hors ligne du site.
 
 ### 4.13 Console opérateur
 1. Un membre d'une organisation **opérateur** ouvre `/operator` (« Console opérateur » dans le

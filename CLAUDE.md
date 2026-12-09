@@ -275,7 +275,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   (sinon 404 / 403) ; prise atomique, usage unique (410). L'adresse invitée n'entre pas au
   journal d'audit ; invitations couvertes par `gdpr.ts` (export, effacement) et purgées 30 j
   après expiration (`purgeExpiredTokens`). **Lot X** : 3 invitations par adresse (toutes
-  organisations) et 50 par organisation sur 24 h ⇒ 429, sans email (relais d'emails).
+  organisations) et 50 par organisation sur 24 h ⇒ 429, sans email (relais d'emails). **Lot AD** : une
+  invitation ne s'accepte que si son **auteur** peut encore l'envoyer (`inviterStillEntitled` : membre, rôle qui
+  invite ce rôle, compte actif ; relu sous le verrou de la ligne `organizations`), sinon elle est retirée (410) ;
+  retrait ou baisse de rôle d'un membre ⇒ ses invitations ouvertes qu'il ne pourrait plus envoyer sont retirées.
 - **Accès aux sites (lot C2)** : `access.ts` — QR = jeton **Ed25519** `{pass, site, exp, kid}` + code
   TOTP 30 s ; PIN = ce code tapé. **Aucun secret dans le QR** ; clés dérivées (HKDF) de `ACCESS_SECRET`
   (à défaut `JWT_ACCESS_SECRET`). Une entrée ne s'écrit **que** par `verifyAccess` (`access_entries`,
@@ -301,7 +304,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   `owner`/`manager`/`staff` retiré ou parti, rôle passé à `billing`, compte effacé, site détaché) appelle
   `rotateSitePinKeys` (`access.ts`, table `site_pin_key_rotations`, ajout seul, tracé `access.pin_key_rotate`) ;
   une entrée se vérifie avec la version en vigueur à son heure (`pinKeyVersionAt`). Tout nouveau chemin qui
-  retire l'accès du personnel à un site doit roter sa clé.
+  retire l'accès du personnel à un site doit roter sa clé. **Lot AD** : la suspension d'un compte (ses sites d'hôte et
+  ceux où son rôle reçoit la clé, `pinKeySiteIdsOfUser`) ou d'une organisation rote aussi ; `/controle` retire le
+  paquet d'un site sur un 403/404 (`dropBundle`), jamais sur une panne. Clé PIN du personnel = risque accepté
+  (`THREAT_MODEL.md`).
 - **Commission** écrite côté serveur au **paiement**, avec le taux actif
   (`commission_settings`). Split : `commission_amount` (plateforme),
   `owner_payout_amount` (net owner).
@@ -376,6 +382,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   personne** (`capacity_audit_log.changed_by`, `capacity_blocks.created_by`), même sur un site repris
   (le flux iCal publiait le motif d'un blocage) ; l'export ne rend pas l'IP des tentatives de
   connexion échouées (`auth.login_failed` / `auth.account_locked` : peut-être un tiers).
+  **Lot AD** : l'export rend les décisions prises **sur** la personne (`decisions_about_me` : suspension, rôle,
+  coupure de ses pass, modération et sanctions de ses sites, remise de ses pénalités, rôle ou retrait dans une
+  organisation ; motif et rôles seulement, jamais l'auteur).
   **Lot X** : l'export rend aussi les verrouillages posés sur son adresse (`auth.account_locked`
   sans acteur) ; l'effacement vide tout `billing_email` d'organisation égal à son adresse.
   **Lot N** : l'effacement retire aussi le **motif** des lignes d'audit qui visent la personne
@@ -462,7 +471,8 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   rendue (`returnClawback`) ; une reprise se décide toujours sous verrou, après la garde « déjà
   écrite » (contestations comprises) ; `acquiredAmount` vaut 0 sur une commission `refunded`.
 - **Avis publics** : `GET /reviews` ne doit **jamais** exposer l'email (ni aucune donnée
-  personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis. **Lot N** : ni
+  personnelle) du cycliste — seulement `cyclist_name` et le contenu de l'avis. **Lot AD** : liste et
+  statistiques d'une fiche fermée ⇒ 410, site inconnu ⇒ 404 ; pas de nouvel avis sur une fiche fermée. **Lot N** : ni
   `cyclist_id` ni `reservation_id` (`serializePublicReview`) ; `is_mine` (jeton facultatif,
   `optionalAuth`) dit au lecteur si l'avis est le sien. Suppression d'un avis par un admin tracée
   (`review.delete`, sans le texte). Paginé (Lot G :
@@ -618,7 +628,9 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   jeton présenté (rafraîchissement parti juste avant).
 - **Mot de passe oublié** : jeton de reset à usage unique haché (`password_reset_tokens`),
   réponse anti-énumération (`/auth/forgot-password` renvoie toujours 200). Voir
-  `server/src/auth/passwordReset.ts`. Le reset révoque toutes les sessions.
+  `server/src/auth/passwordReset.ts`. Le reset révoque toutes les sessions. **Lot AD** : le lien est pris par
+  `claimPasswordResetToken` (passage conditionnel) dans la transaction du nouveau mot de passe — deux envois
+  simultanés n'en font passer qu'un ; un changement de mot de passe périme les liens ouverts.
 - **Email et nom (Lot N)** : un email est comparé en minuscules sans espaces (`emailSchema`,
   `routes/auth.ts` ; migration qui normalise les comptes existants, connexion qui retrouve un
   ancien compte écrit avec une autre casse) ; le nom affiché fait au plus `FULL_NAME_MAX` (100)

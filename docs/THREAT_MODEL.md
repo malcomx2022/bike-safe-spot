@@ -94,6 +94,8 @@ Légende remédiation : ✅ traité · 🟢 mitigation préexistante conservée.
 |---|---------|-----------|-------------|
 | E1 | Auto-attribution du rôle `admin` depuis le client (ancien code `ADMIN2025BIKE` côté client) | Rôle **jamais dérivé du client** ; `admin` exige `ADMIN_SIGNUP_CODE` côté serveur et l'auto-inscription admin est **désactivée en prod par défaut** (`ADMIN_SIGNUP_ENABLED`). | ✅ PR #44 |
 | E— | Accès à des ressources d'autrui (IDOR) | Middlewares `authenticate` + `requireRole`, contrôles de propriété (`owner(own)`), filtrage serveur des flux SSE. | 🟢 |
+| E— | Invitation d'organisation acceptée après le départ de son auteur (manager retiré qui s'invite à une seconde adresse) | L'auteur est relu à l'acceptation, sous le verrou de l'organisation : membre, rôle qui invite ce rôle, compte actif ; ses invitations ouvertes sont retirées avec lui ou à la baisse de son rôle. | ✅ Lot AD |
+| E— | **Clé PIN d'un site confiée au personnel** (`owner`, `manager`, `staff`) pour le contrôle hors ligne : qui la détient fabrique des PIN valides pour tout pass du site, sans réseau | **Risque accepté** (le contrôle hors ligne l'exige). Limité par : rotation de la clé (`rotateSitePinKeys`) à tout départ, baisse de rôle, effacement, détachement **et suspension** du compte ou de l'organisation (Lot AD) ; paquet hors ligne retiré de l'appareil sur un refus (403/404) ; entrée hors ligne revalidée par le serveur à la synchronisation. Un PIN fabriqué avec l'ancienne clé est refusé après la rotation. | 🟡 accepté |
 
 ## 4. Synthèse des remédiations (priorisation)
 

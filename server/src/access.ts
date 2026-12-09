@@ -80,7 +80,13 @@ export async function pinKeyVersionAt(siteId: string, at: Date = new Date()): Pr
   return last?.version ?? 0;
 }
 
-export type PinKeyRotationReason = 'member_removed' | 'member_role_changed' | 'account_erased' | 'site_detached';
+export type PinKeyRotationReason =
+  | 'member_removed'
+  | 'member_role_changed'
+  | 'account_erased'
+  | 'site_detached'
+  | 'account_suspended'
+  | 'organization_suspended';
 
 /**
  * Lot K — nouvelle version de la clé PIN de chaque site, sous verrou de sa ligne (deux départs
@@ -118,6 +124,18 @@ export async function orgSiteIds(orgIds: string[]): Promise<string[]> {
 
 /** Rôles d'organisation qui reçoivent la clé PIN d'un site (paquet hors ligne). */
 export const PIN_KEY_HOLDER_ROLES = ['owner', 'manager', 'staff'];
+
+/**
+ * Lot AD (S2) : sites dont un compte détient la clé PIN — ceux dont il est l'hôte et ceux des
+ * organisations où son rôle la reçoit. À roter quand ce compte est suspendu.
+ */
+export async function pinKeySiteIdsOfUser(userId: string): Promise<string[]> {
+  const [owned, memberships] = await Promise.all([
+    prisma.conciergeService.findMany({ where: { ownerId: userId, deletedAt: null }, select: { id: true } }),
+    prisma.organizationMember.findMany({ where: { userId, role: { in: PIN_KEY_HOLDER_ROLES } }, select: { orgId: true } }),
+  ]);
+  return [...new Set([...owned.map((s) => s.id), ...(await orgSiteIds(memberships.map((m) => m.orgId)))])];
+}
 
 interface PassTokenPayload {
   pass: string;

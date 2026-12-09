@@ -15,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, ApiError } from '@/lib/api';
 import {
   cachedBundles,
+  dropBundle,
   checkOffline,
   parseQrInput,
   qrSiteId,
@@ -35,6 +36,7 @@ const SITE_STAFF = ['owner', 'manager', 'staff'];
 /** Refus définitifs du serveur ; le reste (réseau, session, 429, 5xx) se réessaie plus tard. */
 /** Refus définitifs du serveur ; toute autre erreur laisse la décision au contrôle hors ligne. */
 const FINAL = [400, 403, 404, 409];
+const BUNDLE_REFUSED = [403, 404];
 /**
  * Réseau lent ou capté (portail Wi-Fi) : au-delà, l'appareil tranche seul plutôt que de bloquer
  * l'entrée. ponytail: si la requête aboutit quand même côté serveur, l'entrée mise en file
@@ -123,7 +125,16 @@ export default function AccessCheck() {
         saveBundle(fresh);
         setBundle(fresh);
       })
-      .catch((error) => live && error instanceof ApiError && setBundleError(error.message));
+      .catch((error) => {
+        if (!live || !(error instanceof ApiError)) return;
+        // Lot AD (S2) : un refus du serveur retire le paquet gardé (la clé PIN qu'il contient
+        // permettait encore de vérifier, donc de fabriquer, des PIN). Une panne le garde.
+        if (BUNDLE_REFUSED.includes(error.status)) {
+          dropBundle(siteId);
+          setBundle(null);
+        }
+        setBundleError(error.message);
+      });
     return () => {
       live = false;
     };

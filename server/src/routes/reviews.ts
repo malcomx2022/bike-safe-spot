@@ -6,6 +6,7 @@ import { authenticate, optionalAuth } from '../middleware/authenticate.js';
 import { recordAudit } from '../audit.js';
 import { validateBody } from '../middleware/validate.js';
 import { serializePublicReview } from '../serializers.js';
+import { assertSiteNotClosed } from '../sanctions.js';
 
 const router = Router();
 
@@ -25,14 +26,29 @@ const intParam = (v: unknown, fallback: number, max: number) => {
   return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : fallback;
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Lot AD (S5) : les avis d'un site ne sont servis que pour un site connu et ouvert — une fiche
+ * fermée répond 410 sur toutes ses routes publiques (`assertSiteNotClosed`), avis compris.
+ */
+async function openSiteId(value: unknown): Promise<string> {
+  if (typeof value !== 'string' || value === '') throw new ApiError(400, 'concierge_id requis');
+  const site = UUID.test(value)
+    ? await prisma.conciergeService.findUnique({ where: { id: value }, select: { id: true, deletedAt: true } })
+    : null;
+  if (!site) throw new ApiError(404, 'Conciergerie introuvable');
+  assertSiteNotClosed(site);
+  return site.id;
+}
+
 // GET /api/reviews?concierge_id=...&limit=&offset= — public : nom affiché et avis, jamais
 // l'email ni les identifiants du cycliste (Lot N : `is_mine` pour le lecteur connecté).
 router.get(
   '/',
   optionalAuth,
   asyncHandler(async (req, res) => {
-    const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
-    if (!conciergeId) throw new ApiError(400, 'concierge_id requis');
+    const conciergeId = await openSiteId(req.query.concierge_id);
     const reviews = await prisma.review.findMany({
       where: { conciergeId },
       include: { cyclist: { include: { profile: true } } },
@@ -48,8 +64,7 @@ router.get(
 router.get(
   '/stats',
   asyncHandler(async (req, res) => {
-    const conciergeId = typeof req.query.concierge_id === 'string' ? req.query.concierge_id : undefined;
-    if (!conciergeId) throw new ApiError(400, 'concierge_id requis');
+    const conciergeId = await openSiteId(req.query.concierge_id);
     const agg = await prisma.review.aggregate({
       where: { conciergeId },
       _avg: { rating: true },
@@ -85,13 +100,15 @@ router.post(
     const { reservation_id, rating, comment } = req.body as z.infer<typeof reviewSchema> & { reservation_id: string };
     const reservation = await prisma.reservation.findFirst({
       where: { id: reservation_id, cyclistId: req.user!.id },
-      include: { review: true },
+      include: { review: true, concierge: { select: { deletedAt: true } } },
     });
     if (!reservation) throw new ApiError(404, 'Réservation introuvable');
     if (reservation.status !== 'completed') {
       throw new ApiError(400, 'Vous pouvez uniquement noter les réservations terminées');
     }
     if (reservation.review) throw new ApiError(409, 'Vous avez déjà noté cette réservation');
+    // Lot AD (S5) : un avis sur une fiche fermée ne serait jamais publié.
+    assertSiteNotClosed(reservation.concierge);
 
     const review = await prisma.review.create({
       data: {

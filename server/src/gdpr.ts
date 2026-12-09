@@ -77,6 +77,30 @@ export function closedSiteData(now: Date) {
   };
 }
 
+/** Lot AD (S3) : décisions de modération et de sanction sur un site, rendues à son hôte. */
+const SITE_DECISION_ACTIONS = [
+  'concierge.approve',
+  'concierge.reject',
+  'concierge.sanction_notice',
+  'concierge.suspend',
+  'concierge.unsuspend',
+];
+
+/**
+ * Lot AD (S3) : ce qu'une décision dit de la personne — motif, rôles avant et après. Les autres
+ * clés (autres comptes, compteurs internes) ne sont pas rendues.
+ */
+function decisionDetails(metadata: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (metadata && typeof metadata === 'object') {
+    for (const key of ['reason', 'from', 'to', 'role']) {
+      const value = (metadata as Record<string, unknown>)[key];
+      if (typeof value === 'string') out[key] = value;
+    }
+  }
+  return out;
+}
+
 /**
  * Lot S : textes d'une fiche fermée ou supprimée restés au journal d'audit — nom et ville
  * (création, modification, approbation…) et motifs libres (rejet, capacité, sanctions). Les
@@ -277,6 +301,33 @@ export async function exportUserData(userId: string) {
     select: { action: true, targetType: true, ip: true, createdAt: true, actorId: true },
   });
 
+  // Lot AD (S3) : décisions prises **sur** la personne par un autre compte — suspension ou
+  // changement de rôle de son compte, coupure de l'accès de ses pass, modération et sanctions de
+  // ses sites, remise de ses pénalités, rôle ou retrait dans une organisation. L'effacement
+  // traite déjà ces lignes ; l'export les rend avec leur motif, sans l'auteur ni son IP.
+  const decisions = await prisma.auditLog.findMany({
+    where: {
+      // Une décision automatique n'a pas d'auteur : `NOT actorId = …` l'exclurait (NULL).
+      AND: [{ OR: [{ actorId: null }, { actorId: { not: userId } }] }],
+      OR: [
+        { targetType: 'user', targetId: userId, action: { in: ['user.suspend', 'user.reactivate', 'user.role_change'] } },
+        { targetType: 'pass', action: { in: ['access.revoke', 'access.restore'] }, targetId: { in: passes.map((p) => p.id) } },
+        {
+          targetType: 'concierge',
+          action: { in: SITE_DECISION_ACTIONS },
+          targetId: { in: concierges.map((c) => c.id) },
+        },
+        { targetType: 'host_penalty', action: 'penalty.waive', targetId: { in: hostPenalties.map((p) => p.id) } },
+        {
+          action: { in: ['organization.member_role_change', 'organization.member_remove'] },
+          metadata: { path: ['user_id'], equals: userId },
+        },
+      ],
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { action: true, targetType: true, targetId: true, createdAt: true, metadata: true },
+  });
+
   return {
     exported_at: new Date().toISOString(),
     account: {
@@ -316,6 +367,7 @@ export async function exportUserData(userId: string) {
     audit_log: auditLog.map(({ actorId: _actorId, ...row }) =>
       row.action === 'auth.login_failed' || row.action === 'auth.account_locked' ? { ...row, ip: null } : row,
     ),
+    decisions_about_me: decisions.map(({ metadata, ...row }) => ({ ...row, details: decisionDetails(metadata) })),
     capacity_changes: capacityChanges,
     capacity_blocks: capacityBlocks,
     // Lot S : comme `/organizations/invitations/mine`, organisation masquée tant que l'adresse

@@ -409,8 +409,8 @@ webhook, il ne crée qu'une seule commission et n'écrase pas un paiement déjà
 ### Avis
 | Méthode | Route | Auth | Description |
 |---------|-------|------|-------------|
-| GET | `/reviews?concierge_id=` | public | Liste enrichie |
-| GET | `/reviews/stats?concierge_id=` | public | `{ average, count }` |
+| GET | `/reviews?concierge_id=` | public | Liste enrichie ; fiche fermée ⇒ 410, site inconnu ⇒ 404 (Lot AD) |
+| GET | `/reviews/stats?concierge_id=` | public | `{ average, count }` ; mêmes 410/404 (Lot AD) |
 | GET | `/reviews/can-review/:reservationId` | token | Éligibilité |
 | POST | `/reviews` | cycliste | Création (réservation `completed`) |
 | PATCH | `/reviews/:id` | auteur | Modification |

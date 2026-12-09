@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { ApiError } from '@/lib/api';
 import type { OfflineBundleDTO } from '@/lib/apiTypes';
-import { buildQrUrl, readQueue, readRejects, saveBundle, saveQueue, totpCode } from '@/lib/access';
+import { buildQrUrl, readBundle, readQueue, readRejects, saveBundle, saveQueue, totpCode } from '@/lib/access';
 import AccessCheck from './AccessCheck';
 
 const api = vi.hoisted(() => ({
@@ -167,6 +167,23 @@ describe('AccessCheck', () => {
       cleanup();
       localStorage.clear();
     }
+  });
+
+  it('lot AD — un paquet refusé par le serveur (403) est retiré de l’appareil ; une panne le garde', async () => {
+    saveBundle({ ...bundle, site_name: 'Abri Test' });
+    api.getOfflineBundle.mockRejectedValueOnce(new ApiError(503, 'Service indisponible'));
+    renderPage();
+    expect(await screen.findByText('Service indisponible')).toBeInTheDocument();
+    expect(readBundle(SITE)).not.toBeNull();
+    cleanup();
+
+    api.getOfflineBundle.mockRejectedValueOnce(new ApiError(403, "Vous n'êtes pas habilité sur ce site"));
+    renderPage();
+    expect(await screen.findByText("Vous n'êtes pas habilité sur ce site")).toBeInTheDocument();
+    expect(readBundle(SITE)).toBeNull();
+    api.verifyAccess.mockRejectedValue(offline());
+    await scan(await qrNow());
+    expect(await screen.findByText(/Aucun paquet hors ligne pour ce site/)).toBeInTheDocument();
   });
 
   it('resynchronise la file et liste les entrées refusées après coup', async () => {
