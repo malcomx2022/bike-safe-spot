@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, endServices } from './helpers.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -29,6 +29,7 @@ describe('accounting exports (CSV + PDF bordereau)', () => {
     await bookAndPay(concierge.id, cyclist.token, window(361));
     await bookAndPay(concierge.id, cyclist.token, window(362));
 
+    await endServices(owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
     const payout = run.body.payouts.find((p: any) => p.owner_id === owner.userId);
     expect(payout.commission_count).toBe(2);
@@ -60,6 +61,7 @@ describe('accounting exports (CSV + PDF bordereau)', () => {
     const { concierge, owner, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(363));
+    await endServices(owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
     const payout = run.body.payouts.find((p: any) => p.owner_id === owner.userId);
 

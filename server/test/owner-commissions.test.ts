@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 
 /** Réserve, paie, et renvoie l'identifiant de la réservation. */
 async function paidReservation(conciergeId: string, cyclistToken: string, dayOffset: number) {
@@ -93,6 +93,7 @@ describe('owner commissions — totals, filters and payout reference', () => {
     const { concierge, owner, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await paidReservation(concierge.id, cyclist.token, 740);
+    await endServices(owner.userId);
     await api()
       .post('/api/payouts/run')
       .set(auth(admin.token))
@@ -141,6 +142,7 @@ describe('owner commissions — totals, filters and payout reference', () => {
     const { concierge, owner, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await paidReservation(concierge.id, cyclist.token, 770);
+    await endServices(owner.userId);
     await api().post('/api/payouts/run').set(auth(admin.token)).send({});
 
     const batches = await api().get('/api/payouts').query({ scope: 'owner' }).set(auth(owner.token));

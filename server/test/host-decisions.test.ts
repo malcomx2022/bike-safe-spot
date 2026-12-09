@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { noShowWithPhoto, api, signup, auth, ADMIN_CODE, pinCommissionRate } from './helpers.js';
+import { noShowWithPhoto, api, signup, auth, ADMIN_CODE, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { sentEmails } from '../src/email.js';
 import { noShowFee, noShowGraceHours } from '../src/routes/reservations.js';
@@ -115,6 +115,7 @@ describe('annulation par l’hôte', () => {
 
   it('reprend la part déjà versée à l’hôte', async () => {
     const b = await booking(2);
+    await endServices(b.owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(b.admin.token)).send({});
     const payout = run.body.payouts.find((p: { owner_id: string }) => p.owner_id === b.owner.userId);
     await api().post(`/api/payouts/${payout.id}/process`).set(auth(b.admin.token));

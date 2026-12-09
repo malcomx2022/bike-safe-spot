@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -38,11 +38,12 @@ describe('general ledger (grand-livre)', () => {
   });
 
   it('moves owner payable to owner paid on a payout (delta)', async () => {
-    const { concierge, admin } = await createApprovedConcierge(5);
+    const { concierge, admin, owner } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(601));
 
     const before = await ledger(admin.token);
+    await endServices(owner.userId);
     await api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: true });
     const after = await ledger(admin.token);
 
@@ -58,7 +59,7 @@ describe('general ledger (grand-livre)', () => {
   });
 
   it('stays reconciled across a full mixed flow (payment, dispute, payout, refund, cancellation)', async () => {
-    const { concierge, admin } = await createApprovedConcierge(5);
+    const { concierge, admin, owner } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
 
     const before = await ledger(admin.token);
@@ -70,6 +71,7 @@ describe('general ledger (grand-livre)', () => {
     const dispute = await api().post('/api/disputes').set(auth(cyclist.token)).send({ reservation_id: r1, reason: 'Prestation partielle litige' });
     await api().post(`/api/disputes/${dispute.body.id}/resolve`).set(auth(admin.token)).send({ refund_amount: 1 });
     // Pay everyone out.
+    await endServices(owner.userId);
     await api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: true });
     // Full admin refund on r2 (clawback from owner_paid).
     await api().post(`/api/payments/${r2}/refund`).set(auth(admin.token)).send({ reason: 'Remboursement de test' });

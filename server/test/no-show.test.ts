@@ -4,6 +4,7 @@ import { prisma } from '../src/prisma.js';
 import { sentEmails } from '../src/email.js';
 import { creditNoShowRelets, peakPaidOccupancy } from '../src/noShow.js';
 import { anonymizeUser } from '../src/gdpr.js';
+import { ensurePassPlans } from '../src/passPlans.js';
 
 // P1-11 — non-présentation (DECISIONS_JURIDIQUES § 2.2-2.3) : deux tentatives de contact
 // tracées avant le constat ; frais réduits si la place libérée est relouée.
@@ -234,5 +235,38 @@ describe('place relouée (§ 2.2)', () => {
     expect((await noShow(s.owner.token, b.id)).status).toBe(200);
     await creditNoShowRelets();
     expect(await prisma.noShowRelet.findUnique({ where: { reletReservationId: early.id } })).toBeNull();
+  });
+
+  it("lot AC (M5) : le renouvellement d'un pass souscrit avant le constat n'est pas une relocation", async () => {
+    const s = await site(1);
+    const absent = await noShowOn(s.conciergeId, s.owner);
+    await ensurePassPlans();
+    const plan = await prisma.passPlan.findFirstOrThrow();
+
+    /** Période de pass réservée et payée dans le créneau abandonné, pour un pass créé à `createdAt`. */
+    async function passPeriod(startMs: number, createdAt: Date) {
+      const cyclist = await signup('cyclist');
+      const pass = await prisma.pass.create({
+        data: { userId: cyclist.userId, planId: plan.id, conciergeId: s.conciergeId, status: 'active', autoRenew: true, createdAt },
+      });
+      const r = await api()
+        .post('/api/reservations')
+        .set(auth(cyclist.token))
+        .send({ concierge_id: s.conciergeId, start_date: new Date(startMs).toISOString(), end_date: new Date(startMs + 4 * HOUR).toISOString() });
+      expect(r.status).toBe(201);
+      await prisma.reservation.update({ where: { id: r.body.id }, data: { passId: pass.id } });
+      expect((await api().post(`/api/payments/${r.body.id}/confirm`).set(auth(cyclist.token))).status).toBe(200);
+      return r.body.id as string;
+    }
+
+    // Pass souscrit avant le constat : sa période renouvelée occupait déjà la place.
+    const renewal = await passPeriod(Date.now() + HOUR, new Date(Date.now() - 48 * HOUR));
+    await creditNoShowRelets();
+    expect(await prisma.noShowRelet.findUnique({ where: { reletReservationId: renewal } })).toBeNull();
+    expect((await prisma.reservation.findUniqueOrThrow({ where: { id: absent.id } })).paymentStatus).toBe('partially_refunded');
+
+    // Pass souscrit après le constat : il a bien pris la place libérée.
+    const fresh = await passPeriod(Date.now() + 5 * HOUR, new Date());
+    expect((await settledRelet(fresh)).status).toBe('refunded');
   });
 });

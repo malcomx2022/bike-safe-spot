@@ -18,6 +18,8 @@ const cents = (n: number) => Math.round(n * 100);
  * écrit elle-même, parfois après l'arrivée du webhook `charge.refunded`.
  */
 export const APP_REFUND_METADATA = { source: 'bikeconciergerie' };
+/** Marque des remboursements de paiements orphelins (rendus sans vente écrite). */
+export const ORPHAN_REFUND_KIND = 'orphan';
 
 /**
  * Qui rend quoi quand on rembourse une partie de ce qui reste acquis :

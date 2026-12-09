@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 
 async function bookAndPay(conciergeId: string, cyclistToken: string, w: { start_date: string; end_date: string }) {
   const created = await api().post('/api/reservations').set(auth(cyclistToken)).send({ concierge_id: conciergeId, ...w });
@@ -166,7 +166,7 @@ describe('disputes (litiges)', () => {
   });
 
   it('blocks a refund over the paid amount, and claws back an owner share already paid out (P1-14)', async () => {
-    const { concierge, admin } = await createApprovedConcierge(5);
+    const { concierge, admin, owner } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     const rid = await bookAndPay(concierge.id, cyclist.token, window(406));
     const dispute = await api()
@@ -183,6 +183,7 @@ describe('disputes (litiges)', () => {
     // Commission versée : l'arbitrage n'est plus bloqué, la part hôte est reprise (P1-14).
     // En mode mock il n'y a pas de transfert Stripe : la reprise ne vit qu'au grand-livre,
     // depuis `owner_paid` (le chemin Stripe est couvert par clawback.test.ts).
+    await endServices(owner.userId);
     await api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: true });
     const afterPayout = await api()
       .post(`/api/disputes/${dispute.body.id}/resolve`)

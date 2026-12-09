@@ -358,7 +358,7 @@ seulement une relecture de la doc.
 | Pages | 41 |
 | Routes API montées | 23 groupes (`server/src/app.ts`) |
 | Tables Prisma | 34 |
-| Tests back | 120 fichiers (835 tests) |
+| Tests back | 121 fichiers (844 tests) |
 | Tests front | 97 fichiers (588 tests) |
 | e2e Playwright | 9 specs (13 tests) |
 | Dernière activité git (reflog local) | ~21 août 2026 |

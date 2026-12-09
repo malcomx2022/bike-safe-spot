@@ -15,7 +15,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
 }));
 vi.mock('../src/stripe.js', () => ({ getStripe: () => (stripeState.enabled ? stub : null) }));
 
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { env } from '../src/env.js';
 
@@ -203,6 +203,7 @@ describe('versement à l’hôte — Stripe', () => {
         data: { stripeAccountId: `acct_${b.owner.userId.slice(0, 8)}`, payoutsEnabled: true },
       });
     }
+    await endServices(b.owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(b.admin.token)).send({});
     const payout = run.body.payouts.find((p: { owner_id: string }) => p.owner_id === b.owner.userId);
     stripeState.enabled = true;

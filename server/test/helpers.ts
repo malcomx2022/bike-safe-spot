@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { app } from '../src/app.js';
+import { prisma } from '../src/prisma.js';
 
 type Role = 'cyclist' | 'owner' | 'admin';
 
@@ -139,4 +140,18 @@ export async function uploadedRef(uploaderId: string): Promise<string> {
 export async function markEmailVerified(email: string): Promise<void> {
   const { prisma } = await import('../src/prisma.js');
   await prisma.user.update({ where: { email: email.toLowerCase() }, data: { emailVerifiedAt: new Date() } });
+}
+
+/**
+ * Lot AC (M3) : un hôte n'est payé qu'une fois la prestation rendue. Les tests de versement
+ * font passer dans le passé (même durée, fin il y a une heure) les créneaux encore à venir des
+ * sites de cet hôte, avant de lancer un passage des versements.
+ */
+export async function endServices(ownerId: string): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE reservations r
+       SET start_date = r.start_date - (r.end_date - (now() - interval '1 hour')),
+           end_date = now() - interval '1 hour'
+      FROM concierge_services c
+     WHERE c.id = r.concierge_id AND c.owner_id = ${ownerId}::uuid AND r.end_date > now()`;
 }

@@ -9,6 +9,8 @@ import { acceptedSanctions } from './terms.js';
 import { sendEmail, penaltyEmailHtml } from './email.js';
 import { logger } from './logger.js';
 import { getStripe } from './stripe.js';
+import { alertAdmins } from './adminAlerts.js';
+import { APP_REFUND_METADATA, ORPHAN_REFUND_KIND } from './refunds.js';
 
 /**
  * Pénalité qu'aucun versement ne couvre (DECISIONS_JURIDIQUES § 7.2).
@@ -136,7 +138,7 @@ export async function releaseAbandonedPenaltyPayments(now: Date = new Date()): P
       try {
         const intent = await stripe.paymentIntents.retrieve(intentId);
         if (intent.status === 'succeeded') {
-          await settlePenaltyPayment(p.id, { amountReceived: intent.amount_received / 100 });
+          await onPenaltyPaymentSucceeded(intent, p.id);
           continue;
         }
         if (intent.status === 'processing' || intent.status === 'requires_capture') continue;
@@ -353,4 +355,89 @@ export async function settlePenaltyPayment(id: string, opts: { now?: Date; amoun
     if (excess > 0) logger.error('penalty.payment_excess', { penalty_id: id, excess });
   }
   return p;
+}
+
+/**
+ * Lot AC (M4) : un paiement de pénalité qui aboutit alors que la pénalité n'est plus due —
+ * remise par un admin pendant le paiement, soldée entre-temps par un versement, inconnue — ou
+ * qui encaisse moins que le dû n'était ni écrit, ni rendu, ni signalé. Il est rendu en entier
+ * (sans écriture : aucune vente n'a été écrite), tracé `penalty.orphan_refund` une fois par
+ * paiement, et les admins sont prévenus. Un paiement insuffisant libère aussi la pénalité
+ * (`payment_intent_id` retiré) : elle reste due, payable de nouveau ou compensable.
+ * Un paiement qui a soldé la pénalité, ou dont le lot de compensation est en cours de virement
+ * (il sera repris plus tard), n'est pas rendu. Retourne true si un remboursement a été émis.
+ */
+export async function refundOrphanPenaltyPayment(
+  intent: { id: string; amount_received?: number | null },
+  penaltyId: string,
+): Promise<boolean> {
+  const stripe = getStripe();
+  if (!stripe || !intent.amount_received) return false;
+  const p = /^[0-9a-f-]{36}$/i.test(penaltyId)
+    ? await prisma.hostPenalty.findUnique({ where: { id: penaltyId }, include: { payout: true, offsets: { select: { amount: true } } } })
+    : null;
+  const received = new Prisma.Decimal(intent.amount_received).div(100);
+  let reason: 'unknown' | 'waived' | 'settled' | 'short' | null = null;
+  if (!p) reason = 'unknown';
+  else if (p.status === 'waived') reason = 'waived';
+  else if (p.status === 'settled') reason = p.paymentIntentId === intent.id && p.paidAt ? null : 'settled';
+  else if (p.payout && p.payout.status === 'processing') reason = null;
+  else if (received.lessThan(penaltyRemaining(p))) reason = 'short';
+  if (!reason) return false;
+
+  await stripe.refunds.create(
+    { payment_intent: intent.id, amount: intent.amount_received, metadata: { ...APP_REFUND_METADATA, kind: ORPHAN_REFUND_KIND } },
+    { idempotencyKey: `penalty_orphan_${intent.id}` },
+  );
+  if (reason === 'short') {
+    await prisma.$transaction(async (tx) => {
+      await lockPenaltyRows(tx, penaltyId);
+      await tx.hostPenalty.updateMany({ where: { id: penaltyId, status: 'pending', paymentIntentId: intent.id }, data: { paymentIntentId: null } });
+    });
+  }
+  const amount = Number(received);
+  const already = await prisma.auditLog.count({
+    where: { action: 'penalty.orphan_refund', metadata: { path: ['payment_intent'], equals: intent.id } },
+  });
+  if (already > 0) return true;
+  await recordAudit({
+    actorId: null,
+    action: 'penalty.orphan_refund',
+    targetType: 'host_penalty',
+    targetId: p?.id ?? null,
+    metadata: { payment_intent: intent.id, amount, reason },
+  });
+  const why = {
+    unknown: 'la pénalité est introuvable',
+    waived: 'la pénalité avait été remise entre-temps',
+    settled: 'la pénalité avait déjà été soldée (compensation sur un versement)',
+    short: 'le montant encaissé était inférieur au reste dû ; la pénalité reste due',
+  }[reason];
+  await alertAdmins("Paiement de pénalité rendu à l'hôte", [
+    `Un paiement de ${amount.toFixed(2)} € (${intent.id}) a abouti sur la pénalité ${penaltyId}, mais ${why}.`,
+    "Il a été remboursé en entier à l'hôte ; aucune écriture comptable n'était à faire.",
+  ]);
+  return true;
+}
+
+/**
+ * Paiement de pénalité abouti (webhook, reprise d'un paiement ouvert) : soldé s'il est dû,
+ * sinon rendu (`refundOrphanPenaltyPayment`). Un refus métier sans remboursement est relancé.
+ */
+export async function onPenaltyPaymentSucceeded(
+  intent: { id: string; amount_received?: number | null },
+  penaltyId: string,
+): Promise<'settled' | 'refunded'> {
+  let refusal: unknown = null;
+  try {
+    await settlePenaltyPayment(penaltyId, {
+      amountReceived: intent.amount_received != null ? intent.amount_received / 100 : undefined,
+    });
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status >= 500) throw err;
+    refusal = err;
+  }
+  if (await refundOrphanPenaltyPayment(intent, penaltyId)) return 'refunded';
+  if (refusal) throw refusal;
+  return 'settled';
 }

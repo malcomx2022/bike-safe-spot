@@ -15,6 +15,7 @@ recommandations produit, pas des obligations légales chiffrées.
 | **Pénalité non couverte** (décidé le 4/12/2026) | Facture du reste dû après 60 jours sans compensation, payable sous 30 jours ; puis mise en demeure et **blocage des nouveaux sites** ; injonction de payer au-delà de 150 € | Compensation (C. civ. 1347) puis recouvrement de droit commun ; clause pénale modérée (C. civ. 1231-5) |
 | **Annulations répétées** (décidé le 4/12/2026) | Barème gradué sur 90 jours : avertissement à 2, **suspension motivée de 30 jours** à 3 après 7 jours d'observations, résiliation avec préavis de 30 jours en cas de récidive | Règlement P2B (UE) 2019/1150 art. 3-4 ; pas de décision entièrement automatisée (RGPD art. 22) |
 | **Connexion par SMS** (décidé le 5/12/2026) | **Différée.** Le SMS ne servira qu'à vérifier un numéro ou à notifier, **jamais comme facteur unique** ; email + TOTP restent la référence | Un SMS se détourne (portabilité frauduleuse de la ligne, interception) : il ne peut pas, seul, prouver l'identité ; la 2FA TOTP existe déjà |
+| **Date de versement de l'hôte** (décidé le 10/12/2026, M3) | L'hôte est payé **une fois la prestation rendue** (fin du créneau, sortie ou annulation) ; une période de pass, dès son paiement | Une annulation avant la prestation ne reprend jamais l'argent déjà viré à l'hôte : le cycliste est toujours remboursable |
 | **Pass employeur** | **La plateforme est le vendeur** (contrat B2B + facture à l'employeur) ; le salarié est bénéficiaire ; FMD via un émetteur de **titres-mobilité agréé** | Une seule facture valide, un seul responsable ; l'exonération FMD passe par les titres-mobilité, pas par une facture directe |
 
 ---
@@ -500,3 +501,20 @@ dette reste due et se recouvre par les voies ordinaires.
   de la politique de confidentialité (`TERMS_VERSION`).
 - **Code** : rien à ajouter. Garde-fou : `src/lib/noSmsLogin.test.ts` (aucun texte de
   l'application ne promet un code par SMS).
+
+## 10. Date de versement de l'hôte (décidé le 10 décembre 2026, M3)
+
+> **L'hôte est payé une fois la prestation rendue ; une période de pass, dès son paiement.**
+
+- **Contexte** : les lots de versement prenaient les commissions dès le paiement. Une réservation
+  pour dans deux mois était versée à l'hôte la semaine suivante ; si le cycliste annulait ensuite,
+  il fallait reprendre l'argent sur le virement de l'hôte, et quand son compte Stripe l'avait déjà
+  viré à sa banque, la reprise était refusée : le cycliste ne pouvait plus être remboursé.
+- **Décision** :
+  1. une commission n'entre dans un lot qu'une fois la prestation rendue : fin du créneau passée,
+     réservation terminée (sortie anticipée) ou annulée (frais d'annulation acquis) ;
+  2. une **période de pass** (facture d'un abonnement, ni annulable ni remboursable par
+     l'application) et un **dépassement** (constaté au check-out) sont versés dès leur paiement ;
+  3. les CGU (« selon le calendrier de reversement en vigueur ») n'ont pas à changer ; la page
+     Revenus de l'hôte annonce la règle.
+- **Code** : `serviceRenderedWhere` (`server/src/payouts.ts`), Lot AC (`docs/PLAN_CORRECTION.md`).

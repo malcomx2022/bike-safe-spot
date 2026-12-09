@@ -145,7 +145,30 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-10 — point de contrôle (après le lot AF)
+## État au 2026-12-10 — point de contrôle (après le lot AC)
+
+Lot AC livré (`PLAN_CORRECTION.md`) : M3 à M6 du point global du 2026-12-09 (décision M3 : l'hôte
+est payé une fois la prestation rendue, sauf les périodes de pass). Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 588 tests / 97 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 844 tests / 121 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (aucune migration) | ✅ |
+
+Lot AC : `runPayouts` ne rattache une commission qu'une fois la prestation rendue
+(`serviceRenderedWhere`) ; un paiement de pénalité remise, soldée, inconnue ou insuffisant est rendu
+en entier, tracé une fois et signalé aux admins (`onPenaltyPaymentSucceeded`) ; un renouvellement de
+pass ne compte plus comme relocation d'une place abandonnée ; une contestation gagnée ne dégèle que
+sous verrou, depuis `on_hold`. Tout le point global du 2026-12-09 est traité ; restent hors du code
+les décisions D1 à D8 et la relecture juridique de `Terms.tsx`.
+
+## État au 2026-12-10 — point de contrôle (après le lot AF, historique)
 
 Lot AF livré (`PLAN_CORRECTION.md`) : F1 à F9 du point global du 2026-12-09. Vérifié sur la
 branche du lot :

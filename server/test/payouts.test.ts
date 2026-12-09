@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, signup, auth, createApprovedConcierge, window } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { runPayouts } from '../src/payouts.js';
 
@@ -26,6 +26,7 @@ describe('automatic payouts (batch reversements)', () => {
       .filter((c: any) => [r1, r2].includes(c.reservation_id))
       .reduce((s: number, c: any) => s + Number(c.owner_payout_amount), 0);
 
+    await endServices(owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
     expect(run.status).toBe(201);
     const payout = run.body.payouts.find((p: any) => p.owner_id === owner.userId);
@@ -55,9 +56,11 @@ describe('automatic payouts (batch reversements)', () => {
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(310));
 
+    await endServices(owner.userId);
     const first = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
     expect(first.body.payouts.some((p: any) => p.owner_id === owner.userId)).toBe(true);
 
+    await endServices(owner.userId);
     const second = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
     expect(second.body.payouts.some((p: any) => p.owner_id === owner.userId)).toBe(false);
   });
@@ -67,6 +70,7 @@ describe('automatic payouts (batch reversements)', () => {
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(320));
 
+    await endServices(owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(admin.token)).send({ auto_process: true });
     const payout = run.body.payouts.find((p: any) => p.owner_id === owner.userId);
     expect(payout.status).toBe('paid');
@@ -78,6 +82,7 @@ describe('automatic payouts (batch reversements)', () => {
     const r1 = await bookAndPay(concierge.id, cyclist.token, window(330));
     await bookAndPay(concierge.id, cyclist.token, window(331));
 
+    await endServices(owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
     const payout = run.body.payouts.find((p: any) => p.owner_id === owner.userId);
     expect(payout.commission_count).toBe(2);
@@ -97,6 +102,7 @@ describe('automatic payouts (batch reversements)', () => {
     const { concierge, owner, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(340));
+    await endServices(owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
     const payout = run.body.payouts.find((p: any) => p.owner_id === owner.userId);
 
@@ -113,6 +119,7 @@ describe('automatic payouts (batch reversements)', () => {
 
     // Lot AA : sur une instance, le verrou commun des tâches refuse le second passage (409) ;
     // la garde en base reste éprouvée par deux passages simultanés « de deux instances ».
+    await endServices(owner.userId);
     const [a, b] = await Promise.all([
       api().post('/api/payouts/run').set(auth(admin.token)).send({}),
       api().post('/api/payouts/run').set(auth(admin.token)).send({}),
@@ -120,6 +127,7 @@ describe('automatic payouts (batch reversements)', () => {
     expect([a.status, b.status].sort()).toEqual([201, 409]);
     await prisma.commission.updateMany({ where: { reservationId: { in: [r1, r2] } }, data: { payoutId: null } });
     await prisma.payout.deleteMany({ where: { ownerId: owner.userId } });
+    await endServices(owner.userId);
     await Promise.all([runPayouts(), runPayouts()]);
 
     const payouts = await prisma.payout.findMany({ where: { ownerId: owner.userId } });
@@ -139,6 +147,7 @@ describe('automatic payouts (batch reversements)', () => {
     const { concierge, owner, admin } = await createApprovedConcierge(5);
     const cyclist = await signup('cyclist');
     await bookAndPay(concierge.id, cyclist.token, window(350));
+    await endServices(owner.userId);
     const run = await api().post('/api/payouts/run').set(auth(admin.token)).send({});
     const payout = run.body.payouts.find((p: any) => p.owner_id === owner.userId);
 

@@ -16,7 +16,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
 }));
 vi.mock('../src/stripe.js', () => ({ getStripe: () => (stripeState.enabled ? stub : null) }));
 
-import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, window, pinCommissionRate, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { runPayouts, processPayout } from '../src/payouts.js';
 import { syncExternalRefunds } from '../src/stripeSync.js';
@@ -77,6 +77,7 @@ describe('lot M — remboursement et lots de versement', () => {
     stripeState.enabled = true;
     let run: Promise<unknown[]> | undefined;
     stub.refunds.create.mockImplementationOnce(async () => {
+      await endServices(site.owner.userId);
       run = runPayouts();
       await sleep(400);
       return { id: 're_m_run' };
@@ -96,6 +97,7 @@ describe('lot M — remboursement et lots de versement', () => {
     const b1 = await paidBooking(site);
     const b2 = await paidBooking(site);
     await connectOwner(site);
+    await endServices(site.owner.userId);
     await runPayouts();
     const payoutId = (await commissionOf(b1.id)).payoutId!;
     expect((await commissionOf(b2.id)).payoutId).toBe(payoutId);
@@ -124,6 +126,7 @@ describe('lot M — remboursement et lots de versement', () => {
     const site = await createApprovedConcierge(5);
     const b = await paidBooking(site);
     await connectOwner(site);
+    await endServices(site.owner.userId);
     await runPayouts();
     const payoutId = (await commissionOf(b.id)).payoutId!;
     await prisma.payout.update({ where: { id: payoutId }, data: { amount: 99 } });
@@ -137,6 +140,7 @@ describe('lot M — remboursement et lots de versement', () => {
   it('un remboursement est refusé (409) pendant le virement de son lot', async () => {
     const site = await createApprovedConcierge(5);
     const b = await paidBooking(site);
+    await endServices(site.owner.userId);
     await runPayouts();
     const payoutId = (await commissionOf(b.id)).payoutId!;
     await prisma.payout.update({ where: { id: payoutId }, data: { status: 'processing' } });
@@ -244,6 +248,7 @@ describe('lot M — paiement direct d’une pénalité', () => {
     let run: Promise<unknown[]> | undefined;
     const intentId = `pi_pen_${randomUUID()}`;
     stub.paymentIntents.create.mockImplementationOnce(async () => {
+      await endServices(site.owner.userId);
       run = runPayouts();
       await sleep(400);
       return { id: intentId, client_secret: 'cs_m' };

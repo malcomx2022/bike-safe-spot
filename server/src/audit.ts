@@ -39,6 +39,7 @@ export type AuditAction =
   | 'penalty.formal_notice'
   | 'penalty.pay'
   | 'penalty.payment_released'
+  | 'penalty.orphan_refund'
   | 'concierge.sanction_notice'
   | 'concierge.suspend'
   | 'concierge.unsuspend'

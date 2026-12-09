@@ -25,7 +25,7 @@ import {
   refundOverstay,
   OVERSTAY_REFUNDABLE,
 } from '../overstay.js';
-import { settlePenaltyPayment } from '../penaltyRecovery.js';
+import { onPenaltyPaymentSucceeded } from '../penaltyRecovery.js';
 import { sendPushToUser } from '../push.js';
 import { isNotificationEnabled } from '../notifications.js';
 import { emitAvailabilityChanged } from '../events.js';
@@ -606,9 +606,9 @@ export const stripeWebhookHandler = [
       if (intent.metadata?.kind === 'penalty' && intent.metadata.penaltyId) {
         try {
           // Lot M : soldée au montant réellement encaissé, jamais au seul reste dû.
-          await settlePenaltyPayment(intent.metadata.penaltyId, {
-            amountReceived: intent.amount_received != null ? intent.amount_received / 100 : undefined,
-          });
+          // Lot AC : une pénalité qui n'est plus due (remise, soldée) ou un paiement insuffisant
+          // est rendu en entier, jamais encaissé sans écriture.
+          await onPenaltyPaymentSucceeded(intent, intent.metadata.penaltyId);
         } catch (err) {
           logger.error('stripe.webhook_penalty_failed', {
             penalty_id: intent.metadata.penaltyId,

@@ -22,7 +22,7 @@ vi.mock('../src/stripe.js', async (original) => ({
   getStripe: () => (stripeState.enabled ? stripe : null),
 }));
 
-import { api, signup, auth, createApprovedConcierge, pinCommissionRate, ADMIN_CODE } from './helpers.js';
+import { api, signup, auth, createApprovedConcierge, pinCommissionRate, ADMIN_CODE, endServices } from './helpers.js';
 import { prisma } from '../src/prisma.js';
 import { ensurePassPlans } from '../src/passPlans.js';
 import { refundOrphanPayment, syncExternalRefunds } from '../src/stripeSync.js';
@@ -182,6 +182,7 @@ describe('Lot A — argent', () => {
   describe('versement en cours', () => {
     it('un remboursement Stripe pendant un versement en cours est rejoué plus tard, sans rien écrire', async () => {
       const b = await paidBooking();
+      await endServices(b.owner.userId);
       const run = await api().post('/api/payouts/run').set(auth(b.admin.token)).send({});
       const payout = run.body.payouts.find((x: { owner_id: string }) => x.owner_id === b.owner.userId);
       await prisma.payout.update({ where: { id: payout.id }, data: { status: 'processing' } });
