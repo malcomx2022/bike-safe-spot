@@ -145,7 +145,31 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-10 — point de contrôle (après le lot AJ)
+## État au 2026-12-11 — point de contrôle (après le lot AK)
+
+Lot AK livré (`PLAN_CORRECTION.md`) : décisions D5 (durées de conservation par défaut, purge des
+comptes inactifs après 3 ans avec avertissement), D6 (majorité déclarée à l'inscription), D7
+(médiateur de la consommation) ; D1 à D8 consignées (`RELECTURE_JURIDIQUE.md` § 2 bis,
+`business/DECISIONS_JURIDIQUES.md` § 12). Vérifié sur la branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm run lint:server` | ✅ |
+| `npx tsc --noEmit` (back) | ✅ |
+| `npm test` (Vitest front) | ✅ 608 tests / 98 fichiers |
+| `npm test` (Vitest back, Postgres) | ✅ 907 tests / 127 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| `prisma migrate diff` (migration `lot_ak_conformite`) | ✅ |
+
+Reste avant la mise en ligne (lots suivants) : **AL** — statut professionnel/particulier des hôtes,
+données DAC7, critères de classement, signalement de contenus, préavis de 15 jours, attestation
+d'assurance (D1, D3) ; **AM** — rétractation des pass en abonnement (D4) ; **AN** — CGU et politique
+de confidentialité réécrites (D1 à D8), `TERMS_VERSION`, relecture de l'avocat. Hors code : choisir
+et adhérer au médiateur (D7), puis le renseigner dans Admin → Réglages.
+
+## État au 2026-12-10 — point de contrôle (après le lot AJ, historique)
 
 Lot AJ livré (`PLAN_CORRECTION.md`) : E1 à E7. Vérifié sur la branche du lot :
 

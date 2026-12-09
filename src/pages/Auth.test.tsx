@@ -139,7 +139,7 @@ describe('Auth', () => {
     await user.click(screen.getByRole('button', { name: "S'inscrire" }));
 
     expect(
-      await screen.findByText(/Vous devez accepter les CGU/),
+      await screen.findByText(/Vous devez certifier avoir 18 ans ou plus/),
     ).toBeInTheDocument();
     expect(signUp).not.toHaveBeenCalled();
   });

@@ -540,3 +540,52 @@ dette reste due et se recouvre par les voies ordinaires.
      plus ; une absence relève de la non-présentation »).
 - **Code** : `cyclistCancelClosed` (`server/src/routes/reservations.ts` ↔ `src/lib/reservationStatus.ts`),
   Lot AG (`docs/PLAN_CORRECTION.md`).
+
+## 12. Conformité des textes : décisions D1 à D8 (décidé le 9 décembre 2026)
+
+> Arbitrages de l'éditeur sur les points ouverts de `docs/RELECTURE_JURIDIQUE.md` § 2, **à valider
+> par l'avocat** avant la publication des textes (lot AN).
+
+- **D1 — Assurance et garde** : la garde matérielle du vélo relève de l'hôte (dépositaire). L'hôte
+  doit justifier, chaque année, d'une responsabilité civile couvrant les biens confiés d'au moins
+  **5 000 € par vélo et 50 000 € par sinistre** (un vol collectif touche plusieurs vélos), et d'une
+  RC exploitation d'au moins **1 000 000 €** en dommages corporels. Ordres de grandeur : un vélo à
+  assistance électrique coûte 1 500 à 4 000 €, un vélo cargo jusqu'à 8 000 € ; 5 000 € couvre
+  l'essentiel du parc, 50 000 € une dizaine de vélos. La plateforme souscrit sa propre RC
+  professionnelle d'intermédiaire. **Aucun plafond n'est opposé au cycliste consommateur** : une
+  clause qui limiterait son droit à réparation est présumée abusive (art. R212-1 6° C. conso.) ;
+  les montants sont un minimum exigé de l'hôte, jamais une limite d'indemnisation. Code : dépôt de
+  l'attestation au lot AL.
+- **D2 — Droit applicable** : droit français. Litiges entre professionnels : tribunaux de **Lyon**.
+  Le consommateur garde le tribunal de son domicile (art. R631-3 C. conso.) et la protection de la
+  loi de son pays de résidence (Rome I, art. 6 ; Bruxelles I bis, art. 18).
+- **D3 — Intermédiaire** : place de marché. Obligations à livrer au lot AL : statut
+  professionnel/particulier déclaré par l'hôte et affiché (L111-7 et D111-8 C. conso.), données de
+  déclaration DAC7 (directive 2021/514, art. 1649 ter A CGI), critères de classement publiés
+  (règlement P2B 2019/1150, art. 5 ; L111-7 II), signalement de contenus illicites (DSA, art. 16),
+  préavis de 15 jours aux hôtes avant toute modification de leurs conditions (P2B, art. 3).
+- **D4 — Rétractation** : le stationnement à date déterminée en est exclu (art. L221-28 12°
+  C. conso.) et l'exclusion est énoncée avant la réservation. Les **pass en abonnement** gardent
+  14 jours : case de demande d'exécution immédiate, paiement au prorata en cas de rétractation
+  (L221-25), bouton de rétractation (directive 2023/2673), rappel avant reconduction d'un pass
+  annuel (L215-1). Code : lot AM.
+- **D5 — Conservation** : passages 90 jours ; IP et email du journal d'audit 1 an ; compte sans
+  connexion effacé après 3 ans (référentiel CNIL « gestion commerciale »), averti 30 jours avant,
+  toute connexion l'annule ; pièces comptables 10 ans (L123-22 C. com.). Code : lot AK
+  (`env.ts`, `retention.ts`, `inactivity.ts`).
+- **D6 — Âge** : 18 ans ou plus, sur déclaration (« Je certifie avoir 18 ans ou plus »), sans pièce
+  d'identité (minimisation, art. 5 RGPD) ; un compte signalé mineur est clos par un admin. Code :
+  lot AK (case d'inscription, message du serveur).
+- **D7 — Médiation** : adhésion obligatoire à un médiateur de la consommation (L612-1 C. conso.).
+  Choix sur devis parmi les médiateurs **généralistes des services / commerce en ligne référencés
+  par la CECMC** (liste officielle sur economie.gouv.fr/mediation-conso) — par exemple CM2C,
+  Medicys, AME Conso ou le CNPM : vérifier le référencement en vigueur, le coût d'adhésion et par
+  dossier, la saisine en ligne. Le médiateur est un réglage admin (`mediator_name`, `mediator_url`,
+  `mediator_address`), affiché en pied de page, sur la page Litiges du cycliste et dans l'email de
+  décision d'un litige ; la liste « prêt pour la mise en ligne » l'exige. La plateforme européenne
+  de règlement en ligne des litiges est fermée depuis le 20 juillet 2025 (règlement 2024/3228) :
+  aucun lien vers elle. Code : lot AK.
+- **D8 — Sous-traitants** : nommés dans la politique de confidentialité : IONOS (hébergement, UE,
+  Allemagne), Stripe (paiement), Resend (emails), Mapbox (carte), services de notification push des
+  navigateurs. Transferts hors UE de Stripe, Resend et Mapbox encadrés par le Data Privacy Framework
+  et des clauses contractuelles types (art. 45 et 46 RGPD). Texte : lot AN.

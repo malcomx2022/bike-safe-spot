@@ -9,9 +9,16 @@ import { validateBody } from '../middleware/validate.js';
 import { serializeDispute } from '../serializers.js';
 import { emitAvailabilityChanged } from '../events.js';
 import { env } from '../env.js';
-import { sendEmail } from '../email.js';
+import { escapeHtml, mediatorNoticeHtml, sendEmail } from '../email.js';
+import { getSettings } from '../platformSettings.js';
 import { acquiredAmount, recordRefund, refundReservation } from '../refunds.js';
 import { recordAudit } from '../audit.js';
+
+/** Lot AK (D7) : médiateur de la consommation des réglages plateforme (vide tant qu'il n'est pas choisi). */
+async function mediatorOf() {
+  const s = await getSettings();
+  return { name: s.mediator_name, url: s.mediator_url, address: s.mediator_address };
+}
 
 const router = Router();
 
@@ -247,7 +254,8 @@ router.post(
         subject: 'Résolution de votre litige BikeConciergerie',
         html: `<div style="font-family:Arial,sans-serif"><h2 style="color:#16a34a">BikeConciergerie</h2>
           <p>Votre litige a été résolu en votre faveur. Un remboursement de <strong>${amount}</strong> a été émis.</p>
-          <p style="color:#6b7280;font-size:12px">Le remboursement peut prendre quelques jours à apparaître selon votre banque.</p></div>`,
+          <p style="color:#6b7280;font-size:12px">Le remboursement peut prendre quelques jours à apparaître selon votre banque.</p>
+          ${mediatorNoticeHtml(await mediatorOf())}</div>`,
       });
     }
 
@@ -292,6 +300,24 @@ router.post(
     });
     if (claim.count === 0) throw new ApiError(409, 'Ce litige vient d’être tranché');
     const updated = await prisma.dispute.findUniqueOrThrow({ where: { id: dispute.id }, include: disputeInclude });
+
+    // Lot AK (D7) : le cycliste apprend la décision, avec le médiateur qu'il peut saisir
+    // (Code de la consommation L616-1). Best-effort, comme l'email d'un litige résolu.
+    const cyclist = await prisma.profile.findUnique({ where: { id: dispute.cyclistId }, select: { email: true } });
+    if (cyclist?.email) {
+      const answer = req.body.resolution
+        ? `<p>Réponse : ${escapeHtml(req.body.resolution)}</p>`
+        : '';
+      await sendEmail({
+        to: cyclist.email,
+        subject: 'Décision sur votre litige BikeConciergerie',
+        html: `<div style="font-family:Arial,sans-serif"><h2 style="color:#16a34a">BikeConciergerie</h2>
+          <p>Votre litige a été examiné : il n'a pas donné lieu à un remboursement.</p>
+          ${answer}
+          ${mediatorNoticeHtml(await mediatorOf())}</div>`,
+      });
+    }
+
     await recordAudit({
       actorId: req.user!.id,
       action: 'dispute.reject',

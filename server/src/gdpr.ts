@@ -184,6 +184,7 @@ export async function exportUserData(userId: string) {
           isActive: true,
           termsAcceptedAt: true,
           termsVersion: true,
+          lastActiveAt: true,
           roles: { select: { role: true, createdAt: true } },
           notificationPrefs: { select: { type: true, channel: true, enabled: true } },
         },
@@ -341,6 +342,7 @@ export async function exportUserData(userId: string) {
       is_active: user.isActive,
       terms_accepted_at: user.termsAcceptedAt,
       terms_version: user.termsVersion,
+      last_active_at: user.lastActiveAt,
       roles: user.roles,
       notification_preferences: user.notificationPrefs,
       // Endpoints are omitted on purpose: they are device push credentials.
@@ -732,6 +734,7 @@ export async function anonymizeUser(userId: string): Promise<void> {
         totpSecret: null,
         lastTotpStep: null,
         emailVerifiedAt: null,
+        inactivityNoticeAt: null,
         deletedAt: new Date(),
       },
     }),

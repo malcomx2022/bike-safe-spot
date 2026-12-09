@@ -30,6 +30,7 @@ import { CSV_EXPORT_MAX_ROWS, exportTooLarge, toCsv } from '../csv.js';
 import { closeUserStreams } from '../events.js';
 import { reconcileWithStripe } from '../stripeReconciliation.js';
 import { env } from '../env.js';
+import { getSettings } from '../platformSettings.js';
 import { listIntegrations, productionReadiness, testIntegration } from '../integrations.js';
 
 const router = Router();
@@ -667,9 +668,12 @@ router.post(
 // GET /api/admin/integrations — état des services externes (Stripe, emails, push, stockage,
 // Redis, traçage, tâches) et liste « prêt pour la mise en ligne ». Lecture de la configuration
 // de cette instance : aucune valeur de secret n'en sort, rien ne s'y modifie.
-router.get('/integrations', (_req, res) => {
-  res.json({ environment: env.nodeEnv, services: listIntegrations(), readiness: productionReadiness() });
-});
+router.get(
+  '/integrations',
+  asyncHandler(async (_req, res) => {
+    res.json({ environment: env.nodeEnv, services: listIntegrations(), readiness: productionReadiness(await getSettings()) });
+  }),
+);
 
 /** Lot AH (S3) : tests d'un même service par admin sur la fenêtre (429 au-delà). */
 export const INTEGRATION_TEST_MAX = 5;

@@ -27,6 +27,18 @@ export const settingsSchema = z.object({
   host_cancel_penalty_rate: z.number().min(0).max(1),
   host_cancel_penalty_min: z.number().min(0).max(1000),
   host_cancel_penalty_max: z.number().min(0).max(1000),
+  /**
+   * Lot AK (D7) : médiateur de la consommation auquel la plateforme adhère (Code de la
+   * consommation L612-1, L616-1). Information publique, affichée au pied de page, sur la page
+   * des litiges et dans l'email de décision d'un litige. Vide tant que l'adhésion n'est pas faite
+   * (la liste « prêt pour la mise en ligne » le signale).
+   */
+  mediator_name: z.string().trim().max(200),
+  mediator_url: z.union([
+    z.literal(''),
+    z.string().trim().max(300).url().refine((u) => u.startsWith('https://'), 'Adresse https attendue'),
+  ]),
+  mediator_address: z.string().trim().max(300),
 });
 
 export type PlatformSettings = z.infer<typeof settingsSchema>;
@@ -41,7 +53,15 @@ export const DEFAULT_SETTINGS: PlatformSettings = {
   host_cancel_penalty_rate: 0.15,
   host_cancel_penalty_min: 10,
   host_cancel_penalty_max: 50,
+  mediator_name: '',
+  mediator_url: '',
+  mediator_address: '',
 };
+
+/** Lot AK (D7) : le médiateur est renseigné (nom et site), sinon rien n'est affiché. */
+export function mediatorConfigured(s: Pick<PlatformSettings, 'mediator_name' | 'mediator_url'>): boolean {
+  return Boolean(s.mediator_name && s.mediator_url);
+}
 
 /**
  * Réglages effectifs : valeurs en base par-dessus les défauts. Une valeur stockée qui

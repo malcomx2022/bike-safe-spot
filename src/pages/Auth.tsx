@@ -33,7 +33,7 @@ const signupSchema = z.object({
     error: 'Veuillez sélectionner un type de compte',
   }),
   acceptTerms: z.literal(true, {
-    error: 'Vous devez accepter les CGU et la politique de confidentialité',
+    error: 'Vous devez certifier avoir 18 ans ou plus et accepter les CGU et la politique de confidentialité',
   }),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Les mots de passe ne correspondent pas",
@@ -371,7 +371,9 @@ const Auth = () => {
                       onCheckedChange={(checked) => setSignupAcceptTerms(checked === true)}
                     />
                     <Label htmlFor="signup-terms" className="text-sm font-normal leading-snug">
-                      J&apos;accepte les{' '}
+                      {/* Lot AK (D6) : majorité déclarée, horodatée avec le consentement (pas de pièce
+                          d'identité : la CNIL la jugerait disproportionnée pour ce service). */}
+                      Je certifie avoir 18 ans ou plus et j&apos;accepte les{' '}
                       <Link to="/cgu" target="_blank" className="underline">
                         conditions générales d&apos;utilisation
                       </Link>{' '}

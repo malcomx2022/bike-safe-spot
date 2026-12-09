@@ -132,7 +132,11 @@ amount (signé), owner_id?, reservation_id?, payout_id?, reference, description,
 **platform_settings** — réglages plateforme clé/valeur (flags, tarifs proposés)
 `key (PK), value (JSON), updated_at` — clé absente = défaut de `src/platformSettings.ts`
 (`passes_enabled`, `hourly_enabled`, `suggested_monthly_rate`, `suggested_daily_rate`,
-`employer_per_employee_price`, `employer_min_employees`) ;
+`employer_per_employee_price`, `employer_min_employees`, barème de pénalité de l'hôte, et — lot AK,
+décision D7 — `mediator_name`, `mediator_url` (https seulement), `mediator_address` : le médiateur de
+la consommation, affiché en pied de page et sur la page Litiges du cycliste, rappelé dans l'email de
+décision d'un litige (résolu ou rejeté) ; vide = rien d'affiché, et la liste « prêt pour la mise en
+ligne » le signale (élément `mediator`, requis)) ;
 historique dans `audit_logs` (`settings.update`). **Public** via `GET /api/config` : aucun secret.
 
 **employer_leads** — prospects employeurs de la landing `/employeurs` (données personnelles de prospection)
@@ -1023,9 +1027,17 @@ quelle.
 Conservation (`retention.ts`) : `RETENTION_INTERVAL_MS` (déf. 86400000 ; 0 coupe le
 planificateur intégré, passage manuel par `POST /admin/retention/run`) règle la purge. Elle
 supprime toujours les jetons (refresh, réinitialisation, vérification d'email) expirés depuis
-30 jours. `ACCESS_ENTRY_RETENTION_DAYS` (passages sur les sites, plancher 8 jours) et
-`AUDIT_PERSONAL_DATA_RETENTION_DAYS` (IP et email retirés du journal d'audit, la ligne reste)
-sont vides par défaut : rien n'est purgé par ancienneté tant que les durées ne sont pas fixées.
+30 jours. Durées fixées par la décision D5 (lot AK), 0 pour couper : `ACCESS_ENTRY_RETENTION_DAYS`
+(passages sur les sites, déf. 90, plancher 8 jours), `AUDIT_PERSONAL_DATA_RETENTION_DAYS` (IP et
+email retirés du journal d'audit, la ligne reste ; déf. 365) et `INACTIVE_ACCOUNT_RETENTION_DAYS`
+(déf. 1095, 0 ou au moins 365, sinon démarrage refusé — `assertInactiveAccountRetention`). Comptes
+inactifs (`inactivity.ts`) : `users.last_active_at` est noté à la connexion, à l'inscription et au
+rafraîchissement de session (`markActive`, une écriture par heure au plus) ; 30 jours avant la
+durée, un email avertit (`inactivity_notice_at`, posé seulement si l'email est parti) ; toute
+activité retire l'avertissement ; après la durée et 30 jours d'avertissement, le compte est
+effacé par `anonymizeUser` (mêmes refus que `DELETE /profiles/me` ; une pénalité d'hôte due garde
+le compte), tracé `user.inactive_erase` sans acteur. Jamais un admin. Résultat du passage :
+`inactive_accounts_notified|erased|kept`.
 L'identité légale des hôtes effacés (`erased_account_archives`) suit des durées fixées par la
 loi, posées sur chaque ligne à l'effacement : téléphone et compte Stripe retirés après 6 mois,
 ligne supprimée après 10 ans.

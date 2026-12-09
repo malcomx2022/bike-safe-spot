@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import MediatorNotice from "@/components/MediatorNotice";
 
 const year = new Date().getFullYear();
 
@@ -31,6 +32,8 @@ const Footer = () => (
           </ul>
         </nav>
       </div>
+
+      <MediatorNotice className="mt-6 text-sm text-muted-foreground" />
 
       <p className="mt-6 text-sm text-muted-foreground">
         © {year} BikeConciergerie. Tous droits réservés.

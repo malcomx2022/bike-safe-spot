@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Navigation from '@/components/Navigation';
+import MediatorNotice from '@/components/MediatorNotice';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -223,6 +224,9 @@ export default function Disputes() {
           </CardContent>
         </Card>
         )}
+
+        {/* Lot AK (D7) : recours au médiateur après une réclamation restée sans solution. */}
+        {!isAdmin && !isOwnerView && <MediatorNotice />}
 
         <div>
           <h2 className="text-xl font-semibold mb-3">

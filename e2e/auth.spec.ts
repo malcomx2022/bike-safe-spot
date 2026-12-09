@@ -32,7 +32,7 @@ test('signup is refused until the terms are accepted', async ({ page }) => {
   await page.getByRole('button', { name: "S'inscrire" }).click();
 
   await expect(
-    page.getByText('Vous devez accepter les CGU et la politique de confidentialité'),
+    page.getByText('Vous devez certifier avoir 18 ans ou plus et accepter les CGU et la politique de confidentialité'),
   ).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('bsc_access_token'))).toBeNull();
 });

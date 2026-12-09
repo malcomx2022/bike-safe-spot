@@ -45,6 +45,11 @@ model User {
   // GDPR erasure: the row survives because accounting records reference it,
   // but every identifying field has been scrubbed (see src/gdpr.ts).
   deletedAt           DateTime? @map("deleted_at")
+  // Lot AK (D5) : dernière ouverture ou reprise de session (connexion, rafraîchissement) ; un
+  // compte sans activité depuis INACTIVE_ACCOUNT_RETENTION_DAYS est effacé (`inactivity.ts`),
+  // après l'avertissement daté par `inactivityNoticeAt` (remis à null par toute activité).
+  lastActiveAt        DateTime  @default(now()) @map("last_active_at")
+  inactivityNoticeAt  DateTime? @map("inactivity_notice_at")
   createdAt           DateTime  @default(now()) @map("created_at")
   updatedAt           DateTime  @updatedAt @map("updated_at")
 
@@ -76,6 +81,7 @@ model User {
   legalArchive       ErasedAccountArchive?
   uploadedImages     UploadedImage[]          @relation("ImageUploader")
 
+  @@index([lastActiveAt])
   @@map("users")
 }
 
