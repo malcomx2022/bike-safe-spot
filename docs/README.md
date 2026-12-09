@@ -25,6 +25,7 @@ Index de la documentation du projet.
 | [CONFIGURATION_APPLICATION.md](./business/CONFIGURATION_APPLICATION.md) | Cible produit « Pass & Operations » (pricing, rôles, migration) |
 | [PLAN_MISE_EN_OEUVRE.md](./business/PLAN_MISE_EN_OEUVRE.md) | Plan de mise en œuvre de la cible produit |
 | [PROMPTS_CLAUDE_CODE.md](./business/PROMPTS_CLAUDE_CODE.md) | Pack de prompts pour les lots A/B/C |
+| [PLAN_ACQUISITION_MARKETING.md](./business/PLAN_ACQUISITION_MARKETING.md) | Plan d'acquisition : inventaire des plugins Claude, méthodologie, canaux, calendrier, budget, indicateurs, conformité, prérequis produit |
 
 Voir aussi :
 - [`../CLAUDE.md`](../CLAUDE.md) — guide de contribution / conventions du dépôt.
