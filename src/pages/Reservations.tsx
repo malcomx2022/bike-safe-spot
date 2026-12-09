@@ -7,6 +7,7 @@ import Navigation from '@/components/Navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { formatMoney } from '@/lib/money';
+import { paidBreakdown } from '@/lib/paidAmount';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -52,7 +53,6 @@ const TABS: { value: ReservationGroup; label: string }[] = [
 
 const formatDateTime = (iso: string) => format(new Date(iso), "d MMMM yyyy 'à' HH:mm", { locale: fr });
 
-const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 
 /** Durée lisible entre deux dates ISO (ex. « 2 h », « 3 jours »). */
 function formatDuration(startIso: string, endIso: string): string {
@@ -170,8 +170,14 @@ export default function Reservations() {
             </div>
             <div className="text-right">
               <div className="text-2xl font-bold text-bike-green">
-                {euros.format(Number(reservation.total_amount))}
+                {/* Lot AF (F3) : remboursée en partie ⇒ ce qui reste payé, pas le montant initial. */}
+                {formatMoney(paidBreakdown(reservation).net)}
               </div>
+              {paidBreakdown(reservation).partial && (
+                <p className="text-xs text-muted-foreground">
+                  réglé {formatMoney(paidBreakdown(reservation).initial)}, remboursé {formatMoney(paidBreakdown(reservation).refunded)}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">#{reservation.id.slice(0, 8)}</p>
             </div>
           </div>
@@ -220,8 +226,10 @@ export default function Reservations() {
                 Dépassement à régler : {formatMoney(reservation.overstay_amount ?? 0)}
               </p>
               <p className="text-muted-foreground">
+                {/* Lot AF (F6) : même règle que les CGU — plafond journalier, paiement séparé. */}
                 Vélo récupéré après l'heure de fin — {reservation.overstay_hours ?? 0} h entamée(s) au
-                tarif horaire, après 15 minutes de tolérance. Ce montant s'ajoute à celui déjà payé.
+                tarif horaire, après 15 minutes de tolérance, dans la limite du tarif journalier. Ce
+                montant se règle à part, dans « Paiements », avec son propre reçu.
               </p>
             </div>
           )}

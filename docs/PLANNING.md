@@ -145,7 +145,28 @@ Configurer les clés via `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `RESEND
 
 ---
 
-## État au 2026-12-10 — point de contrôle (après le lot AE)
+## État au 2026-12-10 — point de contrôle (après le lot AF)
+
+Lot AF livré (`PLAN_CORRECTION.md`) : F1 à F9 du point global du 2026-12-09. Vérifié sur la
+branche du lot :
+
+| Contrôle | Résultat |
+|----------|----------|
+| `npm run typecheck` / `npm run lint` (front) | ✅ |
+| `npm test` (Vitest front) | ✅ 588 tests / 97 fichiers |
+| `npm run build` | ✅ |
+| e2e Playwright | ✅ 13 tests / 9 specs |
+| Back | inchangé (aucun fichier serveur touché) |
+
+Lot AF : `/controle` ne perd plus d'entrée hors ligne (file jamais réécrite d'après une copie, 403
+d'un collègue gardé) ; formulaire de réservation réservé aux rôles acceptés, lien de connexion pour
+un visiteur ; montants nets après remboursement partiel ; coupure d'accès réservée aux gestionnaires ;
+« Réessayer » sur les préférences push et la page d'avis ; textes du dépassement alignés sur les CGU ;
+accessibilité (`aria-pressed`, `h1`) ; une notification ne redirige plus un onglet ouvert. Reste : lot
+AC (argent, décision M3 attendue) ; `Terms.tsx` (pénalité sur le montant initial) attend la relecture
+juridique.
+
+## État au 2026-12-10 — point de contrôle (après le lot AE, historique)
 
 Lot AE livré (`PLAN_CORRECTION.md`) : E2 à E9 du point global du 2026-12-09. Vérifié sur la
 branche du lot :

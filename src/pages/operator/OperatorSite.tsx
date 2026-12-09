@@ -48,6 +48,8 @@ export default function OperatorSite() {
         <Link to="/operator" className="text-sm underline">
           ← Console opérateur
         </Link>
+        {/* Lot AF (F7) : la page garde un titre de niveau 1 pendant le chargement et en erreur. */}
+        {!site && <h1 className="text-2xl font-bold">Site de l’opérateur</h1>}
         {error ? (
           <div className="space-y-3">
             <p role="alert" className="text-destructive">

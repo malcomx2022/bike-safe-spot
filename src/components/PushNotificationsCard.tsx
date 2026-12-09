@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
+import { ErrorState } from '@/components/shared/States';
 
 // Per-type push toggles, shown once push is enabled on the device.
 // `ownerOnly` : notification envoyée au seul propriétaire de la conciergerie,
@@ -34,15 +35,30 @@ export default function PushNotificationsCard() {
   const { userRole } = useAuth();
   const { toast } = useToast();
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
+  // Lot AF (F5) : une lecture échouée laissait « Chargement… » pour toujours.
+  const [prefsError, setPrefsError] = useState(false);
+  const [prefsAttempt, setPrefsAttempt] = useState(0);
 
   // Load per-type push preferences once push is active on this device.
   useEffect(() => {
+    setPrefsError(false);
     if (status !== 'on') {
       setPrefs(null);
       return;
     }
-    api.getPushNotificationPrefs().then(setPrefs).catch(() => setPrefs(null));
-  }, [status]);
+    let live = true;
+    api
+      .getPushNotificationPrefs()
+      .then((p) => live && setPrefs(p))
+      .catch(() => {
+        if (!live) return;
+        setPrefs(null);
+        setPrefsError(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [status, prefsAttempt]);
 
   const onToggle = async (value: boolean) => {
     try {
@@ -102,7 +118,13 @@ export default function PushNotificationsCard() {
             <p className="text-xs text-muted-foreground">
               Activées sur cet appareil. Choisissez les notifications à recevoir :
             </p>
-            {!prefs ? (
+            {prefsError ? (
+              <ErrorState
+                className="py-4"
+                message="Impossible de charger vos préférences de notifications."
+                onRetry={() => setPrefsAttempt((n) => n + 1)}
+              />
+            ) : !prefs ? (
               <p className="text-sm text-muted-foreground">Chargement…</p>
             ) : (
               PUSH_TYPES.filter(

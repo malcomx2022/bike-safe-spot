@@ -29,6 +29,7 @@ import {
 import HostPenaltiesCard from '@/components/HostPenaltiesCard';
 import ListPager from '@/components/ListPager';
 import { useStaleGuard } from '@/hooks/useStaleGuard';
+import { paidByCyclist } from '@/lib/paidAmount';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
@@ -524,14 +525,14 @@ export default function OwnerCommissions() {
                           <div>
                             <p className="text-muted-foreground">Payé par le cycliste</p>
                             <p className="font-semibold">
-                              {reservation
-                                ? formatMoney(
-                                    commission.kind === 'overstay'
-                                      ? (reservation.overstay_amount ?? 0)
-                                      : reservation.total_amount,
-                                  )
-                                : '—'}
+                              {reservation ? formatMoney(paidByCyclist(commission, reservation).net) : '—'}
                             </p>
+                            {/* Lot AF (F3) : remboursée en partie ⇒ le net, à côté d'un net hôte déjà réduit. */}
+                            {reservation && paidByCyclist(commission, reservation).partial && (
+                              <p className="text-xs text-muted-foreground">
+                                réglé {formatMoney(paidByCyclist(commission, reservation).initial)}
+                              </p>
+                            )}
                           </div>
                           <div>
                             <p className="text-muted-foreground">Commission plateforme</p>
