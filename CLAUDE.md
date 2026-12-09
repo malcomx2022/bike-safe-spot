@@ -168,6 +168,7 @@ server/
     access.ts           # accès aux sites par pass (QR Ed25519 + TOTP, PIN, hors ligne, révocation)
     settlement.ts       # écriture unique d'une vente encaissée (recordSale : commission + grand-livre)
     stripeReconciliation.ts # rapprochement lecture seule avec Stripe (PaymentIntents, remboursements, factures des périodes de pass, transferts ; contestations `DISPUTE-` exclues — Lot T) — /admin/reconciliation/stripe
+    integrations.ts     # page admin Intégrations (/admin/integrations) : état des services lu dans `env` (jamais une valeur de secret, aucune clé modifiable), tests sans effet de bord (tracés `integration.test`), liste « prêt pour la mise en ligne » qui rejoue les `assertProduction*`
     uploads/            # images envoyées (driver local ; servi sur /uploads ; ignoré par git)
     storage.ts          # stockage images abstrait : driver local (disque) ou s3 (S3/MinIO), via STORAGE_DRIVER ; deleteImage (n'efface que ses propres clés)
     middleware/         # authenticate, authorize, orgRole (rôle d'organisation lu en base), validate, error

@@ -78,6 +78,7 @@ export const AUDIT_ACTIONS: Record<
   'payment.chargeback_closed': { label: 'Contestation bancaire close', variant: 'secondary', group: 'Argent' },
   'settings.update': { label: 'Réglages plateforme modifiés', variant: 'secondary', group: 'Modération' },
   'retention.run': { label: 'Purge de conservation lancée', variant: 'outline', group: 'Modération' },
+  'integration.test': { label: 'Service externe testé', variant: 'outline', group: 'Modération' },
   'legal_archive.read': { label: 'Identité légale consultée', variant: 'outline', group: 'Modération' },
   'lead.status_change': { label: 'Prospect employeur suivi', variant: 'outline', group: 'Modération' },
   'lead.export': { label: 'Prospects employeurs exportés', variant: 'outline', group: 'Modération' },

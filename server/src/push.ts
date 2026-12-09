@@ -59,19 +59,22 @@ async function getWebPush() {
  * Sends a Web Push notification to every registered device of a user. Captured (not sent)
  * under NODE_ENV=test; a no-op when VAPID isn't configured. Best-effort: failures are
  * logged, never thrown. Subscriptions the push service reports as gone (404/410) are pruned.
+ * Renvoie le nombre d'appareils atteints et en échec (test de la page Intégrations) ; une
+ * notification capturée en test n'est comptée nulle part.
  */
-export async function sendPushToUser(userId: string, payload: PushPayload): Promise<void> {
+export async function sendPushToUser(userId: string, payload: PushPayload): Promise<{ sent: number; failed: number }> {
+  const counts = { sent: 0, failed: 0 };
   if (env.nodeEnv === 'test') {
     sentPush.push({ userId, payload });
-    return;
+    return counts;
   }
-  if (!pushEnabled()) return;
+  if (!pushEnabled()) return counts;
 
   // Une inscription antérieure au lot G vers une adresse non autorisée n'est jamais appelée.
   const subs = (await prisma.pushSubscription.findMany({ where: { userId } })).filter((s) =>
     isAllowedPushEndpoint(s.endpoint),
   );
-  if (subs.length === 0) return;
+  if (subs.length === 0) return counts;
 
   const webpush = await getWebPush();
   const body = JSON.stringify(payload);
@@ -83,7 +86,9 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           body,
         );
+        counts.sent += 1;
       } catch (err) {
+        counts.failed += 1;
         const status = (err as { statusCode?: number }).statusCode;
         if (status === 404 || status === 410) {
           // Endpoint is gone — drop the dead subscription.
@@ -94,4 +99,5 @@ export async function sendPushToUser(userId: string, payload: PushPayload): Prom
       }
     }),
   );
+  return counts;
 }

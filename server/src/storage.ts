@@ -67,6 +67,21 @@ export async function putImage(buffer: Buffer, mimetype: string): Promise<string
   return `/uploads/${key}`;
 }
 
+/**
+ * Test de la page Intégrations (admin) : le stockage des images est joignable et inscriptible.
+ * S3 : HeadBucket (lecture seule). Disque : le dossier existe (créé comme au premier envoi).
+ */
+export async function probeImageStorage(): Promise<void> {
+  if (usingS3()) {
+    const { client } = await getS3();
+    const { HeadBucketCommand } = await import('@aws-sdk/client-s3');
+    await client.send(new HeadBucketCommand({ Bucket: env.s3Bucket }));
+    return;
+  }
+  await fs.promises.mkdir(env.uploadDir, { recursive: true });
+  await fs.promises.access(env.uploadDir, fs.constants.W_OK);
+}
+
 /** Clé produite par `putImage` : un UUID et une extension connue, rien d'autre (pas de `../`). */
 const KEY_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif)$/;
 

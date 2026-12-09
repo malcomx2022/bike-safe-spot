@@ -161,6 +161,12 @@ export async function initAvailabilityBus(): Promise<void> {
   logger.info('redis.availability_bus_connected', { channel: env.redisAvailabilityChannel });
 }
 
+/** Test de la page Intégrations (admin) : Redis répond-il ? Rejette si le bus n'est pas branché. */
+export async function pingRedis(): Promise<void> {
+  if (!publisher) throw new Error('Bus Redis non branché sur cette instance');
+  await publisher.ping();
+}
+
 /** Closes the Redis clients (graceful shutdown). No-op when Redis is disabled. */
 export async function closeAvailabilityBus(): Promise<void> {
   await Promise.all([

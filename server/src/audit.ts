@@ -55,6 +55,8 @@ export type AuditAction =
   // Réglages plateforme (flags, tarifs proposés) : `from`/`to` en métadonnées.
   | 'settings.update'
   | 'retention.run'
+  // Page Intégrations : test d'un service externe lancé par un admin (`ok` en métadonnées).
+  | 'integration.test'
   // Organisations B2B (lot B2) : création, validation admin, membres et sites rattachés.
   | 'organization.create'
   | 'organization.status_change'

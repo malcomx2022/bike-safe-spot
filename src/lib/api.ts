@@ -48,6 +48,8 @@ import type {
   AdminReportDTO,
   LedgerDTO,
   StripeReconciliationDTO,
+  IntegrationsDTO,
+  IntegrationProbeDTO,
   AuditLogsDTO,
   OwnerStats,
 } from '@/lib/apiTypes';
@@ -1105,6 +1107,14 @@ export const api = {
     if (params.to) q.set('to', params.to);
     const qs = q.toString();
     return request<StripeReconciliationDTO>(`/admin/reconciliation/stripe${qs ? `?${qs}` : ''}`);
+  },
+  /** Page Intégrations : état des services externes et liste « prêt pour la mise en ligne ». */
+  adminIntegrations() {
+    return request<IntegrationsDTO>('/admin/integrations');
+  },
+  /** Test sans effet de bord d'un service ; une panne du service répond `ok: false`. */
+  testIntegration(id: string) {
+    return request<IntegrationProbeDTO>(`/admin/integrations/${encodeURIComponent(id)}/test`, { method: 'POST' });
   },
   /** Admin audit log of sensitive actions (approvals, role changes, disputes, payouts). */
   adminAuditLogs(
