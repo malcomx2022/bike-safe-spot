@@ -217,6 +217,23 @@ describe('AdminConcierges', () => {
     await waitFor(() => expect(resubmitConcierge).toHaveBeenCalledWith('c1'));
   });
 
+  it('Lot AI (F4) : une fiche fermée a son onglet et n’offre aucune décision', async () => {
+    listConciergesAdmin.mockResolvedValue(
+      payload({
+        concierges: [concierge({ name: 'Site fermé', deleted_at: '2026-09-01T10:00:00.000Z' })],
+        counts: { pending: 0, approved: 4, rejected: 2, closed: 1 },
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText('Fermée')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Approuver/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Refuser/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Fermées/ }));
+    await waitFor(() =>
+      expect(listConciergesAdmin).toHaveBeenCalledWith(expect.objectContaining({ status: 'closed' })),
+    );
+  });
+
   it('affiche les photos envoyées par le propriétaire', async () => {
     listConciergesAdmin.mockResolvedValue(
       payload({ concierges: [concierge({ images: ['/uploads/a.jpg', '/uploads/b.jpg'] })] }),

@@ -280,8 +280,15 @@ router.get(
     const limit = Math.min(Number(req.query.limit) || 20, 100);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
 
+    // Lot AI (F4) : une fiche fermée (effacement de l'hôte, suppression avec historique) n'est
+    // plus à modérer — elle répond 410 à toute décision. Elle sort des onglets de statut et des
+    // compteurs, et n'apparaît que sous `status=closed` (et « toutes »).
     const where = {
-      ...(status ? { approvalStatus: status } : {}),
+      ...(status === 'closed'
+        ? { deletedAt: { not: null } }
+        : status
+          ? { approvalStatus: status, deletedAt: null }
+          : {}),
       ...(q
         ? {
             OR: [
@@ -292,7 +299,7 @@ router.get(
         : {}),
     };
 
-    const [total, concierges, grouped] = await Promise.all([
+    const [total, concierges, grouped, closedCount] = await Promise.all([
       prisma.conciergeService.count({ where }),
       prisma.conciergeService.findMany({
         where,
@@ -305,10 +312,11 @@ router.get(
       }),
       // Les compteurs ignorent la recherche et le statut affichés : ils servent
       // d'onglets, ils doivent donc rester stables quand on en choisit un.
-      prisma.conciergeService.groupBy({ by: ['approvalStatus'], _count: { _all: true } }),
+      prisma.conciergeService.groupBy({ by: ['approvalStatus'], where: { deletedAt: null }, _count: { _all: true } }),
+      prisma.conciergeService.count({ where: { deletedAt: { not: null } } }),
     ]);
 
-    const counts = { pending: 0, approved: 0, rejected: 0 } as Record<string, number>;
+    const counts = { pending: 0, approved: 0, rejected: 0, closed: closedCount } as Record<string, number>;
     for (const row of grouped) counts[row.approvalStatus] = row._count._all;
 
     res.json({

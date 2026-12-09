@@ -11,12 +11,18 @@ export function refundableAmount(d: DisputeDTO): number {
   return Number(r.acquired_amount ?? r.total_amount ?? 0);
 }
 
+export const PASS_PERIOD_REFUND_BLOCKED =
+  "Période de pass : elle ne se rembourse pas ici (réglée par la facture de l'abonnement). Résiliez le pass ou remboursez la facture dans Stripe, puis clôturez le litige par « Rejeter » avec votre décision.";
+
 /**
  * Le serveur accepte un remboursement sur une réservation payée ou déjà remboursée
  * en partie (P1-10), plafonné à ce qui reste payé. Seul un état sans reste à rendre
  * bloque le bouton (avant le Lot O, un remboursement partiel le bloquait à tort).
  */
 export function refundBlockedReason(d: DisputeDTO): string | null {
+  // Lot AI (F3) : une période de pass est réglée par la facture de l'abonnement — le serveur
+  // refuse tout remboursement dans l'application (409, `assertNotPassPeriod`).
+  if (d.reservations?.pass_id) return PASS_PERIOD_REFUND_BLOCKED;
   const status = d.reservations?.payment_status;
   if (!status) return null;
   if (status === 'refunded') return 'Cette réservation a déjà été intégralement remboursée.';

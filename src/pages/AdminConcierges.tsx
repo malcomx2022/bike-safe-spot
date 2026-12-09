@@ -47,6 +47,8 @@ const TABS = [
   { value: 'pending', label: 'En attente' },
   { value: 'approved', label: 'Approuvées' },
   { value: 'rejected', label: 'Refusées' },
+  // Lot AI (F4) : une fiche fermée n'est plus à modérer ; elle a son onglet.
+  { value: 'closed', label: 'Fermées' },
   { value: 'all', label: 'Toutes' },
 ] as const;
 
@@ -216,8 +218,8 @@ export default function AdminConcierges() {
   };
 
   const total = data?.total ?? 0;
-  const counts = data?.counts ?? { pending: 0, approved: 0, rejected: 0 };
-  const allCount = counts.pending + counts.approved + counts.rejected;
+  const counts = data?.counts ?? { pending: 0, approved: 0, rejected: 0, closed: 0 };
+  const allCount = counts.pending + counts.approved + counts.rejected + (counts.closed ?? 0);
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const concierges = data?.concierges ?? [];
 
@@ -237,7 +239,7 @@ export default function AdminConcierges() {
 
         <AdminSanctionsCard />
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-6">
           {TABS.map((tab) => {
             const value =
               tab.value === 'all' ? allCount : counts[tab.value as keyof typeof counts] ?? 0;
@@ -359,7 +361,11 @@ export default function AdminConcierges() {
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <StatusBadge status={concierge.approval_status} />
+                        {concierge.deleted_at ? (
+                          <Badge variant="outline">Fermée</Badge>
+                        ) : (
+                          <StatusBadge status={concierge.approval_status} />
+                        )}
                         {/* Une fiche approuvée mais désactivée s'affichait comme
                             visible des cyclistes, alors qu'elle ne l'est pas. */}
                         {!concierge.is_active && (
@@ -438,7 +444,7 @@ export default function AdminConcierges() {
                       </div>
                     )}
 
-                    {concierge.approval_status === 'pending' && (
+                    {concierge.approval_status === 'pending' && !concierge.deleted_at && (
                       <div className="flex gap-2 pt-2">
                         <Button onClick={() => approve(concierge)} disabled={busy} className="flex-1">
                           {busy ? (
@@ -460,7 +466,7 @@ export default function AdminConcierges() {
                       </div>
                     )}
 
-                    {concierge.approval_status === 'rejected' && (
+                    {concierge.approval_status === 'rejected' && !concierge.deleted_at && (
                       // La route existait et autorisait l'admin ; sans bouton, un
                       // refus était sans retour depuis cet écran.
                       <Button

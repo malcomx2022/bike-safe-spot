@@ -58,7 +58,7 @@ router.get(
     ] = await Promise.all([
       prisma.user.count(),
       prisma.conciergeService.count(),
-      prisma.conciergeService.count({ where: { approvalStatus: 'pending' } }),
+      prisma.conciergeService.count({ where: { approvalStatus: 'pending', deletedAt: null } }),
       prisma.reservation.count(),
       prisma.commission.aggregate({ _sum: { platformAmount: true, ownerPayoutAmount: true } }),
       prisma.commission.aggregate({

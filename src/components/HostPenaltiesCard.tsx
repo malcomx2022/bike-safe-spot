@@ -119,8 +119,38 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
     }
   };
 
-  const paid = async () => {
-    toast({ title: 'Pénalité réglée', description: 'Merci, votre paiement est enregistré.' });
+  /**
+   * Lot AI (F2) : « Pénalité réglée » seulement si le serveur l'a soldée. Un refus (409 : remise
+   * ou soldée autrement entre-temps, paiement rendu ; 402 : Stripe pas encore confirmé) ou une
+   * panne ne disent pas « réglée » : le paiement, s'il a abouti, est rendu ou enregistré par le
+   * webhook, et la liste rechargée montre l'état réel.
+   */
+  const confirmPaid = async (id: string) => {
+    try {
+      const penalty = await api.confirmPenaltyPayment(id);
+      if (penalty.status === 'settled') {
+        toast({ title: 'Pénalité réglée', description: 'Merci, votre paiement est enregistré.' });
+      } else {
+        toast({
+          title: 'Paiement en cours de vérification',
+          description: 'Il sera enregistré dès que Stripe le confirme. Rechargez la page dans quelques minutes.',
+        });
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 402) {
+        toast({
+          title: 'Paiement en cours de vérification',
+          description: 'Stripe ne l’a pas encore confirmé : il sera enregistré automatiquement dès sa confirmation.',
+        });
+      } else if (e instanceof ApiError && e.status < 500) {
+        toast({ variant: 'destructive', title: 'Pénalité non réglée', description: e.message });
+      } else {
+        toast({
+          title: 'Paiement en cours de vérification',
+          description: 'La confirmation n’a pas abouti ; un paiement accepté par Stripe sera enregistré automatiquement.',
+        });
+      }
+    }
     await load();
   };
 
@@ -129,8 +159,7 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
     try {
       const intent = await api.createPenaltyIntent(p.id);
       if (intent.mock) {
-        await api.confirmPenaltyPayment(p.id);
-        await paid();
+        await confirmPaid(p.id);
       } else {
         setStripeSession({
           id: p.id,
@@ -152,14 +181,9 @@ export default function HostPenaltiesCard({ scope }: { scope: 'owner' | 'admin' 
 
   const stripePaid = async () => {
     if (!stripeSession) return;
-    try {
-      await api.confirmPenaltyPayment(stripeSession.id);
-    } catch {
-      // Stripe a confirmé : le webhook enregistre le paiement s'il ne l'est pas encore.
-    } finally {
-      setStripeSession(null);
-    }
-    await paid();
+    const { id } = stripeSession;
+    setStripeSession(null);
+    await confirmPaid(id);
   };
 
   if (penalties === null) return null;
