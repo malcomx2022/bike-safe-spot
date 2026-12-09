@@ -643,6 +643,39 @@ export interface StripeReconciliationDTO {
   truncated: boolean;
 }
 
+/** active : service réel ; test : clé de test ; mock : simulé ; disabled : non configuré ou coupé. */
+export type IntegrationStatus = 'active' | 'test' | 'mock' | 'disabled';
+
+export interface IntegrationDTO {
+  id: string;
+  label: string;
+  status: IntegrationStatus;
+  details: string[];
+  testable: boolean;
+}
+
+export interface ReadinessItemDTO {
+  id: string;
+  label: string;
+  /** true : le serveur refuserait de démarrer en production sans lui. */
+  required: boolean;
+  ok: boolean;
+  hint: string;
+}
+
+/** Page Intégrations (admin) : jamais la valeur d'un secret, seulement l'état. */
+export interface IntegrationsDTO {
+  environment: string;
+  services: IntegrationDTO[];
+  readiness: ReadinessItemDTO[];
+}
+
+export interface IntegrationProbeDTO {
+  ok: boolean;
+  message: string;
+  duration_ms: number;
+}
+
 export interface AdminReportDTO {
   months: number;
   /** Début de la fenêtre (1er du mois, UTC) : toutes les valeurs y sont bornées. */

@@ -405,6 +405,7 @@ vérification.
 | `/admin/ledger` | Grand-livre comptable | admin |
 | `/admin/audit` | Journal d'audit | admin |
 | `/admin/settings` | Réglages plateforme (formules, tarifs proposés, pénalités) | admin |
+| `/admin/integrations` | Intégrations : état des services externes, tests, liste « prêt pour la mise en ligne » (aucune clé affichée ni modifiable) | admin |
 | `/admin/leads` | Prospects employeurs | admin |
 | `/admin/organizations` | Organisations (opérateurs, employeurs) | admin |
 

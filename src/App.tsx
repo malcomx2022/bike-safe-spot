@@ -40,6 +40,7 @@ const AdminReports = lazy(() => import("./pages/AdminReports"));
 const AdminLedger = lazy(() => import("./pages/AdminLedger"));
 const AdminAudit = lazy(() => import("./pages/AdminAudit"));
 const AdminSettings = lazy(() => import("./pages/AdminSettings"));
+const AdminIntegrations = lazy(() => import("./pages/AdminIntegrations"));
 const Pass = lazy(() => import("./pages/Pass"));
 const Employers = lazy(() => import("./pages/Employers"));
 const AdminLeads = lazy(() => import("./pages/AdminLeads"));
@@ -97,6 +98,7 @@ const App = () => (
             <Route path="/admin/ledger" element={<ProtectedRoute roles={["admin"]}><AdminLedger /></ProtectedRoute>} />
             <Route path="/admin/audit" element={<ProtectedRoute roles={["admin"]}><AdminAudit /></ProtectedRoute>} />
             <Route path="/admin/settings" element={<ProtectedRoute roles={["admin"]}><AdminSettings /></ProtectedRoute>} />
+            <Route path="/admin/integrations" element={<ProtectedRoute roles={["admin"]}><AdminIntegrations /></ProtectedRoute>} />
             <Route path="/admin/leads" element={<ProtectedRoute roles={["admin"]}><AdminLeads /></ProtectedRoute>} />
             <Route path="/admin/organizations" element={<ProtectedRoute roles={["admin"]}><AdminOrganizations /></ProtectedRoute>} />
             <Route path="/operator" element={<ProtectedRoute><OperatorHome /></ProtectedRoute>} />

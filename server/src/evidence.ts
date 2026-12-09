@@ -94,6 +94,19 @@ export async function putEvidence(buffer: Buffer, mimetype: string): Promise<str
   return key;
 }
 
+/** Test de la page Intégrations (admin) : le stockage privé des preuves est joignable et inscriptible. */
+export async function probeEvidenceStorage(): Promise<void> {
+  if (usingS3()) {
+    const { client } = await evidenceS3();
+    const { HeadBucketCommand } = await import('@aws-sdk/client-s3');
+    await client.send(new HeadBucketCommand({ Bucket: env.evidenceS3Bucket }));
+    return;
+  }
+  const dir = evidenceDir();
+  await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+  await fs.promises.access(dir, fs.constants.W_OK);
+}
+
 function checkedKey(key: string): string {
   if (!KEY_PATTERN.test(key)) throw new ApiError(404, 'Photo introuvable');
   return key;

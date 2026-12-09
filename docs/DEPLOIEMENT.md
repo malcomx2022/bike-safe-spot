@@ -827,7 +827,11 @@ puis s'arrête (10 s au plus).
 
 ## 3. Checklist de sécurité production
 
-Tirée du modèle de menace (`docs/THREAT_MODEL.md`) :
+Tirée du modèle de menace (`docs/THREAT_MODEL.md`). La page **Administration → Intégrations**
+(`/admin/integrations`) la vérifie sur la configuration réelle d'une instance — préproduction
+comprise : points requis (ceux qui bloqueraient le démarrage en production), points recommandés,
+et un bouton « Tester » par service (Stripe, emails, push, stockage, Redis). Elle n'affiche ni ne
+modifie aucune clé.
 
 - [ ] `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` forts (≥ 32 car.) et **distincts** — l'app
       refuse de démarrer sinon.

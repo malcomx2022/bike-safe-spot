@@ -29,6 +29,8 @@ import { acceptedSanctions } from '../terms.js';
 import { CSV_EXPORT_MAX_ROWS, exportTooLarge, toCsv } from '../csv.js';
 import { closeUserStreams } from '../events.js';
 import { reconcileWithStripe } from '../stripeReconciliation.js';
+import { env } from '../env.js';
+import { listIntegrations, productionReadiness, testIntegration } from '../integrations.js';
 
 const router = Router();
 
@@ -659,6 +661,37 @@ router.post(
       ip: req.ip,
     });
     res.json(run);
+  }),
+);
+
+// GET /api/admin/integrations — état des services externes (Stripe, emails, push, stockage,
+// Redis, traçage, tâches) et liste « prêt pour la mise en ligne ». Lecture de la configuration
+// de cette instance : aucune valeur de secret n'en sort, rien ne s'y modifie.
+router.get('/integrations', (_req, res) => {
+  res.json({ environment: env.nodeEnv, services: listIntegrations(), readiness: productionReadiness() });
+});
+
+// POST /api/admin/integrations/:id/test — test sans effet de bord d'un service (lecture Stripe,
+// email ou notification à l'admin lui-même, accès au stockage, PING Redis). Une panne du service
+// répond 200 avec `ok: false` ; un service sans test répond 409. Tracé (`integration.test`).
+router.post(
+  '/integrations/:id/test',
+  asyncHandler(async (req, res) => {
+    const service = listIntegrations().find((s) => s.id === req.params.id);
+    if (!service) throw new ApiError(404, 'Service inconnu');
+    if (!service.testable) {
+      throw new ApiError(409, 'Ce service n’a pas de test : il n’est pas configuré ou ne s’y prête pas');
+    }
+    const result = await testIntegration(service.id, { id: req.user!.id, email: req.user!.email });
+    await recordAudit({
+      actorId: req.user!.id,
+      action: 'integration.test',
+      targetType: 'platform',
+      targetId: service.id,
+      metadata: { ok: result.ok },
+      ip: req.ip,
+    });
+    res.json(result);
   }),
 );
 
