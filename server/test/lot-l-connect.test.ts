@@ -9,7 +9,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
   stub: {
     accounts: { retrieve: vi.fn(), create: vi.fn() },
     accountLinks: { create: vi.fn() },
-    transfers: { create: vi.fn() },
+    transfers: { create: vi.fn(), list: vi.fn(async () => ({ data: [] })) },
     paymentIntents: { retrieve: vi.fn() },
     webhooks: undefined as unknown as Stripe['webhooks'],
   },

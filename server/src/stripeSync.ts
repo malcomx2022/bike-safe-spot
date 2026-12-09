@@ -9,6 +9,7 @@ import {
   lockReservation,
   lockSaleRows,
   recordRefund,
+  returnClawback,
   saleRefundWhere,
   OVERSTAY_REF,
   type SaleKind,
@@ -16,7 +17,7 @@ import {
 import { overstaySale } from './overstay.js';
 import { recordAudit } from './audit.js';
 import { logger } from './logger.js';
-import { sendEmail, escapeHtml } from './email.js';
+import { alertAdmins } from './adminAlerts.js';
 import { emitAvailabilityChanged } from './events.js';
 
 /**
@@ -49,22 +50,6 @@ async function refundedInLedger(db: LedgerDb, reservationId: string, sale: SaleK
     _sum: { amount: true },
   });
   return round2(Number(agg._sum.amount ?? 0));
-}
-
-/** Alerte best-effort : un échec d'envoi ne doit pas faire rejouer le webhook. */
-async function alertAdmins(subject: string, lines: string[]) {
-  try {
-    const admins = await prisma.user.findMany({
-      where: { isActive: true, roles: { some: { role: 'admin' } } },
-      select: { email: true },
-    });
-    const html = `<div style="font-family:Arial,sans-serif"><h2 style="color:#b91c1c">BikeConciergerie — alerte paiement</h2>${lines
-      .map((l) => `<p>${escapeHtml(l)}</p>`)
-      .join('')}</div>`;
-    await Promise.all(admins.map((a) => sendEmail({ to: a.email, subject, html })));
-  } catch (err) {
-    logger.error('stripe.admin_alert_failed', { error: err instanceof Error ? err.message : String(err) });
-  }
 }
 
 /** Reprise de la part hôte quand l'argent est déjà parti : un refus ne bloque rien (le
@@ -327,6 +312,109 @@ export async function recoverUnwrittenAppRefunds(now = new Date()): Promise<numb
     ]);
   }
   return recovered;
+}
+
+/**
+ * Lot AB : reprises de la part hôte gardées après un remboursement au résultat inconnu
+ * (`keepOrGiveBackClawback`, table `pending_clawbacks`), tranchées une fois le délai de grâce
+ * passé — dans la tâche des rappels, **après** `recoverUnwrittenAppRefunds` :
+ *
+ * - un remboursement écrit l'a prise (son id figure au grand-livre) ⇒ `used` ;
+ * - déjà rendue (reprise d'un état devenu différent, Lot Q) ⇒ `returned` ;
+ * - un remboursement de l'application existe chez Stripe sans être écrit ⇒ laissée en attente
+ *   (le rattrapage l'écrira et la prendra) : jamais rendue tant que le cycliste a pu être remboursé ;
+ * - sinon le remboursement n'a pas eu lieu ⇒ rendue à l'hôte (`returnClawback`), tracé
+ *   `payment.clawback_returned`. Un retour refusé par Stripe alerte une fois, puis réessaie.
+ *
+ * Sous les verrous de la réservation puis de la vente, comme tout remboursement.
+ */
+export async function resolvePendingClawbacks(now = new Date()): Promise<{ used: number; returned: number; waiting: number }> {
+  const result = { used: 0, returned: 0, waiting: 0 };
+  const stripe = getStripe();
+  if (!stripe) return result;
+  const due = await prisma.pendingClawback.findMany({
+    where: { status: 'pending', createdAt: { lte: new Date(now.getTime() - APP_REFUND_GRACE_MS) } },
+    orderBy: { createdAt: 'asc' },
+    take: 100,
+  });
+  for (const row of due) {
+    let outcome: 'used' | 'returned' | 'waiting' | 'failed';
+    try {
+      outcome = await prisma.$transaction(
+        async (tx) => {
+          await lockReservation(tx, row.reservationId);
+          await lockSaleRows(tx, row.commissionId);
+          const fresh = await tx.pendingClawback.findUniqueOrThrow({ where: { id: row.id } });
+          if (fresh.status !== 'pending') return 'used';
+          const done = (status: 'used' | 'returned') =>
+            tx.pendingClawback.update({ where: { id: row.id }, data: { status, resolvedAt: now } }).then(() => status);
+
+          // La description d'un remboursement écrit porte l'id de sa reprise (`recordRefund`).
+          if ((await tx.ledgerEntry.count({ where: { account: 'refund', description: { contains: row.reversalId } } })) > 0) {
+            return done('used');
+          }
+          const reversals = await stripe.transfers.listReversals(row.transferId, { limit: 100 });
+          const reversal = reversals.data.find((r) => r.id === row.reversalId);
+          if (reversal?.metadata?.returned) return done('returned');
+
+          const reservation = await tx.reservation.findUniqueOrThrow({
+            where: { id: row.reservationId },
+            select: { paymentIntentId: true, overstayPaymentIntentId: true },
+          });
+          const pi = row.sale === 'overstay' ? reservation.overstayPaymentIntentId : reservation.paymentIntentId;
+          if (pi) {
+            const refunds = await stripe.refunds.list({ payment_intent: pi, limit: 100 });
+            for (const r of refunds.data) {
+              if (r.metadata?.source !== APP_REFUND_METADATA.source || r.metadata?.kind === ORPHAN_REFUND_KIND) continue;
+              if (r.status !== 'succeeded' && r.status !== 'pending') continue;
+              const written = await tx.ledgerEntry.count({ where: { account: 'refund', reference: { endsWith: `/${r.id}` } } });
+              if (written === 0) return 'waiting';
+            }
+          }
+
+          const commission = await tx.commission.findUniqueOrThrow({ where: { id: row.commissionId }, select: { ownerId: true } });
+          const transfer = await returnClawback({
+            transferId: row.transferId,
+            id: row.reversalId,
+            amount: Math.round(Number(row.amount) * 100),
+            ownerId: commission.ownerId,
+          });
+          await recordAudit({
+            actorId: null,
+            action: 'payment.clawback_returned',
+            targetType: 'reservation',
+            targetId: row.reservationId,
+            metadata: { reversal: row.reversalId, transfer, amount: Number(row.amount), reason: 'refund_not_made' },
+          });
+          return done('returned');
+        },
+        { maxWait: 10_000, timeout: 60_000 },
+      );
+    } catch (err) {
+      outcome = 'failed';
+      logger.error('payment.pending_clawback_failed', {
+        reservation_id: row.reservationId,
+        reversal: row.reversalId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      const claimed = await prisma.pendingClawback.updateMany({ where: { id: row.id, alertedAt: null }, data: { alertedAt: now } });
+      if (claimed.count > 0) {
+        await recordAudit({
+          actorId: null,
+          action: 'payment.clawback_unreturned',
+          targetType: 'reservation',
+          targetId: row.reservationId,
+          metadata: { reversal: row.reversalId, amount: Number(row.amount) },
+        });
+        await alertAdmins("Reprise de la part de l'hôte non tranchée", [
+          `Une reprise de ${Number(row.amount).toFixed(2)} € (${row.reversalId}) a été gardée après un remboursement au résultat inconnu (réservation ${row.reservationId}).`,
+          "Elle n'a pas pu être vérifiée ou rendue à l'hôte : nouvel essai à chaque passage, à vérifier dans Stripe.",
+        ]);
+      }
+    }
+    if (outcome !== 'failed') result[outcome]++;
+  }
+  return result;
 }
 
 export interface ChargebackLike {

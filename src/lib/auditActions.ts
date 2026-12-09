@@ -49,6 +49,8 @@ export const AUDIT_ACTIONS: Record<
 
   // Argent (admin)
   'payout.run': { label: 'Reversements générés', variant: 'secondary', group: 'Argent' },
+  'payout.unknown_transfers': { label: 'Versements suspendus : virement Stripe inconnu', variant: 'destructive', group: 'Argent' },
+  'payout.transfer_acknowledge': { label: 'Virement inconnu reconnu', variant: 'secondary', group: 'Argent' },
   'payout.process': { label: 'Reversement versé', variant: 'default', group: 'Argent' },
   'payout.retry': { label: 'Reversement relancé', variant: 'secondary', group: 'Argent' },
   'payout.cancel': { label: 'Reversement annulé', variant: 'destructive', group: 'Argent' },
@@ -73,6 +75,7 @@ export const AUDIT_ACTIONS: Record<
   'payment.refund_failed': { label: 'Remboursement refusé par la banque', variant: 'destructive', group: 'Argent' },
   'payment.clawback_returned': { label: 'Part de l’hôte rendue (remboursement refusé)', variant: 'secondary', group: 'Argent' },
   'payment.clawback_unreturned': { label: 'Part de l’hôte non rendue (à traiter)', variant: 'destructive', group: 'Argent' },
+  'payment.clawback_kept': { label: 'Part de l’hôte gardée (remboursement incertain)', variant: 'outline', group: 'Argent' },
   'pass.orphan_refund': { label: 'Facture de pass remboursée (pass résilié)', variant: 'destructive', group: 'Argent' },
   'payment.chargeback_opened': { label: 'Contestation bancaire ouverte', variant: 'destructive', group: 'Argent' },
   'payment.chargeback_closed': { label: 'Contestation bancaire close', variant: 'secondary', group: 'Argent' },

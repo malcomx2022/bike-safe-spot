@@ -539,6 +539,14 @@ export interface AdminUsersPageDTO {
 }
 
 /** Lot C — lots de reversement paginés ; `due_*` : lots en attente ou en échec, tout le périmètre. */
+/** Lot AB : virement Stripe d'un lot inconnu de la base (restauration) — bloque les nouveaux lots. */
+export interface UnknownTransferDTO {
+  id: string;
+  payout_ref: string;
+  amount: number;
+  created_at: string;
+}
+
 export interface PayoutsPageDTO {
   payouts: PayoutDTO[];
   total: number;

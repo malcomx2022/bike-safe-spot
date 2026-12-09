@@ -28,6 +28,7 @@ vi.mock('@/lib/api', async () => {
       adminCommissions: (...a: unknown[]) => adminCommissions(...a),
       listPayouts: (...a: unknown[]) => listPayouts(...a),
       listPenalties: (...a: unknown[]) => listPenalties(...a),
+      listUnknownTransfers: async () => ({ transfers: [] }),
     },
   };
 });

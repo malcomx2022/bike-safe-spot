@@ -3,8 +3,13 @@ import { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import { recordLedger } from './ledger.js';
 import { getStripe } from './stripe.js';
+import { stripeOutcomeUnknown } from './stripeErrors.js';
 import { refreshConnectAccount } from './connect.js';
 import { env } from './env.js';
+import { ApiError } from './http.js';
+import { logger } from './logger.js';
+import { recordAudit } from './audit.js';
+import { alertAdmins } from './adminAlerts.js';
 import { attachPenalties, recomputePayout, releasePenalties, settlePenaltyOffsets } from './penalties.js';
 
 /** Lot M : verrou de la ligne d'un lot (toujours pris avant ses commissions et pénalités). */
@@ -43,6 +48,77 @@ export interface RunOptions {
  */
 const STALE_PROCESSING_MS = 10 * 60 * 1000;
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Nombre de virements récents comparés à la base avant de créer des lots (une page Stripe). */
+export const UNKNOWN_TRANSFER_SCAN = 100;
+/** Une alerte par jour au plus tant que des virements restent inconnus. */
+const UNKNOWN_TRANSFER_ALERT_MS = 24 * 3600_000;
+
+export interface UnknownTransfer {
+  id: string;
+  payout_ref: string;
+  amount: number;
+  created_at: string;
+}
+
+/**
+ * Lot AB : virements Stripe de lots que la base ne connaît pas. Après la restauration d'une
+ * sauvegarde plus ancienne qu'un versement, les commissions de ce versement redeviennent
+ * « à verser » sans lot : un nouveau lot les virait une seconde fois. Les plus récents
+ * virements (`UNKNOWN_TRANSFER_SCAN`) suffisent : ceux faits après la sauvegarde sont les
+ * derniers. Un virement reconnu par un admin (`acknowledged_transfers`) n'est plus signalé.
+ */
+export async function findUnknownTransfers(): Promise<UnknownTransfer[]> {
+  const stripe = getStripe();
+  if (!stripe) return [];
+  const list = await stripe.transfers.list({ limit: UNKNOWN_TRANSFER_SCAN });
+  const ofPayouts = (list?.data ?? []).filter((t) => typeof t.metadata?.payout_id === 'string' && t.metadata.payout_id !== '');
+  if (ofPayouts.length === 0) return [];
+  const ids = [...new Set(ofPayouts.map((t) => t.metadata!.payout_id).filter((id) => UUID_RE.test(id)))];
+  const [known, acknowledged] = await Promise.all([
+    prisma.payout.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+    prisma.acknowledgedTransfer.findMany({ where: { transferId: { in: ofPayouts.map((t) => t.id) } }, select: { transferId: true } }),
+  ]);
+  const knownIds = new Set(known.map((p) => p.id));
+  const acked = new Set(acknowledged.map((a) => a.transferId));
+  return ofPayouts
+    .filter((t) => !knownIds.has(t.metadata!.payout_id) && !acked.has(t.id))
+    .map((t) => ({
+      id: t.id,
+      payout_ref: t.metadata?.reference || t.metadata!.payout_id,
+      amount: t.amount / 100,
+      created_at: new Date(t.created * 1000).toISOString(),
+    }));
+}
+
+export const UNKNOWN_TRANSFERS_MESSAGE =
+  'Des virements Stripe de lots inconnus de la base ont été trouvés (base restaurée ?) : aucun nouveau lot ' +
+  "n'est créé avant le rapprochement et leur reconnaissance par un admin (page Reversements)";
+
+/** Lot AB : refuse (409) de créer des lots tant qu'un virement inconnu n'est pas reconnu ; alerte une fois par jour. */
+export async function assertNoUnknownTransfers(): Promise<void> {
+  const unknown = await findUnknownTransfers();
+  if (unknown.length === 0) return;
+  logger.error('payout.unknown_transfers', { transfers: unknown.map((t) => t.id) });
+  const since = new Date(Date.now() - UNKNOWN_TRANSFER_ALERT_MS);
+  const alerted = await prisma.auditLog.count({ where: { action: 'payout.unknown_transfers', createdAt: { gte: since } } });
+  if (alerted === 0) {
+    await recordAudit({
+      actorId: null,
+      action: 'payout.unknown_transfers',
+      targetType: 'platform',
+      metadata: { transfers: unknown.map((t) => t.id).join(','), count: unknown.length },
+    });
+    await alertAdmins('Versements suspendus : virements Stripe inconnus', [
+      `${unknown.length} virement(s) Stripe de lots inconnus de la base : ${unknown.map((t) => `${t.id} (${t.amount.toFixed(2)} €)`).join(', ')}.`,
+      'La base a peut-être été restaurée depuis une sauvegarde plus ancienne que ces virements : leurs commissions pourraient être versées une seconde fois.',
+      'Aucun nouveau lot ne sera créé avant le rapprochement (GET /api/admin/reconciliation/stripe) et la reconnaissance de chaque virement (page Reversements).',
+    ]);
+  }
+  throw new ApiError(409, UNKNOWN_TRANSFERS_MESSAGE);
+}
+
 /**
  * Group every owner's *unbatched* due commissions (status `pending`, no payout yet)
  * into one `pending` Payout each. Idempotent under concurrency: the commissions are
@@ -52,6 +128,8 @@ const STALE_PROCESSING_MS = 10 * 60 * 1000;
  * Returns the payouts actually created.
  */
 export async function runPayouts(opts: RunOptions = {}): Promise<any[]> {
+  // Lot AB : jamais de nouveau lot tant que Stripe a des virements que la base ignore.
+  await assertNoUnknownTransfers();
   const periodEnd = opts.periodEnd ?? new Date();
   const periodStart = opts.periodStart ?? null;
 
@@ -137,16 +215,12 @@ export async function runPayouts(opts: RunOptions = {}): Promise<any[]> {
 const transferGroup = (payoutId: string) => `payout_${payoutId}`;
 
 /**
- * Lot Q : une erreur de Stripe ne dit pas toujours si le virement a eu lieu. Coupure réseau,
- * délai dépassé ou erreur 5xx de Stripe : il a pu passer. Seul un refus explicite (4xx, ou une
- * erreur hors Stripe levée avant l'envoi) prouve qu'aucun argent n'est parti.
+ * Lot Q : une erreur de Stripe ne dit pas toujours si le virement a eu lieu (coupure, 5xx).
+ * Lot AB : la même règle que les remboursements (`stripeOutcomeUnknown`) — une 409 « clé
+ * d'idempotence en usage » (nouvel essai du SDK qui croise la requête d'origine) ou une 429
+ * ne prouvent pas non plus qu'aucun argent n'est parti : le lot reste en cours.
  */
-export function transferOutcomeUnknown(err: unknown): boolean {
-  const e = err as { type?: string; statusCode?: number } | null;
-  if (!e || typeof e !== 'object') return false;
-  if (e.type === 'StripeConnectionError' || e.type === 'StripeAPIError') return true;
-  return typeof e.statusCode === 'number' && e.statusCode >= 500;
-}
+export const transferOutcomeUnknown = stripeOutcomeUnknown;
 
 /** Message d'un lot dont le virement a peut-être eu lieu (laissé `processing`). */
 export const UNKNOWN_TRANSFER_REASON =
@@ -161,8 +235,6 @@ async function disburse(payout: {
   amount: number;
   ownerId: string;
   reference: string;
-  /** Reprise d'un lot resté « processing » : chercher d'abord un virement déjà fait. */
-  resume: boolean;
   /** Essai dont la clé d'idempotence est en usage (Lot Y, `transferKeyAttempt`). */
   keyAttempt: number;
 }): Promise<{ ok: boolean; reason?: string; transferId?: string; unknown?: boolean }> {
@@ -186,9 +258,12 @@ async function disburse(payout: {
     return { ok: false, reason: "Le compte de versement du propriétaire n'est pas encore activé" };
   }
   const amountCents = Math.round(payout.amount * 100);
-  if (payout.resume) {
+  {
     // Lot Q : la clé d'idempotence ne protège que 24 h ; au-delà, seul le groupe du virement
     // dit si l'argent est déjà parti. Un virement trouvé n'est jamais refait.
+    // Lot AB : cherché avant **tout** essai, pas seulement à la reprise d'un lot resté en cours.
+    // Un lot passé « échoué » alors que son virement avait eu lieu (erreur mal classée, base
+    // restaurée d'une sauvegarde antérieure au virement) se finalisait par une seconde clé.
     let existing: { id: string; amount: number } | undefined;
     try {
       const found = await stripe.transfers.list({ transfer_group: transferGroup(payout.id), limit: 1 });
@@ -219,7 +294,7 @@ async function disburse(payout: {
       // vue — un refus certain (solde insuffisant, compte à compléter) se répétait à chaque
       // nouvel essai, et un lot recalculé (autre montant) était refusé pour paramètres
       // différents. La reprise d'un essai au résultat inconnu garde sa clé, après avoir
-      // cherché le virement par son groupe (`resume`, ci-dessus).
+      // cherché le virement par son groupe (ci-dessus).
       { idempotencyKey: payoutIdempotencyKey(payout.id, payout.keyAttempt) },
     );
     return { ok: true, transferId: transfer.id };
@@ -298,7 +373,6 @@ export async function processPayout(id: string): Promise<any> {
 
     return {
       proceed: true as const,
-      resume: staleProcessing,
       attempts: payout.attempts + 1,
       keyAttempt,
       amount: Number(payout.amount),
@@ -321,7 +395,6 @@ export async function processPayout(id: string): Promise<any> {
       amount: prep.amount,
       ownerId: prep.ownerId,
       reference: prep.reference,
-      resume: prep.resume,
       keyAttempt: prep.keyAttempt,
     });
     if (!result.ok) {
@@ -403,6 +476,20 @@ export async function processPayout(id: string): Promise<any> {
  * virement Stripe est connu ne s'annule jamais (il se finalise par une reprise).
  */
 export async function cancelPayout(id: string): Promise<any> {
+  // Lot AB : un lot « échoué » ou « en attente » peut avoir un virement chez Stripe que la base
+  // ignore (erreur au résultat mal classé, base restaurée). L'annuler libérait ses commissions,
+  // reversées par un nouveau lot : l'hôte était payé deux fois. Vérifié avant le verrou (appel
+  // réseau) ; un virement qui partirait ensuite passe le lot « processing », refusé ci-dessous.
+  const stripe = getStripe();
+  if (stripe) {
+    let found: { id: string } | undefined;
+    try {
+      found = (await stripe.transfers.list({ transfer_group: transferGroup(id), limit: 1 })).data[0];
+    } catch {
+      throw new ApiError(502, "Stripe ne répond pas : impossible de vérifier qu'aucun virement n'a été fait pour ce lot");
+    }
+    if (found) return { invalid: true, status: 'processing', transferId: found.id };
+  }
   return prisma.$transaction(async (tx) => {
     await lockPayoutRow(tx, id);
     const payout = await tx.payout.findUnique({ where: { id } });

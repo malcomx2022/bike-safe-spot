@@ -8,7 +8,7 @@ const { stripeState, stub } = vi.hoisted(() => ({
   stripeState: { enabled: false },
   stub: {
     paymentIntents: { create: vi.fn(), retrieve: vi.fn() },
-    transfers: { create: vi.fn() },
+    transfers: { create: vi.fn(), list: vi.fn(async () => ({ data: [] })) },
     // Vérification de signature réelle : remplie avec le SDK ci-dessous.
     webhooks: undefined as unknown as Stripe['webhooks'],
   },

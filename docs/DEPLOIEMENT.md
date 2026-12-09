@@ -676,6 +676,7 @@ produisent exactement `schema.prisma` (`prisma migrate diff`, lot P).
 | `lot_s_audit_actor_index` | Index `audit_logs(actor_id, created_at)` : l'export RGPD lit le journal d'une personne (lot S) | Aucune : création d'index seule (sur un gros journal, prévoir quelques secondes de verrou en écriture) |
 | `lot_t_penalty_payment_started` | `host_penalties.payment_started_at` : date d'ouverture du paiement direct d'une pénalité, libéré après 24 h s'il est abandonné (lot T) | Aucune : colonne nullable. Une pénalité déjà marquée en paiement sans date est relue chez Stripe au premier passage du recouvrement |
 | `lot_y_payout_transfer_key` | `payouts.transfer_key_attempt` : essai dont la clé d'idempotence du virement est en usage — nouvelle clé après un refus certain, même clé pour la reprise d'un essai au résultat inconnu (lot Y) | Aucune : colonne nullable. Un lot resté en cours sans valeur est repris avec l'ancienne clé `payout_<id>` |
+| `lot_ab_argent_incertain` | `pending_clawbacks` (reprises de la part hôte gardées après un remboursement au résultat inconnu, tranchées par la tâche des rappels) et `acknowledged_transfers` (virements Stripe de lots inconnus de la base, reconnus par un admin après rapprochement) — lot AB | Aucune : tables neuves. Au premier passage des versements après la mise à jour, les 100 derniers virements Stripe sont comparés à la base : un virement de lot inconnu (base restaurée) suspend la création des lots jusqu'à sa reconnaissance (page Reversements) |
 
 **Avant de migrer** une base antérieure à `db_invariants` ou `disputes_one_open`, vérifier que ces
 requêtes ne renvoient rien (sinon corriger les lignes, puis relancer `migrate deploy`) :
@@ -777,12 +778,21 @@ puis s'arrête (10 s au plus).
   restaure en une seule transaction, puis affiche `prisma migrate status`. Si le code est plus
   récent que la sauvegarde, le script le signale et `npm run prisma:deploy` (avec le même
   `DATABASE_URL`) applique les migrations manquantes. Pour
-  basculer : arrêter l'API, pointer `DATABASE_URL` sur la base restaurée, redémarrer, vérifier
-  `GET /api/ready`. Les protections de la base (grand-livre et journal d'audit en ajout seul,
+  basculer : **d'abord couper les versements** — `PAYOUT_INTERVAL_MS=0` (ou `RUN_SCHEDULERS=false`)
+  dans `shared/.env` **et** la ligne `/api/jobs/payouts` de la crontab (`crontab -e`, la commenter) —,
+  puis arrêter l'API, pointer `DATABASE_URL` sur la base restaurée, redémarrer, vérifier
+  `GET /api/ready`. Dans la base restaurée, les commissions versées depuis la sauvegarde sont de
+  nouveau « à verser » : un passage des versements les virerait une seconde fois. Garde-fou
+  (lot AB) : tant que Stripe connaît un virement de lot absent de la base, aucun lot n'est créé
+  (409, admins alertés) et la page Reversements liste ces virements ; chaque lot repris cherche
+  son virement chez Stripe avant d'en faire un. Les protections de la base (grand-livre et journal d'audit en ajout seul,
   contraintes `CHECK`) font partie de l'archive et sont restaurées avec elle.
 - **Après une restauration** : les paiements, remboursements et virements faits chez Stripe
   depuis la sauvegarde n'y sont pas. Lancer le rapprochement (`GET /api/admin/reconciliation/stripe`)
-  et traiter les écarts avant de reprendre les versements (`PAYOUT_INTERVAL_MS`). Les événements
+  et traiter les écarts : pour chaque virement listé « inconnu » sur la page Reversements,
+  retrouver les commissions qu'il a payées (montant, référence `PAY-…` du virement), les marquer
+  à la main, puis le reconnaître avec une note (tracé `payout.transfer_acknowledge`). Ensuite
+  seulement, rétablir `PAYOUT_INTERVAL_MS` et la ligne de crontab. Les événements
   Stripe déjà reçus ne sont pas renvoyés d'eux-mêmes : les renvoyer depuis le tableau de bord
   Stripe (Développeurs → Événements) ; leur traitement est idempotent.
 - **Photos** (driver local) : sauvegarder `/opt/bikeconciergerie/shared/uploads/` (`UPLOAD_DIR`,

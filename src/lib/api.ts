@@ -9,6 +9,7 @@ import type {
   OwnerCommissionsDTO,
   AdminCommissionsDTO,
   PayoutsPageDTO,
+  UnknownTransferDTO,
   ReservationDTO,
   OverstayListStatus,
   CommissionDTO,
@@ -837,6 +838,16 @@ export const api = {
   },
   cancelPayout(id: string) {
     return request<PayoutDTO>(`/payouts/${id}/cancel`, { method: 'POST' });
+  },
+  /** Lot AB : virements Stripe de lots inconnus de la base ; tant qu'il en reste, aucun lot n'est créé. */
+  listUnknownTransfers() {
+    return request<{ transfers: UnknownTransferDTO[] }>('/payouts/unknown-transfers');
+  },
+  acknowledgeUnknownTransfer(transferId: string, note: string) {
+    return request<{ ok: true; remaining: number }>(
+      `/payouts/unknown-transfers/${encodeURIComponent(transferId)}/acknowledge`,
+      { method: 'POST', body: { note } },
+    );
   },
 
   // ---- Pénalités d'annulation des hôtes ----
