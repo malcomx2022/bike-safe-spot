@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '@/lib/api';
+import { captureAttribution } from '@/lib/attribution';
 import Employers from './Employers';
 
 const createEmployerLead = vi.fn();
@@ -50,6 +51,7 @@ describe('Employers', () => {
   beforeEach(() => {
     config.current = settings;
     createEmployerLead.mockReset().mockResolvedValue({ ok: true });
+    sessionStorage.clear();
   });
 
   it('estime le budget avec les tarifs des réglages, minimum facturé compris', async () => {
@@ -87,9 +89,23 @@ describe('Employers', () => {
         email: 'camille@acme.fr',
         employees: 100,
         website: '',
+        // Sans UTM capturé, rien n'est envoyé : le serveur pose `landing`.
+        source: undefined,
       }),
     );
     expect(await screen.findByRole('status')).toHaveTextContent('camille@acme.fr');
+  });
+
+  it('lot H2 : envoie le canal d’arrivée capturé comme source', async () => {
+    captureAttribution('?utm_source=linkedin&utm_medium=social&utm_campaign=2027q1-employeur-lyon');
+    const user = userEvent.setup();
+    renderPage();
+    await fillForm(user);
+    await user.click(screen.getByRole('button', { name: 'Être recontacté' }));
+
+    expect(createEmployerLead).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'linkedin/social/2027q1-employeur-lyon' }),
+    );
   });
 
   it('affiche le refus du serveur et garde la saisie', async () => {

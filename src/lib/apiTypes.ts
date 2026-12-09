@@ -575,6 +575,8 @@ export interface EmployerLeadInput {
   employees: number;
   sites?: string;
   message?: string;
+  /** Canal d'arrivée `source/medium/campaign` (UTM, lot H2) ; absent ⇒ `landing` côté serveur. */
+  source?: string;
   /** Pot de miel : laissé vide par un humain. */
   website?: string;
 }

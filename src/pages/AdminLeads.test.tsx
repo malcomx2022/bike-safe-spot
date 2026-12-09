@@ -74,7 +74,15 @@ describe('AdminLeads', () => {
     expect(await screen.findByText('Acme Lyon')).toBeInTheDocument();
     expect(screen.getByText('camille@acme.fr')).toHaveAttribute('href', 'mailto:camille@acme.fr');
     expect(screen.getByText(/120 salariés · Part-Dieu/)).toBeInTheDocument();
-    expect(screen.getByText(/Reçu le 20\/11\/2026 09:30 · SIRET 12345678900012/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Reçu le 20\/11\/2026 09:30 · SIRET 12345678900012 · Source landing/),
+    ).toBeInTheDocument();
+  });
+
+  it('lot H2 : affiche le canal d’arrivée du prospect', async () => {
+    listEmployerLeads.mockResolvedValue([lead({ source: 'linkedin/social/2027q1-employeur-lyon' })]);
+    renderPage();
+    expect(await screen.findByText(/Source linkedin\/social\/2027q1-employeur-lyon/)).toBeInTheDocument();
   });
 
   it('change le statut d’un prospect', async () => {

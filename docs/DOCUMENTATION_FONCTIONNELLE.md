@@ -240,6 +240,14 @@ par la plateforme (validé côté serveur).
 2. L'admin suit les demandes dans `/admin/leads` (statut nouveau → contacté → qualifié / perdu,
    tracé à l'audit) et les exporte en CSV.
 3. Les prospects sans contact depuis **3 ans** sont supprimés automatiquement.
+4. **Canal d'arrivée (lot H2)** : les paramètres UTM de la première page visitée dans la session
+   (`utm_source`, `utm_medium`, `utm_campaign`, et `utm_content` s'il tient) sont gardés le temps
+   de la session (`sessionStorage`, `src/lib/attribution.ts`) et envoyés comme **source** de la
+   demande, au format `source/medium/campaign` tronqué à 50 caractères (ex.
+   `linkedin/social/2027q1-employeur-lyon`). Sans UTM, la source reste `landing`. Une valeur hors
+   convention (majuscules mises à part : autre chose que lettres, chiffres, `.`, `_`, `-` — un email
+   par exemple) est écartée : aucune donnée personnelle n'est retenue. La source s'affiche sur
+   chaque prospect dans `/admin/leads` et figure à l'export CSV.
 
 ### 4.12 Organisations (opérateurs et employeurs)
 1. Tout compte peut créer une **organisation** (opérateur multi-sites ou employeur) : il en
