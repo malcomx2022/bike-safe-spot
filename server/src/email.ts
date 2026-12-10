@@ -177,6 +177,73 @@ export function employerLeadTeamEmailHtml(lead: {
     </div>`;
 }
 
+/** Libellés des types d'établissement d'un prospect hôte (copie de `src/lib/hostLeads.ts`). */
+const HOST_BUSINESS_TYPE_LABELS: Record<string, string> = {
+  hotel: 'Hôtel',
+  shop: 'Commerce',
+  cafe: 'Café, restaurant',
+  bike_shop: 'Vélociste',
+  parking: 'Parking',
+  building: 'Immeuble, bureaux',
+  other: 'Autre',
+};
+
+/**
+ * Accusé de réception d'une demande « Devenir hôte ». Comme pour les employeurs (Lot N) :
+ * **aucun texte saisi** dans le formulaire public, pour que la page ne serve pas de relais.
+ */
+export function hostLeadConfirmationEmailHtml(): string {
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Devenir hôte</p>
+      <p>Bonjour,</p>
+      <p>Nous avons bien reçu une demande pour accueillir des vélos avec BikeConciergerie, faite avec
+        cette adresse. Un membre de l'équipe vous recontacte pour en parler pendant 15 minutes et
+        répondre à vos questions. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.</p>
+      <p style="color:#6b7280;font-size:12px">Vos coordonnées servent uniquement à traiter cette demande ;
+        elles sont conservées au plus 3 ans sans échange. Vous pouvez demander leur suppression à tout moment.</p>
+    </div>`;
+}
+
+/** Alerte de l'équipe : tous les champs viennent du formulaire public, donc échappés. */
+export function hostLeadTeamEmailHtml(lead: {
+  businessName: string;
+  businessType: string;
+  contactName: string;
+  email: string;
+  phone: string | null;
+  address: string | null;
+  spots: number;
+  message: string | null;
+}): string {
+  const rows: [string, string | number | null][] = [
+    ['Établissement', lead.businessName],
+    ['Type', HOST_BUSINESS_TYPE_LABELS[lead.businessType] ?? lead.businessType],
+    ['Contact', lead.contactName],
+    ['Email', lead.email],
+    ['Téléphone', lead.phone],
+    ['Adresse', lead.address],
+    ['Places', lead.spots],
+    ['Message', lead.message],
+  ];
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827">
+      <h2 style="color:#16a34a;margin-bottom:4px">BikeConciergerie</h2>
+      <p style="color:#6b7280;margin-top:0">Nouveau prospect hôte</p>
+      <table style="width:100%;border-collapse:collapse;margin:16px 0">
+        ${rows
+          .map(
+            ([label, value]) =>
+              `<tr><td style="padding:6px 0;color:#6b7280;vertical-align:top">${label}</td>` +
+              `<td style="text-align:right">${escapeHtml(String(value ?? '—'))}</td></tr>`,
+          )
+          .join('')}
+      </table>
+      <p style="color:#6b7280;font-size:12px">Suivez ce prospect depuis l'espace admin, rubrique Prospects hôtes.</p>
+    </div>`;
+}
+
 export function newReservationOwnerEmailHtml(params: {
   ownerName: string;
   conciergeName: string;

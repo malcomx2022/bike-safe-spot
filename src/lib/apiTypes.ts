@@ -583,6 +583,40 @@ export interface EmployerLeadDTO {
   updated_at: string;
 }
 
+/** Funnel hôtes (/devenir-hote) : mêmes clés que `server/src/routes/hostLeads.ts`. */
+export type HostBusinessType = 'hotel' | 'shop' | 'cafe' | 'bike_shop' | 'parking' | 'building' | 'other';
+export type HostLeadStatus = 'new' | 'contacted' | 'meeting' | 'signed_up' | 'lost';
+
+export interface HostLeadDTO {
+  id: string;
+  business_name: string;
+  business_type: HostBusinessType;
+  contact_name: string;
+  email: string;
+  phone: string | null;
+  address: string | null;
+  spots: number;
+  message: string | null;
+  status: HostLeadStatus;
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Demande envoyée par le formulaire public /devenir-hote. */
+export interface HostLeadInput {
+  business_name: string;
+  business_type: HostBusinessType;
+  contact_name: string;
+  email: string;
+  phone?: string;
+  address?: string;
+  spots: number;
+  message?: string;
+  source?: string;
+  website?: string;
+}
+
 /** Demande envoyée par le formulaire public /employeurs. */
 export interface EmployerLeadInput {
   company: string;
