@@ -86,6 +86,7 @@ const secondaryItems: Record<NavRole, NavItem[]> = {
     { icon: ChartBarIcon, label: "Reporting", id: "reports", path: "/admin/reports" },
     { icon: ClipboardDocumentListIcon, label: "Audit", id: "audit", path: "/admin/audit" },
     { icon: BriefcaseIcon, label: "Prospects", id: "leads", path: "/admin/leads" },
+    { icon: BriefcaseIcon, label: "Prospects hôtes", id: "host-leads", path: "/admin/host-leads" },
     { icon: BuildingOffice2Icon, label: "Organisations", id: "organizations", path: "/admin/organizations" },
     { icon: ScaleIcon, label: "Conformité", id: "compliance", path: "/admin/conformite" },
     { icon: AdjustmentsHorizontalIcon, label: "Réglages", id: "settings", path: "/admin/settings" },

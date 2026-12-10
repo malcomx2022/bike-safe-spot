@@ -14,8 +14,13 @@ const Footer = () => (
           <span className="font-semibold text-foreground">BikeConciergerie</span>
         </div>
 
-        <nav aria-label="Liens légaux">
+        <nav aria-label="Liens du pied de page">
           <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            <li>
+              <Link to="/devenir-hote" className="text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
+                Devenir hôte
+              </Link>
+            </li>
             <li>
               <Link to="/cgu" className="text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
                 Conditions générales

@@ -288,6 +288,10 @@ supabase/migrations/    # HISTORIQUE uniquement — superseded par Prisma
   **Lot H2** : `source` = UTM de la première arrivée de la session (`src/lib/attribution.ts`, appelé
   dans `main.tsx`, `sessionStorage`), `source/medium/campaign` ≤ 50 car. ; une valeur UTM hors
   `[a-z0-9._-]` (email…) est écartée — jamais de donnée personnelle retenue ; sans UTM ⇒ `landing`.
+  **Funnel hôtes** : `/devenir-hote` (`BecomeHost.tsx`) suit le même contrat (`routes/hostLeads.ts`, table
+  `host_leads`, suivi admin `/admin/host-leads` aux étapes du pipeline commercial) ; son simulateur
+  (`src/lib/hostRevenue.ts`) reprend la formule de `recordSale` et lit le taux de `GET /commission-settings`,
+  jamais un taux en dur.
 - **Organisations B2B (lot B)** : opérateur / employeur = `organizations.type` +
   `organization_members.role`, **lus en base à chaque requête**, jamais dans le token ni
   dans l'enum `Role` (`owner` reste l'hôte). Pas de table `Site` : un site est une

@@ -44,6 +44,8 @@ const AdminIntegrations = lazy(() => import("./pages/AdminIntegrations"));
 const Pass = lazy(() => import("./pages/Pass"));
 const Employers = lazy(() => import("./pages/Employers"));
 const AdminLeads = lazy(() => import("./pages/AdminLeads"));
+const BecomeHost = lazy(() => import("./pages/BecomeHost"));
+const AdminHostLeads = lazy(() => import("./pages/AdminHostLeads"));
 const AdminOrganizations = lazy(() => import("./pages/AdminOrganizations"));
 const AdminCompliance = lazy(() => import("./pages/AdminCompliance"));
 const RankingCriteria = lazy(() => import("./pages/RankingCriteria"));
@@ -85,6 +87,7 @@ const App = () => (
             <Route path="/verify-email" element={<VerifyEmail />} />
             <Route path="/pass" element={<Pass />} />
             <Route path="/employeurs" element={<Employers />} />
+            <Route path="/devenir-hote" element={<BecomeHost />} />
             <Route path="/cgu" element={<Terms />} />
             <Route path="/confidentialite" element={<Privacy />} />
             <Route path="/classement" element={<RankingCriteria />} />
@@ -103,6 +106,7 @@ const App = () => (
             <Route path="/admin/settings" element={<ProtectedRoute roles={["admin"]}><AdminSettings /></ProtectedRoute>} />
             <Route path="/admin/integrations" element={<ProtectedRoute roles={["admin"]}><AdminIntegrations /></ProtectedRoute>} />
             <Route path="/admin/leads" element={<ProtectedRoute roles={["admin"]}><AdminLeads /></ProtectedRoute>} />
+            <Route path="/admin/host-leads" element={<ProtectedRoute roles={["admin"]}><AdminHostLeads /></ProtectedRoute>} />
             <Route path="/admin/organizations" element={<ProtectedRoute roles={["admin"]}><AdminOrganizations /></ProtectedRoute>} />
             <Route path="/admin/conformite" element={<ProtectedRoute roles={["admin"]}><AdminCompliance /></ProtectedRoute>} />
             <Route path="/operator" element={<ProtectedRoute><OperatorHome /></ProtectedRoute>} />

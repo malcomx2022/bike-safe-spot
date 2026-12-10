@@ -48,6 +48,9 @@ import type {
   OrganizationStatus,
   EmployerLeadInput,
   EmployerLeadStatus,
+  HostLeadDTO,
+  HostLeadInput,
+  HostLeadStatus,
   BlockDTO,
   DisputeDTO,
   DisputesPageDTO,
@@ -1029,6 +1032,19 @@ export const api = {
   },
   updateEmployerLeadStatus(id: string, status: EmployerLeadStatus) {
     return request<EmployerLeadDTO>(`/employer-leads/${id}`, { method: 'PATCH', body: { status } });
+  },
+  /** Formulaire public /devenir-hote (funnel hôtes) : la réponse ne renvoie aucune donnée. */
+  createHostLead(input: HostLeadInput) {
+    return request<{ ok: true }>('/host-leads', { method: 'POST', body: input, auth: false });
+  },
+  listHostLeads(status?: HostLeadStatus) {
+    return request<HostLeadDTO[]>(`/host-leads${status ? `?status=${status}` : ''}`);
+  },
+  updateHostLeadStatus(id: string, status: HostLeadStatus) {
+    return request<HostLeadDTO>(`/host-leads/${id}`, { method: 'PATCH', body: { status } });
+  },
+  exportHostLeadsCsv(status?: HostLeadStatus) {
+    return downloadBlob(`/host-leads/export.csv${status ? `?status=${status}` : ''}`, 'Export CSV impossible');
   },
   // ---- Console opérateur (lot C1) ----
   listMyOrganizations() {

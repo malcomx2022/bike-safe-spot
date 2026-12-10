@@ -148,6 +148,7 @@ export interface AuditInput {
     | 'platform'
     | 'platform_settings'
     | 'employer_lead'
+    | 'host_lead'
     | 'organization'
     | 'pass'
     | 'reservation'

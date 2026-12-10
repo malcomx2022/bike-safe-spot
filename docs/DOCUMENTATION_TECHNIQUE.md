@@ -160,6 +160,8 @@ historique dans `audit_logs` (`settings.update`). **Public** via `GET /api/confi
 (new|contacted|qualified|lost), source (déf. landing), created_at, updated_at` — réservés à l'admin ;
 **purgés après 3 ans sans contact** (`updated_at`), à chaque dépôt et à chaque consultation admin.
 
+**host_leads** — prospects hôtes de la page `/devenir-hote` (funnel d'acquisition des hôtes) : `id, business_name, business_type (hotel|shop|cafe|bike_shop|parking|building|other), contact_name, email, phone?, address?, spots, message?, status (new|contacted|meeting|signed_up|lost), source, created_at, updated_at`. Mêmes règles que `employer_leads` (jamais publique, purge après 3 ans sans contact) ; statut, type et `spots > 0` imposés par des contraintes `CHECK`.
+
 **Socle B2B (lot B, B1)** — tables posées, routes en B2–B4. Un *site* reste une conciergerie.
 - **organizations** — `id, name, type (operator|employer), siret?, vat_number?, billing_email?,
   status (pending|active|suspended, déf. pending), created_at, updated_at`.
@@ -502,6 +504,10 @@ Réservé à l'admin (`/compliance`). Attestations rangées en **privé** (`evid
 | GET | `/employer-leads?status=` | admin | Prospects, du plus récent (1 000 max) |
 | GET | `/employer-leads/export.csv?status=` | admin | Même liste en CSV |
 | PATCH | `/employer-leads/:id` | admin | Statut `new\|contacted\|qualified\|lost` ; tracé `lead.status_change` (`from`/`to`) |
+| POST | `/host-leads` | public | Demande depuis `/devenir-hote` (funnel hôtes ; même limiteur et même contrat que `/employer-leads` : toujours `201 { ok: true }`, pot de miel, doublon même email + établissement < 24 h, un accusé de réception sans aucune saisie par adresse et par 24 h, alerte à `LEADS_NOTIFY_EMAIL`) |
+| GET | `/host-leads?status=` | admin | Prospects hôtes, du plus récent (1 000 max) |
+| GET | `/host-leads/export.csv?status=` | admin | Même liste en CSV (import CRM) ; tracé `lead.export` |
+| PATCH | `/host-leads/:id` | admin | Étape `new\|contacted\|meeting\|signed_up\|lost` ; tracé `lead.status_change` (`from`/`to`) |
 
 ### Organisations (lot B2)
 Rôle d'organisation lu en base à chaque requête par `requireOrgRole` (`middleware/orgRole.ts`),

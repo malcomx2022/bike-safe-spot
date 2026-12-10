@@ -1,7 +1,7 @@
 // Convert Prisma (camelCase, Decimal, Date) records into the snake_case JSON
 // shape the React frontend already expects — keeping the former Supabase/PostgREST
 // response contract intact so the client needs minimal changes.
-import { Prisma, type EmployerLead, type Organization } from '@prisma/client';
+import { Prisma, type EmployerLead, type HostLead, type Organization } from '@prisma/client';
 import { primaryRole } from './auth/roles.js';
 import { pendingExpiresAt } from './reservationExpiry.js';
 import { withdrawalEndsAt, withdrawalMode } from './passWithdrawalRules.js';
@@ -97,6 +97,25 @@ export function serializeOrganizationForMember(o: Organization, role: string) {
   const org = serializeOrganization(o);
   if (ORG_BILLING_ROLES.includes(role)) return { ...org, role };
   return { ...org, siret: null, vat_number: null, billing_email: null, role };
+}
+
+/** Prospect hôte : réservé à l'admin, jamais servi par une route publique. */
+export function serializeHostLead(l: HostLead) {
+  return {
+    id: l.id,
+    business_name: l.businessName,
+    business_type: l.businessType,
+    contact_name: l.contactName,
+    email: l.email,
+    phone: l.phone,
+    address: l.address,
+    spots: l.spots,
+    message: l.message,
+    status: l.status,
+    source: l.source,
+    created_at: l.createdAt,
+    updated_at: l.updatedAt,
+  };
 }
 
 /** Prospect employeur : réservé à l'admin, jamais servi par une route publique. */

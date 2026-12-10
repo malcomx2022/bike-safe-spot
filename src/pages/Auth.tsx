@@ -88,7 +88,10 @@ const Auth = () => {
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupConfirmPassword, setSignupConfirmPassword] = useState('');
-  const [signupRole, setSignupRole] = useState<'cyclist' | 'owner'>('cyclist');
+  // Funnel hôtes : la page « Devenir hôte » ouvre l'inscription sur le compte hôte (?role=owner).
+  const [signupRole, setSignupRole] = useState<'cyclist' | 'owner'>(
+    searchParams.get('role') === 'owner' ? 'owner' : 'cyclist',
+  );
   const [signupAcceptTerms, setSignupAcceptTerms] = useState(false);
 
   // Redirect if already logged in

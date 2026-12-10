@@ -498,6 +498,29 @@ model EmployerLead {
   @@map("employer_leads")
 }
 
+/// Prospect hôte de la page « Devenir hôte » (/devenir-hote) : données personnelles de prospection,
+/// jamais exposées publiquement, purgées après 3 ans sans contact (comme employer_leads).
+model HostLead {
+  id           String   @id @default(uuid()) @db.Uuid
+  businessName String   @map("business_name")
+  businessType String   @map("business_type") // hotel | shop | cafe | bike_shop | parking | building | other
+  contactName  String   @map("contact_name")
+  email        String
+  phone        String?
+  address      String?
+  spots        Int
+  message      String?
+  status       String   @default("new") // new | contacted | meeting | signed_up | lost
+  source       String   @default("landing")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@index([status])
+  @@index([updatedAt])
+  @@map("host_leads")
+}
+
 /// Append-only accounting journal (grand-livre). Each financial event writes one
 /// row per affected account with a signed amount, enabling per-account balances
 /// and reconciliation. Immutable: rows are never updated or deleted.
