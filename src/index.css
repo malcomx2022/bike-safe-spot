@@ -268,6 +268,49 @@
       hsl(var(--nuit-atelier)) 6px
     );
   }
+
+  /* Repère d'une conciergerie sur la carte Mapbox (Map.tsx) : pastille vert
+     conciergerie portant le pictogramme vélo du logo. Mapbox positionne
+     `.map-marker` par son `transform` : tout effet passe par `.map-pin`, jamais
+     par `.map-marker` (l'écraser envoyait le repère dans le coin de la carte). */
+  .map-marker {
+    width: 40px;
+    height: 40px;
+    cursor: pointer;
+  }
+  .map-pin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    border-radius: 9999px;
+    border: 3px solid hsl(var(--craie));
+    background: hsl(var(--vert-conciergerie));
+    color: hsl(var(--craie));
+    /* Seule ombre tolérée : sans elle, la pastille se perd dans le fond de carte. */
+    box-shadow: 0 1px 4px hsl(var(--bitume) / 0.35);
+    transition: transform 150ms ease;
+  }
+  .map-marker:hover .map-pin,
+  .map-marker:focus-visible .map-pin {
+    transform: scale(1.15);
+  }
+  .map-marker:focus-visible {
+    outline: none;
+  }
+  .map-marker:focus-visible .map-pin {
+    outline: 3px solid hsl(var(--nuit-atelier));
+    outline-offset: 2px;
+  }
+  /* Fiche ouverte : nuit atelier liseré d'ocre, au-dessus des repères voisins. */
+  .map-marker--selected {
+    z-index: 1;
+  }
+  .map-marker--selected .map-pin {
+    background: hsl(var(--nuit-atelier));
+    border-color: hsl(var(--ocre-facade));
+  }
 }
 
 @layer base {
