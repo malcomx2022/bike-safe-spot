@@ -136,16 +136,24 @@ const MapSection = () => {
 
   const selectedConciergeData = concierges.find((c) => c.id === selectedConcierge);
 
-  const mapConcierges = results.map(({ c }) => ({
-    id: parseInt(c.id.substring(0, 8), 16),
-    name: c.name,
-    address: c.address,
-    lat: c.latitude,
-    lng: c.longitude,
-    price: c.hourly_rate,
-    capacity: c.capacity,
-    available: availWindow && availability ? (availability[c.id] ?? null) : null,
-  }));
+  // Une fiche sans coordonnées reste dans la liste mais pas sur la carte : Mapbox lirait
+  // `null` comme 0 et la poserait au large de l'Afrique (0° N, 0° E).
+  const mapConcierges = results.flatMap(({ c }) =>
+    c.latitude == null || c.longitude == null
+      ? []
+      : [
+          {
+            id: parseInt(c.id.substring(0, 8), 16),
+            name: c.name,
+            address: c.address,
+            lat: c.latitude,
+            lng: c.longitude,
+            price: c.hourly_rate,
+            capacity: c.capacity,
+            available: availWindow && availability ? (availability[c.id] ?? null) : null,
+          },
+        ],
+  );
 
   /** Une suggestion choisie : classement par distance depuis cette adresse, liste fermée. */
   const pickPlace = (place: { name: string; lat: number; lng: number }) => {

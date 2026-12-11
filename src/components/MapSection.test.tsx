@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -19,7 +19,14 @@ vi.mock('@/hooks/useGeocode', () => ({
 }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('@/hooks/useAvailabilities', () => ({ useAvailabilities: () => ({ counts: null, loading: false }) }));
-vi.mock('./Map', () => ({ default: () => <div data-testid="map" /> }));
+// Noms des fiches reçues par la carte au dernier rendu.
+let mapNames: string[] = [];
+vi.mock('./Map', () => ({
+  default: (p: { concierges: Array<{ name: string }> }) => {
+    mapNames = p.concierges.map((c) => c.name);
+    return <div data-testid="map" />;
+  },
+}));
 vi.mock('./ConciergeDetail', () => ({ default: () => null }));
 
 const concierge = (over: Partial<ConciergeDTO>): ConciergeDTO =>
@@ -35,11 +42,14 @@ const concierge = (over: Partial<ConciergeDTO>): ConciergeDTO =>
     ...over,
   }) as ConciergeDTO;
 
+let extraConcierges: ConciergeDTO[] = [];
+
 vi.mock('@/hooks/useConcierges', () => ({
   useConcierges: () => ({
     concierges: [
       concierge({ id: 'aaaaaaaa-1', name: 'Garage Lyon', city: 'Lyon', latitude: 45.76, longitude: 4.84, average_rating: null, review_count: 0 }),
       concierge({ id: 'bbbbbbbb-2', name: 'Abri Paris', city: 'Paris', latitude: 48.86, longitude: 2.35, average_rating: 4.5, review_count: 12 }),
+      ...extraConcierges,
     ],
     loading: false,
     error: null,
@@ -106,5 +116,23 @@ describe('MapSection — adresse de référence', () => {
     await user.click(screen.getByRole('option', { name: 'Mieux notés' }));
     const names = screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent);
     expect(names).toEqual(['Abri Paris', 'Garage Lyon']);
+  });
+});
+
+describe('MapSection — carte', () => {
+  afterEach(() => {
+    extraConcierges = [];
+  });
+
+  // Mapbox lit `null` comme 0 : sans ce filtre, la fiche partait au large de l'Afrique et
+  // la carte dézoomait sur le monde entier pour l'englober.
+  it('garde dans la liste une fiche sans coordonnées, sans la poser sur la carte', async () => {
+    extraConcierges = [
+      concierge({ id: 'cccccccc-3', name: 'Site sans GPS', city: 'Lyon', latitude: null, longitude: null, average_rating: null, review_count: 0 }),
+    ];
+    setup();
+    await screen.findByTestId('map');
+    expect(screen.getByText('3 conciergeries trouvées')).toBeInTheDocument();
+    expect([...mapNames].sort()).toEqual(['Abri Paris', 'Garage Lyon']);
   });
 });
