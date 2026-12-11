@@ -15,6 +15,10 @@ const BIKE_ICON =
   '<path d="M146 330 L232 190 L342 190 M366 330 L268 190 M232 330 L300 200 M196 190 H268"/>' +
   '</svg>';
 
+// Vue d'ouverture : Lyon, centre-ville.
+const DEFAULT_CENTER: [number, number] = [4.8357, 45.764];
+const DEFAULT_ZOOM = 12;
+
 interface MapProps {
   concierges: Array<{
     id: number;
@@ -60,14 +64,13 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
 
     mapboxgl.accessToken = token;
 
-    // Centre par défaut : Paris
-    const defaultCenter: [number, number] = [2.3522, 48.8566];
-
     map.current = new mapboxgl.Map({
       container: mapContainer.current,
       style: 'mapbox://styles/mapbox/streets-v12',
-      center: defaultCenter,
-      zoom: 13,
+      center: DEFAULT_CENTER,
+      zoom: DEFAULT_ZOOM,
+      // Carte à plat : en dézoomant, la projection « globe » de Mapbox v3 montrait la Terre.
+      projection: 'mercator',
     });
 
     map.current.addControl(new mapboxgl.NavigationControl(), 'top-right');
@@ -125,11 +128,14 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
       markers.current.push(marker);
     });
 
-    // Recadrer seulement quand l'ensemble des positions change : un clic (sélection) ou un
-    // autre tri ne doit pas ramener la carte à la vue d'ensemble.
+    // La carte s'ouvre sur Lyon : le premier lot de positions ne la recadre pas. Ensuite,
+    // recadrer seulement quand l'ensemble change (recherche, filtres) : un clic (sélection)
+    // ou un autre tri ne doit pas déplacer la vue.
     const positions = concierges.map(c => `${c.lng},${c.lat}`).sort().join('|');
     if (concierges.length > 0 && positions !== boundsKey.current) {
+      const firstLoad = boundsKey.current === '';
       boundsKey.current = positions;
+      if (firstLoad) return;
       const bounds = new mapboxgl.LngLatBounds();
       concierges.forEach(c => bounds.extend([c.lng, c.lat]));
       // maxZoom : un site seul ne doit pas s'ouvrir au niveau de la rue.
