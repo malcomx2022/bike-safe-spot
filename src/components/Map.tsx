@@ -28,6 +28,8 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
   const map = useRef<mapboxgl.Map | null>(null);
   const markers = useRef<mapboxgl.Marker[]>([]);
   const userMarker = useRef<mapboxgl.Marker | null>(null);
+  // Positions du dernier recadrage (voir l'effet des marqueurs).
+  const boundsKey = useRef('');
   // Runtime mapbox-gl module, populated by the dynamic import in initializeMap.
   const mb = useRef<typeof mapboxgl | null>(null);
   // Token from the environment (VITE_MAPBOX_TOKEN); falls back to a manual input.
@@ -111,12 +113,16 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
         </div>
       `;
 
+      // Le survol agrandit la pastille intérieure, jamais `el` : Mapbox place le repère par
+      // `el.style.transform` (translate). L'écraser envoyait le repère dans le coin de la
+      // carte, sous le pointeur plus rien à cliquer.
+      const pin = el.firstElementChild as HTMLElement;
       el.addEventListener('mouseenter', () => {
-        el.style.transform = 'scale(1.2)';
+        pin.style.transform = 'scale(1.2)';
       });
-      
+
       el.addEventListener('mouseleave', () => {
-        el.style.transform = 'scale(1)';
+        pin.style.transform = '';
       });
 
       const marker = new mapboxgl.Marker(el)
@@ -144,11 +150,15 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
       markers.current.push(marker);
     });
 
-    // Fit bounds to show all markers
-    if (concierges.length > 0) {
+    // Recadrer seulement quand l'ensemble des positions change : un clic (sélection) ou un
+    // autre tri ne doit pas ramener la carte à la vue d'ensemble.
+    const positions = concierges.map(c => `${c.lng},${c.lat}`).sort().join('|');
+    if (concierges.length > 0 && positions !== boundsKey.current) {
+      boundsKey.current = positions;
       const bounds = new mapboxgl.LngLatBounds();
       concierges.forEach(c => bounds.extend([c.lng, c.lat]));
-      map.current.fitBounds(bounds, { padding: 50 });
+      // maxZoom : un site seul ne doit pas s'ouvrir au niveau de la rue.
+      map.current.fitBounds(bounds, { padding: 50, maxZoom: 15 });
     }
   }, [concierges, isMapReady, selectedId, onMarkerClick]);
 

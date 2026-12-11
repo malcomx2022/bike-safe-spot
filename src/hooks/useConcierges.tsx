@@ -8,8 +8,9 @@ export interface Concierge {
   address: string;
   city: string;
   postal_code: string;
-  latitude: number;
-  longitude: number;
+  /** Nullable en base : une fiche sans coordonnées n'a pas de place sur la carte. */
+  latitude: number | null;
+  longitude: number | null;
   description: string | null;
   amenities: string[] | null;
   images: string[] | null;
