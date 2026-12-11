@@ -6,6 +6,15 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { buildMapPopup } from '@/lib/mapPopup';
 
+// Pictogramme vélo du logo (public/favicon.svg), recadré sur le vélo ; il prend la
+// couleur de `.map-pin` (currentColor). Balisage fixe : aucune donnée de fiche ici.
+const BIKE_ICON =
+  '<svg width="24" height="24" viewBox="56 90 400 400" aria-hidden="true" fill="none" ' +
+  'stroke="currentColor" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">' +
+  '<circle cx="146" cy="330" r="74"/><circle cx="366" cy="330" r="74"/>' +
+  '<path d="M146 330 L232 190 L342 190 M366 330 L268 190 M232 330 L300 200 M196 190 H268"/>' +
+  '</svg>';
+
 interface MapProps {
   concierges: Array<{
     id: number;
@@ -86,44 +95,10 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
 
     // Add new markers
     concierges.forEach(concierge => {
+      // Style et survol : `.map-marker` / `.map-pin` dans index.css (couleurs de la DA).
       const el = document.createElement('div');
-      el.className = 'map-marker';
-      el.style.width = '40px';
-      el.style.height = '40px';
-      el.style.cursor = 'pointer';
-      
-      const isSelected = selectedId === concierge.id;
-      
-      el.innerHTML = `
-        <div style="
-          width: 100%;
-          height: 100%;
-          background: ${isSelected ? 'hsl(142, 71%, 45%)' : 'hsl(221, 83%, 53%)'};
-          border: 3px solid white;
-          border-radius: 50%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-          transition: all 0.3s ease;
-        ">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="white">
-            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
-          </svg>
-        </div>
-      `;
-
-      // Le survol agrandit la pastille intérieure, jamais `el` : Mapbox place le repère par
-      // `el.style.transform` (translate). L'écraser envoyait le repère dans le coin de la
-      // carte, sous le pointeur plus rien à cliquer.
-      const pin = el.firstElementChild as HTMLElement;
-      el.addEventListener('mouseenter', () => {
-        pin.style.transform = 'scale(1.2)';
-      });
-
-      el.addEventListener('mouseleave', () => {
-        pin.style.transform = '';
-      });
+      el.className = selectedId === concierge.id ? 'map-marker map-marker--selected' : 'map-marker';
+      el.innerHTML = `<span class="map-pin">${BIKE_ICON}</span>`;
 
       const marker = new mapboxgl.Marker(el)
         .setLngLat([concierge.lng, concierge.lat])
@@ -172,9 +147,10 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
     el.style.width = '18px';
     el.style.height = '18px';
     el.style.borderRadius = '50%';
-    el.style.background = 'hsl(24, 95%, 53%)';
-    el.style.border = '3px solid white';
-    el.style.boxShadow = '0 0 0 4px hsla(24, 95%, 53%, 0.3)';
+    // Ocre de façade : distincte des pastilles vertes des conciergeries.
+    el.style.background = 'hsl(var(--ocre-facade))';
+    el.style.border = '3px solid hsl(var(--craie))';
+    el.style.boxShadow = '0 0 0 4px hsl(var(--ocre-facade) / 0.3)';
     userMarker.current = new mapboxgl.Marker(el)
       .setLngLat([userLocation.lng, userLocation.lat])
       .setPopup(new mapboxgl.Popup({ offset: 20 }).setHTML('<strong>Votre position</strong>'))
