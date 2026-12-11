@@ -228,7 +228,10 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
 
   return (
     <div className="relative w-full h-80">
-      <div ref={mapContainer} className="absolute inset-0 rounded-lg shadow-lg" />
+      {/* Hauteur explicite : mapbox-gl.css (chargé après Tailwind) impose
+          `.mapboxgl-map { position: relative }`, qui annulait `absolute inset-0`
+          et laissait la carte à 0 px de haut. */}
+      <div ref={mapContainer} className="h-full w-full rounded-lg shadow-lg" />
     </div>
   );
 };
