@@ -6,6 +6,19 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { buildMapPopup } from '@/lib/mapPopup';
 
+// Pictogramme vélo du logo (public/favicon.svg), recadré sur le vélo ; il prend la
+// couleur de `.map-pin` (currentColor). Balisage fixe : aucune donnée de fiche ici.
+const BIKE_ICON =
+  '<svg width="24" height="24" viewBox="56 90 400 400" aria-hidden="true" fill="none" ' +
+  'stroke="currentColor" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">' +
+  '<circle cx="146" cy="330" r="74"/><circle cx="366" cy="330" r="74"/>' +
+  '<path d="M146 330 L232 190 L342 190 M366 330 L268 190 M232 330 L300 200 M196 190 H268"/>' +
+  '</svg>';
+
+// Vue d'ouverture : Lyon, centre-ville.
+const DEFAULT_CENTER: [number, number] = [4.8357, 45.764];
+const DEFAULT_ZOOM = 12;
+
 interface MapProps {
   concierges: Array<{
     id: number;
@@ -26,8 +39,13 @@ interface MapProps {
 const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) => {
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
-  const markers = useRef<mapboxgl.Marker[]>([]);
+  // Repères par id de fiche, gardés d'un rendu à l'autre, avec le nœud remis à leur bulle.
+  const markers = useRef<Record<number, { marker: mapboxgl.Marker; popup: HTMLElement }>>({});
+  // Un repère est créé une fois : son clic appelle le dernier `onMarkerClick` reçu.
+  const onMarkerClickRef = useRef(onMarkerClick);
   const userMarker = useRef<mapboxgl.Marker | null>(null);
+  // Positions du dernier recadrage (voir l'effet des marqueurs).
+  const boundsKey = useRef('');
   // Runtime mapbox-gl module, populated by the dynamic import in initializeMap.
   const mb = useRef<typeof mapboxgl | null>(null);
   // Token from the environment (VITE_MAPBOX_TOKEN); falls back to a manual input.
@@ -49,14 +67,13 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
 
     mapboxgl.accessToken = token;
 
-    // Centre par défaut : Paris
-    const defaultCenter: [number, number] = [2.3522, 48.8566];
-
     map.current = new mapboxgl.Map({
       container: mapContainer.current,
       style: 'mapbox://styles/mapbox/streets-v12',
-      center: defaultCenter,
-      zoom: 13,
+      center: DEFAULT_CENTER,
+      zoom: DEFAULT_ZOOM,
+      // Carte à plat : en dézoomant, la projection « globe » de Mapbox v3 montrait la Terre.
+      projection: 'mercator',
     });
 
     map.current.addControl(new mapboxgl.NavigationControl(), 'top-right');
@@ -73,84 +90,75 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
     }
   }, [mapboxToken]);
 
-  // Update markers when concierges change
+  useEffect(() => {
+    onMarkerClickRef.current = onMarkerClick;
+  }, [onMarkerClick]);
+
+  // Repères des fiches, mis à jour sur place et jamais recréés pour un simple rendu : un
+  // clic sélectionne la fiche (nouveau rendu, nouveau tableau `concierges`), et recréer le
+  // repère fermait aussitôt la bulle qu'il venait d'ouvrir.
   useEffect(() => {
     const mapboxgl = mb.current;
     if (!map.current || !isMapReady || !mapboxgl) return;
 
-    // Clear existing markers
-    markers.current.forEach(marker => marker.remove());
-    markers.current = [];
+    const ids = new Set(concierges.map(c => c.id));
+    for (const [id, { marker }] of Object.entries(markers.current)) {
+      if (!ids.has(Number(id))) {
+        marker.remove();
+        delete markers.current[Number(id)];
+      }
+    }
 
-    // Add new markers
-    concierges.forEach(concierge => {
-      const el = document.createElement('div');
-      el.className = 'map-marker';
-      el.style.width = '40px';
-      el.style.height = '40px';
-      el.style.cursor = 'pointer';
-      
-      const isSelected = selectedId === concierge.id;
-      
-      el.innerHTML = `
-        <div style="
-          width: 100%;
-          height: 100%;
-          background: ${isSelected ? 'hsl(142, 71%, 45%)' : 'hsl(221, 83%, 53%)'};
-          border: 3px solid white;
-          border-radius: 50%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-          transition: all 0.3s ease;
-        ">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="white">
-            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
-          </svg>
-        </div>
-      `;
+    for (const concierge of concierges) {
+      const entry = markers.current[concierge.id];
+      if (entry) {
+        entry.marker.setLngLat([concierge.lng, concierge.lat]);
+        // Contenu remplacé dans le nœud déjà remis à la bulle : `setDOMContent` sur une
+        // bulle ouverte y déplacerait le focus à chaque rendu.
+        entry.popup.replaceChildren(...buildMapPopup(concierge).childNodes);
+      } else {
+        // Style et survol : `.map-marker` / `.map-pin` dans index.css (couleurs de la DA).
+        const el = document.createElement('div');
+        el.className = 'map-marker';
+        el.innerHTML = `<span class="map-pin">${BIKE_ICON}</span>`;
+        el.addEventListener('click', () => onMarkerClickRef.current?.(concierge.id));
+        // Atteignable au clavier et nommé pour les lecteurs d'écran : un <div> cliquable
+        // seul n'était ni l'un ni l'autre.
+        el.setAttribute('role', 'button');
+        el.tabIndex = 0;
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            el.click();
+          }
+        });
 
-      el.addEventListener('mouseenter', () => {
-        el.style.transform = 'scale(1.2)';
-      });
-      
-      el.addEventListener('mouseleave', () => {
-        el.style.transform = 'scale(1)';
-      });
-
-      const marker = new mapboxgl.Marker(el)
-        .setLngLat([concierge.lng, concierge.lat])
-        .setPopup(new mapboxgl.Popup({ offset: 25 }).setDOMContent(buildMapPopup(concierge)))
-        .addTo(map.current);
-
-      el.addEventListener('click', () => {
-        if (onMarkerClick) {
-          onMarkerClick(concierge.id);
-        }
-      });
-      // Atteignable au clavier et nommé pour les lecteurs d'écran : un <div> cliquable
-      // seul n'était ni l'un ni l'autre.
-      el.setAttribute('role', 'button');
-      el.tabIndex = 0;
+        const popup = buildMapPopup(concierge);
+        const marker = new mapboxgl.Marker(el)
+          .setLngLat([concierge.lng, concierge.lat])
+          .setPopup(new mapboxgl.Popup({ offset: 25 }).setDOMContent(popup))
+          .addTo(map.current);
+        markers.current[concierge.id] = { marker, popup };
+      }
+      const el = markers.current[concierge.id].marker.getElement();
       el.setAttribute('aria-label', `${concierge.name} — voir la conciergerie`);
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          el.click();
-        }
-      });
+      el.classList.toggle('map-marker--selected', selectedId === concierge.id);
+    }
 
-      markers.current.push(marker);
-    });
-
-    // Fit bounds to show all markers
-    if (concierges.length > 0) {
+    // La carte s'ouvre sur Lyon : le premier lot de positions ne la recadre pas. Ensuite,
+    // recadrer seulement quand l'ensemble change (recherche, filtres) : un clic (sélection)
+    // ou un autre tri ne doit pas déplacer la vue.
+    const positions = concierges.map(c => `${c.lng},${c.lat}`).sort().join('|');
+    if (concierges.length > 0 && positions !== boundsKey.current) {
+      const firstLoad = boundsKey.current === '';
+      boundsKey.current = positions;
+      if (firstLoad) return;
       const bounds = new mapboxgl.LngLatBounds();
       concierges.forEach(c => bounds.extend([c.lng, c.lat]));
-      map.current.fitBounds(bounds, { padding: 50 });
+      // maxZoom : un site seul ne doit pas s'ouvrir au niveau de la rue.
+      map.current.fitBounds(bounds, { padding: 50, maxZoom: 15 });
     }
-  }, [concierges, isMapReady, selectedId, onMarkerClick]);
+  }, [concierges, isMapReady, selectedId]);
 
   // Show / center on the user's location when provided
   useEffect(() => {
@@ -162,9 +170,10 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
     el.style.width = '18px';
     el.style.height = '18px';
     el.style.borderRadius = '50%';
-    el.style.background = 'hsl(24, 95%, 53%)';
-    el.style.border = '3px solid white';
-    el.style.boxShadow = '0 0 0 4px hsla(24, 95%, 53%, 0.3)';
+    // Ocre de façade : distincte des pastilles vertes des conciergeries.
+    el.style.background = 'hsl(var(--ocre-facade))';
+    el.style.border = '3px solid hsl(var(--craie))';
+    el.style.boxShadow = '0 0 0 4px hsl(var(--ocre-facade) / 0.3)';
     userMarker.current = new mapboxgl.Marker(el)
       .setLngLat([userLocation.lng, userLocation.lat])
       .setPopup(new mapboxgl.Popup({ offset: 20 }).setHTML('<strong>Votre position</strong>'))
@@ -174,8 +183,9 @@ const Map = ({ concierges, onMarkerClick, selectedId, userLocation }: MapProps) 
 
   // Cleanup
   useEffect(() => {
+    const siteMarkers = markers.current; // modifié sur place, jamais réaffecté
     return () => {
-      markers.current.forEach(marker => marker.remove());
+      Object.values(siteMarkers).forEach(({ marker }) => marker.remove());
       userMarker.current?.remove();
       map.current?.remove();
     };
